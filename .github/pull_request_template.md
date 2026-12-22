@@ -1,5 +1,5 @@
 <!--
-PR 自查清单：仅勾选已实际完成并验证的项目。
+PR 自查清单：勾选已实际完成并验证的项目；不适用的条件项请直接删除（避免 PR 列表显示未完成任务环）。
 -->
 
 ## 变更说明
@@ -8,17 +8,21 @@ PR 自查清单：仅勾选已实际完成并验证的项目。
 
 ## 影响范围
 
-- [ ] Core / Proxy 内核
-- [ ] Windows 桌面端 (`cmd/desktop`)
-- [ ] macOS 桌面端 (`cmd/desktop-mac`)
-- [ ] 前端 (`src/core/internal/uisrv` / `frontend`)
-- [ ] Android 客户端 (`mobile`)
-- [ ] 构建 / CI / 文档
+<!-- 保留本次涉及的模块，删除未涉及项 -->
+- Core / Proxy 内核
+- Windows 桌面端 (`cmd/desktop`)
+- macOS 桌面端 (`cmd/desktop-mac`)
+- 前端 (`src/core/internal/uisrv` / `frontend`)
+- Android 客户端 (`mobile`)
+- 构建 / CI / 文档
 
 ## 验证清单
 
+### 通用项
 - [ ] 所有 Go 命令均携带 `-tags http2legacy`
 - [ ] `cd src/core && go test -tags http2legacy ./internal/...` 全部通过（且通过 `python3 scripts/preflight.py` 的 `GOOS=linux` 测试交叉编译校验）
+
+### 按改动条件验证（不适用项请删除）
 - [ ] 新增/修改的性能或时序敏感测试已接入 `internal/testutil`（云端 `CI=true` 自动放宽上限与容差，且未放宽功能语义/下限）
 - [ ] 涉及 Windows 平台适配时，已同步补齐 Linux 等价测试或桩降级契约单测（见 `docs/agents/regression-and-reviewgate.md`）
 - [ ] 修改图标时已运行 `node frontend/scripts/build-icons.mjs --check`
