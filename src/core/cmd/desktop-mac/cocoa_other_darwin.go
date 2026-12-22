@@ -17,3 +17,4 @@ func startNativeWindowDrag(func() unsafe.Pointer)                               
 func clearWindowMouseDown(unsafe.Pointer)                                              {}
 func installNativeMacMenu(*uisrv.Server, *winmgr.Manager, *winPlatform, *macMenuStateStore) {}
 func refreshNativeMacMenu(string) bool                                                     { return false }
+func ensureSavePanelExpandedDefault()                                                        {}
