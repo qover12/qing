@@ -22,7 +22,8 @@ import (
 // 1. 窗口原生 NSAppearance 深浅色跟随（标题栏与系统控件不撕裂）；
 // 2. WKUserScript AtDocumentStart 注入（消除后续导航首帧竞态）；
 // 3. NSRunningApplication 激活单实例首窗（零 System Events TCC 权限弹窗）；
-// 4. CoreText 系统字体族枚举（与 CGO 版同口径，CGO_ENABLED=0 正式包亦可用）。
+// 4. CoreText 系统字体族枚举（与 CGO 版同口径，CGO_ENABLED=0 正式包亦可用）；
+// 5. NSSavePanel 首次默认展开态偏好持久化写入（兼容 XPC openAndSavePanelService）。
 
 var (
 	macFWOnce      sync.Once
@@ -83,6 +84,51 @@ func initMacFrameworks() bool {
 
 func nsStringPurego(s string) objc.ID {
 	return objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), s)
+}
+
+type puregoUserDefaultsStore struct {
+	ud objc.ID
+}
+
+func (s puregoUserDefaultsStore) Has(key string) bool {
+	return s.ud.Send(objc.RegisterName("objectForKey:"), nsStringPurego(key)) != 0
+}
+
+func (s puregoUserDefaultsStore) SetBool(key string, value bool) {
+	s.ud.Send(objc.RegisterName("setBool:forKey:"), value, nsStringPurego(key))
+}
+
+func (s puregoUserDefaultsStore) Sync() {
+	s.ud.Send(objc.RegisterName("synchronize"))
+}
+
+// ensureSavePanelExpandedDefault 在 .app 首次启动时向 NSUserDefaults 写入
+// 保存弹窗默认展开态；若应用域或 NSGlobalDomain 已有任一键，或当前非 .app 包，则跳过。
+func ensureSavePanelExpandedDefault() {
+	if !initMacFrameworks() {
+		return
+	}
+	run := func() {
+		bundle := objc.ID(objc.GetClass("NSBundle")).Send(objc.RegisterName("mainBundle"))
+		if bundle == 0 {
+			return
+		}
+		bid := bundle.Send(objc.RegisterName("bundleIdentifier"))
+		if bid == 0 {
+			return
+		}
+		bundleID := cfStringToGo(uintptr(bid))
+		ud := objc.ID(objc.GetClass("NSUserDefaults")).Send(objc.RegisterName("standardUserDefaults"))
+		if ud == 0 {
+			return
+		}
+		seedSavePanelExpandedDefaults(bundleID, puregoUserDefaultsStore{ud: ud})
+	}
+	if objc.Send[bool](objc.ID(objc.GetClass("NSThread")), objc.RegisterName("isMainThread")) {
+		run()
+	} else {
+		application.InvokeSync(run)
+	}
 }
 
 // setNativeWindowAppearance 在主线程解析存活窗口句柄并设置 NSWindow.appearance，

@@ -157,6 +157,7 @@ func main() {
 	})
 	app.Event.OnApplicationEvent(events.Mac.ApplicationDidFinishLaunching, func(_ *application.ApplicationEvent) {
 		sysproc.SetNativeIconMainThreadRunner(application.InvokeSync)
+		ensureSavePanelExpandedDefault()
 		go platform.syncMainWindowOnLaunch()
 		installNativeMacMenu(api, mgr, platform, menuStore)
 	})

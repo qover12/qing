@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### 体验与性能优化
+
+- **macOS 原生保存弹窗默认展开**：`qing.app` 首次启动且用户/系统全局未配置保存弹窗展开态时，持久化写入 `NSNavPanelExpandedStateForSaveMode` 与 `NSNavPanelExpandedStateForSaveMode2`，使导出 HAR、证书、会话等原生保存弹窗首次即以展开态目录浏览视图打开，同时保留用户后续手动折叠偏好。
+
 ### 问题修复
 
 - **HTTP/1.0 普通响应截断修复**：修复 `dechunkReader` 遇到非 chunked 响应语法回退时误置 `done=true` 导致标准 HTTP/1.0 无 `Content-Length` 响应被静默截断为首行的问题。
