@@ -191,6 +191,37 @@ function buildRawRowsHTML(rawLines, hlLines, fromIdx, toIdx, lang, lineOffset){
 // 将大量语法高亮行分片挂载到容器：首帧先铺 300 行覆盖首屏，剩余按帧增量追加，消除千行一次性回写引发的数百毫秒强制布局。
 const QHL_MOUNT_FIRST = 300;
 const QHL_MOUNT_CHUNK = 400;
+const _qhlChunkJobs = new Map();
+let _qhlChunkSeq = 0;
+function qhlRegisterChunkJob(spec){
+  const cid = 'qhc-' + (++_qhlChunkSeq);
+  _qhlChunkJobs.set(cid, spec);
+  if(_qhlChunkJobs.size > 16){
+    const first = _qhlChunkJobs.keys().next().value;
+    if(first !== undefined) _qhlChunkJobs.delete(first);
+  }
+  return cid;
+}
+function qhlFlushChunkJobs(rootEl){
+  const scope = rootEl || document;
+  const targets = scope.querySelectorAll ? scope.querySelectorAll('[data-qhl-chunk]') : [];
+  if(!targets.length) return;
+  targets.forEach((el) => {
+    const cid = el.getAttribute('data-qhl-chunk');
+    el.removeAttribute('data-qhl-chunk');
+    if(!cid) return;
+    const spec = _qhlChunkJobs.get(cid);
+    if(!spec) return;
+    _qhlChunkJobs.delete(cid);
+    const gen = (el._qhlMountGen || 0) + 1;
+    el._qhlMountGen = gen;
+    if(spec.kind === 'json') qhlBindFoldDelegation(el);
+    const buildFn = spec.kind === 'json' ? buildJsonRowsHTML : buildRawRowsHTML;
+    qhlAppendChunked(el, el, gen, spec.rawLines, spec.hlLines, buildFn, spec.startIdx, spec.lang, spec.lineOffset);
+  });
+}
+window.qhlRegisterChunkJob = qhlRegisterChunkJob;
+window.qhlFlushChunkJobs = qhlFlushChunkJobs;
 function qhlBindFoldDelegation(el){
   if(!el || el._qhlFoldDelegated) return;
   el._qhlFoldDelegated = true;
@@ -217,6 +248,7 @@ function qhlAppendChunked(container, el, gen, rawLines, hlLines, buildFn, startI
 }
 
 function flushAsyncHLJobs(rootEl){
+  qhlFlushChunkJobs(rootEl);
   const scope = rootEl || document;
   const targets = scope.querySelectorAll ? scope.querySelectorAll('[data-qhl-job]') : [];
   if(!targets.length) return;
@@ -321,17 +353,38 @@ function reqPartial(f){
 function reqBodyOver(f, limit){
   return Math.max(Number((f && f.reqBodySize) || 0), String((f && f.reqBody) || '').length) > limit;
 }
+// 纯文本降级原文缓存（有界），让 bindPlainTextHL 直接读取原文，避免同步读数 MB 级 pre.textContent。
+const PLAIN_TEXT_SRC = new Map();
+const PLAIN_TEXT_MAX_ITEMS = 6;
+const PLAIN_TEXT_MAX_BYTES = 16 * 1024 * 1024;
+let _plainTextSeq = 0;
+function plainTextRemember(str){
+  const pid = 'pt' + (++_plainTextSeq);
+  PLAIN_TEXT_SRC.set(pid, str);
+  let total = 0;
+  for(const v of PLAIN_TEXT_SRC.values()) total += v.length;
+  while(PLAIN_TEXT_SRC.size > 1 && (PLAIN_TEXT_SRC.size > PLAIN_TEXT_MAX_ITEMS || total > PLAIN_TEXT_MAX_BYTES)){
+    const k0 = PLAIN_TEXT_SRC.keys().next().value;
+    if(k0 === pid) break;
+    total -= (PLAIN_TEXT_SRC.get(k0) || '').length;
+    PLAIN_TEXT_SRC.delete(k0);
+  }
+  return pid;
+}
 function renderPlainTextHTML(text, lang, split, bodyLang){
   // ：带语言标记，>64KB 时由 bindPlainTextHL 做视口着色（此前整段无颜色）。
   // ：原文页是「头 + 空行 + 体」，体拼在最后 ⇒ split = 体的起点（字符偏移）。
   // 有了 split，视口着色就能**分段**：头用 http 语法、体用 Content-Type 判出的真语言
   // （以前整份报文都用 http ⇒ 大正文只能纯文本，用户报的「原始页没配色」）。
+  const str = String(text == null ? '' : text);
+  const pid = str.length > QHL_WINDOW_MAX ? plainTextRemember(str) : '';
   const sp = Number(split) || 0;
+  const pidAttr = pid ? ` data-qhl-pid="${pid}"` : '';
   const extra = sp > 0 ? ` data-qhlsplit="${sp}" data-qhlbody="${esc(bodyLang || '')}"` : '';
-  return `<div class="plain-view"><pre class="plain-pre" data-qhlang="${esc(lang || 'plain')}"${extra}>${esc(String(text == null ? '' : text))}</pre></div>`;
+  return `<div class="plain-view"><pre class="plain-pre" data-qhlang="${esc(lang || 'plain')}"${pidAttr}${extra}>${esc(str)}</pre></div>`;
 }
 function largeTextGateHTML(id, hint){
-  return `<div class="largetext-gate" id="${id}" title="${esc(hint)}"><span>${esc(hint)}</span></div>`;
+  return `<div class="largetext-gate" id="${id}"><span>${esc(hint)}</span></div>`;
 }
 // 加载完整正文：优先取落盘的完整正文（/body/decoded，已按 Content-Encoding 解码）；
 // 读取失败时：自动补读（opts.silent）静默退回内存副本/空态，不弹 toast；手动双击才提示。
@@ -496,14 +549,34 @@ function renderLines(text, lang, key){
   return val;
 }
 
+// 小体积 JSON 格式化有界 LRU 缓存，消除切回会话或复制 JSON 视图时的重复 JSON.parse / JSON.stringify。
+const PRETTY_JSON_CACHE = new Map();
+const PRETTY_JSON_CACHE_MAX = 64;
+const PRETTY_JSON_CACHE_LEN = 64 * 1024;
 function tryPrettyJSON(text){
   // ：顶层标量（"x" / 123 / true / null）也是合法 JSON，不再只认 { 与 [
   const t = bodySniffHead(String(text || '')).trim();
   if(!t) return null;
+  const cacheable = t.length <= PRETTY_JSON_CACHE_LEN;
+  if(cacheable && PRETTY_JSON_CACHE.has(t)){
+    const hit = PRETTY_JSON_CACHE.get(t);
+    PRETTY_JSON_CACHE.delete(t);
+    PRETTY_JSON_CACHE.set(t, hit);
+    return hit;
+  }
+  let res = null;
   try{
     const o = JSON.parse(t);
-    return { obj: o, pretty: JSON.stringify(o, null, 2) };
-  }catch(e){ return null; }
+    res = { obj: o, pretty: JSON.stringify(o, null, 2) };
+  }catch(e){ res = null; }
+  if(cacheable){
+    PRETTY_JSON_CACHE.set(t, res);
+    if(PRETTY_JSON_CACHE.size > PRETTY_JSON_CACHE_MAX){
+      const oldest = PRETTY_JSON_CACHE.keys().next().value;
+      if(oldest !== undefined) PRETTY_JSON_CACHE.delete(oldest);
+    }
+  }
+  return res;
 }
 
 /* ==== QING-CODE-COLOR-BEGIN ====
@@ -587,8 +660,8 @@ function qhlRangeHTML(lines, a, b, lang, render){
 
 // 把 src 的 [start,end) 行着色，其余行纯文本；返回完整 HTML（行数与原文恒等）。
 // splitLine >= 0 时线段分两段：头（headLang）+ 体（bodyLang）。返回 Promise。
-function qhlWindowHTML(src, start, end, headLang, splitLine, bodyLang){
-  const lines = String(src == null ? '' : src).split('\n');
+function qhlWindowHTML(src, start, end, headLang, splitLine, bodyLang, cachedLines){
+  const lines = Array.isArray(cachedLines) ? cachedLines : String(src == null ? '' : src).split('\n');
   const n = lines.length;
   start = Math.max(0, Math.min(start, n));
   end = Math.max(start, Math.min(end, n));
@@ -629,6 +702,20 @@ function qhlNoteFallback(where, err){
   }catch(e){}
 }
 
+function qhlRangeWouldColor(lines, a, b, lang){
+  if(b <= a) return false;
+  const lk = String(lang == null ? '' : lang).toLowerCase();
+  if(!lk || lk === 'plain' || lk === 'text' || lk === 'txt') return false;
+  const dense = (b - a <= QHL_DENSE_LINES) && !QHL_NO_DENSE_LANG[lk];
+  const cap = dense ? QHL_DENSE_MAX : QHL_WINDOW_MAX;
+  let total = b - a - 1;
+  for(let i = a; i < b; i++){
+    total += lines[i].length;
+    if(total > cap) return false;
+  }
+  return true;
+}
+
 // 给一个 <pre> 画视口着色。viewport = {scrollTop, clientHeight}。
 // 返回 true = 走了视口模式；false = 文本较短，调用方按原逻辑全量处理。
 function qhlPaintPreWindowed(pre, src, lang, viewport){
@@ -639,7 +726,7 @@ function qhlPaintPreWindowed(pre, src, lang, viewport){
     // 这里必须作废在飞的一代（tok 前进 ⇒ 旧 promise 被丢弃；清 busy/text ⇒ 不阻塞、
     // 也不会让下次同文本大正文误判“已画过”）。
     const st = pre._qhlWin;
-    if(st){ st.tok = (st.tok || 0) + 1; st.busy = false; st.text = null; }
+    if(st){ st.tok = (st.tok || 0) + 1; st.busy = false; st.text = null; st.colored = false; }
     return false;
   }
   const lh = qhlLineHeight(pre);
@@ -652,9 +739,30 @@ function qhlPaintPreWindowed(pre, src, lang, viewport){
   const st = pre._qhlWin || (pre._qhlWin = {});
   if(st.text === text && st.lang === lang && st.start === start && st.end === end
      && st.split === splitChar && st.bodyLang === bodyLang && !st.busy) return true;
-  st.text = text; st.lang = lang; st.start = start; st.end = end;
-  st.split = splitChar; st.bodyLang = bodyLang;
-  const splitLine = splitChar > 0 ? (text.slice(0, splitChar).match(/\n/g) || []).length : -1;
+  const sameText = (st.text === text);
+  const lines = (sameText && Array.isArray(st.lines)) ? st.lines : text.split('\n');
+  const splitLine = (sameText && st.split === splitChar && typeof st.splitLine === 'number')
+    ? st.splitLine
+    : (splitChar > 0 ? (text.slice(0, splitChar).match(/\n/g) || []).length : -1);
+  st.text = text; st.lines = lines; st.lang = lang; st.start = start; st.end = end;
+  st.split = splitChar; st.splitLine = splitLine; st.bodyLang = bodyLang;
+  const clampS = Math.max(0, Math.min(start, lines.length));
+  const clampE = Math.max(clampS, Math.min(end, lines.length));
+  let wouldColor = false;
+  if(clampE > clampS){
+    if(splitLine > clampS && splitLine < clampE){
+      wouldColor = qhlRangeWouldColor(lines, clampS, splitLine, lang) || qhlRangeWouldColor(lines, splitLine, clampE, bodyLang);
+    } else {
+      const one = (splitLine > 0 && splitLine <= clampS) ? bodyLang : lang;
+      wouldColor = qhlRangeWouldColor(lines, clampS, clampE, one);
+    }
+  }
+  // 当前视口所有行均超着色上限或为纯文本，且 <pre> 本身尚未写过任何着色 span 时直接跳过，
+  // 彻底避免对 1MB+ 压缩单行 JSON 做二次全量 esc 与 innerHTML 重排。
+  if(!wouldColor && !st.colored){
+    st.busy = false;
+    return true;
+  }
   const tok = st.tok = (st.tok || 0) + 1;
   st.busy = true;
   // 降级 = 覆盖层写回**完整转义原文**（<pre> 保留换行；textarea / 编辑器本体一律不碰 ⇒
@@ -663,6 +771,7 @@ function qhlPaintPreWindowed(pre, src, lang, viewport){
     qhlNoteFallback('paint', e);
     if(st.tok !== tok) return;
     st.busy = false;
+    st.colored = false;
     try{
       pre.textContent = text;
       pre.setAttribute('data-qhl-fallback', 'paint');
@@ -670,9 +779,10 @@ function qhlPaintPreWindowed(pre, src, lang, viewport){
   };
   // 先保持原有 esc 全文（renderPlainTextHTML 已经写好），着色结果回来再整体替换 ⇒ 无闪白。
   try{
-    qhlWindowHTML(text, start, end, lang, splitLine, bodyLang).then(function(html){
+    qhlWindowHTML(text, start, end, lang, splitLine, bodyLang, lines).then(function(html){
       if(st.tok !== tok) return;            // 过期结果丢弃（滚动中可能连发）
       st.busy = false;
+      st.colored = wouldColor;
       try{
         pre.innerHTML = html;
         pre.removeAttribute('data-qhl-fallback');
@@ -801,7 +911,7 @@ function renderVirtualBodyView(text, mode, lang, opts){
 // 给当前详情里的 .vbody 挂上滚动重绘（宿主 = #reqBody / #respBody / #restRespBody / #restRawHost）。
 function vbodyAttach(host, view, rec){
   const isJson = view.classList.contains('json-view');
-  const lines = rec.text.split('\n');
+  const lines = Array.isArray(rec.lines) ? rec.lines : (rec.lines = rec.text.split('\n'));
   const headHtml = rec.headHtml || null;
   const win = view.querySelector('.vbody-win');
   const padTop = view.querySelector('[data-pad="top"]');
@@ -901,8 +1011,9 @@ function vbodyAttach(host, view, rec){
   }
 }
 
-function bindVirtualBodies(){
-  [$('#reqBody'), $('#respBody'), $('#restRespBody'), $('#restRawHost')].forEach((host) => {
+function bindVirtualBodies(targetHost){
+  const hosts = targetHost ? [targetHost] : [$('#reqBody'), $('#respBody'), $('#restRespBody'), $('#restRawHost')];
+  hosts.forEach((host) => {
     if(!host) return;
     if(host._vbodyAbort){ try{ host._vbodyAbort.abort(); }catch(e){} host._vbodyAbort = null; }
     const view = host.querySelector('.vbody');

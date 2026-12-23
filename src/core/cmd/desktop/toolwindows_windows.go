@@ -49,6 +49,8 @@ var (
 	grpcWin = childWin{posName: "grpc-window", specName: "openGrpcWindow"}
 	// protobufWin 是「Protobuf 工具」独立窗口。
 	protobufWin = childWin{posName: "protobuf-window", specName: "openProtobufWindow"}
+	// diffWin 是「会话对比」独立窗口。
+	diffWin = childWin{posName: "diff-window", specName: "openDiffWindow"}
 )
 
 func openTerminalWindow(mainWin webview.WebView, mainHwnd uintptr, uiURL string, dark bool) bool {
@@ -111,6 +113,12 @@ func openProtobufWindow(mainWin webview.WebView, mainHwnd uintptr, uiURL string,
 		shellT(i18n.KeyShellTitleProtobuf), w, h, dark)
 }
 
+func openDiffWindow(mainWin webview.WebView, mainHwnd uintptr, uiURL string, dark bool) bool {
+	w, h := childDefaultSize("openDiffWindow")
+	return diffWin.open(mainWin, mainHwnd, uiURL, "/diff",
+		shellT(i18n.KeyShellTitleDiff), w, h, dark)
+}
+
 // closeToolWindowsNow 在主窗口关闭时带走这些子窗口。
 // 子窗口不设 owner，没人自动带走它，进程就退不掉。
 func closeToolWindowsNow() {
@@ -124,4 +132,5 @@ func closeToolWindowsNow() {
 	shortcutsWin.closeNow()
 	grpcWin.closeNow()
 	protobufWin.closeNow()
+	diffWin.closeNow()
 }

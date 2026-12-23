@@ -563,12 +563,17 @@ function codegenBind(){
   const ov = $('#cgOverlay'); if(ov) ov.onclick = codegenClose;
   const tip = QI18N.t('fg.more_langs_tip');
   const hp = $('#cgInfo'); if(hp) hp.onclick = function(){ toast(tip); };
-  // Esc 关闭（只在弹窗开着时接手，避免影响别处）
-  document.addEventListener('keydown', function(e){
-    if(e.key !== 'Escape') return;
-    const d = $('#cgDlg'); if(!d || !d.classList.contains('show')) return;
-    e.preventDefault(); codegenClose();
-  });
+  if(window.LAYER && typeof LAYER.regEsc === 'function'){
+    LAYER.regEsc({
+      id: 'cgDlg',
+      priority: 55,
+      isOpen: () => {
+        const d = $('#cgDlg');
+        return !!(d && d.classList.contains('show'));
+      },
+      onEscape: codegenClose
+    });
+  }
 }
 
 // flowWithBody 保证拿到带正文的会话。

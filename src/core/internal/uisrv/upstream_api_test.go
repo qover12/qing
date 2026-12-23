@@ -114,4 +114,46 @@ func TestUpstreamAPI_DefaultsPresetsToggleAndStatus(t *testing.T) {
 	if recTest.Code != 200 {
 		t.Fatalf("POST /api/upstream/test status=%d", recTest.Code)
 	}
+
+	// 7. GET /api/upstream/status 与 GET /api/proxy/config 必须禁止缓存，避免跨窗同步读到旧开关状态
+	if cc := rec2.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("GET /api/upstream/status Cache-Control=%q, 期望 no-store", cc)
+	}
+	recCfgGet := httptest.NewRecorder()
+	srv.handleProxyConfig(recCfgGet, httptest.NewRequest(http.MethodGet, "/api/proxy/config", nil))
+	if recCfgGet.Code != 200 {
+		t.Fatalf("GET /api/proxy/config status=%d", recCfgGet.Code)
+	}
+	if cc := recCfgGet.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("GET /api/proxy/config Cache-Control=%q, 期望 no-store", cc)
+	}
+
+	// 8. 变更二级代理开关时应推送 upstream 域 config_changed 事件，无关字段变更不应误发
+	sub := srv.subscribeConfigChanged()
+	defer srv.unsubscribeConfigChanged(sub)
+
+	recTheme := httptest.NewRecorder()
+	srv.handleProxyConfig(recTheme, httptest.NewRequest(http.MethodPost, "/api/proxy/config", bytes.NewBufferString(`{"theme":"light"}`)))
+	if recTheme.Code != 200 {
+		t.Fatalf("POST theme status=%d", recTheme.Code)
+	}
+	select {
+	case ev := <-sub:
+		t.Fatalf("修改 theme 不应触发 upstream 广播，收到 %+v", ev)
+	default:
+	}
+
+	recOn := httptest.NewRecorder()
+	srv.handleProxyConfig(recOn, httptest.NewRequest(http.MethodPost, "/api/proxy/config", bytes.NewBufferString(`{"upstreamProxyEnabled":true}`)))
+	if recOn.Code != 200 {
+		t.Fatalf("POST upstreamProxyEnabled=true status=%d body=%s", recOn.Code, recOn.Body.String())
+	}
+	select {
+	case ev := <-sub:
+		if ev.Type != "config_changed" || ev.Domain != "upstream" || ev.Rev <= 0 {
+			t.Fatalf("收到异常广播事件: %+v", ev)
+		}
+	default:
+		t.Fatal("POST upstreamProxyEnabled=true 未触发 upstream 域 config_changed 广播")
+	}
 }

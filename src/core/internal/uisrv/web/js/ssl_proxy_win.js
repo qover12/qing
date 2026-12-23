@@ -10,10 +10,9 @@
 // 入口：顶栏 SSL 图标（左键=总开关 / 右键=禁用·启用 + SSL 设置…），窗口路由 /ssl。
 let sslCfg = null;        // {profiles:[{id,name,mode,rules,silent,internal}], index, isEnabled, autoBypassOnFail, autoBypassSilentPin, autoBypassPromoteParent}
 let sslCfgLoaded = false; // 载入闸门：从没成功载入过就不许写回（否则空配置会盖掉用户策略）
-const sslState = { search:'', menuId:'', dlgId:null, tab:'policies' };
-const sslAutoBypassState = { enabled: false, silentPin: false, promoteParent: false, items: [], busy: false };
+const sslState = { search:'', menuId:'', dlgId:null };
+const sslAutoBypassState = { enabled: false, silentPin: false, promoteParent: false, items: [], search: '', busy: false };
 const sslMainAbWatch = { initDone: false, count: 0, enabled: false, keys: new Set(), items: [], lastToastAt: 0 };
-const SSL_OPEN_TAB_KEY = 'qing_open_ssl_tab';
 const SSL_MODE_LABEL = { get include(){ return QI18N.t('ssl.mode_include'); }, get exclude(){ return QI18N.t('ssl.mode_exclude'); } };
 
 function sslProfileDisplayName(p){
@@ -70,7 +69,7 @@ async function sslLoad(){
   sslAutoBypassState.promoteParent = sslCfg.autoBypassPromoteParent === true;
   sslSyncGlobal();
   sslRender();
-  if(document.getElementById('sslAutoBypassPane') || document.getElementById('sslAutoBypassRows')){
+  if(document.getElementById('sslAbPage') || document.getElementById('sslAutoBypassRows')){
     await sslAutoBypassLoad();
   }
   return sslCfg;
@@ -118,6 +117,8 @@ function sslSyncGlobal(){
   if(box) box.checked = on;
   const chk = document.getElementById('sslEnabledChk');
   if(chk) chk.checked = on;
+  const abBanner = document.getElementById('sslAbSslOffBanner');
+  if(abBanner) abBanner.hidden = on;
   if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
 }
 
@@ -157,7 +158,7 @@ function sslRender(){
   const em = document.getElementById('sslEmpty');
   if(em){
     em.textContent = QI18N.t(q ? 'ssl.empty_no_match' : 'ssl.empty_none');
-    em.style.display = list.length ? 'none' : 'block';
+    em.hidden = list.length > 0;
   }
 }
 
@@ -574,6 +575,8 @@ async function toggleAutoDecrypt(enable, opts){
       if(box) box.checked = false;
       const chk = document.getElementById('sslEnabledChk');
       if(chk) chk.checked = false;
+      const abBanner = document.getElementById('sslAbSslOffBanner');
+      if(abBanner) abBanner.hidden = false;
       if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
       toast(QI18N.t('ssl.ca_not_installed'));
       if(typeof openCertModal === 'function'){
@@ -592,6 +595,8 @@ async function toggleAutoDecrypt(enable, opts){
     if(box) box.checked = on;
     const chk = document.getElementById('sslEnabledChk');
     if(chk) chk.checked = on;
+    const abBanner = document.getElementById('sslAbSslOffBanner');
+    if(abBanner) abBanner.hidden = on;
     if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
     if(!(opts && opts.silent)){
       if(on){
@@ -621,16 +626,21 @@ function openSSLWindowIfSupported(){
   }catch(e){ toast(QI18N.t('ssl.win_open_fail_msg', { msg: e.message || e })); }
 }
 
-function openSSLWindowOnTab(tab){
-  const target = (tab === 'autobypass') ? 'autobypass' : 'policies';
-  try{ localStorage.setItem(SSL_OPEN_TAB_KEY, target + ':' + Date.now()); }catch(_e){}
-  openSSLWindowIfSupported();
+function openSSLAutoBypassWindowIfSupported(){
+  if(typeof window.openSSLAutoBypassWindow !== 'function'){
+    toast(QI18N.t('ssl.win_desktop_only'));
+    return;
+  }
+  try{
+    const ok = window.openSSLAutoBypassWindow();
+    if(ok === false) toast(QI18N.t('ssl.win_open_fail'));
+  }catch(e){ toast(QI18N.t('ssl.win_open_fail_msg', { msg: e.message || e })); }
 }
 
 // 主窗口同步自动绕行列表：刷新顶栏 SSL 图标角标，并在新增绕行域名时弹出一次防抖轻提示。
 async function syncMainAutoBypassStatus(opts){
   const notify = !!(opts && opts.notify);
-  if(document.body && document.body.classList.contains('sslwin')) return;
+  if(document.body && (document.body.classList.contains('sslwin') || document.body.classList.contains('sslabwin'))) return;
   try{
     const r = await coreFetch('/api/sslproxying/autobypass', { cache:'no-store' });
     if(!r.ok) return;
@@ -744,64 +754,6 @@ function sslResetAutoBypassColumnStateOnce(){
   try{ localStorage.setItem(KEY, '1'); }catch(_e){}
 }
 
-function sslConsumeOpenTabSignal(){
-  try{
-    const raw = localStorage.getItem(SSL_OPEN_TAB_KEY);
-    if(!raw) return '';
-    localStorage.removeItem(SSL_OPEN_TAB_KEY);
-    const parts = String(raw).split(':');
-    const tab = parts[0] === 'autobypass' ? 'autobypass' : (parts[0] === 'policies' ? 'policies' : '');
-    const ts = parts.length > 1 ? Number(parts[1]) : 0;
-    if(ts && Date.now() - ts > 15000) return '';
-    return tab;
-  }catch(_e){ return ''; }
-}
-
-function sslSwitchViewTab(tab, animate){
-  const next = (tab === 'autobypass') ? 'autobypass' : 'policies';
-  sslState.tab = next;
-  const tabs = document.getElementById('sslViewTabs');
-  if(tabs){
-    tabs.querySelectorAll('.qseg-btn').forEach(function(btn){
-      const on = btn.getAttribute('data-ssl-tab') === next;
-      btn.classList.toggle('on', on);
-      btn.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    if(typeof syncTabIndicator === 'function'){
-      syncTabIndicator(tabs, {
-        variant: 'seg',
-        activeSel: '.qseg-btn.on',
-        keyAttr: 'data-ssl-tab',
-        animate: !!animate
-      });
-    }
-  }
-  const polPane = document.getElementById('sslPoliciesPane');
-  const abPane = document.getElementById('sslAutoBypassPane');
-  const nwBtn = document.getElementById('sslNew');
-  const clrBtn = document.getElementById('sslAutoBypassClear');
-  if(polPane) polPane.hidden = next !== 'policies';
-  if(abPane) abPane.hidden = next !== 'autobypass';
-  if(nwBtn) nwBtn.hidden = next !== 'policies';
-  if(clrBtn) clrBtn.hidden = next !== 'autobypass';
-  const activePane = next === 'autobypass' ? abPane : polPane;
-  if(activePane && animate){
-    activePane.classList.remove('ssl-pane-fade');
-    void activePane.offsetWidth;
-    activePane.classList.add('ssl-pane-fade');
-  }
-  if(next === 'autobypass'){
-    sslEnsureAutoBypassListSpec();
-    qlistAttach('sslAutoBypassRows');
-    sslAutoBypassRender();
-    requestAnimationFrame(function(){
-      if(window.QLIST && QLIST.syncRows) QLIST.syncRows('sslAutoBypassRows');
-    });
-  }else{
-    sslRender();
-  }
-}
-
 async function sslAutoBypassLoad(){
   try{
     const r = await coreFetch('/api/sslproxying/autobypass', { cache:'no-store' });
@@ -883,9 +835,12 @@ function sslAutoBypassRender(){
         : QI18N.t('ssl.parent_tip_need_ab'));
     }
   }
+  const abBanner = document.getElementById('sslAbSslOffBanner');
+  if(abBanner){
+    const sslOn = sslCfg ? !!sslCfg.isEnabled : (typeof sslEnabled !== 'undefined' ? !!sslEnabled : true);
+    abBanner.hidden = sslOn;
+  }
   const allItems = Array.isArray(sslAutoBypassState.items) ? sslAutoBypassState.items : [];
-  const cnt = document.getElementById('sslAutoBypassCount');
-  if(cnt) cnt.textContent = String(allItems.length);
   const clr = document.getElementById('sslAutoBypassClear');
   if(clr){
     if(typeof setBtnDisabled === 'function'){
@@ -894,7 +849,7 @@ function sslAutoBypassRender(){
       clr.disabled = allItems.length === 0;
     }
   }
-  const q = String(sslState.search || '').trim().toLowerCase();
+  const q = String(sslAutoBypassState.search || '').trim().toLowerCase();
   const items = q ? allItems.filter(function(it){
     const hay = (String((it && it.host) || '') + ' ' + String((it && it.reason) || '') + ' ' + sslAbDeviceText(it)).toLowerCase();
     return hay.indexOf(q) >= 0;
@@ -1029,7 +984,7 @@ async function sslAutoBypassClearAll(){
 
 // 「静默断连检测」子开关：index.html 已内置统一样式 .switch，这里保留幂等兜底。
 function sslEnsureAutoBypassSilentPinToggle(){
-  const head = document.querySelector('#sslAutoBypassPane .ssl-ab-head');
+  const head = document.querySelector('#sslAbPage .ssl-ab-head');
   if(!head || document.getElementById('sslAutoBypassSilentPin')) return;
   const label = document.createElement('label');
   label.className = 'ssl-ab-toggle';
@@ -1082,7 +1037,7 @@ async function sslAutoBypassToggleSilentPin(next){
 
 // 「同父域自动联动」开关：index.html 已内置统一样式 .switch，这里保留幂等兜底。
 function sslEnsureAutoBypassPromoteToggle(){
-  const head = document.querySelector('#sslAutoBypassPane .ssl-ab-head');
+  const head = document.querySelector('#sslAbPage .ssl-ab-head');
   if(!head || document.getElementById('sslAutoBypassPromoteParent')) return;
   const label = document.createElement('label');
   label.className = 'ssl-ab-toggle';
@@ -1130,36 +1085,22 @@ async function sslAutoBypassTogglePromote(next){
   }
 }
 
-// ---- /ssl 独立窗口 ----
+// ---- /ssl 独立窗口（纯拦截策略列表）----
 async function initSSLWindow(){
   document.body.classList.add('sslwin');
   document.title = QI18N.t('ssl.win_title');
   applyThemeFromLocalOrSSR();
   // 以内核的有效值为准（system 模式下 WebView2 的 prefers-color-scheme 不等于 Windows 应用外观）
-  try{ await syncThemeFromKernel(); }catch(e){}
+  try{ await syncThemeAfterSSR(); }catch(e){}
   try{ await sslLoad(); }
   catch(e){ toast(QI18N.t('ssl.load_fail', { msg: e.message || e })); }
   sslBind();
-  const initTab = sslConsumeOpenTabSignal() || 'policies';
-  sslSwitchViewTab(initTab, false);
-  requestAnimationFrame(function(){ sslSwitchViewTab(sslState.tab, false); });
-  if(!window._sslTabStorageBound){
-    window._sslTabStorageBound = true;
-    window.addEventListener('storage', function(e){
-      if(!e || e.key !== SSL_OPEN_TAB_KEY || !e.newValue) return;
-      const wantTab = sslConsumeOpenTabSignal();
-      if(wantTab){
-        sslSwitchViewTab(wantTab, true);
-        if(wantTab === 'autobypass') sslAutoBypassLoad();
-      }
-    });
-  }
   if(typeof window.subscribeConfigChanges === 'function'){
     let lastSslTipAt = 0;
     window.subscribeConfigChanges(['ssl'], async function(){
       if(sslState.saving) return;
       const dirty = sslDlgDirty();
-      // sslLoad 仅刷新策略表格与临时绕行区，不触碰 #sslDlg 弹窗内的编辑字段
+      // sslLoad 仅刷新策略表格，不触碰 #sslDlg 弹窗内的编辑字段
       try{ await sslLoad(); }catch(e){}
       if(dirty){
         const now = Date.now();
@@ -1173,62 +1114,45 @@ async function initSSLWindow(){
   hideBootMask();
 }
 
-function sslBind(){
-  const q = function(id){ return document.getElementById(id); };
-  // 搜索：输入即过滤当前视图（拦截策略 / 自动绕行），Esc 清空
-  const se = q('sslSearch');
-  if(se && !se._bound){
-    se._bound = true;
-    const applySearch = function(){
-      sslState.search = se.value;
-      sslRender();
-      sslAutoBypassRender();
-    };
-    se.oninput = applySearch;
-    se.onkeydown = function(e){
-      if(e.key === 'Escape'){ se.value = ''; applySearch(); se.blur(); }
-    };
-  }
-  // 顶部分段 Tab：拦截策略 / 自动绕行
-  const vtabs = q('sslViewTabs');
-  if(vtabs && !vtabs._bound){
-    vtabs._bound = true;
-    vtabs.addEventListener('click', function(ev){
-      const btn = ev.target && ev.target.closest ? ev.target.closest('.qseg-btn[data-ssl-tab]') : null;
-      if(!btn) return;
-      const tab = btn.getAttribute('data-ssl-tab');
-      if(tab && tab !== sslState.tab){
-        sslSwitchViewTab(tab, true);
-        if(tab === 'autobypass') sslAutoBypassLoad();
-      }
+// ---- /ssl-autobypass 独立窗口（自动绕行开关 + 临时绕行域名列表）----
+async function initSSLAutoBypassWindow(){
+  document.body.classList.add('sslabwin');
+  document.title = QI18N.t('ssl.ab_win_title');
+  applyThemeFromLocalOrSSR();
+  try{ await syncThemeAfterSSR(); }catch(e){}
+  sslEnsureAutoBypassListSpec();
+  qlistAttach('sslAutoBypassRows');
+  try{ await sslLoad(); }
+  catch(e){ toast(QI18N.t('ssl.load_fail', { msg: e.message || e })); }
+  sslAutoBypassBind();
+  sslAutoBypassRender();
+  requestAnimationFrame(function(){
+    if(window.QLIST && QLIST.syncRows) QLIST.syncRows('sslAutoBypassRows');
+  });
+  if(typeof window.subscribeConfigChanges === 'function'){
+    window.subscribeConfigChanges(['ssl'], async function(){
+      try{ await sslLoad(); }catch(e){}
     });
   }
-  // 顶部工具栏：总开关 / 新建 / 更多菜单（导入、导出、使用说明）
-  const enChk = q('sslEnabledChk');
-  if(enChk && !enChk._bound){
-    enChk._bound = true;
-    enChk.onchange = async function(){
-      const want = !!enChk.checked;
-      const ok = await toggleAutoDecrypt(want);
-      if(!ok){
-        enChk.checked = sslCfg ? !!sslCfg.isEnabled : !!sslEnabled;
-      }
-    };
-  }
-  const help = q('sslHelp');
-  if(help && !help._bound){
-    help._bound = true;
-    help.onclick = function(){
-      toast(QI18N.t('ssl.help_text'));
-    };
-  }
-  const nw = q('sslNew');
-  if(nw && !nw._bound){ nw._bound = true; nw.onclick = function(){ sslDlgOpen(null); }; }
-  const im = q('sslImport');
-  if(im && !im._bound){ im._bound = true; im.onclick = sslImportPick; }
-  const ex = q('sslExport');
-  if(ex && !ex._bound){ ex._bound = true; ex.onclick = function(){ sslExport(sslState.selId || null); }; }
-  // 自动绕行开关与临时绕行列表操作
+  hideBootMask();
+}
+
+function sslBindSearchInput(se, onApply){
+  if(!se || se._bound) return;
+  se._bound = true;
+  const apply = function(){ onApply(se.value); };
+  se.oninput = apply;
+  se.onkeydown = function(e){
+    if(e.key === 'Escape'){ se.value = ''; apply(); se.blur(); }
+  };
+}
+
+function sslAutoBypassBind(){
+  const q = function(id){ return document.getElementById(id); };
+  sslBindSearchInput(q('sslAbSearch'), function(v){
+    sslAutoBypassState.search = v;
+    sslAutoBypassRender();
+  });
   const abChk = q('sslAutoBypass');
   if(abChk && !abChk._bound){
     abChk._bound = true;
@@ -1242,14 +1166,30 @@ function sslBind(){
       sslAutoBypassClearAll();
     };
   }
-  // 静默断连检测（默认关）
+  const enSslBtn = q('sslAbEnableSslBtn');
+  if(enSslBtn && !enSslBtn._bound){
+    enSslBtn._bound = true;
+    enSslBtn.onclick = async function(){
+      const ok = await toggleAutoDecrypt(true);
+      if(ok) sslAutoBypassRender();
+    };
+  }
+  const openPol = q('sslAbOpenPolicies');
+  if(openPol && !openPol._bound){
+    openPol._bound = true;
+    openPol.onclick = function(){ openSSLWindowIfSupported(); };
+  }
+  const abHelp = q('sslAbHelp');
+  if(abHelp && !abHelp._bound){
+    abHelp._bound = true;
+    abHelp.onclick = function(){ toast(QI18N.t('ssl.ab_help_text')); };
+  }
   sslEnsureAutoBypassSilentPinToggle();
   const abS = q('sslAutoBypassSilentPin');
   if(abS && !abS._bound){
     abS._bound = true;
     abS.onchange = function(){ sslAutoBypassToggleSilentPin(!!abS.checked); };
   }
-  // 同父域自动联动（默认关）
   sslEnsureAutoBypassPromoteToggle();
   const abP = q('sslAutoBypassPromoteParent');
   if(abP && !abP._bound){
@@ -1269,6 +1209,45 @@ function sslBind(){
       else if(act === 'promote') sslAutoBypassPromote(host, devId);
     });
   }
+}
+
+function sslBind(){
+  const q = function(id){ return document.getElementById(id); };
+  // 搜索：输入即过滤策略列表，Esc 清空
+  sslBindSearchInput(q('sslSearch'), function(v){
+    sslState.search = v;
+    sslRender();
+  });
+  // 顶部工具栏：总开关 / 新建 / 更多菜单（导入、导出、SSL 自动绕行…、使用说明）
+  const enChk = q('sslEnabledChk');
+  if(enChk && !enChk._bound){
+    enChk._bound = true;
+    enChk.onchange = async function(){
+      const want = !!enChk.checked;
+      const ok = await toggleAutoDecrypt(want);
+      if(!ok){
+        enChk.checked = sslCfg ? !!sslCfg.isEnabled : !!sslEnabled;
+      }
+    };
+  }
+  const openAb = q('sslOpenAutoBypass');
+  if(openAb && !openAb._bound){
+    openAb._bound = true;
+    openAb.onclick = function(){ openSSLAutoBypassWindowIfSupported(); };
+  }
+  const help = q('sslHelp');
+  if(help && !help._bound){
+    help._bound = true;
+    help.onclick = function(){
+      toast(QI18N.t('ssl.help_text'));
+    };
+  }
+  const nw = q('sslNew');
+  if(nw && !nw._bound){ nw._bound = true; nw.onclick = function(){ sslDlgOpen(null); }; }
+  const im = q('sslImport');
+  if(im && !im._bound){ im._bound = true; im.onclick = sslImportPick; }
+  const ex = q('sslExport');
+  if(ex && !ex._bound){ ex._bound = true; ex.onclick = function(){ sslExport(sslState.selId || null); }; }
   // 对话框
   const x = q('sslDlgX');      if(x  && !x._bound){  x._bound = true;  x.onclick = requestCloseSslDlg; }
   const ca = q('sslDlgCancel'); if(ca && !ca._bound){ ca._bound = true; ca.onclick = requestCloseSslDlg; }
@@ -1366,8 +1345,6 @@ function sslBind(){
         if(e.key === 'Enter' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); sslDlgOk({ close: true }); }
         return;
       }
-      // 仅在「拦截策略」Tab 响应策略表快捷键，避免切到「自动绕行」时误操作隐藏的策略行
-      if(sslState.tab !== 'policies') return;
       // 选中行优先，其次右键菜单行，再退回当前生效行
       const cur = (sslCfg && sslCfg.index >= 0) ? sslCfg.profiles[sslCfg.index] : null;
       const visSel = (window.QLIST && QLIST.getVisibleSelected) ? QLIST.getVisibleSelected('sslRows') : [];
@@ -1397,6 +1374,8 @@ function sslBind(){
       }
       if(isTypingEl(document.activeElement)) return;
       if(k === ' ' || k === 'Spacebar'){
+        const aeTag = (document.activeElement && document.activeElement.tagName || '').toUpperCase();
+        if(aeTag === 'INPUT' || aeTag === 'BUTTON' || aeTag === 'A') return;
         e.preventDefault();
         if(multi){ toast(QI18N.t('ssl.why_single_only')); return; }
         if(i < 0) return;

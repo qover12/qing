@@ -1,4 +1,5 @@
 function bindSettingsDrawer(){
+  if(!$('#setDrawer')) return;
   const open=async()=>{
     $('#setDrawer').classList.add('show');
     try{
@@ -60,9 +61,16 @@ function bindSettingsDrawer(){
         $('#setQuicMode').value = cfg.quicMode || 'block';
         if(typeof qsSyncEl === 'function') qsSyncEl($('#setQuicMode'));
       }
+      if($('#setOutboundTunBypass')){
+        $('#setOutboundTunBypass').value = cfg.outboundTunBypass || 'off';
+        if(typeof qsSyncEl === 'function') qsSyncEl($('#setOutboundTunBypass'));
+      }
+      if(typeof refreshTunBypassConflictWarn === 'function') refreshTunBypassConflictWarn();
       if(typeof refreshTunPanel === 'function') _subTasks.push(Promise.resolve().then(() => refreshTunPanel()));
       if($('#setAntiCache')) $('#setAntiCache').checked = !!cfg.anticache;
       if($('#setAntiComp')) $('#setAntiComp').checked = !!cfg.anticomp;
+      if($('#setDnsCacheEnabled')) $('#setDnsCacheEnabled').checked = (cfg.dnsCacheEnabled === undefined) ? true : !!cfg.dnsCacheEnabled;
+      if($('#setDnsCacheTtl')) $('#setDnsCacheTtl').value = cfg.dnsCacheTtlSec ? String(cfg.dnsCacheTtlSec) : '';
       if(cfg.proxyType){
         const ptSel = $('#setProxyType');
         if(ptSel){
@@ -128,9 +136,11 @@ function bindSettingsDrawer(){
   // 设置内「打开快捷键设置」
   const scBtn = $('#setBtnShortcut');
   if(scBtn) scBtn.onclick = ()=>{ if(typeof openShortcutDrawer==='function') openShortcutDrawer(); };
-  // 设置内「打开 SSL 设置…」
+  // 设置内「打开 SSL 设置…」与「打开自动绕行…」
   const openSslBtn = $('#btnOpenSslSettings');
   if(openSslBtn) openSslBtn.onclick = ()=>{ if(typeof openSSLWindowIfSupported === 'function') openSSLWindowIfSupported(); };
+  const openSslAbBtn = $('#btnOpenSslAutoBypass');
+  if(openSslAbBtn) openSslAbBtn.onclick = ()=>{ if(typeof openSSLAutoBypassWindowIfSupported === 'function') openSSLAutoBypassWindowIfSupported(); };
 
 
   // 布局切换（QSEL 下拉框）：即时生效 + 自动保存（设置窗只写 layout 字段，避免覆盖主窗详情栏尺寸）
@@ -188,8 +198,11 @@ function bindSettingsDrawer(){
       skipLocalhost: chk('#setSkipLocalhost'),
       stripAltSvc: chk('#setStripAltSvc'),
       quicMode: String(val('#setQuicMode')||'block').trim() || 'block',
+      outboundTunBypass: String(val('#setOutboundTunBypass')||'off').trim() || 'off',
       anticache: chk('#setAntiCache'),
       anticomp: chk('#setAntiComp'),
+      dnsCacheEnabled: chk('#setDnsCacheEnabled'),
+      dnsCacheTtlSec:(function(){ const n = parseInt(val('#setDnsCacheTtl'),10); return (isFinite(n) && n > 0) ? n : 0; })(),
       h2Enabled: chk('#setH2'),
       // A24：断点超时（秒）。空 / 非法 → 0 = 用默认；后端只接受 0 或 5~600。
       breakpointTimeoutSec:(function(){ const n = parseInt(val('#setBpTimeout'),10); return (isFinite(n) && n > 0) ? n : 0; })(),
@@ -266,6 +279,9 @@ function bindSettingsDrawer(){
       renderHostClientCertList(cfg.hostClientCerts || []);
       setV('setQuicMode', cfg.quicMode || 'block');
       if(typeof qsSyncEl === 'function' && $('#setQuicMode')) qsSyncEl($('#setQuicMode'));
+      setV('setOutboundTunBypass', cfg.outboundTunBypass || 'off');
+      if(typeof qsSyncEl === 'function' && $('#setOutboundTunBypass')) qsSyncEl($('#setOutboundTunBypass'));
+      if(typeof refreshTunBypassConflictWarn === 'function') refreshTunBypassConflictWarn();
       setV('setProxyAuthUser', cfg.proxyAuthUser || '');
       setV('setProxyAuthPass', cfg.proxyAuthPass || '');
       setV('setAllowClients', cfg.proxyAllowClients || '');
@@ -273,6 +289,7 @@ function bindSettingsDrawer(){
       setV('setStoragePath', cfg.storagePath || '');
       setV('setMaxFlows', (cfg.maxFlows === 0) ? '0' : (cfg.maxFlows || ''));
       setV('setBpTimeout', cfg.breakpointTimeoutSec || '');
+      setV('setDnsCacheTtl', cfg.dnsCacheTtlSec || '');
       setV('setBodySpoolFileMB', cfg.bodySpoolMaxFileMB || '');
       setV('setBodySpoolTotalMB', cfg.bodySpoolMaxTotalMB || '');
       const fb = (cfg && cfg.flowBytesBudget) || 0;
@@ -569,6 +586,10 @@ function bindSettingsDrawer(){
         const n = parseInt(el.value, 10);
         if(el.value !== '' && (!isFinite(n) || n <= 0)){ toast(t('settings.invalid_number')); return; }
       }
+      if(id === 'setDnsCacheTtl'){
+        const n = parseInt(el.value, 10);
+        if(el.value !== '' && (!isFinite(n) || n < 5 || n > 3600)){ toast(t('settings.invalid_number')); return; }
+      }
       if(id === 'setMaxFlows'){
         const n = parseInt(el.value, 10);
         if(el.value !== '' && (!isFinite(n) || n < 0)){ toast(t('settings.invalid_number')); return; }
@@ -588,6 +609,10 @@ function bindSettingsDrawer(){
       applySettingsNow({});
     });
   }
+  const clearDnsBtn = $('#btnClearDnsCache');
+  if(clearDnsBtn){
+    clearDnsBtn.onclick = ()=>{ if(typeof clearDNSCache === 'function') clearDNSCache(); };
+  }
 
   // A12：会话粘性的「已记住 N 条」提示 + 清空按钮。
   // 计数走 /api/sticky（GET），清空走 DELETE —— 粘性数据只在内存里，
@@ -605,7 +630,7 @@ function bindSettingsDrawer(){
       inp.dataset.warnBound = '1';
       inp.addEventListener('input', refreshMaxFlowsWarn);
     }
-    warn.style.display = (String(inp.value || '').trim() === '0') ? '' : 'none';
+    warn.hidden = (String(inp.value || '').trim() !== '0');
   }
   window.refreshMaxFlowsWarn = refreshMaxFlowsWarn;   // 供自验断言直接调用（同 collectSettingsBody 的做法）
 
@@ -620,9 +645,37 @@ function bindSettingsDrawer(){
       inp.addEventListener('input', refreshFlowBytesWarn);
     }
     const s = String(inp.value || '').trim();
-    warn.style.display = (s === '' || s === '0') ? '' : 'none';
+    warn.hidden = !(s === '' || s === '0');
   }
   window.refreshFlowBytesWarn = refreshFlowBytesWarn;
+
+  // 二级代理与「出站绕过第三方 TUN」的优先级冲突提示（函数声明避免 TDZ）。
+  // 当二级代理启用且会覆盖当前 TUN 绕过范围时提示用户，勾了「绕行远程设备」或关闭二级代理即自动消失。
+  function refreshTunBypassConflictWarn(){
+    const sel = document.getElementById('setOutboundTunBypass');
+    const warn = document.getElementById('setTunBypassConflictWarn');
+    if(!sel || !warn) return;
+    if(!sel.dataset.conflictBound){
+      sel.dataset.conflictBound = '1';
+      sel.addEventListener('change', refreshTunBypassConflictWarn);
+    }
+    const mode = String(sel.value || 'off').trim();
+    const st = (typeof state !== 'undefined' && state && state.upstreamStatus) ? state.upstreamStatus : null;
+    const upOn = !!(st && st.enabled && st.url);
+    const upBypassRemote = !!(st && st.bypassRemote);
+    if(!upOn || mode === 'off' || (mode === 'remote' && upBypassRemote)){
+      warn.hidden = true;
+      warn.textContent = '';
+      return;
+    }
+    const key = (mode === 'remote') ? 'htmlui.set_tun_bypass_conflict_remote' : 'htmlui.set_tun_bypass_conflict_all';
+    const urlText = String(st.url || '').trim();
+    warn.textContent = (typeof t === 'function')
+      ? t(key, { url: urlText })
+      : (window.QI18N && QI18N.t ? QI18N.t(key, { url: urlText }) : '');
+    warn.hidden = !warn.textContent;
+  }
+  window.refreshTunBypassConflictWarn = refreshTunBypassConflictWarn;
 
   // ==================== 路径选择 / 打开====================
   // 只有桌面壳有原生对话框：能力由 /api/health 的 nativeDialogs 下发（probeOnline 搭车），
@@ -655,7 +708,7 @@ function bindSettingsDrawer(){
   function refreshNativeDialogButtons(){
     const on = !!window.__nativeDialogs;
     const list = document.querySelectorAll('[data-np-pick],[data-np-open]');
-    for(let i = 0; i < list.length; i++) list[i].style.display = on ? '' : 'none';
+    for(let i = 0; i < list.length; i++) list[i].hidden = !on;
   }
   window.refreshNativeDialogButtons = refreshNativeDialogButtons;
 
@@ -666,12 +719,12 @@ function bindSettingsDrawer(){
     const blank = !normPickedPath(el && el.value);
     // 需求：只在**输入为空**时显示「实际生效」—— 有值时这句话只是重复输入内容。
     if(!eff || !blank){
-      box.style.display = 'none';
+      box.hidden = true;
       box.dataset.effectivePath = '';
       return;
     }
     box.dataset.effectivePath = eff;
-    box.style.display = '';
+    box.hidden = false;
     box.textContent = t('settings.effective_dir', { dir: eff });
   }
 
@@ -684,7 +737,7 @@ function bindSettingsDrawer(){
       const eff = (d && d.effectiveStoragePath) || '';
       _lastStorageEff = eff;
       renderStoragePathEffective(eff);
-    }catch(e){ box.style.display = 'none'; box.dataset.effectivePath = ''; }
+    }catch(e){ box.hidden = true; box.dataset.effectivePath = ''; }
   }
 
   // 保存路径会立刻搬运 bodies/history：先确认，体量异步填（目录大时统计要几百毫秒到几秒）。

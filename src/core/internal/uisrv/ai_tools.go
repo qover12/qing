@@ -7,8 +7,10 @@ package uisrv
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -16,19 +18,52 @@ import (
 	"qing/core/internal/proxy"
 )
 
-// aiToolReplay 重发一条已抓到的会话（可覆盖方法 / URL / 头 / 体），返回新响应摘要。
+// applyReplayHeaderOverrides 先按 removeHeaders 大小写不敏感过滤，再按 headers 大小写不敏感替换（先删全部旧同名头再写入，防止重复头）。
+func applyReplayHeaderOverrides(orig [][2]string, removeHeaders []string, overrides map[string]string) [][2]string {
+	out := make([][2]string, 0, len(orig)+len(overrides))
+	for _, kv := range orig {
+		drop := false
+		for _, rem := range removeHeaders {
+			if strings.TrimSpace(rem) != "" && strings.EqualFold(kv[0], strings.TrimSpace(rem)) {
+				drop = true
+				break
+			}
+		}
+		if drop {
+			continue
+		}
+		for k := range overrides {
+			if strings.EqualFold(kv[0], k) {
+				drop = true
+				break
+			}
+		}
+		if !drop {
+			out = append(out, kv)
+		}
+	}
+	for _, k := range sortedStringKeys(overrides) {
+		out = append(out, [2]string{k, overrides[k]})
+	}
+	return out
+}
+
+// aiToolReplay 重发一条已抓到的会话（可覆盖方法 / URL / 头 / 体，支持多源与删除头），返回新 flowId 与响应摘要。
 func (a *Server) aiToolReplay() ai.Tool {
 	return ai.Tool{
 		Name:        "replay",
-		Description: "重发一条已抓到的会话（按 flowId），可覆盖 method/url/headers/body；返回新响应的状态码与大小。注意：重发按历史约定**不经过**重写/网关/断点/镜像/脚本规则（拿原始报文直发）；要验证规则请用「AI 调试端口 / 调试会话」的流量。",
+		Description: "重发一条已抓到的会话（按 flowId，可选 source 支持重放历史批次或导入文件标签），可覆盖 method/url/headers/body 并用 removeHeaders 删除请求头；同名请求头自动大小写不敏感替换。返回新 flowId、状态码、响应大小与耗时（includeBody=true 时附带前 4KB 文本响应预览）。注意：重发按历史约定**不经过**重写/网关/断点/镜像/脚本规则（拿原始报文直发）；要验证规则请用「AI 调试端口 / 调试会话」的流量。",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"flowId":  map[string]any{"type": "string", "description": "要重发的会话 id"},
-				"method":  map[string]any{"type": "string", "description": "覆盖请求方法（可选）"},
-				"url":     map[string]any{"type": "string", "description": "覆盖完整 URL（可选）"},
-				"headers": map[string]any{"type": "object", "description": "覆盖/新增的请求头（可选）"},
-				"body":    map[string]any{"type": "string", "description": "覆盖请求体（可选，文本）"},
+				"flowId":        map[string]any{"type": "string", "description": "要重发的会话 id"},
+				"source":        map[string]any{"type": "string", "description": "数据源：live（默认）/ file:... / 历史批次 id；省略时自动兜底查找"},
+				"method":        map[string]any{"type": "string", "description": "覆盖请求方法（可选）"},
+				"url":           map[string]any{"type": "string", "description": "覆盖完整 URL（可选）"},
+				"headers":       map[string]any{"type": "object", "description": "覆盖/新增的请求头（可选，同名头自动大小写不敏感替换）"},
+				"removeHeaders": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "要删除的请求头名称列表（可选，大小写不敏感）"},
+				"body":          map[string]any{"type": "string", "description": "覆盖请求体（可选，文本）"},
+				"includeBody":   map[string]any{"type": "boolean", "description": "是否在返回中附带前 4KB 响应文本预览（默认 false）"},
 			},
 			"required": []string{"flowId"},
 		},
@@ -42,28 +77,37 @@ func (a *Server) aiToolReplay() ai.Tool {
 		},
 		Preview: func(args json.RawMessage) string {
 			var in struct {
-				FlowID  string            `json:"flowId"`
-				Method  string            `json:"method"`
-				URL     string            `json:"url"`
-				Headers map[string]string `json:"headers"`
-				Body    string            `json:"body"`
+				FlowID        string            `json:"flowId"`
+				Source        string            `json:"source"`
+				Method        string            `json:"method"`
+				URL           string            `json:"url"`
+				Headers       map[string]string `json:"headers"`
+				RemoveHeaders []string          `json:"removeHeaders"`
+				Body          string            `json:"body"`
 			}
 			_ = json.Unmarshal(args, &in)
 			var b strings.Builder
-			fmt.Fprintf(&b, "重发 flowId=%s\n", in.FlowID)
+			if strings.TrimSpace(in.Source) != "" {
+				fmt.Fprintf(&b, "重发 flowId=%s (source=%s)\n", in.FlowID, in.Source)
+			} else {
+				fmt.Fprintf(&b, "重发 flowId=%s\n", in.FlowID)
+			}
 			if in.Method != "" {
 				fmt.Fprintf(&b, "方法覆盖: %s\n", in.Method)
 			}
 			if in.URL != "" {
 				fmt.Fprintf(&b, "URL 覆盖: %s\n", in.URL)
 			}
-			for k, v := range in.Headers {
-				fmt.Fprintf(&b, "头覆盖: %s: %s\n", k, v)
+			if len(in.RemoveHeaders) > 0 {
+				fmt.Fprintf(&b, "删除头: %s\n", strings.Join(in.RemoveHeaders, ", "))
+			}
+			for _, k := range sortedStringKeys(in.Headers) {
+				fmt.Fprintf(&b, "头覆盖: %s: %s\n", k, in.Headers[k])
 			}
 			if in.Body != "" {
-				body := in.Body
-				if len(body) > 2000 {
-					body = body[:2000] + "…"
+				body, cut := trimUTF8Prefix(in.Body, 2000)
+				if cut {
+					body += "…"
 				}
 				fmt.Fprintf(&b, "体覆盖(%d 字节):\n%s\n", len(in.Body), body)
 			}
@@ -71,36 +115,55 @@ func (a *Server) aiToolReplay() ai.Tool {
 		},
 		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 			var in struct {
-				FlowID  string            `json:"flowId"`
-				Method  string            `json:"method"`
-				URL     string            `json:"url"`
-				Headers map[string]string `json:"headers"`
-				Body    string            `json:"body"`
+				FlowID        string            `json:"flowId"`
+				Source        string            `json:"source"`
+				Method        string            `json:"method"`
+				URL           string            `json:"url"`
+				Headers       map[string]string `json:"headers"`
+				RemoveHeaders []string          `json:"removeHeaders"`
+				Body          string            `json:"body"`
+				IncludeBody   bool              `json:"includeBody"`
 			}
 			if err := json.Unmarshal(args, &in); err != nil {
+				return "", fmt.Errorf("参数解析失败: %v", err)
+			}
+			f, resolvedSrc, err := a.resolveFlowByIDAndSource(in.FlowID, in.Source)
+			if err != nil {
 				return "", err
 			}
-			f := a.srv.FlowByID(strings.TrimSpace(in.FlowID))
-			if f == nil {
-				return "", fmt.Errorf("找不到会话 %q", in.FlowID)
+			var spec proxy.ReplaySpec
+			if resolvedSrc == "live" && a.srv != nil {
+				spec = a.srv.SpecFromFlowFull(f)
+			} else {
+				spec = proxy.SpecFromFlow(f)
+				if spec.BodyB64 == "" && spec.Body == "" {
+					if p := a.flowSpoolPath(f, resolvedSrc, "req"); p != "" {
+						if st, serr := os.Stat(p); serr == nil && st.Mode().IsRegular() {
+							const replayInlineCap = 8 << 20
+							if st.Size() > replayInlineCap {
+								spec.BodyFile = p
+							} else if raw, rerr := os.ReadFile(p); rerr == nil && len(raw) > 0 {
+								spec.BodyB64 = base64.StdEncoding.EncodeToString(raw)
+							}
+						}
+					}
+				}
 			}
-			spec := proxy.SpecFromFlow(f)
 			if strings.TrimSpace(in.Method) != "" {
 				spec.Method = strings.ToUpper(strings.TrimSpace(in.Method))
 			}
 			if strings.TrimSpace(in.URL) != "" {
 				spec.URL = strings.TrimSpace(in.URL)
 			}
-			if len(in.Headers) > 0 {
-				for k, v := range in.Headers {
-					spec.Headers = append(spec.Headers, [2]string{k, v})
-				}
+			if len(in.RemoveHeaders) > 0 || len(in.Headers) > 0 {
+				spec.Headers = applyReplayHeaderOverrides(spec.Headers, in.RemoveHeaders, in.Headers)
 			}
 			if in.Body != "" {
 				spec.Body = in.Body
 				spec.BodyB64 = ""
+				spec.BodyFile = ""
 			}
-			// ：MCP replay 是 AI 发起的 ⇒ 来源标 ai-local（用户自己点重放不会走这里）。
+			// MCP / AI replay 是 AI 发起的 ⇒ 来源标 ai-local（用户自己点重放不会走这里）。
 			spec.ByAI = true
 			res, err := a.srv.Replay(spec)
 			if err != nil {
@@ -109,8 +172,33 @@ func (a *Server) aiToolReplay() ai.Tool {
 			if res == nil {
 				return "已发起重发，但没有拿到结果会话。", nil
 			}
-			return fmt.Sprintf("重发结果: %s %s -> %d %s · 响应 %d 字节 · 耗时 %dms",
-				res.Method, res.URL, res.StatusCode, res.StatusText, res.RespSize, res.DurationMs), nil
+			var b strings.Builder
+			fmt.Fprintf(&b, "重发结果: newFlowId=%s | %s %s -> %d %s · 响应 %d 字节 · 耗时 %dms",
+				res.ID, res.Method, res.URL, res.StatusCode, res.StatusText, res.RespSize, res.DurationMs)
+			if res.Error != "" {
+				fmt.Fprintf(&b, " · error=%s", res.Error)
+			}
+			if in.IncludeBody {
+				raw, _, rerr := a.readFlowBodyBytes(res, "live", "resp", true)
+				if rerr != nil {
+					fmt.Fprintf(&b, "\n响应预览读取失败: %v", rerr)
+				} else if len(raw) == 0 {
+					b.WriteString("\n响应预览: （空）")
+				} else {
+					ct := respMIME(res)
+					if isTextual(raw, ct) {
+						const previewMax = 4 * 1024
+						preview, trunc := trimUTF8BytesPrefix(raw, previewMax)
+						fmt.Fprintf(&b, "\n响应预览(%d 字节):\n%s", len(raw), string(preview))
+						if trunc {
+							fmt.Fprintf(&b, "\n…（已截断，仅前 %d 字节；完整内容请调用 get_flow(flowId=%q)）", len(preview), res.ID)
+						}
+					} else {
+						fmt.Fprintf(&b, "\n响应预览: [二进制响应体, %d 字节, %s]", len(raw), orUnknown(ct))
+					}
+				}
+			}
+			return b.String(), nil
 		},
 	}
 }
@@ -118,14 +206,16 @@ func (a *Server) aiToolReplay() ai.Tool {
 // aiToolBreakpoints 断点规则的增删改查（含总开关）。
 func (a *Server) aiToolBreakpoints() ai.Tool {
 	return ai.Tool{
-		Name:        "breakpoint_rules_crud",
-		Description: "读取/新增/修改/删除 qing 的断点规则，或切换断点总开关。action=list|add|update|delete|setEnabled。独立模式（功能已勾选）下必须用 device 指定设备。",
+		Name: "breakpoint_rules_crud",
+		Description: "读取/新增/修改/删除 qing 的断点规则，或切换断点总开关。action=list|add|update|delete|setEnabled。独立模式（功能已勾选）下必须用 device 指定设备。" +
+			"item（兼容别名 rule）最小示例：{\"name\":\"拦截登录\",\"method\":\"POST\",\"urlPattern\":\"*api.example.com/login*\",\"onRequest\":true,\"onResponse\":false}（缺省 enabled=true，未写 onRequest/onResponse 时默认 onRequest=true）。",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"action":  map[string]any{"type": "string", "enum": []string{"list", "add", "update", "delete", "setEnabled"}},
 				"device":  map[string]any{"type": "string", "description": "设备（IP / MAC / 别名）；独立模式下必填"},
-				"item":    map[string]any{"type": "object", "description": "规则对象（add/update 时提供）"},
+				"item":    map[string]any{"type": "object", "description": "规则对象（add/update 时提供，兼容别名 rule）"},
+				"rule":    map[string]any{"type": "object", "description": "item 的兼容别名"},
 				"id":      map[string]any{"type": "string", "description": "规则 id（update/delete 时提供）"},
 				"enabled": map[string]any{"type": "boolean", "description": "总开关（setEnabled 时提供）"},
 			},
@@ -135,12 +225,12 @@ func (a *Server) aiToolBreakpoints() ai.Tool {
 		Scope:            func(json.RawMessage) string { return "breakpoint_rules" },
 		Preview: func(args json.RawMessage) string {
 			var in struct {
-				Action  string          `json:"action"`
-				ID      string          `json:"id"`
-				Enabled *bool           `json:"enabled"`
-				Item    json.RawMessage `json:"item"`
+				Action  string `json:"action"`
+				ID      string `json:"id"`
+				Enabled *bool  `json:"enabled"`
 			}
 			_ = json.Unmarshal(args, &in)
+			payload := extractRulePayload(args, "item", "rule")
 			switch in.Action {
 			case "list":
 				return "读取断点规则（不修改）"
@@ -149,7 +239,7 @@ func (a *Server) aiToolBreakpoints() ai.Tool {
 					return fmt.Sprintf("断点总开关 -> %v", *in.Enabled)
 				}
 			}
-			return fmt.Sprintf("断点规则 %s id=%s\n%s", in.Action, in.ID, string(in.Item))
+			return fmt.Sprintf("断点规则 %s id=%s\n%s", in.Action, in.ID, string(payload))
 		},
 		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 			if txt, handled, err := a.aiCRUD(proxy.AIFeatureBreakpoint, args); handled {
@@ -164,6 +254,7 @@ func (a *Server) aiToolBreakpoints() ai.Tool {
 			if err := json.Unmarshal(args, &in); err != nil {
 				return "", err
 			}
+			in.Item = extractRulePayload(args, "item", "rule")
 			st := a.srv.Breakpoints()
 			if st == nil {
 				st = &proxy.BreakpointStore{}
@@ -193,6 +284,9 @@ func (a *Server) aiToolBreakpoints() ai.Tool {
 				}
 				if !jsonHasKey(in.Item, "enabled") {
 					it.Enabled = true
+				}
+				if err := normalizeAndValidateBreakpoint(&it, in.Item); err != nil {
+					return "", err
 				}
 				if it.ID == "" {
 					it.ID = fmt.Sprintf("ai-%d", time.Now().UnixNano())
@@ -229,6 +323,9 @@ func (a *Server) aiToolBreakpoints() ai.Tool {
 				}
 				var it proxy.Breakpoint
 				if err := mergeJSON(next[idx], in.Item, &it); err != nil {
+					return "", err
+				}
+				if err := normalizeAndValidateBreakpoint(&it, in.Item); err != nil {
 					return "", err
 				}
 				it.ID = in.ID
@@ -282,7 +379,8 @@ func (a *Server) aiToolGateway() ai.Tool {
 			"properties": map[string]any{
 				"action":  map[string]any{"type": "string", "enum": []string{"list", "add", "update", "delete", "setEnabled"}},
 				"device":  map[string]any{"type": "string", "description": "设备（IP / MAC / 别名）；独立模式下必填"},
-				"item":    map[string]any{"type": "object", "description": "规则对象（add/update 时提供）"},
+				"item":    map[string]any{"type": "object", "description": "规则对象（add/update 时提供，兼容别名 rule）"},
+				"rule":    map[string]any{"type": "object", "description": "item 的兼容别名"},
 				"id":      map[string]any{"type": "string", "description": "规则 id（update/delete 时提供）"},
 				"enabled": map[string]any{"type": "boolean", "description": "总开关（setEnabled 时提供）"},
 			},
@@ -292,12 +390,12 @@ func (a *Server) aiToolGateway() ai.Tool {
 		Scope:            func(json.RawMessage) string { return "gateway_rules" },
 		Preview: func(args json.RawMessage) string {
 			var in struct {
-				Action  string          `json:"action"`
-				ID      string          `json:"id"`
-				Enabled *bool           `json:"enabled"`
-				Item    json.RawMessage `json:"item"`
+				Action  string `json:"action"`
+				ID      string `json:"id"`
+				Enabled *bool  `json:"enabled"`
 			}
 			_ = json.Unmarshal(args, &in)
+			payload := extractRulePayload(args, "item", "rule")
 			switch in.Action {
 			case "list":
 				return "读取网关规则（不修改）"
@@ -306,7 +404,7 @@ func (a *Server) aiToolGateway() ai.Tool {
 					return fmt.Sprintf("网关总开关 -> %v", *in.Enabled)
 				}
 			}
-			return fmt.Sprintf("网关规则 %s id=%s\n%s", in.Action, in.ID, string(in.Item))
+			return fmt.Sprintf("网关规则 %s id=%s\n%s", in.Action, in.ID, string(payload))
 		},
 		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 			if txt, handled, err := a.aiCRUD(proxy.AIFeatureGateway, args); handled {
@@ -321,6 +419,7 @@ func (a *Server) aiToolGateway() ai.Tool {
 			if err := json.Unmarshal(args, &in); err != nil {
 				return "", err
 			}
+			in.Item = extractRulePayload(args, "item", "rule")
 			cfg := a.srv.GatewayConfig()
 			if cfg == nil {
 				cfg = &proxy.GatewayConfig{}

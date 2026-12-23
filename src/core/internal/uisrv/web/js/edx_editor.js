@@ -37,16 +37,75 @@ var EDX = (function(){
     return Q;
   }
 
+  var MIRROR_SYNC_MAX = 16 * 1024;
+  var MIRROR_DEBOUNCE_MS = 120;
+  var FIND_DEBOUNCE_DOC_MIN = 32 * 1024;
+  var FIND_DEBOUNCE_MS = 80;
+  var _cmHighlightExt = null;
+
+  function getHighlightExt(Qc){
+    if(_cmHighlightExt) return _cmHighlightExt;
+    _cmHighlightExt = Qc.syntaxHighlighting(Qc.HighlightStyle.define([
+      // token → CSS 变量按 hljs 同名 scope 映射，保证编辑区与详情区同色。
+      { tag: Qc.tags.propertyName, color: 'var(--hl-attr, inherit)' },
+      { tag: Qc.tags.attributeName, color: 'var(--hl-attr, inherit)' },
+      { tag: [Qc.tags.string, Qc.tags.attributeValue, Qc.tags.docString], color: 'var(--hl-string, inherit)' },
+      { tag: [Qc.tags.number, Qc.tags.integer, Qc.tags.float], color: 'var(--hl-number, inherit)' },
+      { tag: [Qc.tags.bool, Qc.tags.null, Qc.tags.atom, Qc.tags.literal], color: 'var(--hl-literal, inherit)' },
+      { tag: [Qc.tags.punctuation, Qc.tags.separator, Qc.tags.bracket, Qc.tags.squareBracket, Qc.tags.paren, Qc.tags.brace], color: 'var(--hl-punctuation, inherit)' },
+      { tag: Qc.tags.tagName, color: 'var(--hl-name, inherit)' },
+      { tag: Qc.tags.angleBracket, color: 'var(--hl-tag, inherit)' },
+      { tag: [Qc.tags.meta, Qc.tags.documentMeta, Qc.tags.processingInstruction, Qc.tags.annotation], color: 'var(--hl-meta, inherit)' },
+      { tag: [Qc.tags.comment, Qc.tags.lineComment, Qc.tags.blockComment, Qc.tags.docComment], color: 'var(--hl-comment, inherit)', fontStyle: 'var(--hl-comment-fs, normal)' },
+      { tag: [Qc.tags.keyword, Qc.tags.controlKeyword, Qc.tags.definitionKeyword, Qc.tags.moduleKeyword, Qc.tags.operatorKeyword, Qc.tags.self], color: 'var(--hl-keyword, inherit)' },
+      { tag: Qc.tags.operator, color: 'var(--hl-operator, inherit)' },
+      { tag: Qc.tags.variableName, color: 'var(--hl-variable, inherit)' },
+      { tag: Qc.tags.typeName, color: 'var(--hl-type, inherit)' },
+      { tag: Qc.tags.className, color: 'var(--hl-title-class, var(--hl-class, var(--hl-type, inherit)))' },
+      { tag: Qc.tags.regexp, color: 'var(--hl-regexp, var(--hl-string, inherit))' },
+      { tag: Qc.tags.escape, color: 'var(--hl-char-escape, var(--hl-regexp, var(--hl-literal, inherit)))' },
+      { tag: [Qc.tags.link, Qc.tags.url], color: 'var(--hl-link, var(--hl-string, inherit))' },
+      { tag: Qc.tags.heading, color: 'var(--hl-section, inherit)' },
+      { tag: Qc.tags.strong, color: 'var(--hl-strong, inherit)' },
+      { tag: Qc.tags.emphasis, color: 'var(--hl-emphasis, inherit)' },
+      { tag: Qc.tags.invalid, color: 'var(--hl-deletion, var(--hl-name, inherit))' }
+    ]));
+    return _cmHighlightExt;
+  }
+
+  function flushMirror(st){
+    if(!st) return;
+    if(st.mirrorTimer){ clearTimeout(st.mirrorTimer); st.mirrorTimer = 0; }
+    if(!st.mirrorDirty) return;
+    st.mirrorDirty = false;
+    if(!st.el || !st.el.isConnected || !st.h || typeof st.h._mirrorNow !== 'function') return;
+    st.h._mirrorNow();
+  }
+  function flush(el){ if(el && el._edx) flushMirror(el._edx); }
+  function flushAll(){
+    for(var i = 0; i < ALL.length; i++){
+      if(ALL[i] && ALL[i].mirrorDirty) flushMirror(ALL[i]);
+    }
+  }
+
   // ---------- 生命周期 ----------
   function alive(){
     for(var i = ALL.length - 1; i >= 0; i--){
       var st = ALL[i];
       var ok = st.el && st.el.isConnected;
       if(ok) continue;
+      if(st.mirrorTimer){ clearTimeout(st.mirrorTimer); st.mirrorTimer = 0; }
+      if(st.qTimer){ clearTimeout(st.qTimer); st.qTimer = 0; }
+      if(st.ro){ try{ st.ro.disconnect(); }catch(e){} st.ro = null; }
+      if(st.roRaf){ cancelAnimationFrame(st.roRaf); st.roRaf = 0; }
       try{ if(st.h) st.h.destroy(); }catch(e){}
       if(st.w && st.w.parentNode) st.w.parentNode.removeChild(st.w);
-      if(st.timer) clearInterval(st.timer);
+      if(st.timer){ clearInterval(st.timer); st.timer = 0; }
       ALL.splice(i, 1);
+    }
+    for(var j = _cmThemeEntries.length - 1; j >= 0; j--){
+      var ent = _cmThemeEntries[j];
+      if(!ent || !ent.el || !ent.el.isConnected) _cmThemeEntries.splice(j, 1);
     }
   }
 
@@ -63,6 +122,18 @@ var EDX = (function(){
     }
     document.addEventListener('scroll', syncAllOpen, true);
     window.addEventListener('resize', syncAllOpen);
+    document.addEventListener('pointerdown', function(e){
+      var tgt = e && e.target;
+      for(var i = 0; i < ALL.length; i++){
+        var st = ALL[i];
+        if(!st || !st.mirrorDirty) continue;
+        var wrap = st.h && st.h.wrap;
+        if(tgt && ((wrap && wrap.contains(tgt)) || (st.w && st.w.contains(tgt)))) continue;
+        flushMirror(st);
+      }
+    }, true);
+    window.addEventListener('beforeunload', flushAll);
+    window.addEventListener('pagehide', flushAll);
     document.addEventListener('change', function(){
       setTimeout(function(){
         alive();
@@ -80,14 +151,14 @@ var EDX = (function(){
   }
 
   // ---------- 命中计算（CM6 SearchQuery，文档顺序） ----------
-  function compute(st, keepCur){
+  function compute(st, keepCur, skipPaint){
     var oldHit = null, oldText = '';
     if(keepCur && st.hits.length && st.cur >= 0){
       oldHit = st.hits[st.cur];
       try{ oldText = st.h.view.state.sliceDoc(oldHit[0], oldHit[1]); }catch(e){ oldText = ''; }
     }
     st.err = ''; st.capped = false; st.hits = [];
-    if(!st.q){ st.cur = -1; paintHits(st); return; }
+    if(!st.q){ st.cur = -1; if(!skipPaint) paintHits(st); return; }
     var view = st.h.view, doc = view.state.doc;
     var qq = null;
     try{
@@ -102,9 +173,9 @@ var EDX = (function(){
         if(++guard > 20000){ st.capped = true; break; }   // 防病态正则拖死界面
       }
     }catch(e){
-      st.err = QI18N.t('ex.regex_invalid'); st.hits = []; st.cur = -1; paintHits(st); return;
+      st.err = QI18N.t('ex.regex_invalid'); st.hits = []; st.cur = -1; if(!skipPaint) paintHits(st); return;
     }
-    if(!st.hits.length){ st.cur = -1; paintHits(st); return; }
+    if(!st.hits.length){ st.cur = -1; if(!skipPaint) paintHits(st); return; }
     if(oldHit){
       // 尽量「跟随同一处文本」：先找同偏移同文本；再找 >= 原偏移的同文本；否则按原偏移
       var idx = -1;
@@ -127,7 +198,7 @@ var EDX = (function(){
       for(k2 = 0; k2 < st.hits.length; k2++){ if(st.hits[k2][0] >= pos) break; }
       st.cur = k2 >= st.hits.length ? 0 : k2;
     }
-    paintHits(st);
+    if(!skipPaint) paintHits(st);
   }
 
   // ---------- 命中高亮（CM6 Decoration，只画可视区） ----------
@@ -219,21 +290,24 @@ var EDX = (function(){
     });
   }
 
-  // ---------- 定位当前命中（只设选区+滚动，不抢焦点） ----------
+  // ---------- 定位当前命中（单次事务同步选区、滚动与命中装饰，不抢焦点） ----------
   function reveal(st){
-    if(st.cur < 0 || !st.hits.length){ paintHits(st); updCount(st); return; }
+    if(st.cur < 0 || !st.hits.length){ paintHits(st); syncGeom(st); updCount(st); return; }
     var h = st.hits[st.cur], view = st.h.view;
     view.dispatch({
       selection: { anchor: h[0], head: h[1] },
-      effects: Q.EditorView.scrollIntoView(h[0], { y: 'nearest' })
+      effects: [
+        Q.EditorView.scrollIntoView(h[0], { y: 'nearest' }),
+        HIT_EFFECT.of({ hits: st.hits, cur: st.cur, open: st.open })
+      ]
     });
-    paintHits(st);
     syncGeom(st);
     updCount(st);
   }
 
   function step(st, d){
-    if(!st.hits.length) return;
+    if(st.qTimer){ clearTimeout(st.qTimer); st.qTimer = 0; compute(st, true, true); }
+    if(!st.hits.length){ reveal(st); return; }
     st.cur = (st.cur + d + st.hits.length) % st.hits.length;
     reveal(st);
   }
@@ -268,12 +342,13 @@ var EDX = (function(){
   }
 
   function replaceOne(st){
-    if(!st.hits.length){ if(st.q){ compute(st); paintHits(st); } reveal(st); return; }
+    if(st.qTimer){ clearTimeout(st.qTimer); st.qTimer = 0; compute(st, true, true); }
+    if(!st.hits.length){ if(st.q){ compute(st, false, true); } reveal(st); return; }
     if(st.cur < 0) st.cur = 0;
     var h = st.hits[st.cur], view = st.h.view;
     var rep = expandRep(st, st.rin.value, h[0], h[1], view.state.doc.toString());
     if(!applyText(st, h[0], h[1], rep)) return;
-    compute(st);
+    compute(st, false, true);
     var at = h[0] + rep.length, k = 0;
     for(k = 0; k < st.hits.length; k++){ if(st.hits[k][0] >= at) break; }
     st.cur = k >= st.hits.length ? (st.hits.length ? 0 : -1) : k;
@@ -281,6 +356,7 @@ var EDX = (function(){
   }
 
   function replaceAll(st){
+    if(st.qTimer){ clearTimeout(st.qTimer); st.qTimer = 0; compute(st, true, true); }
     if(!st.hits.length) return;
     var view = st.h.view, docText = view.state.doc.toString(), rep = st.rin.value;
     var changes = [], i;
@@ -476,18 +552,30 @@ var EDX = (function(){
     st.w = w; st.qin = qin; st.rin = rin; st.cnt = cnt; st.rrow = rrow;
     st.tCs = tCs; st.tRe = tRe; st.chev = chev;
 
+    function runQueryNow(){
+      if(st.qTimer){ clearTimeout(st.qTimer); st.qTimer = 0; }
+      st.q = qin.value;
+      if(st.composing) return;
+      compute(st, true, true);
+      reveal(st);
+    }
     function onQuery(){
       st.q = qin.value;
       if(st.composing) return;
-      compute(st, true);
-      reveal(st);
+      if(st.qTimer){ clearTimeout(st.qTimer); st.qTimer = 0; }
+      var docLen = (st.h && st.h.view && st.h.view.state && st.h.view.state.doc) ? st.h.view.state.doc.length : 0;
+      if(st.q && docLen > FIND_DEBOUNCE_DOC_MIN){
+        st.qTimer = setTimeout(runQueryNow, FIND_DEBOUNCE_MS);
+        return;
+      }
+      runQueryNow();
     }
     qin.addEventListener('input', onQuery);
     qin.addEventListener('compositionstart', function(){ st.composing = true; });
-    qin.addEventListener('compositionend', function(){ st.composing = false; onQuery(); });
+    qin.addEventListener('compositionend', function(){ st.composing = false; runQueryNow(); });
     rin.addEventListener('input', function(){ st.rep = rin.value; });
-    tCs.addEventListener('click', function(){ st.cs = !st.cs; LAST.cs = st.cs; tCs.classList.toggle('on', st.cs); onQuery(); });
-    tRe.addEventListener('click', function(){ st.re = !st.re; LAST.re = st.re; tRe.classList.toggle('on', st.re); onQuery(); });
+    tCs.addEventListener('click', function(){ st.cs = !st.cs; LAST.cs = st.cs; tCs.classList.toggle('on', st.cs); runQueryNow(); });
+    tRe.addEventListener('click', function(){ st.re = !st.re; LAST.re = st.re; tRe.classList.toggle('on', st.re); runQueryNow(); });
     chev.addEventListener('click', function(){ setReplace(st, rrow.hidden, true); });
     bPrev.addEventListener('click', function(){ step(st, -1); });
     bNext.addEventListener('click', function(){ step(st, 1); });
@@ -540,21 +628,33 @@ var EDX = (function(){
     st.tRe.classList.toggle('on', st.re);
     setReplace(st, !!withReplace || !st.rrow.hidden, false);
     st.w.hidden = false;
-    compute(st, true);
-    syncGeom(st);
+    compute(st, true, true);
     reveal(st);
     try{ st.qin.focus(); st.qin.select(); }catch(e){}
-    if(st.timer) clearInterval(st.timer);
-    st.timer = setInterval(function(){
-      if(!st.el || !st.el.isConnected){ close(st); return; }
-      if(st.open) syncGeom(st);
-    }, 350);
+    if(st.timer){ clearInterval(st.timer); st.timer = 0; }
+    if(st.ro){ try{ st.ro.disconnect(); }catch(e){} st.ro = null; }
+    if(typeof ResizeObserver === 'function' && st.h && st.h.view && st.h.view.dom){
+      st.ro = new ResizeObserver(function(){
+        if(!st.open) return;
+        if(st.roRaf) return;
+        st.roRaf = requestAnimationFrame(function(){
+          st.roRaf = 0;
+          if(!st.open) return;
+          if(!st.el || !st.el.isConnected){ close(st); return; }
+          syncGeom(st);
+        });
+      });
+      st.ro.observe(st.h.view.dom);
+    }
   }
 
   function close(st){
     st.open = false;
     st.hits = [];
     st.cur = -1;
+    if(st.qTimer){ clearTimeout(st.qTimer); st.qTimer = 0; }
+    if(st.ro){ try{ st.ro.disconnect(); }catch(e){} st.ro = null; }
+    if(st.roRaf){ cancelAnimationFrame(st.roRaf); st.roRaf = 0; }
     if(st.w) st.w.hidden = true;
     paintHits(st);
     if(st.timer){ clearInterval(st.timer); st.timer = 0; }
@@ -704,39 +804,11 @@ var EDX = (function(){
               }catch(e){}
             }
             if((u.docChanged || u.selectionSet) && typeof st.opts.onSel === 'function'){
-              try{ var r = u.view.state.selection.main; st.opts.onSel(r.from, r.to); }catch(e){}
+              try{ var r = u.view.state.selection.main; st.opts.onSel(r.from, r.to, u.view); }catch(e){}
             }
           }),
           hitExtensions(),
-          Qc.syntaxHighlighting(Qc.HighlightStyle.define([
-            // ：token → CSS 变量按 **hljs 同名 scope** 映射。
-            // 详情视图走 highlight.js（.hljs-* → --hl-*），两处必须同色：
-            // JSON 键以前误用 --hl-name（atom-one 下红 #e06c75），详情是 --hl-attr（橙 #d19a66）。
-            { tag: Qc.tags.propertyName, color: 'var(--hl-attr, inherit)' },
-            { tag: Qc.tags.attributeName, color: 'var(--hl-attr, inherit)' },
-            { tag: [Qc.tags.string, Qc.tags.attributeValue, Qc.tags.docString], color: 'var(--hl-string, inherit)' },
-            { tag: [Qc.tags.number, Qc.tags.integer, Qc.tags.float], color: 'var(--hl-number, inherit)' },
-            { tag: [Qc.tags.bool, Qc.tags.null, Qc.tags.atom, Qc.tags.literal], color: 'var(--hl-literal, inherit)' },
-            { tag: [Qc.tags.punctuation, Qc.tags.separator, Qc.tags.bracket, Qc.tags.squareBracket, Qc.tags.paren, Qc.tags.brace], color: 'var(--hl-punctuation, inherit)' },
-            // XML / HTML：hljs 的 xml 语法把标签名给 hljs-name、尖括号给 hljs-tag
-            { tag: Qc.tags.tagName, color: 'var(--hl-name, inherit)' },
-            { tag: Qc.tags.angleBracket, color: 'var(--hl-tag, inherit)' },
-            { tag: [Qc.tags.meta, Qc.tags.documentMeta, Qc.tags.processingInstruction, Qc.tags.annotation], color: 'var(--hl-meta, inherit)' },
-            // 其余通用 scope：以后给编辑器加语言就自动有色，不用再来改这里
-            { tag: [Qc.tags.comment, Qc.tags.lineComment, Qc.tags.blockComment, Qc.tags.docComment], color: 'var(--hl-comment, inherit)', fontStyle: 'var(--hl-comment-fs, normal)' },
-            { tag: [Qc.tags.keyword, Qc.tags.controlKeyword, Qc.tags.definitionKeyword, Qc.tags.moduleKeyword, Qc.tags.operatorKeyword, Qc.tags.self], color: 'var(--hl-keyword, inherit)' },
-            { tag: Qc.tags.operator, color: 'var(--hl-operator, inherit)' },
-            { tag: Qc.tags.variableName, color: 'var(--hl-variable, inherit)' },
-            { tag: Qc.tags.typeName, color: 'var(--hl-type, inherit)' },
-            { tag: Qc.tags.className, color: 'var(--hl-title-class, var(--hl-class, var(--hl-type, inherit)))' },
-            { tag: Qc.tags.regexp, color: 'var(--hl-regexp, var(--hl-string, inherit))' },
-            { tag: Qc.tags.escape, color: 'var(--hl-char-escape, var(--hl-regexp, var(--hl-literal, inherit)))' },
-            { tag: [Qc.tags.link, Qc.tags.url], color: 'var(--hl-link, var(--hl-string, inherit))' },
-            { tag: Qc.tags.heading, color: 'var(--hl-section, inherit)' },
-            { tag: Qc.tags.strong, color: 'var(--hl-strong, inherit)' },
-            { tag: Qc.tags.emphasis, color: 'var(--hl-emphasis, inherit)' },
-            { tag: Qc.tags.invalid, color: 'var(--hl-deletion, var(--hl-name, inherit))' }
-          ])),
+          getHighlightExt(Qc),
           themeC.of(mkTheme(t, isDarkNow()))
         ]
       }),
@@ -745,9 +817,7 @@ var EDX = (function(){
     _cmThemeEntries.push({ view: view, el: t, comp: themeC });
     ensureCmThemeObserver();
 
-    // ：语言要跟着正文走。以前只在 attach 那一刻算一次 —— 新建规则时正文为空
-    // （判定成 text），之后粘贴 JSON 永远不会上色；重写响应「写入 json 后没有配色」就是这条。
-    // 这里做成全局能力（EDX 层），所有 CM6 编辑器一起生效，不为主窗/某个窗口单独开小门。
+    // 语言随正文动态嗅探，避免空规则粘贴 JSON 后无法着色。
     var curLang = '';
     function langKeyOf(){
       var t = '';
@@ -762,26 +832,57 @@ var EDX = (function(){
     try{ curLang = langKeyOf(); }catch(e){ curLang = 'text'; }
 
     var mirroring = false;
-    function mirrorOut(){
+    function mirrorNow(){
       if(mirroring || !t.isConnected) return;
       mirroring = true;
       try{
-        t.value = view.state.doc.toString();
-        t.dispatchEvent(new Event('input', { bubbles: true }));
+        var txt = view.state.doc.toString();
+        if(t.value !== txt){
+          t.value = txt;
+          t.dispatchEvent(new Event('input', { bubbles: true }));
+        }
       } finally { mirroring = false; }
+    }
+    function mirrorOut(){
+      if(mirroring || !t.isConnected) return;
+      if(view.state.doc.length <= MIRROR_SYNC_MAX){
+        if(st.mirrorTimer){ clearTimeout(st.mirrorTimer); st.mirrorTimer = 0; }
+        st.mirrorDirty = false;
+        mirrorNow();
+        return;
+      }
+      st.mirrorDirty = true;
+      if(st.mirrorTimer) clearTimeout(st.mirrorTimer);
+      st.mirrorTimer = setTimeout(function(){
+        st.mirrorTimer = 0;
+        if(!st.mirrorDirty) return;
+        st.mirrorDirty = false;
+        mirrorNow();
+      }, MIRROR_DEBOUNCE_MS);
     }
     function taInput(){
       if(mirroring) return;
+      if(st.mirrorTimer){ clearTimeout(st.mirrorTimer); st.mirrorTimer = 0; }
+      st.mirrorDirty = false;
       var v = view.state.doc.toString();
       if(t.value !== v){ view.dispatch({ changes: { from: 0, to: v.length, insert: t.value } }); }
     }
+    function onEditorBlur(){ flushMirror(st); }
     t.addEventListener('input', taInput);
     t.addEventListener('change', taInput);
+    if(view.contentDOM) view.contentDOM.addEventListener('blur', onEditorBlur);
 
     st.h = {
       view: view,
-      get: function(){ return view.state.doc.toString(); },
+      wrap: wrap,
+      _mirrorNow: mirrorNow,
+      get: function(){
+        if(st.mirrorDirty) flushMirror(st);
+        return view.state.doc.toString();
+      },
       set: function(v){
+        if(st.mirrorTimer){ clearTimeout(st.mirrorTimer); st.mirrorTimer = 0; }
+        st.mirrorDirty = false;
         if(view.state.doc.toString() === v) return;
         view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: v } });
       },
@@ -799,9 +900,24 @@ var EDX = (function(){
       setReadOnly: function(on){ st.readOnly = !!on; view.dispatch({ effects: roC.reconfigure(roExt(on)) }); },
       setLang: function(){
         try{ curLang = langKeyOf(); }catch(e){}
-        view.dispatch({ effects: langC.reconfigure(pickLangExt(st.opts, st.h ? st.h.get() : '')) });
+        var head = '';
+        try{ head = view.state.doc.sliceString(0, 256); }catch(e){ head = ''; }
+        view.dispatch({ effects: langC.reconfigure(pickLangExt(st.opts, head)) });
       },
-      destroy: function(){ try{ t.removeEventListener('input', taInput); t.removeEventListener('change', taInput); view.destroy(); }catch(e){} if(wrap.parentNode) wrap.parentNode.removeChild(wrap); }
+      destroy: function(){
+        if(st.mirrorTimer){ clearTimeout(st.mirrorTimer); st.mirrorTimer = 0; }
+        st.mirrorDirty = false;
+        if(st.qTimer){ clearTimeout(st.qTimer); st.qTimer = 0; }
+        if(st.ro){ try{ st.ro.disconnect(); }catch(e){} st.ro = null; }
+        if(st.roRaf){ cancelAnimationFrame(st.roRaf); st.roRaf = 0; }
+        try{
+          t.removeEventListener('input', taInput);
+          t.removeEventListener('change', taInput);
+          if(view.contentDOM) view.contentDOM.removeEventListener('blur', onEditorBlur);
+          view.destroy();
+        }catch(e){}
+        if(wrap.parentNode) wrap.parentNode.removeChild(wrap);
+      }
     };
     view._edxSt = st;
     return st.h;
@@ -815,17 +931,19 @@ var EDX = (function(){
   function attach(t, opts){
     if(!t) return null;
     if(t.dataset.edx){
-      // ：兼容「先写 value 再调 autoX」的既有代码（如 rpdOpen 重开）——先同步值再刷按钮
+      // 兼容先写 value 再调 autoX 的既有代码，先同步值再刷按钮。
       if(t._edx && t._edx.h){ try{ t._edx.h.set(t.value); }catch(e){} }
       if(t._edx) updActs(t._edx);
       return null;
     }
     if(!core() || !core().EditorView){ return null; }   // editor.bundle.js 未加载：保持原状
+    alive();
     t.dataset.edx = '1';
     opts = opts || {};
     wire();
     var st = { el: t, opts: opts, q: '', cs: !!LAST.cs, re: !!LAST.re,
-               hits: [], cur: -1, open: false, timer: 0, rep: '',
+               hits: [], cur: -1, open: false, timer: 0, qTimer: 0,
+               mirrorTimer: 0, mirrorDirty: false, ro: null, roRaf: 0, rep: '',
                gutter: !!opts.gutter, wrap: opts.wrap, readOnly: !!opts.readOnly };
     ALL.push(st);
     if(!mkHandle(st)) return null;
@@ -907,10 +1025,17 @@ var EDX = (function(){
     alive();
     var t = document.getElementById('qsCode');
     if(t) attach(t, { acts: '#qsActs', gutter: true, wrap: false, type: function(){ return 'text'; },
-      onSel: function(from){
+      onSel: function(from, _to, view){
         try{
           var p = document.getElementById('qsPos');
-          if(p && typeof E === 'object' && E && typeof E.code === 'string'){
+          if(!p) return;
+          if(view && view.state && view.state.doc){
+            var pos = Math.max(0, Math.min(from, view.state.doc.length));
+            var ln = view.state.doc.lineAt(pos);
+            p.textContent = QI18N.t('ex.cursor_pos', { line: ln.number, col: pos - ln.from + 1 });
+            return;
+          }
+          if(typeof E === 'object' && E && typeof E.code === 'string'){
             var before = E.code.slice(0, from);
             var lines = before.split('\n');
             p.textContent = QI18N.t('ex.cursor_pos', { line: lines.length, col: lines[lines.length - 1].length + 1 });
@@ -937,18 +1062,278 @@ var EDX = (function(){
     return true;
   }
 
-  return { attach: attach, refresh: refresh, sync: sync, openForElement: openForElement,
+  return { attach: attach, refresh: refresh, sync: sync, flush: flush, flushAll: flushAll, openForElement: openForElement,
            setWrap: setWrap, setReadOnly: setReadOnly, setLang: setLang,
            getValue: getValue, setValue: setValue, getSelection: getSelection, insertAtCursor: insertAtCursor, focus: focus,
            autoRpd: autoRpd, autoRe: autoRe, autoBp: autoBp, autoWs: autoWs, autoQs: autoQs };
 })();
 
+const MAIN_MODAL_SHOW_SEL = [
+  '.bpdlgmask', '.thdlgmask', '.rpd', '.overlay',
+  '.modal', '.dlg-mask', '#cfmDlg', '.qd-mask',
+  '#settingsDrawer', '#cmdPalette', '.redlg', '.cgdlg', '.namedlg'
+].join(', ');
+const MAIN_MODAL_BLOCK_SEL = [
+  '.bpdlgmask.show', '.thdlgmask.show', '.rpd.show', '.overlay.show',
+  '.modal.show', '.dlg-mask.show', '#cfmDlg.show', '.qd-mask.show',
+  '#settingsDrawer.show', '#drawer.open', '#cmdPalette.show',
+  '#cmdPalette:not([hidden])', '.redlg.show', '.cgdlg.show', '.namedlg.show'
+].join(', ');
+
+const MAIN_TRANSIENT_MENU_SEL = '.menu, .colmenu, .qmenu, .ctxmenu, #flowMenu, #bodyMenu, #detMenu';
+
+// 主窗口内独立可选数据面板（会话详情由 detail 分支专用处理，不走此通用作用域）
+const MAIN_DATA_SCOPE_SEL = [
+  '#restRespBodyHost',
+  '#restRawHost',
+  '#restRespBody',
+  '.rest-resp',
+  '#statsList',
+  '#logList',
+  '.ai-msgs',
+  '.ai-hist-list',
+  '[data-sel-scope]'
+].join(', ');
+
+function isMainElVisible(el){
+  if(!el || !el.isConnected || el.hidden) return false;
+  if(el.closest && el.closest('[hidden]')) return false;
+  return !!(el.getClientRects && el.getClientRects().length > 0);
+}
+
+// 用 getElementsByClassName('show') + ID 直查替代全树 15 项复杂 querySelector，
+// 在详情含数千高亮 <span> 节点时将 pointerdown 遮罩检查从全树遍历降为 O(带 show 类节点数)。
+function hasMainBlockingOverlay(){
+  const drawer = document.getElementById('drawer');
+  if(drawer && drawer.classList && drawer.classList.contains('open')) return true;
+  const cp = document.getElementById('cmdPalette');
+  if(cp && !cp.hidden) return true;
+  const shown = document.getElementsByClassName('show');
+  for(let i = 0; i < shown.length; i++){
+    const el = shown[i];
+    if(el && el.matches && el.matches(MAIN_MODAL_SHOW_SEL)) return true;
+  }
+  return false;
+}
+
+function isFlowListVisible(){
+  const rs = $('#restStage');
+  if(rs && !rs.hidden && isMainElVisible(rs)) return false;
+  const hv = $('#histView');
+  if(hv && !hv.hidden && isMainElVisible(hv)) return false;
+  const ft = $('#flowTable');
+  if(!ft || !ft.isConnected || ft.hidden) return false;
+  if(ft.closest && ft.closest('[hidden]')) return false;
+  return true;
+}
+
+function findMainDataScope(node){
+  if(!node) return null;
+  const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+  if(!el || !el.closest) return null;
+  const dp = $('#detailPane');
+  if(dp && dp.contains(el)) return null;
+  const ft = $('#flowTable');
+  if(ft && ft.contains(el)) return null;
+  const sc = el.closest(MAIN_DATA_SCOPE_SEL);
+  if(!sc || (dp && dp.contains(sc)) || !isMainElVisible(sc)) return null;
+  return sc;
+}
+
+function clearSelectionOutside(keepRoot){
+  try{
+    const sel = window.getSelection();
+    if(!sel || sel.rangeCount === 0) return;
+    if(keepRoot && sel.anchorNode && keepRoot.contains(sel.anchorNode) &&
+       (!sel.focusNode || keepRoot.contains(sel.focusNode))){
+      return;
+    }
+    sel.removeAllRanges();
+  }catch(_e){}
+}
+
+// 回到列表或关闭详情时主动清理详情区残留焦点与选区：
+// #flowTable 不可聚焦且 user-select:none，Chromium 点击列表行不会自动清除详情区焦点或折叠光标。
+function clearDetailAreaFocus(){
+  const dp = $('#detailPane');
+  if(!dp) return;
+  const ae = document.activeElement;
+  if(ae && ae !== document.body && dp.contains(ae)){
+    try{ ae.blur(); }catch(_e){}
+  }
+  try{
+    const sel = window.getSelection();
+    if(sel && sel.rangeCount > 0 &&
+       ((sel.anchorNode && dp.contains(sel.anchorNode)) || (sel.focusNode && dp.contains(sel.focusNode)))){
+      sel.removeAllRanges();
+    }
+  }catch(_e){}
+}
+
+function setMainInteractionArea(area, opts){
+  const o = opts || {};
+  state.lastArea = area;
+  if(area === 'detail'){
+    if(o.side === 'req' || o.side === 'resp') state.lastDetailPane = o.side;
+    state.lastScopeEl = null;
+    clearSelectionOutside(o.side === 'resp' ? $('#respPane') : $('#reqPane'));
+    return;
+  }
+  if(area === 'scope'){
+    state.lastScopeEl = o.scopeEl || null;
+    clearDetailAreaFocus();
+    clearSelectionOutside(o.scopeEl || null);
+    return;
+  }
+  state.lastScopeEl = null;
+  if(area === 'list'){
+    if(o.clearDetail !== false) clearDetailAreaFocus();
+    clearSelectionOutside(null);
+    return;
+  }
+  clearDetailAreaFocus();
+  clearSelectionOutside(null);
+}
+
+function classifyMainNode(node){
+  if(!node) return { area: 'other', side: '', scopeEl: null };
+  const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+  if(!el) return { area: 'other', side: '', scopeEl: null };
+
+  const dp = $('#detailPane');
+  if(state.detailOpen && dp && dp.contains(el)){
+    const respP = $('#respPane');
+    const side = (respP && respP.contains(el)) ? 'resp' : 'req';
+    return { area: 'detail', side, scopeEl: null };
+  }
+
+  const sc = findMainDataScope(el);
+  if(sc) return { area: 'scope', side: '', scopeEl: sc };
+
+  const rs = $('#restStage');
+  if(rs && rs.contains(el)) return { area: 'other', side: '', scopeEl: null };
+  const hv = $('#histView');
+  if(hv && hv.contains(el)) return { area: 'other', side: '', scopeEl: null };
+
+  const lp = $('#listPane');
+  if(lp && lp.contains(el) && isFlowListVisible()){
+    return { area: 'list', side: '', scopeEl: null };
+  }
+
+  return { area: 'other', side: '', scopeEl: null };
+}
+
+// 主窗口快捷键（Ctrl+A / Ctrl+C / Ctrl+F）共用的交互区域真源。
+// 优先级：非 body 活动元素 → 非折叠文本选区 → 最近交互区域（state.lastArea）。
+function resolveMainInteractionArea(){
+  const detOpen = !!state.detailOpen;
+  const dp = $('#detailPane');
+  const respP = $('#respPane');
+  const ae = document.activeElement;
+
+  if(ae && ae !== document.body && ae !== document.documentElement){
+    const hit = classifyMainNode(ae);
+    if(hit.area !== 'other' || !(ae.closest && ae.closest(MAIN_TRANSIENT_MENU_SEL))){
+      return hit;
+    }
+  }
+
+  // 仅非折叠选区才代表用户正在操作文本，避免残留折叠光标劫持列表快捷键。
+  try{
+    const sel = window.getSelection();
+    if(sel && !sel.isCollapsed && sel.rangeCount > 0 && String(sel).length > 0 && sel.anchorNode){
+      const hit = classifyMainNode(sel.anchorNode);
+      if(hit.area === 'detail' || hit.area === 'scope') return hit;
+    }
+  }catch(_e){}
+
+  if(state.lastArea === 'detail'){
+    if(detOpen && dp){
+      const side = (state.lastDetailPane === 'resp' && respP) ? 'resp' : 'req';
+      return { area: 'detail', side, scopeEl: null };
+    }
+    return isFlowListVisible()
+      ? { area: 'list', side: '', scopeEl: null }
+      : { area: 'other', side: '', scopeEl: null };
+  }
+
+  if(state.lastArea === 'scope'){
+    if(state.lastScopeEl && isMainElVisible(state.lastScopeEl)){
+      return { area: 'scope', side: '', scopeEl: state.lastScopeEl };
+    }
+    return { area: 'other', side: '', scopeEl: null };
+  }
+
+  if(state.lastArea === 'list'){
+    return isFlowListVisible()
+      ? { area: 'list', side: '', scopeEl: null }
+      : { area: 'other', side: '', scopeEl: null };
+  }
+
+  return { area: 'other', side: '', scopeEl: null };
+}
+
+function selectDetailBodyAll(root, side){
+  if(!root) return false;
+  const vb = root.querySelector('.vbody');
+  if(vb && typeof selectVirtualBodyAll === 'function' && selectVirtualBodyAll(vb)) return true;
+  // 总览含 URL、基本信息表、连接表与 TLS 表多段数据，全选整个 .det-scroll（壳层标题与按钮因 user-select:none 自动排除）。
+  if(side === 'req' && state.reqTab === 'overview'){
+    selectTextWithin(root.querySelector('.det-scroll') || root);
+    return true;
+  }
+  // 其余视图优先定位正文容器，避免把同级提示条（如「非 JSON 内容，已按原文展示」）圈进选区。
+  const scope = root.querySelector('.json-view, .raw-view, .raw-view-inner, .hex-view, .hex-view-inner, .hdr-table, .kv-table, .ov-table, .multipart-table') ||
+                root.querySelector('.det-scroll') ||
+                root;
+  selectTextWithin(scope);
+  return true;
+}
+
+function selectScopedPanelAll(scopeEl){
+  if(!scopeEl) return false;
+  const root = (scopeEl.classList && scopeEl.classList.contains('rest-resp'))
+    ? (scopeEl.querySelector('#restRespBodyHost, #restRawHost, #restRespBody') || scopeEl)
+    : scopeEl;
+  const vb = root.querySelector('.vbody');
+  if(vb && typeof selectVirtualBodyAll === 'function' && selectVirtualBodyAll(vb)) return true;
+  const inner = root.querySelector('.json-view, .raw-view, .raw-view-inner, .hex-view, .hex-view-inner, .hdr-table, .kv-table, .ov-table, .multipart-table, .plain-pre, .det-scroll') ||
+                root;
+  selectTextWithin(inner);
+  return true;
+}
+
 function bindListKeyboard(){
-  // 记录最后交互区域（供 Ctrl+A 判定）
-  $('#detailPane').addEventListener('mousedown', () => { state.lastArea = 'detail'; }, true);
-  $('#reqPane').addEventListener('mousedown', () => { state.lastArea = 'detail'; state.lastDetailPane = 'req'; }, true);
-  $('#respPane').addEventListener('mousedown', () => { state.lastArea = 'detail'; state.lastDetailPane = 'resp'; }, true);
-  $('#listPane').addEventListener('mousedown', () => { state.lastArea = 'list'; }, true);
+  // 全窗口统一追踪最后交互区域，避免点击顶栏/侧栏/REST/AI 等区域时残留 list 或 detail 状态。
+  // pointerdown 后浏览器会立即补发同目标 mousedown，去重避免每次点击把追踪与遮罩扫描跑两遍。
+  let _lastTrackPtrAt = 0;
+  let _lastTrackPtrTarget = null;
+  const trackPointerArea = (e) => {
+    const t = e && e.target;
+    if(!t) return;
+    if(e.type === 'pointerdown'){
+      _lastTrackPtrAt = performance.now();
+      _lastTrackPtrTarget = t;
+    } else if(e.type === 'mousedown' && _lastTrackPtrTarget === t && (performance.now() - _lastTrackPtrAt) < 80){
+      return;
+    }
+    const el = t.nodeType === Node.ELEMENT_NODE ? t : t.parentElement;
+    if(!el) return;
+    if(el.closest && el.closest(MAIN_TRANSIENT_MENU_SEL)) return;
+    if(hasMainBlockingOverlay()) return;
+    const hit = classifyMainNode(el);
+    if(hit.area === 'detail'){
+      setMainInteractionArea('detail', { side: hit.side });
+    } else if(hit.area === 'scope'){
+      setMainInteractionArea('scope', { scopeEl: hit.scopeEl });
+    } else if(hit.area === 'list'){
+      setMainInteractionArea('list');
+    } else {
+      setMainInteractionArea('other');
+    }
+  };
+  document.addEventListener('pointerdown', trackPointerArea, true);
+  document.addEventListener('mousedown', trackPointerArea, true);
 
   document.addEventListener('keydown', (e)=>{
     if(e.defaultPrevented) return;
@@ -965,10 +1350,9 @@ function bindListKeyboard(){
     // Ctrl+C = 复制 URL，上下文感知：只在「列表区且没有文本选区」时接手，其余一律放行。
     if((e.ctrlKey || e.metaKey) && !e.shiftKey && (key === 'c' || key === 'C')){
       if(hasTextSelection()) return;
-      const ae = document.activeElement;
-      const inList = !!($('#listPane') && $('#listPane').contains(ae)) || state.lastArea === 'list';
-      const inDetail = !!($('#detailPane') && $('#detailPane').contains(ae)) || state.lastArea === 'detail';
-      if(!inList || inDetail) return;
+      if(hasMainBlockingOverlay()) return;
+      const resolved = resolveMainInteractionArea();
+      if(resolved.area !== 'list') return;
       e.preventDefault();
       const _fs2 = (typeof selectedVisibleFlows === 'function') ? selectedVisibleFlows() : [];
       if(_fs2.length > 1 && typeof copyFlowPart === 'function'){ copyFlowPart(_fs2, 'url'); return; }
@@ -978,8 +1362,10 @@ function bindListKeyboard(){
     // Enter = 打开详情。只在焦点确实落在列表（或 body）上时触发，避免在弹窗/按钮上误触；
     // 输入框内的 Enter 已由上面的守卫放行（搜索框、命名框要用它）。
     if(key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey){
+      if(hasMainBlockingOverlay()) return;
       const ae = document.activeElement;
-      if(state.lastArea === 'list' && (ae === document.body || ($('#listPane') && $('#listPane').contains(ae)))){
+      const resolved = resolveMainInteractionArea();
+      if(resolved.area === 'list' && (ae === document.body || ($('#listPane') && $('#listPane').contains(ae)))){
         e.preventDefault();
         openDetail(); renderDetail();
       }
@@ -987,54 +1373,35 @@ function bindListKeyboard(){
     }
     const ek = window.QPLAT ? QPLAT.eventKey(e) : String(key || '').toLowerCase();
     // 区域感知 Ctrl/Cmd+A
-    if((e.ctrlKey || e.metaKey) && (key === 'a' || key === 'A')){
-      // 判定当前位于哪个区域：优先看活动元素，其次看选区，最后看最后交互区域
-      let area = state.lastArea;
-      if($('#detailPane').contains(document.activeElement)) area = 'detail';
-      else if($('#listPane').contains(document.activeElement)) area = 'list';
-      else {
-        const sel = window.getSelection();
-        if(sel && sel.anchorNode){
-          if($('#detailPane').contains(sel.anchorNode)) area = 'detail';
-          else if($('#listPane').contains(sel.anchorNode)) area = 'list';
-        }
-      }
-      if(area === 'list'){
+    if((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (key === 'a' || key === 'A')){
+      // 主窗口有模态弹窗/抽屉/命令面板打开时，不抢占浮层内列表或兜底逻辑
+      if(hasMainBlockingOverlay()) return;
+      const resolved = resolveMainInteractionArea();
+      if(resolved.area === 'list'){
         e.preventDefault();
         selectAllFlows();
         return;
       }
-      if(area === 'detail'){
+      if(resolved.area === 'detail'){
         e.preventDefault();
-        // 依据当前激活/悬停的面板，仅在该面板内全选文本（请求面板 / 响应面板）
-        let root = $('#reqBody');
-        if($('#respPane').contains(document.activeElement) ||
-           ($('#respBody').contains(document.activeElement))) root = $('#respBody');
-        else {
-          const sel = window.getSelection();
-          if(sel && sel.anchorNode && $('#respBody').contains(sel.anchorNode)) root = $('#respBody');
-          else if(state.lastDetailPane === 'resp') root = $('#respBody');
-        }
-        // **先找正文元素，再退回滚动容器**。
-        // 顺序很关键：正文元素与提示条（「非 JSON 内容，已按原文展示」/「内容过大…」）
-        // 是同级兄弟，而 .det-scroll 把两者一起包住 —— 先取 .det-scroll 会把提示条
-        // 也圈进选区。用户要的是「只选中响应体正文」。
-        const vb = root.querySelector('.vbody');
-        if(vb && selectVirtualBodyAll(vb)){ e.preventDefault(); return; }
-        const scope = root.querySelector('.json-view, .raw-view, .raw-view-inner, .hex-view, .hex-view-inner, .hdr-table, .kv-table, .ov-table, .multipart-table') ||
-                      root.querySelector('.det-scroll') ||
-                      root;
-        selectTextWithin(scope);
-        // 兜底：即使 scope 内没有可选文本也吞掉，避免整页全选
-        e.preventDefault();
+        const side = resolved.side === 'resp' ? 'resp' : 'req';
+        const root = side === 'resp' ? $('#respBody') : $('#reqBody');
+        selectDetailBodyAll(root, side);
         return;
       }
-      // ：其它区域**主动吞掉** Ctrl+A —— 绝不落到浏览器默认的「选中整个页面」
+      if(resolved.area === 'scope' && resolved.scopeEl){
+        e.preventDefault();
+        selectScopedPanelAll(resolved.scopeEl);
+        return;
+      }
+      // 其余壳层区域主动吞掉 Ctrl+A，绝不落到浏览器默认整页全选
       e.preventDefault();
+      return;
     }
 
-    // Shift+A：从锚点到“当前最后一条选中”的区间全选（需求2）
+    // Shift+A：从锚点到“当前最后一条选中”的区间全选
     if(e.shiftKey && !e.ctrlKey && !e.metaKey && (key === 'A' || key === 'a')){
+      if(hasMainBlockingOverlay() || !isFlowListVisible()) return;
       if(state.selAnchor && state.selectedId){
         e.preventDefault();
         selectRange(state.selAnchor, state.selectedId);
@@ -1044,6 +1411,7 @@ function bindListKeyboard(){
 
     // 删除选中会话（Del / Backspace）
     if(key === 'Delete' || key === 'Backspace'){
+      if(hasMainBlockingOverlay() || !isFlowListVisible()) return;
       if(state.selectedIds.size){
         e.preventDefault();
         deleteSelectedFlows();
@@ -1051,14 +1419,14 @@ function bindListKeyboard(){
       }
     }
 
-    // 上下方向键：在当前排序的可见列表中移动选中。
-    // （UI 交互对齐 `capture/list`）：
-    // · 裸 ↑/↓ = 移动一位（单选，原有行为）
-    // · **Shift+↑/↓ = 上下连续选择**（从锚点扩到新目标，复用 selectRange）
+    // 上下方向键：在当前排序的可见列表中移动选中（含 Shift 连选、Alt 跳转首尾）。
+    // 切换会话即视为回到调试列表操作，同步归位区域并清理详情区残留焦点与选区。
     if(key === 'ArrowDown' || key === 'ArrowUp'){
-      const order = sortedFlows().filter(passFilter).map(f => f.id);
+      if(hasMainBlockingOverlay() || !isFlowListVisible()) return;
+      const order = (typeof currentVisibleRows === 'function' ? currentVisibleRows() : sortedFlows().filter(passFilter)).map(f => f.id);
       if(!order.length) return;
       e.preventDefault();
+      setMainInteractionArea('list');
       const mod = (e.ctrlKey || e.metaKey);
       if(e.altKey && !e.shiftKey && !mod){
         const endId = (key === 'ArrowDown') ? order[order.length - 1] : order[0];

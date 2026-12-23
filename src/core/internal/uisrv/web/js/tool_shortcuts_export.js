@@ -90,7 +90,7 @@ async function initToolWindows(){
   // 主题校准是**视觉微调**，不该挡住「窗口已经可用」这个事实。
   const pageMap = { terminal:'termPage', codec:'codecPage', devtools:'dtPage',
                     ipquery:'ipqPage', curlopt:'coPage', reverseproxy:'rpPage',
-                    shortcuts:'scPage', grpc:'grpcPage', protobuf:'protoPage' };
+                    shortcuts:'scPage', grpc:'grpcPage', protobuf:'protoPage', diff:'diffPage' };
   const pid = pageMap[TOOL_WIN_KIND];
   if(pid){ const el = document.getElementById(pid); if(el) el.hidden = false; }
 
@@ -135,6 +135,7 @@ async function initToolWindows(){
     case 'shortcuts': if(typeof initShortcutsWindow === 'function') initShortcutsWindow(); break;
     case 'grpc': if(typeof initGrpcWindow === 'function') initGrpcWindow(); break;
     case 'protobuf': if(typeof initProtobufWindow === 'function') initProtobufWindow(); break;
+    case 'diff': if(typeof initDiffWindow === 'function') initDiffWindow(); break;
   }
 
   // ⑤ 用内核的有效值校准（跨窗口改过主题 / system 模式下以内核为准）。
@@ -325,11 +326,17 @@ async function exportPayload(kind, payload){
 // 后者只认「当前正在看的 tab + 选中项」，这里按 tab 认人（右键哪个就导哪个）。
 function openTabMenu(key, x, y){
   const m = $('#tabMenu'); if(!m) return;
+  const isLive = (key === 'live');
   const isBatch = String(key).indexOf('batch:') === 0;
   const n = isBatch ? tabFlowCount(key) : listedCount();
-  const cap = { coreOnline: !!state.coreOnline, batch: isBatch };
-  // ：① 内核离线 -> 导出置灰 + 原因；② 批次 tab 下不渲染「清除」
-  // （原先会清掉调试会话并强制切回 —— 数据丢失风险，用户定板一并修）。
+  const cap = { coreOnline: !!state.coreOnline, batch: isBatch, live: isLive };
+  const allKeys = (typeof listTabKeys === 'function') ? listTabKeys() : [];
+  const closableKeys = allKeys.filter(k => k && k !== 'live');
+  const pos = allKeys.indexOf(key);
+  const leftKeys = pos > 0 ? allKeys.slice(0, pos).filter(k => k !== 'live') : [];
+  const rightKeys = pos >= 0 ? allKeys.slice(pos + 1).filter(k => k !== 'live') : [];
+  const otherKeys = closableKeys.filter(k => k !== key);
+
   const items = [
     { label:QI18N.t('tse.save_all_har', { n }), attr:{'data-tabact':'saveall'}, always:true,
       env:c=>c.coreOnline, why:QI18N.t('tse.core_offline_export') },
@@ -342,14 +349,35 @@ function openTabMenu(key, x, y){
     const _mi = menuRender([{ label:QI18N.t('tse.merge_har'), attr:{'data-tabact':'merge'}, always:true, env:c=>c.coreOnline, why:QI18N.t('tse.core_offline_export') }], cap, { cls:'item' });
     if(_mi.html) _tabMenuHtml += MENU_SEP + _mi.html;
   }
+  const closeItems = [];
+  if(!isLive){
+    closeItems.push({ label:QI18N.t('rs.close_tab'), attr:{'data-tabact':'close'}, always:true });
+  }
+  closeItems.push({ label:QI18N.t('tab.close_other'), attr:{'data-tabact':'closeother'}, always:true, env:()=>otherKeys.length > 0 });
+  if(!isLive){
+    closeItems.push({ label:QI18N.t('tab.close_left'), attr:{'data-tabact':'closeleft'}, always:true, env:()=>leftKeys.length > 0 });
+    closeItems.push({ label:QI18N.t('tab.close_right'), attr:{'data-tabact':'closeright'}, always:true, env:()=>rightKeys.length > 0 });
+  }
+  closeItems.push({ label:QI18N.t('tab.close_all'), attr:{'data-tabact':'closeall'}, always:true, env:()=>closableKeys.length > 0 });
+  const _ci = menuRender(closeItems, cap, { cls:'item' });
+  if(_ci.html) _tabMenuHtml += MENU_SEP + _ci.html;
+
   m.innerHTML = _tabMenuHtml;
   m.dataset.key = key;
   ctxPlace(m, x, y, 8);
   m.classList.add('show');
   m.querySelectorAll('[data-tabact]').forEach(it => {
-    it.onclick = () => {
+    it.onclick = async () => {
       if(it.classList.contains('disabled')){ if(it.dataset.why) toast(it.dataset.why); return; }
-      const a = it.dataset.tabact; hideTabMenu(); if(a === 'clear') doClearFlows(); else if(a === 'merge') openMergeHarDlg(m.dataset.key); else exportTabHar(m.dataset.key);
+      const a = it.dataset.tabact; hideTabMenu();
+      if(a === 'clear') doClearFlows();
+      else if(a === 'merge') openMergeHarDlg(m.dataset.key);
+      else if(a === 'saveall') exportTabHar(m.dataset.key);
+      else if(a === 'close' && typeof closeListTab === 'function') closeListTab(key);
+      else if(a === 'closeother' && typeof closeListTabsBatch === 'function') await closeListTabsBatch(otherKeys, key);
+      else if(a === 'closeleft' && typeof closeListTabsBatch === 'function') await closeListTabsBatch(leftKeys, key);
+      else if(a === 'closeright' && typeof closeListTabsBatch === 'function') await closeListTabsBatch(rightKeys, key);
+      else if(a === 'closeall' && typeof closeListTabsBatch === 'function') await closeListTabsBatch(closableKeys, 'live');
     };
   });
 }
@@ -468,13 +496,12 @@ function openMergeHarDlg(key){
         onEscape: function(){ closeMergeHarDlg(); }
       });
     }
-    document.addEventListener('keydown', function(e){
-      const d = document.getElementById('mergeHarDlg');
-      if(!d || !d.classList.contains('show')) return;
-      if((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && String(e.key || '').toLowerCase() === 's'){
-        e.preventDefault(); e.stopImmediatePropagation();
-      }
-    }, true);
+    if(window.QSAVE && typeof QSAVE.register === 'function'){
+      QSAVE.register('mergeHarDlg', function(){
+        const d = document.getElementById('mergeHarDlg');
+        return !!(d && d.classList.contains('show'));
+      }, null, { priority: 95, stopPropagation: true });
+    }
   }
   _mergeHarBusy = false;
   if(ok){ ok.disabled = false; ok.textContent = QI18N.t('tse.merge_btn'); }

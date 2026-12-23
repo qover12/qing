@@ -19,7 +19,9 @@ var QLIST_META = {
   rpBody:       { sortable:true,  multiSelect:true  },
   scTable:           { sortable:true,  multiSelect:false },
   upDetectRows:      { sortable:true,  multiSelect:false },
-  sslAutoBypassRows: { sortable:true,  multiSelect:false }
+  sslAutoBypassRows: { sortable:true,  multiSelect:false },
+  pbRules:           { sortable:false, multiSelect:false },
+  pbFields:          { sortable:true,  multiSelect:false }
 };
 var QLIST_SPECS = {
   qsRows: [
@@ -109,6 +111,20 @@ var QLIST_SPECS = {
     { key:'device', get label(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('col.device') : 'col.device'; },        role:'text',  width:150 },
     { key:'remain', get label(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('col.remain_time') : 'col.remain_time'; },    role:'short', width:96 },
     { key:'act',    get label(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('col.ops') : 'col.ops'; },        role:'short', width:172, pinned:'right' }
+  ],
+  pbRules: [
+    { key:'chk',  label:'', role:'mark',  width:34,  pinned:'left' },
+    { key:'host', get label(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('pb.rule_host') : 'Host'; }, role:'key',   width:200 },
+    { key:'path', get label(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('pb.rule_path') : 'Path'; }, role:'text',  width:240 },
+    { key:'req',  get label(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('pb.rule_req_msg') : 'Request'; }, role:'text',  width:220 },
+    { key:'resp', get label(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('pb.rule_resp_msg') : 'Response'; }, role:'text',  width:220 },
+    { key:'act',  label:'', role:'short', width:124, pinned:'right' }
+  ],
+  pbFields: [
+    { key:'num',  get label(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('pb.field_num') : '#'; }, role:'short', width:68, sortType:'num' },
+    { key:'name', get label(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('pb.field_name') : 'Name'; }, role:'key',   width:180 },
+    { key:'type', get label(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('pb.field_type') : 'Type'; }, role:'text',  width:220 },
+    { key:'attr', get label(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('pb.field_attr') : 'Attr'; }, role:'text',  width:200 }
   ]
 };
 function qlistAttach(id){

@@ -10,12 +10,12 @@ import (
 	"qing/core/internal/i18n"
 )
 
-// shellLocale 返回桌面原生壳当前生效语言（后端未就绪时回退系统语言）。
+// shellLocale 返回桌面原生壳当前生效语言（后端未就绪时使用预读的进程生效语言，再回退系统语言）。
 func shellLocale() string {
 	if uiServerRef != nil {
 		return uiServerRef.EffectiveLocale()
 	}
-	return i18n.EffectiveSystemLocale()
+	return i18n.ActiveLocale()
 }
 
 // shellT 按当前生效语言翻译 shell.* / common.* 文案。
@@ -24,7 +24,7 @@ func shellT(key string, args ...any) string {
 }
 
 // syncAllChildTitles 在语言切换时同步全部已打开子窗的原生标题。
-// 主窗标题恒为 "qing"（绑定单实例检测与 qingctl.py stop），绝不修改。
+// 主窗标题恒为 "qing"（绑定单实例检测），绝不修改。
 func syncAllChildTitles(effective string) {
 	t := func(key string) string { return i18n.T(effective, key) }
 	type titledChild struct {
@@ -45,6 +45,7 @@ func syncAllChildTitles(effective string) {
 		{&throttleWin, i18n.KeyShellTitleThrottle},
 		{&hostsWin, i18n.KeyShellTitleHosts},
 		{&sslWin, i18n.KeyShellTitleSsl},
+		{&sslAbWin, i18n.KeyShellTitleSslAutobypass},
 		{&terminalWin, i18n.KeyShellTitleTerminal},
 		{&codecWin, i18n.KeyShellTitleCodec},
 		{&devToolsWin, i18n.KeyShellTitleDevtools},
@@ -55,6 +56,7 @@ func syncAllChildTitles(effective string) {
 		{&shortcutsWin, i18n.KeyShellTitleShortcuts},
 		{&grpcWin, i18n.KeyShellTitleGrpc},
 		{&protobufWin, i18n.KeyShellTitleProtobuf},
+		{&diffWin, i18n.KeyShellTitleDiff},
 		{&dynAssistWin, i18n.KeyShellTitleDynAssist},
 		{&modAssistWin, i18n.KeyShellTitleModAssist},
 	}

@@ -1168,7 +1168,7 @@
       const isSel = n.path === selPath;
       const isHit = matchSet.has(n.path);
       out += `<div class="da-node${isSel ? ' sel' : ''}${isHit ? ' hit' : ''}${n.selectable ? '' : ' dis'}" `
-        + `style="padding-left:${8 + depth * 14}px" data-node-path="${esc(n.path)}" title="${esc(n.path)}">` // ssot-allow: 动态树层级缩进
+        + `style="padding-left:${8 + depth * 14}px" data-node-path="${esc(n.path)}" data-tip="${esc(n.path)}">` // ssot-allow: 动态树层级缩进
         + (hasKids
             ? `<span class="da-caret da-ncaret${closed ? ' closed' : ''}" data-toggle-node="${esc(n.path)}">›</span>`
             : `<span class="da-caret da-ncaret-sp"></span>`)
@@ -1391,7 +1391,7 @@
     }
     if(typeof initAccent === 'function') initAccent();
     if(typeof initSurface === 'function') initSurface();
-    try{ await syncThemeFromKernel(); }catch(e){}
+    try{ await syncThemeAfterSSR(); }catch(e){}
 
     // 读初始上下文
     const stored = readStoredCtx();

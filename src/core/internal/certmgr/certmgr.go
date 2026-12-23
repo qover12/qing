@@ -47,14 +47,77 @@ type Manager struct {
 	desktopName string            // 协同来源桌面端名称（仅 source=="collab" 时非空）
 	caChainDER  [][]byte          // 附带在叶子证书后的中间/根链 DER
 
-	// 完整性修复 #7：改用「全互斥锁 + LRU 上限」取代裸 RWMutex + 无界 map。
-	// 原写法「RLock 查 → 放锁 → 签发 → Lock 写」是检查后使用（TOCTOU）竞态：
-	// 同一域名并发请求会各自签一张 2048 位 RSA 证书（白烧 CPU，且后写覆盖先写）；
-	// 且 map 没有上限，长时间跑会持续吃内存。
+	// 完整性修复 #7 + 并发签发优化：LRU 缓存由 m.mu 保护，但耗时的 RSA 签发在锁外执行；
+	// 同一 key 的并发请求通过 inflight 做 singleflight 合并，避免重复签发也避免阻塞已缓存域名命中。
 	mu       sync.Mutex
+	caGen    uint64
 	cache    map[string]*leafEntry
 	lru      *list.List
 	maxCache int
+	inflight map[string]*leafSignCall
+}
+
+type leafSignCall struct {
+	done chan struct{}
+	cert *tls.Certificate
+	err  error
+}
+
+type caSignSnapshot struct {
+	gen      uint64
+	caCert   *x509.Certificate
+	caKey    *rsa.PrivateKey
+	chainDER [][]byte
+}
+
+// ---- 包级无状态 RSA-2048 叶子私钥预生成池 ----
+// 叶子私钥与具体 CA/域名无关，每张叶子证书仍独占一把新生成的 2048 位 RSA 私钥；
+// 懒启动单个后台补充协程，满池后阻塞等待消费（零空转、不随 Manager 实例数膨胀）。
+const leafKeyPoolSize = 8
+
+var (
+	leafKeyPoolOnce sync.Once
+	leafKeyCh       = make(chan *rsa.PrivateKey, leafKeyPoolSize)
+	leafKeyFillCh   = make(chan struct{}, 1)
+)
+
+func ensureLeafKeyPool() {
+	leafKeyPoolOnce.Do(func() {
+		go func() {
+			for {
+				for len(leafKeyCh) < leafKeyPoolSize {
+					k, err := rsa.GenerateKey(rand.Reader, 2048)
+					if err != nil {
+						break
+					}
+					select {
+					case leafKeyCh <- k:
+					default:
+					}
+				}
+				<-leafKeyFillCh
+			}
+		}()
+	})
+}
+
+func signalLeafKeyFill() {
+	select {
+	case leafKeyFillCh <- struct{}{}:
+	default:
+	}
+}
+
+func takeLeafKey() (*rsa.PrivateKey, error) {
+	ensureLeafKeyPool()
+	select {
+	case k := <-leafKeyCh:
+		signalLeafKeyFill()
+		return k, nil
+	default:
+		signalLeafKeyFill()
+		return rsa.GenerateKey(rand.Reader, 2048)
+	}
 }
 
 type leafEntry struct {
@@ -98,6 +161,7 @@ func NewManager(dir string) (*Manager, error) {
 		cache:       make(map[string]*leafEntry),
 		lru:         list.New(),
 		maxCache:    256,
+		inflight:    make(map[string]*leafSignCall),
 		caPEMPath:   filepath.Join(dir, caPEMName),
 		rootPEMPath: filepath.Join(dir, caPEMName),
 		source:      "standalone",
@@ -312,6 +376,7 @@ func (m *Manager) CAInfo() CAInfo {
 }
 
 func (m *Manager) clearLeafCacheLocked() {
+	m.caGen++
 	m.cache = make(map[string]*leafEntry)
 	m.lru.Init()
 }
@@ -640,41 +705,75 @@ func (m *Manager) leafCert(host string, upstream *x509.Certificate) (*tls.Certif
 	return m.leafCertWithKey(key, host, upstream)
 }
 
+func (m *Manager) snapshotCALocked() caSignSnapshot {
+	chain := m.caChainDER
+	if len(chain) > 0 {
+		chain = append([][]byte(nil), chain...)
+	}
+	return caSignSnapshot{
+		gen:      m.caGen,
+		caCert:   m.caCert,
+		caKey:    m.caKey,
+		chainDER: chain,
+	}
+}
+
 func (m *Manager) leafCertWithKey(key, host string, upstream *x509.Certificate) (*tls.Certificate, error) {
-	// 完整性修复 #7：先做一次快速命中（锁内），再串行签发。
 	m.mu.Lock()
 	if e, ok := m.cache[key]; ok {
 		m.lru.MoveToFront(e.elem)
 		m.mu.Unlock()
 		return e.cert, nil
 	}
+	if m.inflight == nil {
+		m.inflight = make(map[string]*leafSignCall)
+	}
+	if call, ok := m.inflight[key]; ok {
+		m.mu.Unlock()
+		<-call.done
+		return call.cert, call.err
+	}
+	call := &leafSignCall{done: make(chan struct{})}
+	m.inflight[key] = call
+	snap := m.snapshotCALocked()
 	m.mu.Unlock()
 
-	// 串行签发：同一域名并发到达时，第二个请求会在拿到锁后复检缓存命中，
-	// 不会重复签出一张同域名的证书。
+	cert, err := signLeafWithCA(snap, host, upstream)
+
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if e, ok := m.cache[key]; ok {
-		m.lru.MoveToFront(e.elem)
-		return e.cert, nil
-	}
-	cert, err := m.signLeaf(host, upstream)
-	if err != nil {
-		return nil, err
-	}
-	e := &leafEntry{host: key, cert: cert}
-	e.elem = m.lru.PushFront(e)
-	m.cache[key] = e
-	// LRU 淘汰：证书是纯内存缓存，上限之外的旧域名直接丢，重来再签。
-	for m.lru.Len() > m.maxCache {
-		old := m.lru.Back()
-		if old == nil {
-			break
+	if err == nil && m.caGen == snap.gen {
+		if m.cache == nil {
+			m.cache = make(map[string]*leafEntry)
 		}
-		delete(m.cache, old.Value.(*leafEntry).host)
-		m.lru.Remove(old)
+		if m.lru == nil {
+			m.lru = list.New()
+		}
+		if prev, ok := m.cache[key]; ok {
+			prev.cert = cert
+			m.lru.MoveToFront(prev.elem)
+		} else {
+			e := &leafEntry{host: key, cert: cert}
+			e.elem = m.lru.PushFront(e)
+			m.cache[key] = e
+		}
+		// LRU 淘汰：证书是纯内存缓存，上限之外的旧域名直接丢，重来再签。
+		for m.lru.Len() > m.maxCache {
+			old := m.lru.Back()
+			if old == nil {
+				break
+			}
+			delete(m.cache, old.Value.(*leafEntry).host)
+			m.lru.Remove(old)
+		}
 	}
-	return cert, nil
+	call.cert = cert
+	call.err = err
+	if m.inflight[key] == call {
+		delete(m.inflight, key)
+	}
+	close(call.done)
+	m.mu.Unlock()
+	return cert, err
 }
 
 // signLeaf 用根 CA 为单个域名签发一张有效期约 1 年的叶子证书。
@@ -689,10 +788,14 @@ func (m *Manager) leafCertWithKey(key, host string, upstream *x509.Certificate) 
 // upstream 非 nil 时复制其 Organization / CommonName / DNSNames / IPAddresses，
 // 并额外补充精确 Host 与父域（含通配），覆盖「SDK 校验 endpoint 父域」的场景。
 func (m *Manager) signLeaf(host string, upstream *x509.Certificate) (*tls.Certificate, error) {
+	return signLeafWithCA(m.snapshotCALocked(), host, upstream)
+}
+
+func signLeafWithCA(snap caSignSnapshot, host string, upstream *x509.Certificate) (*tls.Certificate, error) {
 	if host == "" {
 		return nil, fmt.Errorf("签发叶子证书失败: host 为空")
 	}
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	key, err := takeLeafKey()
 	if err != nil {
 		return nil, fmt.Errorf("生成叶子私钥失败: %w", err)
 	}
@@ -707,8 +810,8 @@ func (m *Manager) signLeaf(host string, upstream *x509.Certificate) (*tls.Certif
 
 	// 有效期：1 年，但不晚于 CA 的到期时间
 	notAfter := time.Now().AddDate(1, 0, 0)
-	if !m.caCert.NotAfter.IsZero() && notAfter.After(m.caCert.NotAfter) {
-		notAfter = m.caCert.NotAfter.Add(-time.Hour)
+	if !snap.caCert.NotAfter.IsZero() && notAfter.After(snap.caCert.NotAfter) {
+		notAfter = snap.caCert.NotAfter.Add(-time.Hour)
 	}
 
 	org := []string{"qing"}
@@ -729,22 +832,22 @@ func (m *Manager) signLeaf(host string, upstream *x509.Certificate) (*tls.Certif
 		BasicConstraintsValid: true,
 		IsCA:                  false,
 		SubjectKeyId:          ski,
-		AuthorityKeyId:        m.caCert.SubjectKeyId, // 关键：链接到 CA 的 SKI
+		AuthorityKeyId:        snap.caCert.SubjectKeyId, // 关键：链接到 CA 的 SKI
 		SignatureAlgorithm:    x509.SHA256WithRSA,
 	}
 	tmpl.DNSNames = leafDNSNames(host, upstream)
 	tmpl.IPAddresses = leafIPAddresses(host, upstream)
 
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, m.caCert, &key.PublicKey, m.caKey)
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, snap.caCert, &key.PublicKey, snap.caKey)
 	if err != nil {
 		return nil, fmt.Errorf("签发叶子证书失败: %w", err)
 	}
-	chain := make([][]byte, 0, 1+len(m.caChainDER))
+	chain := make([][]byte, 0, 1+len(snap.chainDER))
 	chain = append(chain, der)
-	if len(m.caChainDER) > 0 {
-		chain = append(chain, m.caChainDER...)
+	if len(snap.chainDER) > 0 {
+		chain = append(chain, snap.chainDER...)
 	} else {
-		chain = append(chain, m.caCert.Raw)
+		chain = append(chain, snap.caCert.Raw)
 	}
 	return &tls.Certificate{
 		Certificate: chain, // 附带完整 CA 链（独立模式 [leaf, root]；协同子 CA 模式 [leaf, subCA, root]）

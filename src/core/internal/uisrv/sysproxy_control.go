@@ -216,8 +216,8 @@ func (a *Server) Shutdown() {
 		a.grpcMgr.CloseAll()
 	}
 	// Phase 5 E2：退出时第一时间停止 TUN、恢复系统路由并关闭提权 Helper 子进程，避免残留分裂路由导致断网。
-	if a.tunCtrl != nil {
-		a.tunCtrl.Close()
+	if ctrl := a.getTUNController(false); ctrl != nil {
+		ctrl.Close()
 	}
 	// 与 applyListenEx(false) 一致：先停端口，再清代理，避免残留死端口
 	a.srv.Stop()
@@ -237,6 +237,8 @@ func (a *Server) Shutdown() {
 			_ = sysops.ResetOwnedSystemProxyFor(cfg.ListenIP, cfg.Port)
 		})
 	})
+	// 等待异步派发的 WinHTTP reset 执行落盘，避免进程提前退出截断子进程导致系统 WinHTTP 残留。
+	sysops.WaitWinHTTP(5 * time.Second)
 	// 兜底：无论上面清没清成功，都不能让配置继续声称持有不存在的系统代理。
 	// 否则下次启动前端按配置把开关显示成「已开启」，而系统代理实际是关的：
 	// 用户以为在抓包，流量根本没走代理。
@@ -259,8 +261,8 @@ func (a *Server) Shutdown() {
 // 对不上时（老配置没有记录值）仍然退回旧判据，行为不倒退。
 //
 // 启动提速：WinHTTP 那一段 `netsh winhttp show proxy` 冷调用实测约 1.2s，
-// 且本程序**从不写 WinHTTP**（只 reset），所以它只是防御性清理。同步段只保留毫秒级的
-// WinINET 检查，WinHTTP 丢到后台 —— 主窗口不必再等这一两秒。
+// 正常退出路径已通过 WaitWinHTTP 等待 reset 落盘，此处主要兜底上次异常崩溃/强杀留下的残留；
+// 同步段只保留毫秒级的 WinINET 检查，WinHTTP 丢到后台 —— 主窗口不必再等这一两秒。
 func (a *Server) RecoverStaleSystemProxy() {
 	cfg := a.CurrentConfig()
 	cleared := a.clearOwnedSystemProxy(func() bool {

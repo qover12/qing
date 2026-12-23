@@ -426,7 +426,11 @@ func (s *udpSession) connect() {
 		upAttempted bool
 	)
 	if u := s.relay.s.upstreamSOCKSUrl(); u != "" && !isLocalHost(target) {
-		if pu, degraded := s.relay.s.shouldRouteViaUpstream(context.Background(), target); pu != nil {
+		udpCtx := context.Background()
+		if s.relay.clientIP != nil {
+			udpCtx = withDialClientAddr(udpCtx, s.relay.clientIP.String())
+		}
+		if pu, degraded := s.relay.s.shouldRouteViaUpstream(udpCtx, target); pu != nil {
 			upAttempted = true
 			ctx, cancel := context.WithTimeout(context.Background(), s.relay.s.upstreamDialTimeout())
 			up, upErr = openUpstreamUDP(ctx, u, s.host, s.port)

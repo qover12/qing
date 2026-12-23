@@ -66,7 +66,7 @@ async function initDetailWindow(){
 
   // 主题：优先尊重 SSR，再由内核配置校正
   applyThemeFromLocalOrSSR();
-  try{ await syncThemeFromKernel(); }catch(e){}
+  try{ await syncThemeAfterSSR(); }catch(e){}
   initCodeTheme();
 
   state.lastArea = 'detail';
@@ -216,7 +216,9 @@ function gwBlank(extra){
 
 // 归属判定：文件夹已被删掉（或导入的文件结构残缺）时条目退回根目录，不丢数据。
 function gwFolderOf(e){
-  return (e && e.folder && (state.gw.folders || []).indexOf(e.folder) >= 0) ? e.folder : '';
+  const fp = (e && e.folder && window.QRFOLDER) ? QRFOLDER.norm(e.folder) : ((e && e.folder) || '');
+  const list = (state.gw && state.gw.folders) || [];
+  return (fp && list.indexOf(fp) >= 0) ? fp : '';
 }
 // 折叠态存后端（gateways.json 的 collapsed），这样关窗重开还是用户离开时的样子。
 function gwIsOpen(f){ return !(state.gw && state.gw.collapsed && state.gw.collapsed[f]); }
@@ -262,7 +264,7 @@ async function gwLoad(){
     if(!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     state.gw = { enabled: j.enabled === true,
-                 folders: (j.folders || []).slice(),
+                 folders: window.QRFOLDER ? QRFOLDER.ensureAncestors(j.folders || []) : (j.folders || []).slice(),
                  collapsed: (j.collapsed && typeof j.collapsed === 'object') ? Object.assign({}, j.collapsed) : {},
                  gateways: j.gateways || [] };
     state.gwLoaded = true;
@@ -293,14 +295,14 @@ async function gwSave(silent){
 }
 
 // 条目行。文件夹内的条目多缩进一级（与断点列表同款）。
-function gwRowHTML(e, inFolder){
+function gwRowHTML(e, depth){
   const disabled = !((state.gw && state.gw.enabled) === true);
   const cond = e.showInList ? QI18N.t('gw.act_block') : QI18N.t('ms.n_items', { n: (e.rules || []).length });
   const condTxt = ((e.rules || []).map(r => r.url).join('  ') || QI18N.t('gw.any_paren'));
-  return '<tr class="frow' + (!e.enabled ? ' off' : '') + (disabled ? ' gray' : '') + (state.gwSel.has(e.id) ? ' sel' : '') + '" data-id="' + esc(e.id) + '"'
-    + (inFolder ? ' data-in-folder="1"' : '') + '>'
+  const dCls = window.QRFOLDER ? QRFOLDER.depthClass(depth) : '';
+  return '<tr class="frow' + (!e.enabled ? ' off' : '') + (disabled ? ' gray' : '') + (state.gwSel.has(e.id) ? ' sel' : '') + '" data-id="' + esc(e.id) + '">'
     + '<td class="c-chk qlist-chk"><input type="checkbox" class="rwchk" data-act="enable" ' + (e.enabled ? 'checked' : '') + '></td>'
-    + '<td><div class="nm">' + (inFolder ? '<span class="rw-ind"></span>' : '<span class="rw-foldind"></span>')
+    + '<td><div class="nm' + (dCls ? ' ' + dCls : '') + '"><span class="rw-foldind"></span>'
     + '<span class="u-ellip">' + esc(e.name || QI18N.t('rl.unnamed')) + '</span></div></td>'
     + '<td>' + esc((e.layer || 'l7').toUpperCase()) + '</td>'
     + '<td data-tip="' + esc(condTxt) + '" data-tip-always="1"><span class="gw-tag">' + esc(gwRuleTypeLabel(e)) + '</span> ' + esc(cond) + '</td>'
@@ -309,42 +311,67 @@ function gwRowHTML(e, inFolder){
 function gwRender(){
   const tb = document.getElementById('gwRows'); if(!tb) return;
   qlistAttach('gwRows');
-  // （问题3）：网关列表补行选中（原先只有勾选框启停，没有「选中」这个概念）
   if(!(state.gwSel instanceof Set)) state.gwSel = new Set();
   if(!(state.gwSelF instanceof Set)) state.gwSelF = new Set();
-  const list = gwFiltered();
-  const g = gwGrouped(list);
-  const onOf = (id) => { const e = list.find(x => x.id === id); return !!(e && e.enabled); };
+  if(state.gw && window.QRFOLDER) state.gw.folders = QRFOLDER.ensureAncestors(state.gw.folders);
+
+  const openSet = new Set();
+  ((state.gw && state.gw.folders) || []).forEach(f => { if(gwIsOpen(f)) openSet.add(f); });
+  const q = (state.gwSearch || '').trim().toLowerCase();
+  const allGateways = (state.gw && state.gw.gateways) || [];
+  const treeRows = window.QRFOLDER ? QRFOLDER.flattenTree({
+    folders: (state.gw && state.gw.folders) || [],
+    rules: allGateways,
+    getFolder: gwFolderOf,
+    openSet,
+    query: q,
+    isEnabled: e => !!(e && e.enabled),
+    matchRule: (e, kw) => {
+      const hay = (e.name || '') + ' ' + (e.rules || []).map(r => r.url).join(' ') + ' ' + gwActionLabel(e);
+      return hay.toLowerCase().indexOf(kw) >= 0;
+    },
+  }) : [];
+
   let html = '';
-  (g.root || []).forEach(e => { html += gwRowHTML(e, false); });
-  ((state.gw && state.gw.folders) || []).forEach(f => {
-    const items = g.byFolder.get(f) || [];
-    const open = gwIsOpen(f);
-    const ids = items.map(e => e.id);
-    const allOn = ids.length > 0 && ids.every(onOf);
-    html += '<tr class="folder' + (state.gwSelF.has(f) ? ' sel' : '') + '" data-folder="' + esc(f) + '" data-gids="' + esc(ids.join(',')) + '">'
-      + '<td class="c-chk qlist-chk"><input type="checkbox" class="rwchk" data-grp="1" ' + (allOn ? 'checked' : '') + '></td>'
-      + '<td><div class="nm"><span class="rw-foldind"></span>'
-      + '<span class="rwico">' + RW_FOLDER_ICO_FOR(open) + '</span>'
-      + '<span class="rwname">' + esc(f) + '</span>'
-      + '<span class="u-fg3-ml6">' + items.length + '</span></div></td><td></td><td></td><td></td></tr>';
-    if(open) items.forEach(e => { html += gwRowHTML(e, true); });
+  const rootRuleRows = treeRows.filter(x => x.kind === 'rule' && !x.folder);
+  const folderRows = treeRows.filter(x => x.kind === 'folder' || x.folder);
+  rootRuleRows.forEach(item => { html += gwRowHTML(item.rule, item.depth); });
+  folderRows.forEach(item => {
+    if(item.kind === 'folder'){
+      const dCls = QRFOLDER.depthClass(item.depth);
+      const allOn = item.checkState === 'all';
+      html += '<tr class="folder' + (state.gwSelF.has(item.path) ? ' sel' : '') + '" data-folder="' + esc(item.path) + '" data-chk="' + item.checkState + '">'
+        + '<td class="c-chk qlist-chk"><input type="checkbox" class="rwchk" data-grp="1" ' + (allOn ? 'checked' : '') + '></td>'
+        + '<td><div class="nm' + (dCls ? ' ' + dCls : '') + '"><span class="rw-foldind"></span>'
+        + '<span class="rwico">' + RW_FOLDER_ICO_FOR(item.open) + '</span>'
+        + '<span class="rwname">' + esc(item.name) + '</span>'
+        + '<span class="u-fg3-ml6">' + item.subtreeRuleCount + '</span></div></td><td></td><td></td><td></td></tr>';
+    } else {
+      html += gwRowHTML(item.rule, item.depth);
+    }
   });
   tb.innerHTML = html;
-  // 总开关关闭：整表置灰（勾选照常能点，只是不生效）。原来只有行上的 gray 类，
-  // 而 .gray 根本没有对应 CSS ⇒ 关了总开关看不出任何区别。
   tb.classList.toggle('rwoff', !((state.gw && state.gw.enabled) === true));
-  // 文件夹行的「部分启用」只能在渲染后设（HTML 属性做不到 indeterminate）
   tb.querySelectorAll('tr.folder').forEach(tr => {
-    const cb = tr.querySelector('input[data-grp]'); if(!cb) return;
-    const ids = (tr.getAttribute('data-gids') || '').split(',').filter(Boolean);
-    const on = ids.map(onOf);
-    cb.indeterminate = on.some(Boolean) && !on.every(Boolean);
+    const cb = tr.querySelector('input[data-grp]');
+    if(cb) cb.indeterminate = (tr.getAttribute('data-chk') === 'some');
   });
   const emp = document.getElementById('gwEmpty');
-  if(emp) emp.style.display = list.length ? 'none' : '';
+  if(emp) emp.hidden = allGateways.length > 0;
   const me = document.getElementById('gwEnabled');
   if(me) me.checked = !!((state.gw && state.gw.enabled) === true);
+
+  if(window.QRFOLDER){
+    QRFOLDER.bindTableDrag(tb, tb.closest('.qlist-wrap'), {
+      isFiltered: () => !!(state.gwSearch || '').trim(),
+      getSelectedRuleIds: () => Array.from(state.gwSel || []),
+      getRowInfo: (tr) => tr.classList.contains('folder')
+        ? { kind: 'folder', folder: tr.getAttribute('data-folder') || '' }
+        : { kind: 'rule', id: tr.getAttribute('data-id') || '', folder: gwFolderOf(((state.gw && state.gw.gateways) || []).find(x => x.id === (tr.getAttribute('data-id') || ''))) },
+      onDropRules: async (ids, destFolder, ref) => { await gwMoveToFolder(ids, destFolder, ref); },
+      onDropFolder: async (srcFolder, destParent, ref) => { await gwMoveFolderToParent(srcFolder, destParent, ref); },
+    });
+  }
 }
 
 // 行内勾选 + 双击编辑；结构变化一律立即落盘（对齐断点列表的手感）
@@ -375,9 +402,14 @@ function gwCtxRuleTargets(ctx){
   const seen = new Set();
   const push = (e) => { if(e && e.id && !seen.has(e.id)){ seen.add(e.id); out.push(e); } };
   (ctx.ids || []).forEach(id => push(list.find(x => x.id === id)));
-  const fset = new Set(ctx.folders || []);
-  if(fset.size){
-    list.forEach(e => { if(fset.has(gwFolderOf(e))) push(e); });
+  const flist = ctx.folders || [];
+  if(flist.length){
+    list.forEach(e => {
+      const gf = gwFolderOf(e);
+      if(window.QRFOLDER ? flist.some(f => QRFOLDER.isSameOrDescendant(gf, f)) : flist.indexOf(gf) >= 0){
+        push(e);
+      }
+    });
   }
   return out;
 }
@@ -402,7 +434,31 @@ async function gwMoveOne(id, dir){
   const t = list[i]; list[i] = list[j]; list[j] = t;
   gwRender(); await gwSave();
 }
-async function gwMoveToFolder(idsOrId, folder){
+async function gwSetFolderEnabled(folder, on){
+  const list = (state.gw && state.gw.gateways) || [];
+  const targets = window.QRFOLDER
+    ? list.filter(e => e && QRFOLDER.isSameOrDescendant(gwFolderOf(e), folder))
+    : list.filter(e => e && gwFolderOf(e) === folder);
+  if(!targets.length){ toast(QI18N.t('rl.folder_no_rules')); gwRender(); return; }
+  await gwApplyEnabled(targets.map(e => e.id), on);
+}
+async function gwMoveFolderToParent(srcFolder, destParent, ref){
+  if(!window.QRFOLDER) return;
+  const res = QRFOLDER.moveFolder(state.gw.folders, state.gw.gateways, srcFolder, destParent, {
+    ...(ref || {}),
+    selSet: state.gwSelF,
+    collapsedMap: state.gw.collapsed,
+  });
+  if(!res.ok){ if(res.errKey) toast(QI18N.t(res.errKey)); return; }
+  state.gw.folders = res.folders;
+  if(destParent) gwSetOpen(destParent, true);
+  gwRender(); await gwSave();
+  if(res.newPath !== srcFolder){
+    const destName = destParent ? ('「' + destParent + '」') : QI18N.t('rl.root_dir');
+    toast(destParent ? QI18N.t('rl.moved_to', { dest: destName }) : QI18N.t('rl.moved_root'));
+  }
+}
+async function gwMoveToFolder(idsOrId, folder, ref){
   const list = (state.gw && state.gw.gateways) || [];
   const raw = Array.isArray(idsOrId) ? idsOrId : (idsOrId ? [idsOrId] : []);
   const seen = new Set();
@@ -414,21 +470,33 @@ async function gwMoveToFolder(idsOrId, folder){
     if(e) targets.push(e);
   });
   if(!targets.length) return;
-  const dest = folder || '';
+  const dest = window.QRFOLDER ? QRFOLDER.norm(folder || '') : (folder || '');
   const destName = dest ? ('「' + dest + '」') : QI18N.t('rl.root_dir');
+  const hasReorder = !!(ref && ref.refId);
   const toMove = targets.filter(e => gwFolderOf(e) !== dest);
   const skipped = targets.length - toMove.length;
-  if(!toMove.length){
+  if(!toMove.length && !hasReorder){
     toast(targets.length > 1 ? QI18N.t('rl.already_in_dest_multi', { dest: destName }) : QI18N.t('rl.already_in_dest_one', { dest: destName }));
     return;
   }
-  toMove.forEach(e => { e.folder = dest; });
-  if(dest) gwSetOpen(dest, true);
-  gwRender(); await gwSave();
-  if(targets.length === 1){
-    toast(dest ? QI18N.t('rl.moved_to', { dest: destName }) : QI18N.t('rl.moved_root'));
+  if(window.QRFOLDER && hasReorder){
+    const rOpts = ref.pos === 'before' ? { insertBeforeId: ref.refId } : { insertAfterId: ref.refId };
+    const mRes = QRFOLDER.moveRules(state.gw.gateways, targets.map(e => e.id), dest, rOpts);
+    state.gw.gateways = mRes.rules;
   } else {
-    toast(QI18N.t('rl.moved_n', { n: toMove.length, dest: destName, skip: skipped ? QI18N.t('rl.moved_skip', { n: skipped }) : '' }));
+    toMove.forEach(e => { e.folder = dest; });
+  }
+  if(dest){
+    if(window.QRFOLDER) QRFOLDER.ancestors(dest).forEach(a => gwSetOpen(a, true));
+    gwSetOpen(dest, true);
+  }
+  gwRender(); await gwSave();
+  if(toMove.length){
+    if(targets.length === 1){
+      toast(dest ? QI18N.t('rl.moved_to', { dest: destName }) : QI18N.t('rl.moved_root'));
+    } else {
+      toast(QI18N.t('rl.moved_n', { n: toMove.length, dest: destName, skip: skipped ? QI18N.t('rl.moved_skip', { n: skipped }) : '' }));
+    }
   }
 }
 async function gwApplyEnabled(ids, on){
@@ -454,8 +522,8 @@ function gwBindRows(){
     const gcb = ev.target.closest('input[data-grp]');
     if(gcb){
       ev.stopPropagation();
-      const ids = (gcb.closest('tr').getAttribute('data-gids') || '').split(',').filter(Boolean);
-      await gwApplyEnabled(ids, gcb.checked);
+      const fp = gcb.closest('tr').getAttribute('data-folder') || '';
+      if(fp) await gwSetFolderEnabled(fp, gcb.checked);
       return;
     }
     // （问题3）：行本身 = 选中（就地切 class，不重绘 ⇒ 双击编辑不被破坏）
@@ -568,16 +636,39 @@ function gwDlgCur(){
   if(!e.rules.length) e.rules.push({ method:'', url:'', wildcard:true, enabled:true });
   return e;
 }
-function gwDlgSyncSegs(){
+function gwDlgSyncSegIndicators(animate){
+  if(typeof syncTabIndicator !== 'function') return;
+  const specs = [
+    ['gwDlgLayer', 'data-layer'],
+    ['gwDlgAction', 'data-action'],
+    ['gwDlgRuleType', 'data-rt']
+  ];
+  specs.forEach(([id, attr]) => {
+    const box = document.getElementById(id);
+    if(box) syncTabIndicator(box, { variant: 'seg', activeSel: '.qseg-btn.on', keyAttr: attr, animate: !!animate });
+  });
+}
+function gwDlgSyncSegs(animate){
   const e = gwDlgCur();
   const seg = (boxId, items, cur, attr) => {
     const box = document.getElementById(boxId); if(!box) return;
-    box.innerHTML = items.map(([v, t]) =>
-      '<button type="button" ' + attr + '="' + v + '"' + (v === cur ? ' class="on"' : '') + '>' + esc(t) + '</button>').join('');
+    const sig = items.map(([v, t]) => v + '\x00' + t).join('\x01');
+    if(box.dataset.segSig !== sig){
+      box.dataset.segSig = sig;
+      box.innerHTML = items.map(([v, t]) =>
+        '<button type="button" class="qseg-btn' + (v === cur ? ' on' : '') + '" ' + attr + '="' + v + '" aria-pressed="' + (v === cur ? 'true' : 'false') + '">' + esc(t) + '</button>').join('');
+    } else {
+      box.querySelectorAll('.qseg-btn').forEach(b => {
+        const on = b.getAttribute(attr) === cur;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
   };
   seg('gwDlgLayer', GW_LAYERS, e.layer, 'data-layer');
   seg('gwDlgAction', GW_ACTIONS[e.layer] || GW_ACTIONS.l7, e.action, 'data-action');
   seg('gwDlgRuleType', GW_RULETYPES[e.layer] || GW_RULETYPES.l7, e.ruleType, 'data-rt');
+  gwDlgSyncSegIndicators(!!animate);
   const desc = document.getElementById('gwDlgActionDesc');
   if(desc){
     const tbl = GW_ACTION_DESC[e.layer] || GW_ACTION_DESC.l7;
@@ -627,10 +718,11 @@ function gwDlgOpen(id, folder){   // folder 非空 = 从该文件夹行的「新
   const saveBtn = document.getElementById('gwDlgSave');
   if(saveBtn) saveBtn.textContent = _gwDlgIsNew ? QI18N.t('fx.add') : QI18N.t('common.save');
   if(e.ruleType === 'app') gwLoadKnownApps(true);
-  gwDlgSyncSegs(); gwDlgRulesRender();
+  gwDlgSyncSegs(false); gwDlgRulesRender();
   _gwDlgBaseSig = gwDlgSnapshot();
   document.getElementById('gwDlg').classList.add('show');
   document.getElementById('gwDlgOv').classList.add('show');
+  requestAnimationFrame(() => gwDlgSyncSegIndicators(false));
 }
 let _gwPendingReload = false;
 
@@ -722,12 +814,12 @@ function gwDlgBind(){
       const prevRt = e.ruleType;
       if(rts.indexOf(e.ruleType) < 0) e.ruleType = rts[0];
       if(window.LAYER) LAYER.closeById('qcomboPop');
-      gwDlgSyncSegs();
+      gwDlgSyncSegs(true);
       if(e.ruleType !== prevRt) gwDlgRulesRender();
       return;
     }
     const act = ev.target.closest('[data-action]');
-    if(act){ const e = gwDlgCur(); e.action = act.dataset.action; gwDlgSyncSegs(); return; }
+    if(act){ const e = gwDlgCur(); e.action = act.dataset.action; gwDlgSyncSegs(true); return; }
     const rt = ev.target.closest('[data-rt]');
     if(rt){
       const e = gwDlgCur();
@@ -736,7 +828,7 @@ function gwDlgBind(){
       e.ruleType = nextRt;
       if(window.LAYER) LAYER.closeById('qcomboPop');
       if(nextRt === 'app') gwLoadKnownApps(true);
-      gwDlgSyncSegs();
+      gwDlgSyncSegs(true);
       if(changed) gwDlgRulesRender();
       return;
     }
@@ -760,16 +852,17 @@ function gwDlgBind(){
   document.getElementById('gwDlgCancel').onclick = requestCloseGwDlg;
   document.getElementById('gwDlgSave').onclick = () => gwDlgSubmit(true);
   document.getElementById('gwDlgOv').onclick = requestCloseGwDlg;
-  document.addEventListener('keydown', (e) => {
-    if(e.defaultPrevented || e.key !== 'Escape') return;
-    const d = document.getElementById('gwDlg');
-    if(!d || !d.classList.contains('show')) return;
-    const cfm = document.getElementById('cfmDlg');
-    if(cfm && cfm.classList.contains('show')) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    requestCloseGwDlg();
-  }, true);
+  if(window.LAYER && typeof LAYER.regEsc === 'function'){
+    LAYER.regEsc({
+      id: 'gwDlg',
+      priority: 50,
+      isOpen: () => {
+        const d = document.getElementById('gwDlg');
+        return !!(d && d.classList.contains('show'));
+      },
+      onEscape: requestCloseGwDlg
+    });
+  }
   QSAVE.register('gwDlg', () => !!(document.getElementById('gwDlg')?.classList.contains('show')), () => gwDlgSubmit(false));
 }
 
@@ -797,48 +890,51 @@ function gwImportFile(){
       : (d && Array.isArray(d.items) ? d.items : null));
     if(!items){ toast(QI18N.t('gw.no_rules_in_file')); return; }
     const srcFolders = (d && Array.isArray(d.folders)) ? d.folders.filter(x => typeof x === 'string') : [];
-    const fmap = {};
-    srcFolders.forEach(f => {
-      const nm = qingUniqName(f, x => (state.gw.folders || []).indexOf(x) >= 0);
-      fmap[f] = nm;
-      state.gw.folders.push(nm);
-      gwSetOpen(nm, true);
-    });
+    const plan = window.QRFOLDER
+      ? QRFOLDER.planImportFolders(state.gw.folders || [], srcFolders, qingUniqName)
+      : null;
+    if(plan){
+      plan.addedFolders.forEach(nm => {
+        if((state.gw.folders || []).indexOf(nm) < 0) state.gw.folders.push(nm);
+        gwSetOpen(nm, true);
+      });
+    }
     let n = 0;
     items.forEach(it => {
       if(!it || typeof it !== 'object') return;
       const cp = JSON.parse(JSON.stringify(it));
       cp.id = gwNewId();
       const fo = String(cp.folder || '');
-      cp.folder = fo ? (fmap[fo] !== undefined ? fmap[fo] : fo) : '';
-      if(cp.folder && (state.gw.folders || []).indexOf(cp.folder) < 0) state.gw.folders.push(cp.folder);
+      cp.folder = plan ? plan.mapFolder(fo) : fo;
+      if(cp.folder){
+        state.gw.folders = window.QRFOLDER ? QRFOLDER.ensureAncestors((state.gw.folders || []).concat([cp.folder])) : state.gw.folders;
+        gwSetOpen(cp.folder, true);
+      }
       const base = String(cp.name || QI18N.t('rl.unnamed')).trim();
       cp.name = qingUniqName(base, x => (state.gw.gateways || []).some(e => String(e.name || '') === x));
       if(!Array.isArray(cp.rules)) cp.rules = [];
       state.gw.gateways.push(cp); n++;
     });
+    if(window.QRFOLDER) state.gw.folders = QRFOLDER.ensureAncestors(state.gw.folders || []);
     gwRender(); await gwSave();
     toast(QI18N.t('gw.imported_n', { n: n }));
   });
 }
-// scope 为空 = 整表；{folders:[f]} = 只导出该文件夹（含组内规则）
+// scope 为空 = 整表；{folders:[f]} = 只导出该文件夹（含子树与规则）
 function gwExportFile(scope){
   let sc = (scope && typeof scope === 'object') ? scope : null;
   if(!sc && scope !== 'all'){
     const ctx = gwSelCtx();
     if(ctx.kind !== 'bg') sc = { folders: ctx.folders, ids: ctx.ids, kind: ctx.kind };
   }
-  const fset = new Set(sc ? (sc.folders || []) : []);
-  const idSet = new Set(sc ? (sc.ids || []) : []);
-  const items = sc
-    ? (state.gw.gateways || []).filter(e => idSet.has(e.id) || fset.has(gwFolderOf(e)))
-    : (state.gw.gateways || []);
-  const usedFolders = new Set(fset);
-  if(sc){ items.forEach(e => { const f = gwFolderOf(e); if(f) usedFolders.add(f); }); }
-  const folders = sc ? (state.gw.folders || []).filter(f => usedFolders.has(f)) : (state.gw.folders || []);
-  const data = { _type:'qing-gateway', _version: 2, enabled: !!state.gw.enabled, folders, gateways: items };
-  const nm = (sc && fset.size === 1 && idSet.size === 0)
-    ? (String(Array.from(fset)[0]).replace(/[\\/:*?"<>|]/g, '_') + '.config')
+  const selFolders = sc ? (sc.folders || []) : [];
+  const selIds = sc ? (sc.ids || []) : [];
+  const picked = window.QRFOLDER
+    ? QRFOLDER.collectExport(state.gw.folders || [], state.gw.gateways || [], selFolders, selIds, { scoped: !!sc, getFolder: gwFolderOf })
+    : { folders: state.gw.folders || [], rules: state.gw.gateways || [] };
+  const data = { _type:'qing-gateway', _version: 2, enabled: !!state.gw.enabled, folders: picked.folders, gateways: picked.rules };
+  const nm = (sc && selFolders.length === 1 && selIds.length === 0)
+    ? (String(selFolders[0]).replace(/[\\/:*?"<>|]/g, '_') + '.config')
     : 'qing-gateway.config';
   return qingConfigDownload(nm, data);
 }
@@ -876,7 +972,193 @@ function gwNormalizePrefillPayload(o){
     action: String(o.action || '').trim(),
     name: String(o.name || '').trim(),
     values: values,
+    reuseExisting: !!o.reuseExisting,
   };
+}
+// 对齐后端 gwAppCandidateMatches 非通配场景：忽略大小写并容错 .exe 后缀。
+function gwAppValueKey(v){
+  const s = String(v || '').trim().toLowerCase();
+  if(!s) return '';
+  if(s.indexOf('*') >= 0 || s.indexOf('?') >= 0) return s;
+  if(s.endsWith('.exe') && s.length > 4) return s.slice(0, -4);
+  return s;
+}
+function gwAppRuleIndex(entry, val){
+  const targetKey = gwAppValueKey(val);
+  if(!targetKey) return -1;
+  const rows = (entry && Array.isArray(entry.rules)) ? entry.rules : [];
+  for(let i = 0; i < rows.length; i++){
+    const raw = String((rows[i] && rows[i].url) || '').trim();
+    if(!raw) continue;
+    if(gwAppValueKey(raw) === targetKey) return i;
+  }
+  return -1;
+}
+function gwAppendValuesToRule(entry, values){
+  const rows = entry.rules || (entry.rules = []);
+  const isApp = entry.ruleType === 'app';
+  const keyOf = (s) => isApp ? gwAppValueKey(s) : String(s || '').trim().toLowerCase();
+  const existing = new Set(rows.map(r => keyOf(r && r.url)).filter(Boolean));
+  let added = 0;
+  let firstIdx = -1;
+  (values || []).forEach(v => {
+    const k = keyOf(v);
+    if(!k || existing.has(k)) return;
+    existing.add(k);
+    if(rows.length === 1 && !String(rows[0].url || '').trim()){
+      rows[0].url = v;
+      rows[0].enabled = true;
+      if(firstIdx < 0) firstIdx = 0;
+    } else {
+      rows.push({ method:'', url:v, wildcard:true, enabled:true });
+      if(firstIdx < 0) firstIdx = rows.length - 1;
+    }
+    added++;
+  });
+  return { added, firstIdx };
+}
+function gwFocusRuleRow(idx){
+  if(!Number.isInteger(idx) || idx < 0) return;
+  const box = document.getElementById('gwDlgRules');
+  if(!box) return;
+  const row = box.querySelector('.gwd-rule[data-i="' + idx + '"]');
+  if(!row) return;
+  try{ row.scrollIntoView({ block: 'nearest' }); }catch(e){}
+  const inp = row.querySelector('input[data-act="rurl"]');
+  if(inp){ try{ inp.focus(); }catch(e){} }
+  row.classList.remove('is-hit');
+  void row.offsetWidth;
+  row.classList.add('is-hit');
+  if(row._gwHitTimer) clearTimeout(row._gwHitTimer);
+  row._gwHitTimer = setTimeout(() => {
+    row._gwHitTimer = 0;
+    row.classList.remove('is-hit');
+  }, 950);
+}
+let _gwTargetPickFinish = null;
+let _gwTargetPickEscReg = false;
+function gwCloseTargetPick(result){
+  const dlg = document.getElementById('gwTargetPickDlg');
+  const ov = document.getElementById('gwTargetPickOv');
+  if(dlg) dlg.classList.remove('show');
+  if(ov) ov.classList.remove('show');
+  const fn = _gwTargetPickFinish;
+  _gwTargetPickFinish = null;
+  if(fn) fn(result || { mode: 'cancel' });
+}
+function gwPickAppBypassTarget(candidates, targetLabel){
+  const dlg = document.getElementById('gwTargetPickDlg');
+  const ov = document.getElementById('gwTargetPickOv');
+  const sub = document.getElementById('gwTargetPickSub');
+  const listEl = document.getElementById('gwTargetPickList');
+  const okBtn = document.getElementById('gwTargetPickOk');
+  const newBtn = document.getElementById('gwTargetPickNew');
+  const cancelBtn = document.getElementById('gwTargetPickCancel');
+  const xBtn = document.getElementById('gwTargetPickX');
+  if(!dlg || !listEl || !candidates || !candidates.length){
+    return Promise.resolve({ mode: 'new' });
+  }
+  if(_gwTargetPickFinish) gwCloseTargetPick({ mode: 'cancel' });
+  if(!_gwTargetPickEscReg && window.LAYER && typeof LAYER.regEsc === 'function'){
+    _gwTargetPickEscReg = true;
+    LAYER.regEsc({
+      id: 'gwTargetPickDlg',
+      priority: 92,
+      isOpen: () => !!(document.getElementById('gwTargetPickDlg')?.classList.contains('show')),
+      onEscape: () => gwCloseTargetPick({ mode: 'cancel' }),
+    });
+  }
+  if(sub){
+    sub.textContent = QI18N.t('gw.pick_target_sub', { target: String(targetLabel || '') });
+  }
+  const firstEnabled = candidates.find(e => e && e.enabled);
+  let selectedId = (firstEnabled || candidates[0]).id;
+  const renderRows = () => {
+    listEl.innerHTML = candidates.map(e => {
+      const sel = e.id === selectedId;
+      const name = String(e.name || QI18N.t('rl.unnamed'));
+      const layer = String(e.layer || 'l7').toUpperCase();
+      const folder = gwFolderOf(e) || QI18N.t('rl.root_dir');
+      const cnt = (e.rules || []).filter(r => r && String(r.url || '').trim()).length;
+      const onCls = e.enabled ? 'on' : 'off';
+      const onTxt = e.enabled ? QI18N.t('gw.rule_on_suffix') : QI18N.t('gw.rule_off_suffix');
+      return '<button type="button" class="gwp-item' + (sel ? ' sel' : '') + (!e.enabled ? ' is-off' : '') + '" role="option" aria-selected="' + (sel ? 'true' : 'false') + '" data-gwp-id="' + esc(e.id) + '">'
+        + '<div class="gwp-top">'
+        +   '<span class="gwp-name">' + esc(name) + '</span>'
+        +   '<span class="gwp-pill ' + onCls + '">' + esc(onTxt) + '</span>'
+        + '</div>'
+        + '<div class="gwp-meta">'
+        +   '<span class="gw-tag">' + esc(layer) + '</span>'
+        +   '<span class="gwp-folder">' + esc(folder) + '</span>'
+        +   '<span class="gwp-cnt">' + esc(QI18N.t('ms.n_items', { n: cnt })) + '</span>'
+        + '</div>'
+        + '</button>';
+    }).join('');
+    if(okBtn) okBtn.disabled = !selectedId;
+  };
+  renderRows();
+  return new Promise(resolve => {
+    let done = false;
+    const onKey = (ev) => {
+      if(!dlg.classList.contains('show')) return;
+      if(ev.key === 'ArrowDown' || ev.key === 'ArrowUp'){
+        ev.preventDefault();
+        const curIdx = candidates.findIndex(e => e.id === selectedId);
+        const step = ev.key === 'ArrowDown' ? 1 : -1;
+        const nextIdx = curIdx < 0 ? 0 : (curIdx + step + candidates.length) % candidates.length;
+        selectedId = candidates[nextIdx].id;
+        renderRows();
+        const activeBtn = listEl.querySelector('.gwp-item.sel');
+        if(activeBtn){ try{ activeBtn.scrollIntoView({ block: 'nearest' }); }catch(e){} }
+        return;
+      }
+      if(ev.key === 'Enter'){
+        ev.preventDefault();
+        if(selectedId) finish({ mode: 'existing', id: selectedId });
+      }
+    };
+    const onListClick = (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('[data-gwp-id]') : null;
+      if(!btn) return;
+      selectedId = btn.getAttribute('data-gwp-id') || '';
+      renderRows();
+    };
+    const onListDblClick = (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('[data-gwp-id]') : null;
+      if(!btn) return;
+      const id = btn.getAttribute('data-gwp-id') || '';
+      if(id) finish({ mode: 'existing', id });
+    };
+    const finish = (res) => {
+      if(done) return;
+      done = true;
+      document.removeEventListener('keydown', onKey, true);
+      listEl.removeEventListener('click', onListClick);
+      listEl.removeEventListener('dblclick', onListDblClick);
+      if(okBtn) okBtn.onclick = null;
+      if(newBtn) newBtn.onclick = null;
+      if(cancelBtn) cancelBtn.onclick = null;
+      if(xBtn) xBtn.onclick = null;
+      if(ov) ov.onclick = null;
+      dlg.classList.remove('show');
+      if(ov) ov.classList.remove('show');
+      if(_gwTargetPickFinish === finish) _gwTargetPickFinish = null;
+      resolve(res || { mode: 'cancel' });
+    };
+    _gwTargetPickFinish = finish;
+    document.addEventListener('keydown', onKey, true);
+    listEl.addEventListener('click', onListClick);
+    listEl.addEventListener('dblclick', onListDblClick);
+    if(okBtn) okBtn.onclick = () => { if(selectedId) finish({ mode: 'existing', id: selectedId }); };
+    if(newBtn) newBtn.onclick = () => finish({ mode: 'new' });
+    if(cancelBtn) cancelBtn.onclick = () => finish({ mode: 'cancel' });
+    if(xBtn) xBtn.onclick = () => finish({ mode: 'cancel' });
+    if(ov) ov.onclick = () => finish({ mode: 'cancel' });
+    dlg.classList.add('show');
+    if(ov) ov.classList.add('show');
+    const firstBtn = listEl.querySelector('.gwp-item.sel');
+    if(firstBtn){ try{ firstBtn.focus(); }catch(e){} }
+  });
 }
 function gwApplyPrefillToFreshDlg(p){
   if(!p) return;
@@ -903,52 +1185,127 @@ function gwApplyPrefillToFreshDlg(p){
   _gwDlgBaseSig = gwDlgSnapshot();
   if(typeof toast === 'function') toast(QI18N.t('gw.prefilled'));
 }
-async function gwHandlePendingNew(){
-  const raw = (typeof flowPrefillApplyObj === 'function') ? flowPrefillApplyObj('gateway') : null;
+async function gwHandlePendingNew(prefillOverride){
+  if(!state.gwLoaded) await gwLoad();
+  const raw = prefillOverride !== undefined
+    ? prefillOverride
+    : ((typeof flowPrefillApplyObj === 'function') ? flowPrefillApplyObj('gateway') : null);
   const p = gwNormalizePrefillPayload(raw);
+  if(_gwTargetPickFinish) gwCloseTargetPick({ mode: 'cancel' });
   const dlg = document.getElementById('gwDlg');
   const isOpen = !!(dlg && dlg.classList.contains('show'));
-  if(isOpen){
-    const cur = gwDlgCur();
-    const targetRt = (p && p.ruleType) ? p.ruleType : 'domain';
-    if(p && p.values.length && _gwDlgIsNew && cur.ruleType === targetRt){
-      const rows = cur.rules || (cur.rules = []);
-      const existing = new Set(rows.map(r => String(r.url || '').trim().toLowerCase()).filter(Boolean));
-      let added = 0;
-      p.values.forEach(v => {
-        const k = v.toLowerCase();
-        if(existing.has(k)) return;
-        existing.add(k);
-        if(rows.length === 1 && !String(rows[0].url || '').trim()){
-          rows[0].url = v;
-        } else {
-          rows.push({ method:'', url:v, wildcard:true, enabled:true });
-        }
-        added++;
-      });
-      gwDlgRulesRender();
-      if(typeof toast === 'function') toast(added > 0 ? QI18N.t('gw.prefilled_appended') : QI18N.t('gw.prefilled_exists'));
-      return;
-    }
+  const closeOpenWithConfirm = async () => {
+    if(!isOpen) return true;
     if(gwDlgIsDirty()){
       const ok = (typeof openConfirm === 'function')
         ? await openConfirm({ text: QI18N.t('gw.discard_confirm'), okText: QI18N.t('gw.discard_btn') })
         : true;
-      if(!ok) return;
+      if(!ok) return false;
     }
     gwDlgRestoreRollback();
     gwDlgClose();
+    return true;
+  };
+  // 工作台「应用程序」右键新建网关：复用已有应用程序绕行规则，避免重复创建。
+  if(p && p.reuseExisting && p.ruleType === 'app' && p.action === 'bypass' && p.values.length){
+    const appVal = p.values[0];
+    const cur = isOpen ? gwDlgCur() : null;
+    if(isOpen && cur && cur.ruleType === 'app' && cur.action === 'bypass'){
+      const curHitIdx = gwAppRuleIndex(cur, appVal);
+      if(curHitIdx >= 0){
+        gwFocusRuleRow(curHitIdx);
+        const r = cur.rules[curHitIdx];
+        const curEn = !!document.getElementById('gwDlgEnabled')?.checked;
+        const isOff = !curEn || (r && r.enabled === false);
+        if(typeof toast === 'function') toast(QI18N.t(isOff ? 'gw.prefilled_exists_disabled' : 'gw.prefilled_exists'));
+        return;
+      }
+    }
+    const all = (state.gw && state.gw.gateways) || [];
+    const candidates = all.filter(e => e && e.ruleType === 'app' && e.action === 'bypass'
+      && !(isOpen && _gwDlgIsNew && e.id === state.gwDlgId));
+    let hit = null;
+    for(const e of candidates){
+      const idx = gwAppRuleIndex(e, appVal);
+      if(idx < 0) continue;
+      const r = (e.rules || [])[idx];
+      const activeHit = !!(e.enabled && r && r.enabled !== false);
+      if(!hit || (activeHit && !hit.active)){
+        hit = { id: e.id, index: idx, active: activeHit };
+        if(activeHit) break;
+      }
+    }
+    if(hit){
+      if(!(await closeOpenWithConfirm())) return;
+      gwDlgOpen(hit.id);
+      gwFocusRuleRow(hit.index);
+      if(typeof toast === 'function') toast(QI18N.t(hit.active ? 'gw.prefilled_exists' : 'gw.prefilled_exists_disabled'));
+      return;
+    }
+    if(isOpen && cur && cur.ruleType === 'app' && cur.action === 'bypass'){
+      const res = gwAppendValuesToRule(cur, p.values);
+      gwDlgRulesRender();
+      if(res.firstIdx >= 0) gwFocusRuleRow(res.firstIdx);
+      if(typeof toast === 'function') toast(QI18N.t(res.added > 0 ? 'gw.prefilled_appended' : 'gw.prefilled_exists'));
+      return;
+    }
+    if(candidates.length === 1){
+      const targetId = candidates[0].id;
+      if(!(await closeOpenWithConfirm())) return;
+      gwDlgOpen(targetId);
+      const liveTarget = gwDlgCur();
+      const res = gwAppendValuesToRule(liveTarget, p.values);
+      gwDlgRulesRender();
+      if(res.firstIdx >= 0) gwFocusRuleRow(res.firstIdx);
+      if(typeof toast === 'function') toast(QI18N.t(res.added > 0 ? 'gw.prefilled_appended' : 'gw.prefilled_exists'));
+      return;
+    }
+    if(candidates.length >= 2){
+      if(!(await closeOpenWithConfirm())) return;
+      // 丢弃确认回滚后会重建数组引用，重新按最新列表生成候选项。
+      const freshCands = ((state.gw && state.gw.gateways) || []).filter(e => e && e.ruleType === 'app' && e.action === 'bypass');
+      const choice = await gwPickAppBypassTarget(freshCands, appVal);
+      if(!choice || choice.mode === 'cancel') return;
+      if(choice.mode === 'existing'){
+        gwDlgOpen(choice.id);
+        const liveTarget = gwDlgCur();
+        const res = gwAppendValuesToRule(liveTarget, p.values);
+        gwDlgRulesRender();
+        if(res.firstIdx >= 0) gwFocusRuleRow(res.firstIdx);
+        if(typeof toast === 'function') toast(QI18N.t(res.added > 0 ? 'gw.prefilled_appended' : 'gw.prefilled_exists'));
+        return;
+      }
+      gwDlgOpen('');
+      gwApplyPrefillToFreshDlg(p);
+      return;
+    }
+  }
+  if(isOpen){
+    const cur = gwDlgCur();
+    const targetRt = (p && p.ruleType) ? p.ruleType : 'domain';
+    if(p && p.values.length && _gwDlgIsNew && cur.ruleType === targetRt){
+      const res = gwAppendValuesToRule(cur, p.values);
+      gwDlgRulesRender();
+      if(res.firstIdx >= 0) gwFocusRuleRow(res.firstIdx);
+      if(typeof toast === 'function') toast(res.added > 0 ? QI18N.t('gw.prefilled_appended') : QI18N.t('gw.prefilled_exists'));
+      return;
+    }
+    if(!(await closeOpenWithConfirm())) return;
   }
   gwDlgOpen('');
   if(p && (p.values.length || p.ruleType || p.action || p.name)){
     gwApplyPrefillToFreshDlg(p);
   }
 }
-// K7：网关窗口消费预填信号（兼容旧调用路径）。
-function gwPrefillFromSignal(){
+// 网关窗口消费预填信号（兼容旧调用路径）。
+async function gwPrefillFromSignal(){
   const raw = (typeof flowPrefillApplyObj === 'function') ? flowPrefillApplyObj('gateway') : null;
   const p = gwNormalizePrefillPayload(raw);
   if(!p || (!p.values.length && !p.ruleType && !p.action && !p.name)) return;
+  if(p.reuseExisting){
+    try{ await gwHandlePendingNew(raw); }catch(e){}
+    return;
+  }
   try{ gwApplyPrefillToFreshDlg(p); }catch(e){}
 }
 function gwSetPendingNew(){ try{ localStorage.setItem(GW_NEW_KEY, String(Date.now())); }catch(e){} }
@@ -970,14 +1327,14 @@ async function initGatewayWindow(){
   document.title = QI18N.t('gw.win_title_list');
   applyThemeFromLocalOrSSR();
   // 以内核的有效值为准（system 模式下 WebView2 的 prefers-color-scheme 不等于 Windows 应用外观）
-  try{ await syncThemeFromKernel(); }catch(e){}
+  try{ await syncThemeAfterSSR(); }catch(e){}
   await gwLoad();
   if(typeof refreshAppMeta === 'function') refreshAppMeta();
   gwLoadKnownApps(false);
   gwRender(); gwBindRows(); gwDlgBind();
   // 主窗口点了「添加规则 / Shift+Alt+G」或工作台/会话右键「新建网关」⇒ 本窗口起来后直接弹出并预填
   if(gwTakePendingNew()) await gwHandlePendingNew();
-  else gwPrefillFromSignal();
+  else await gwPrefillFromSignal();
   const me = document.getElementById('gwEnabled');
   if(me) me.onchange = gwToggleEnabled;
   const nw = document.getElementById('gwNew');   if(nw) nw.onclick = () => gwDlgOpen('');
@@ -1034,11 +1391,10 @@ async function initGatewayWindow(){
       gwMenuAction('clearsel');
       return;
     }
-    if(dlgOpen) return;
+    if(dlgOpen || e.defaultPrevented || document.getElementById('gwTargetPickDlg')?.classList.contains('show')) return;
     const ae = document.activeElement;
-    const tag = (ae && ae.tagName) || '';
-    if(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ae && ae.isContentEditable) || (ae && ae.closest && ae.closest('.bpdlgmask.show, .qd-mask.show'))) return;
-    const ctrl = e.ctrlKey || e.metaKey;
+    if(isTypingEl(e.target) || isTypingEl(ae) || (ae && ae.closest && ae.closest('.bpdlgmask.show, .qd-mask.show, #cfmDlg.show'))) return;
+    const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
     if(ctrl && !e.shiftKey && k === 'a'){ e.preventDefault(); gwMenuAction('selectall'); return; }
     if(ctrl && !e.shiftKey && k === 'n'){ e.preventDefault(); gwMenuAction('new'); return; }
     if(ctrl && e.shiftKey && k === 'n'){ e.preventDefault(); gwMenuAction('newfolder'); return; }
@@ -1051,6 +1407,8 @@ async function initGatewayWindow(){
     if(ctrl && e.key === 'ArrowUp'){ e.preventDefault(); gwMenuAction('up'); return; }
     if(ctrl && e.key === 'ArrowDown'){ e.preventDefault(); gwMenuAction('down'); return; }
     if(e.key === ' '){
+      const aeTag = (ae && ae.tagName || '').toUpperCase();
+      if(aeTag === 'INPUT' || aeTag === 'BUTTON' || aeTag === 'A') return;
       const ctx = gwSelCtx();
       if(ctx.kind === 'bg') return;
       e.preventDefault();
@@ -1098,6 +1456,7 @@ function gwRowMenuClose(){
   if(m){ if(window.QMOTION) QMOTION.leaveAndRemove(m, 'menu'); else m.remove(); }
   const s = document.getElementById('gwMenuSub');
   if(s){ if(window.QMOTION) QMOTION.leaveAndRemove(s, 'menu'); else s.remove(); }
+  if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
 }
 function gwMenuSpec(){
   const c = (state.gwMenuBg === true) ? { kind:'bg', folders: [], ids: [] } : gwSelCtx();
@@ -1143,17 +1502,20 @@ function gwMenuSpec(){
   }
   if(isFolder){
     const f = c.folders[0] || '';
-    const open = gwIsOpen(f);
     const fs = (state.gw && state.gw.folders) || [];
-    const fi = fs.indexOf(f);
+    const par = window.QRFOLDER ? QRFOLDER.parent(f) : '';
+    const sibs = fs.filter(x => (window.QRFOLDER ? QRFOLDER.parent(x) : '') === par);
+    const si = sibs.indexOf(f);
     return [
       I('newrule', QI18N.t('rl.new_rule'), 'Ctrl+N', { disabled: multi, why: QI18N.t('rl.no_multi_new_rule') }),
+      I('newsubfolder', QI18N.t('rl.new_subfolder'), '', { disabled: multi, why: QI18N.t('rl.no_multi_new_rule') }),
       { sep:true },
       toggle,
-      I('renamefolder', QI18N.t('wp.rename'), 'Ctrl+R', { disabled: multi || open, why: multi ? QI18N.t('rl.no_multi_rename') : QI18N.t('rl.no_rename_open_folder') }),
+      I('renamefolder', QI18N.t('wp.rename'), 'Ctrl+R', { disabled: multi, why: QI18N.t('rl.no_multi_rename') }),
+      I('move', QI18N.t('rl.move_to'), 'Ctrl+M', { sub:true, disabled: multi, why: QI18N.t('rl.no_multi_move') }),
       { sep:true },
-      I('fup', QI18N.t('rl.move_up'), 'Ctrl+↑', { disabled: multi || fi <= 0, why: multi ? QI18N.t('rl.no_multi_up') : QI18N.t('rl.already_first_folder') }),
-      I('fdown', QI18N.t('rl.move_down'), 'Ctrl+↓', { disabled: multi || fi >= fs.length - 1, why: multi ? QI18N.t('rl.no_multi_down') : QI18N.t('rl.already_last_folder') }),
+      I('fup', QI18N.t('rl.move_up'), 'Ctrl+↑', { disabled: multi || si <= 0, why: multi ? QI18N.t('rl.no_multi_up') : QI18N.t('rl.already_first_folder') }),
+      I('fdown', QI18N.t('rl.move_down'), 'Ctrl+↓', { disabled: multi || si < 0 || si >= sibs.length - 1, why: multi ? QI18N.t('rl.no_multi_down') : QI18N.t('rl.already_last_folder') }),
       { sep:true },
       I('selectall', QI18N.t('rl.select_all_menu'), 'Ctrl+A'),
       I('clearsel', QI18N.t('rl.clear_sel'), 'Esc'),
@@ -1211,7 +1573,8 @@ async function gwMenuAction(act){
   const oneId = (ctx.kind === 'rule' && ids.length === 1) ? ids[0] : (ctx.kind === 'bg' ? (state.gwMenuId || '') : '');
   switch(act){
     case 'new':       gwDlgOpen(''); break;
-    case 'newfolder': await gwAddFolder(); break;
+    case 'newfolder': await gwAddFolder(''); break;
+    case 'newsubfolder': await gwAddFolder((ctx.folders || [])[0] || ''); break;
     case 'newrule':
       if(ctx.kind === 'mixed'){ toast(QI18N.t('rl.no_mixed_new_rule')); break; }
       if(ctx.kind === 'folder' && ctx.folders.length > 1){ toast(QI18N.t('rl.no_multi_new_rule')); break; }
@@ -1247,11 +1610,13 @@ async function gwMenuAction(act){
     }
     case 'move': {
       if(ctx.kind === 'mixed'){ toast(QI18N.t('rl.no_mixed_move')); break; }
-      if(ctx.kind === 'folder'){ toast(QI18N.t('rl.no_move_folder')); break; }
-      if(ctx.kind !== 'rule' || !ids.length) break;
+      if(ctx.kind === 'folder' && ctx.folders.length !== 1){ toast(QI18N.t('rl.no_multi_move')); break; }
+      if(ctx.kind === 'rule' && !ids.length) break;
       let m = document.getElementById('gwMenu');
       if(!m){
-        const row = document.querySelector('#gwRows tr[data-id="' + ids[0] + '"]');
+        const row = ctx.kind === 'folder'
+          ? document.querySelector('#gwRows tr.folder[data-folder="' + CSS.escape(ctx.folders[0]) + '"]')
+          : document.querySelector('#gwRows tr[data-id="' + ids[0] + '"]');
         const r = row ? row.getBoundingClientRect() : null;
         gwMenuOpen(r ? Math.round(r.left + 20) : 300, r ? Math.round(r.top + 10) : 300);
         m = document.getElementById('gwMenu');
@@ -1265,7 +1630,6 @@ async function gwMenuAction(act){
       if(ctx.kind === 'mixed'){ toast(QI18N.t('rl.no_mixed_rename')); break; }
       if(ctx.kind !== 'folder') break;
       if(ctx.folders.length !== 1){ toast(QI18N.t('rl.no_multi_rename')); break; }
-      if(gwIsOpen(ctx.folders[0])){ toast(QI18N.t('rl.no_rename_open_folder')); break; }
       await gwRenameFolder(ctx.folders[0]);
       break;
     case 'fup':
@@ -1296,9 +1660,7 @@ async function gwMenuAction(act){
       if(ids.length > 1){ await gwDeleteSel([], ids); }
       break;
     case 'selectall':
-      state.gwSel = new Set(gwVisibleIds());
-      state.gwSelF = new Set((state.gw && state.gw.folders) || []);
-      gwRender();
+      ruleListSelectAll(document.getElementById('gwRows'), state.gwSel, state.gwSelF);
       break;
     case 'clearsel':
       state.gwSel.clear(); state.gwSelF.clear(); state.gwMenuId = '';
@@ -1311,48 +1673,84 @@ async function gwMenuAction(act){
 
 function showGwMoveMenu(){
   const old = document.getElementById('gwMenuSub'); if(old) old.remove();
+  if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
   const m = document.getElementById('gwMenu'); if(!m) return;
   const ctx = gwSelCtx();
   const list = (state.gw && state.gw.gateways) || [];
-  const ids = (ctx.kind === 'rule' && ctx.ids.length) ? ctx.ids : (state.gwMenuId ? [state.gwMenuId] : []);
-  const rules = ids.map(id => list.find(x => x.id === id)).filter(Boolean);
-  const isMulti = rules.length > 1;
-  const inDest = (dest) => rules.length > 0 && rules.every(e => gwFolderOf(e) === dest);
   const fs = (state.gw && state.gw.folders) || [];
-  const items = [
-    { label:QI18N.t('rl.root_dir'), attr:{'data-mv':''}, always:true, disabled:inDest(''),
-      why: isMulti ? QI18N.t('rl.already_in_dest_multi', { dest: QI18N.t('rl.root_dir') }) : QI18N.t('rl.already_in_dest_one', { dest: QI18N.t('rl.root_dir') }) }
-  ];
-  if(fs.length){
-    fs.forEach(f => {
-      items.push({ label:f, attr:{'data-mv':f}, always:true, disabled:inDest(f),
-        why: isMulti ? QI18N.t('rl.already_in_dest_multi', { dest: '「' + f + '」' }) : QI18N.t('rl.already_in_dest_one', { dest: '「' + f + '」' }) });
+  const anchor = m.querySelector('[data-c="move"]') || m;
+  const whyDest = (dest, isMulti) => {
+    const destName = dest ? ('「' + dest + '」') : QI18N.t('rl.root_dir');
+    return isMulti ? QI18N.t('rl.already_in_dest_multi', { dest: destName }) : QI18N.t('rl.already_in_dest_one', { dest: destName });
+  };
+  if(ctx.kind === 'folder' && ctx.folders.length === 1 && window.QRFOLDER){
+    const srcFolder = ctx.folders[0];
+    const items = QRFOLDER.buildMoveTargetMenu(fs, [srcFolder], {
+      currentFolder: QRFOLDER.parent(srcFolder),
+      whyInDest: (dest) => whyDest(dest, false),
+      rootLabel: QI18N.t('rl.root_dir'),
+      emptyFoldersLabel: QI18N.t('rl.no_folders_yet'),
+      emptyFoldersWhy: QI18N.t('rl.create_folder_first'),
     });
-  } else {
-    items.push({ label:QI18N.t('rl.no_folders_yet'), always:true, disabled:true, why:QI18N.t('rl.create_folder_first') });
+    QRFOLDER.cascade.open(anchor, items, 0, {
+      mode: 'move',
+      menuClass: 'colmenu',
+      onAction: async (nd) => {
+        gwRowMenuClose();
+        await gwMoveFolderToParent(srcFolder, nd.path || '');
+      },
+      onMoveToFolder: async (destPath) => {
+        gwRowMenuClose();
+        await gwMoveFolderToParent(srcFolder, destPath);
+      },
+    });
+    return;
   }
-  const sub = document.createElement('div');
-  sub.id = 'gwMenuSub'; sub.className = 'colmenu show';
-  sub.style.position = 'fixed'; sub.style.zIndex = 'calc(var(--z-dialog2) + 1)';
-  sub.innerHTML = menuRender(items, {}, { cls:'item', noTick:true }).html;
-  document.body.appendChild(sub);
-  ctxSubPlace(sub, m.querySelector('[data-c="move"]') || m, -2);
-  sub.addEventListener('click', async (ev) => {
-    ev.stopPropagation();
-    const it = ev.target.closest('.item'); if(!it) return;
-    if(it.classList.contains('disabled')){ if(it.dataset.why) toast(it.dataset.why); return; }
-    if(!it.hasAttribute('data-mv')) return;
-    const to = it.getAttribute('data-mv') || '';
-    gwRowMenuClose();
-    await gwMoveToFolder(ids, to);
-  });
+  const ids = (ctx.kind === 'rule' && ctx.ids.length) ? ctx.ids : (state.gwMenuId ? [state.gwMenuId] : []);
+  if(window.QRFOLDER){
+    const rules = ids.map(id => list.find(x => x.id === id)).filter(Boolean);
+    const isMulti = rules.length > 1;
+    const items = QRFOLDER.buildMoveTargetMenu(fs, [], {
+      isInDest: (dest) => rules.length > 0 && rules.every(e => gwFolderOf(e) === dest),
+      whyInDest: (dest) => whyDest(dest, isMulti),
+      rootLabel: QI18N.t('rl.root_dir'),
+      emptyFoldersLabel: QI18N.t('rl.no_folders_yet'),
+      emptyFoldersWhy: QI18N.t('rl.create_folder_first'),
+    });
+    QRFOLDER.cascade.open(anchor, items, 0, {
+      mode: 'move',
+      menuClass: 'colmenu',
+      onAction: async (nd) => {
+        gwRowMenuClose();
+        await gwMoveToFolder(ids, nd.path || '');
+      },
+      onMoveToFolder: async (destPath) => {
+        gwRowMenuClose();
+        await gwMoveToFolder(ids, destPath);
+      },
+    });
+    return;
+  }
 }
 
 // ---------- 文件夹 ----------
 
-async function gwAddFolder(){
+async function gwAddFolder(parentPath){
   if(!state.gwLoaded){ toast(QI18N.t('gw.not_loaded_skip')); return; }
-  bpPrompt(QI18N.t('rl.new_folder'), '', async (name) => {
+  const rawPar = typeof parentPath === 'string' ? parentPath : '';
+  const par = window.QRFOLDER ? QRFOLDER.norm(rawPar) : '';
+  const title = par ? QI18N.t('rl.new_subfolder') : QI18N.t('rl.new_folder');
+  bpPrompt(title, '', async (name) => {
+    if(window.QRFOLDER){
+      const res = QRFOLDER.addFolder(state.gw.folders, par, name);
+      if(!res.ok){ toast(QI18N.t(res.errKey)); return; }
+      state.gw.folders = res.folders;
+      if(par) gwSetOpen(par, true);
+      gwSetOpen(res.path, true);
+      gwRender(); await gwSave();
+      toast(QI18N.t('rl.folder_created', { name: res.path }));
+      return;
+    }
     if(state.gw.folders.indexOf(name) >= 0){ toast(QI18N.t('rl.folder_exists')); return; }
     state.gw.folders.push(name);
     gwSetOpen(name, true);
@@ -1361,7 +1759,20 @@ async function gwAddFolder(){
   });
 }
 async function gwRenameFolder(old){
-  bpPrompt(QI18N.t('rl.rename_folder'), old, async (name) => {
+  const curBase = window.QRFOLDER ? QRFOLDER.base(old) : old;
+  bpPrompt(QI18N.t('rl.rename_folder'), curBase, async (name) => {
+    if(window.QRFOLDER){
+      const res = QRFOLDER.renameFolder(state.gw.folders, state.gw.gateways, old, name, {
+        selSet: state.gwSelF,
+        collapsedMap: state.gw.collapsed,
+      });
+      if(!res.ok){ toast(QI18N.t(res.errKey)); return; }
+      if(res.newPath === old) return;
+      state.gw.folders = res.folders;
+      gwRender(); await gwSave();
+      toast(QI18N.t('rl.renamed_to', { name: res.newPath }));
+      return;
+    }
     if(name === old) return;
     if(state.gw.folders.indexOf(name) >= 0){ toast(QI18N.t('rl.folder_exists')); return; }
     state.gw.folders[state.gw.folders.indexOf(old)] = name;
@@ -1376,16 +1787,31 @@ async function gwRenameFolder(old){
   });
 }
 async function gwDeleteFolder(f){
-  const n = state.gw.gateways.filter(e => gwFolderOf(e) === f).length;
-  const text = n > 0
-    ? (QI18N.t('rl.del_folder_rules', { name: f, n: n }))
-    : (QI18N.t('rl.del_folder', { name: f }));
+  const sum = window.QRFOLDER
+    ? QRFOLDER.deleteFolderSummary(state.gw.folders, state.gw.gateways, f, gwFolderOf)
+    : { subFolderCount: 0, ruleCount: state.gw.gateways.filter(e => gwFolderOf(e) === f).length };
+  let text = QI18N.t('rl.del_folder', { name: f });
+  if(sum.subFolderCount > 0 && sum.ruleCount > 0){
+    text = QI18N.t('rl.del_folder_tree', { name: f, folders: sum.subFolderCount, rules: sum.ruleCount });
+  } else if(sum.subFolderCount > 0){
+    text = QI18N.t('rl.del_folder_subfolders', { name: f, folders: sum.subFolderCount });
+  } else if(sum.ruleCount > 0){
+    text = QI18N.t('rl.del_folder_rules', { name: f, n: sum.ruleCount });
+  }
   const _okDel = await openConfirm({ text, okText: QI18N.t('common.delete') });
   if(!_okDel) return;
-  state.gw.gateways = state.gw.gateways.filter(e => gwFolderOf(e) !== f);
-  state.gw.folders = state.gw.folders.filter(x => x !== f);
-  if(state.gw.collapsed) delete state.gw.collapsed[f];
-  if(state.gwSelF) state.gwSelF.delete(f);
+  if(window.QRFOLDER){
+    const res = QRFOLDER.deleteFolder(state.gw.folders, state.gw.gateways, f, {
+      getFolder: gwFolderOf, selSet: state.gwSelF, collapsedMap: state.gw.collapsed,
+    });
+    state.gw.folders = res.folders;
+    state.gw.gateways = res.rules;
+  } else {
+    state.gw.gateways = state.gw.gateways.filter(e => gwFolderOf(e) !== f);
+    state.gw.folders = state.gw.folders.filter(x => x !== f);
+    if(state.gw.collapsed) delete state.gw.collapsed[f];
+    if(state.gwSelF) state.gwSelF.delete(f);
+  }
   gwRender(); await gwSave();
   toast(QI18N.t('rl.folder_deleted', { name: f }));
 }
@@ -1398,20 +1824,36 @@ async function gwDeleteSel(foldersArg, ids){
   if(sel.length) parts.push(QI18N.t('rl.n_rules', { n: sel.length }));
   const ok = await openConfirm({ text: QI18N.t('rl.del_selected_confirm', { items: parts.join(QI18N.t('rl.and_join')) }), okText: QI18N.t('common.delete') });
   if(!ok) return;
-  const fset = new Set(folders);
-  const idSet = new Set(sel);
-  state.gw.gateways = ((state.gw && state.gw.gateways) || []).filter(e => !fset.has(gwFolderOf(e)) && !idSet.has(e.id));
-  if(fset.size){
-    state.gw.folders = state.gw.folders.filter(x => !fset.has(x));
-    if(state.gw.collapsed) folders.forEach(f => delete state.gw.collapsed[f]);
+  if(window.QRFOLDER){
+    const res = QRFOLDER.deleteSelection(state.gw.folders, state.gw.gateways, folders, sel, {
+      getFolder: gwFolderOf, selSet: state.gwSelF, collapsedMap: state.gw.collapsed,
+    });
+    state.gw.folders = res.folders;
+    state.gw.gateways = res.rules;
+    sel.forEach(id => { if(state.gwSel) state.gwSel.delete(id); });
+  } else {
+    const fset = new Set(folders);
+    const idSet = new Set(sel);
+    state.gw.gateways = ((state.gw && state.gw.gateways) || []).filter(e => !fset.has(gwFolderOf(e)) && !idSet.has(e.id));
+    if(fset.size){
+      state.gw.folders = state.gw.folders.filter(x => !fset.has(x));
+      if(state.gw.collapsed) folders.forEach(f => delete state.gw.collapsed[f]);
+    }
+    sel.forEach(id => { if(state.gwSel) state.gwSel.delete(id); });
+    folders.forEach(f => { if(state.gwSelF) state.gwSelF.delete(f); });
   }
-  sel.forEach(id => { if(state.gwSel) state.gwSel.delete(id); });
-  folders.forEach(f => { if(state.gwSelF) state.gwSelF.delete(f); });
   state.gwMenuId = '';
   gwRender(); await gwSave();
   toast(QI18N.t('rl.deleted_items', { items: parts.join(QI18N.t('rl.and_join')) }));
 }
 async function gwMoveFolder(f, dir){
+  if(window.QRFOLDER){
+    const res = QRFOLDER.reorderSiblingFolder(state.gw.folders, f, dir);
+    if(!res.ok){ toast(QI18N.t(res.errKey)); return; }
+    state.gw.folders = res.folders;
+    gwRender(); await gwSave();
+    return;
+  }
   const arr = (state.gw && state.gw.folders) || [];
   const i = arr.indexOf(f), j = i + dir;
   if(i < 0 || j < 0 || j >= arr.length) return;
@@ -1472,6 +1914,25 @@ function gwQuickMenuSyncDOM(j){
   const tgl = m.querySelector('.item[data-c="toggle"] > span:nth-child(2)');
   if(tgl) tgl.textContent = on ? QI18N.t('rl.disable') : QI18N.t('rl.enable');
   const ents = j.gateways || [];
+  const byId = new Map();
+  ents.forEach(e => { if(e && e.id) byId.set(e.id, e); });
+  m.querySelectorAll('.item[data-gwfolder]').forEach(el => {
+    el.classList.toggle('disabled', locked);
+    el.setAttribute('aria-disabled', locked ? 'true' : 'false');
+    if(locked) el.setAttribute('data-why', lockedWhy);
+    else el.removeAttribute('data-why');
+    const chev = el.querySelector('.chev');
+    if(chev) chev.textContent = locked ? '' : '›';
+  });
+  m.querySelectorAll('.item[data-gid]').forEach(el => {
+    const e = byId.get(el.getAttribute('data-gid') || '');
+    el.classList.toggle('disabled', locked);
+    el.setAttribute('aria-disabled', locked ? 'true' : 'false');
+    if(locked) el.setAttribute('data-why', lockedWhy);
+    else el.removeAttribute('data-why');
+    const tk = el.querySelector('.tick');
+    if(tk && e) tk.textContent = e.enabled ? '✓' : '';
+  });
   m.querySelectorAll('.item[data-i]').forEach(el => {
     const e = ents[+el.dataset.i];
     el.classList.toggle('disabled', locked);
@@ -1481,6 +1942,16 @@ function gwQuickMenuSyncDOM(j){
     const tk = el.querySelector('.tick');
     if(tk && e) tk.textContent = e.enabled ? '✓' : '';
   });
+  if(window.QRFOLDER && QRFOLDER.cascade){
+    QRFOLDER.cascade.syncRules({
+      locked,
+      lockedWhy,
+      isEnabledById: (id) => {
+        const e = byId.get(id);
+        return e ? !!e.enabled : null;
+      },
+    });
+  }
 }
 
 function gwQuickSyncUI(j){
@@ -1553,22 +2024,50 @@ async function gwQuickMenu(x, y){
     if(!_gwQuickSaving) _gwQuickConfirmed = gwQuickCaptureSnap(j);
   }
   const old = document.getElementById('gwQMenu'); if(old) old.remove();
+  if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
   const m = document.createElement('div');
   m.id = 'gwQMenu'; m.className = 'colmenu show';
   m.style.position = 'fixed'; m.style.zIndex = 'calc(var(--z-dialog2) + 10)';
+
+  const getFolderOf = (cur, e) => {
+    const fs = window.QRFOLDER ? QRFOLDER.ensureAncestors((cur && cur.folders) || []) : ((cur && cur.folders) || []);
+    const fp = (e && e.folder && window.QRFOLDER) ? QRFOLDER.norm(e.folder) : ((e && e.folder) || '');
+    return (fp && fs.indexOf(fp) >= 0) ? fp : '';
+  };
+
+  let curTree = [];
   const paint = () => {
     const cur = _gwQuickData || j;
     const on = !!(cur && cur.enabled === true);
     const locked = !on;
     const lockedWhy = locked ? ' data-why="' + esc(QI18N.t('gw.master_off')) + '"' : '';
     const fmtSc = (k) => (window.QPLAT ? QPLAT.formatShortcut(k) : k);
-    // 总开关纯文字切换（不打勾），与重写/断点/左上角调试菜单保持一致
     const gwSc = (k, fb) => (window.QSC && typeof QSC.getText === 'function') ? QSC.getText('rule.gateway.' + k) : fb;
     let h = '<div class="item" data-c="toggle"><span class="tick"></span><span>'
           + (on ? QI18N.t('rl.disable') : QI18N.t('rl.enable')) + '</span><span class="arrow">' + esc(fmtSc(gwSc('toggle', 'Ctrl+Shift+G'))) + '</span></div>';
     const ents = (cur && cur.gateways) || [];
+    const fs = window.QRFOLDER ? QRFOLDER.ensureAncestors((cur && cur.folders) || []) : ((cur && cur.folders) || []);
     h += '<div class="sep"></div>';
-    if(ents.length){
+    if(window.QRFOLDER && (fs.length || ents.length)){
+      curTree = QRFOLDER.buildRuleTreeMenu(fs, ents, {
+        getFolder: e => getFolderOf(cur, e),
+        getId: e => e.id,
+        getName: (e, idx) => e.name || QI18N.t('rl.rule_word') + (idx + 1),
+        isEnabled: e => !!(e && e.enabled),
+      });
+      let n = 0;
+      curTree.forEach((nd, idx) => {
+        n++;
+        if(nd.kind === 'folder'){
+          h += '<div class="item' + (locked ? ' disabled' : '') + '" data-gwfolder="' + esc(nd.path) + '" data-tidx="' + idx + '"' + lockedWhy + '>'
+            + '<span class="tick"></span><span>' + esc(QI18N.t('rl.rule_word')) + n + ': ' + esc(nd.name) + '</span>'
+            + '<span class="chev">' + (locked ? '' : '›') + '</span></div>';
+        } else {
+          h += '<div class="item' + (locked ? ' disabled' : '') + '" data-gid="' + esc(nd.id) + '"' + lockedWhy + '>'
+            + '<span class="tick">' + (nd.enabled ? '✓' : '') + '</span><span>' + esc(QI18N.t('rl.rule_word')) + n + ': ' + esc(nd.name) + '</span></div>';
+        }
+      });
+    } else if(ents.length){
       ents.forEach((e, i) => {
         h += '<div class="item' + (locked ? ' disabled' : '') + '" data-i="' + i + '"' + lockedWhy + '><span class="tick">' + (e.enabled ? '✓' : '') + '</span><span>' + esc(QI18N.t('rl.rule_word'))
           + (i + 1) + ': ' + esc(e.name || QI18N.t('rl.unnamed')) + '</span></div>';
@@ -1581,10 +2080,38 @@ async function gwQuickMenu(x, y){
       + '<div class="item" data-c="manage"><span class="tick"></span><span>' + esc(QI18N.t('rl.manage_rules')) + '</span><span class="arrow">' + esc(fmtSc(gwSc('manage', 'Alt+G'))) + '</span></div>';
     m.innerHTML = h;
   };
+
+  const toggleSingle = (id) => {
+    if(!_gwQuickData) return null;
+    const e = (_gwQuickData.gateways || []).find(x => x.id === id);
+    if(!e) return null;
+    if(!_gwQuickSaving) _gwQuickConfirmed = gwQuickCaptureSnap(_gwQuickData);
+    const want = !e.enabled;
+    e.enabled = want;
+    _gwQuickSeq++;
+    _gwQuickDirty = true;
+    gwQuickSyncUI(_gwQuickData);
+    toast((e.name || QI18N.t('rl.rule_word')) + (want ? QI18N.t('gw.rule_on_suffix') : QI18N.t('gw.rule_off_suffix')));
+    gwQuickFlush();
+    return want;
+  };
+
+  const openFolderCascade = (el, fp) => {
+    if(!window.QRFOLDER || !m.isConnected) return;
+    const nd = curTree.find(x => x.kind === 'folder' && x.path === fp);
+    const locked = !(_gwQuickData && _gwQuickData.enabled === true);
+    QRFOLDER.cascade.open(el, nd ? nd.children : [], 0, {
+      menuClass: 'colmenu',
+      locked,
+      lockedWhy: QI18N.t('gw.master_off'),
+      onToggleRule: (ruleNd) => toggleSingle(ruleNd.id),
+    });
+  };
+  window.__gwFolderSubOpen = openFolderCascade;
+
   paint();
   document.body.appendChild(m);
   ctxPlace(m, x, y, 8);
-  // 本菜单是异步上屏的（先 await gwQuickLoad）⇒ 补一次层同步，确保点外关闭与模态锁定立刻生效
   try{ LAYER.sync(); }catch(e){}
   m.addEventListener('click', (ev) => {
     const it = ev.target.closest('.item'); if(!it) return;
@@ -1598,28 +2125,32 @@ async function gwQuickMenu(x, y){
       return;
     }
     if(c === 'manage'){
+      if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
       if(window.QMOTION) QMOTION.leaveAndRemove(m, 'menu'); else m.remove();
       if(typeof openGatewayWindow === 'function') openGatewayWindow(); else toast(QI18N.t('fx.no_gw_win'));
       return;
     }
     if(c === 'add'){
+      if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
       if(window.QMOTION) QMOTION.leaveAndRemove(m, 'menu'); else m.remove();
       if(typeof openGatewayWindow === 'function'){ openGatewayWindow(); gwSetPendingNew(); }
       else toast(QI18N.t('fx.no_gw_win'));
       return;
     }
+    const fp = it.getAttribute('data-gwfolder');
+    if(fp){
+      if(window.SUBHOVER && SUBHOVER.press) SUBHOVER.press(it);
+      else openFolderCascade(it, fp);
+      return;
+    }
+    const gid = it.getAttribute('data-gid');
+    if(gid){
+      toggleSingle(gid);
+      return;
+    }
     if(it.dataset.i !== undefined && _gwQuickData){
       const e = (_gwQuickData.gateways || [])[+it.dataset.i];
-      if(e){
-        if(!_gwQuickSaving) _gwQuickConfirmed = gwQuickCaptureSnap(_gwQuickData);
-        const want = !e.enabled;
-        e.enabled = want;
-        _gwQuickSeq++;
-        _gwQuickDirty = true;
-        gwQuickSyncUI(_gwQuickData);
-        toast((e.name || QI18N.t('rl.rule_word')) + (want ? QI18N.t('gw.rule_on_suffix') : QI18N.t('gw.rule_off_suffix')));
-        gwQuickFlush();
-      }
+      if(e) toggleSingle(e.id);
     }
   });
 }
@@ -1686,7 +2217,7 @@ async function initQRWindow(){
   document.body.classList.add('qrwin');
   document.title = QI18N.t('qr.win_title');
   applyThemeFromLocalOrSSR();
-  try{ await syncThemeFromKernel(); }catch(e){}
+  try{ await syncThemeAfterSSR(); }catch(e){}
 
   const ta = $('#qwInput');
   if(ta){
@@ -1715,7 +2246,7 @@ async function init(){
   // 这里抢着改会绕过那条重连路径。
   if(SETTINGS_WIN || REWRITE_WIN || REWRITE_EDIT_WIN || DYN_ASSIST_WIN || MOD_ASSIST_WIN ||
      DETAIL_WIN || BREAKPOINT_WIN || BPEDIT_WIN || BPEXEC_WIN || BPRES_WIN || GATEWAY_WIN ||
-     QR_WIN || AI_WIN || SSL_WIN || UPSTREAM_WIN || MCP_WIN_PAGE || THROTTLE_WIN_PAGE || HOSTS_WIN_PAGE ||
+     QR_WIN || AI_WIN || SSL_WIN || SSL_AB_WIN || UPSTREAM_WIN || MCP_WIN_PAGE || THROTTLE_WIN_PAGE || HOSTS_WIN_PAGE ||
      MIRROR_WIN || SCRIPT_WIN || SCRIPT_EDIT_WIN || SCRIPT_TPL_WIN || !!TOOL_WIN_KIND){
     // 子窗页面本身由本机内核刚下发，先乐观置在线并后台并发校验，
     // 消除首屏串行阻塞在 /api/health 往返上的耗时。
@@ -1758,6 +2289,8 @@ async function init(){
   if(AI_WIN){ if(typeof initAIWindow === 'function') await initAIWindow(); return; }
   // 独立 SSL 代理窗口：只初始化 SSL 策略列表后即退出。
   if(SSL_WIN){ await initSSLWindow(); return; }
+  // 独立 SSL 自动绕行窗口：只初始化自动绕行列表与开关后即退出。
+  if(SSL_AB_WIN){ await initSSLAutoBypassWindow(); return; }
   if(UPSTREAM_WIN){ await initUpstreamWindow(); return; }
   // 独立 MCP / 网络限制 / Hosts 管理窗口：由各自模块初始化，此处同步主题后即早退，避免穿透执行主窗口逻辑。
   if(MCP_WIN_PAGE || THROTTLE_WIN_PAGE || HOSTS_WIN_PAGE){
@@ -1808,8 +2341,11 @@ async function init(){
   bindFilter(); bindSubTabs(); bindCertModal(); bindSettingsDrawer();
   bindCrossWindowSync();                       // 跨窗口同步（独立设置窗口改动 → 主窗口刷新）
   if(typeof window.subscribeConfigChanges === 'function'){
-    window.subscribeConfigChanges(['rewrite', 'breakpoint', 'gateway', 'throttle', 'mirror', 'script', 'ssl'], function(){
-      if(typeof refreshUIFromServer === 'function') refreshUIFromServer();
+    // 按 domain 独立订阅并定向刷新：既避免单域变动引发全量拉取，也避免多域 100ms 内并发到达时互相覆盖防抖定时器。
+    ['rewrite', 'breakpoint', 'gateway', 'throttle', 'mirror', 'script', 'ssl', 'upstream'].forEach(function(dom){
+      window.subscribeConfigChanges(dom, function(){
+        if(typeof refreshUIFromServer === 'function') refreshUIFromServer({ domains: [dom] });
+      });
     });
   }
   bindAddRule(); bindTopActions(); bindListEvents(); bindFlowMenu(); renderChips(); bindTheme();
@@ -1915,14 +2451,17 @@ async function init(){
   const ok = await loadInitialFlows();
   if(ok){
     try{
-      // 并行化：rules / capturing / autodecrypt 彼此无依赖，一起发；
+      // 并行化：rules / capturing / autodecrypt / rewrite config / breakpoints / gateway 彼此无依赖，一次并发拉齐；
       // 每个各自 catch → null，单个失败不连累其余（也仍走外层 catch 的兜底）。
       const batch = await Promise.all([
         fetch(CORE+'/api/rules').catch(function(){ return null; }),
         fetch(CORE+'/api/capturing').catch(function(){ return null; }),
-        fetch(CORE+'/api/autodecrypt').catch(function(){ return null; })
+        fetch(CORE+'/api/autodecrypt').catch(function(){ return null; }),
+        fetch(CORE+'/api/rewrite/config', { cache:'no-store' }).catch(function(){ return null; }),
+        fetch(CORE+'/api/breakpoints').catch(function(){ return null; }),
+        fetch(CORE+'/api/gateway', { cache:'no-store' }).catch(function(){ return null; })
       ]);
-      const rr = batch[0], cap = batch[1], ad = batch[2];
+      const rr = batch[0], cap = batch[1], ad = batch[2], rwc = batch[3], bpr = batch[4], gwr = batch[5];
       if(rr && rr.ok){
         // 独立 try：解析失败不许把（其后的配置/抓包/布局处理所在的）大 try 一起掀翻 ——
         // 否则 rulesLoaded 卡在 false，之后所有规则改动都会被 syncRules 静默拒绝。
@@ -1932,6 +2471,25 @@ async function init(){
           state.rulesLoaded = true; // 载入成功才允许 syncRules 写回（见 syncRules 注释）
         }catch(e){ console.warn('规则解析失败（不影响其它初始化）:', e); } // i18n-ignore: console.warn dev log
       }
+      try{
+        if(typeof rwEnsureState === 'function') rwEnsureState();
+        if(typeof rwEnsureConfigSync === 'function') rwEnsureConfigSync();
+        if(rwc && rwc.ok){
+          const d = await rwc.json();
+          state.rwEnabled = d.enabled !== false;
+          state.rwFolders = Array.isArray(d.folders) ? d.folders.slice() : [];
+          state.rwCfgLoaded = true;
+        }
+      }catch(e){}
+      try{
+        if(bpr && bpr.ok && state.bp){
+          const d = await bpr.json();
+          state.bp.enabled = !!d.enabled;
+          state.bp.folders = Array.isArray(d.folders) ? d.folders.slice() : [];
+          state.bp.items   = Array.isArray(d.items)   ? d.items.slice()   : [];
+          state.bpLoaded = true;
+        }
+      }catch(e){}
       // 配置态：复用首次拉取的 cfgPayload（处理顺序仍在 capturing 之前，capturing 以地址栏文案兜底）。
       if(cfgPayload){
         const cfg = cfgPayload.config || cfgPayload;
@@ -1959,11 +2517,8 @@ async function init(){
           if(adBox) adBox.checked = sslEnabled;
         }
       }catch(e){}
-      // ：启动时对齐一次网关总开关。顶栏图标读的是 state.gwQuickOn，
-      // 不拉这一次它永远是「已禁用」（这正是「开了网关图标不变绿」的根因）。
       try{
-        const gwr = await fetch(CORE + '/api/gateway', { cache:'no-store' });
-        if(gwr.ok){ const gj = await gwr.json(); state.gwQuickOn = gj.enabled === true; }
+        if(gwr && gwr.ok){ const gj = await gwr.json(); state.gwQuickOn = gj.enabled === true; }
       }catch(e){}
       if(typeof syncMainAutoBypassStatus === 'function') await syncMainAutoBypassStatus({ notify: false });
       refreshQuickIcons();
@@ -1977,11 +2532,8 @@ async function init(){
     }
     connectStream(); // SSE 增量接收，替代轮询
     bootMark('streamConnected');
-    // 重写总开关与文件夹：必须等 coreOnline=true 之后再拉。
-    // 原因：bindAddRule 里那次 rwLoadConfig 发生在 coreOnline=false 时、会被整体跳过且不再重试，
-    // 于是主窗口的 state.rwFolders 永远为空数组 —— 而顶栏「重写」左键/Ctrl+Shift+K 会调
-    // rwSaveConfig，把 folders **整包**写回去，用户的文件夹就被清空了。
-    if(typeof rwLoadConfig === 'function') rwLoadConfig();
+    if(!state.rwCfgLoaded && typeof rwLoadConfig === 'function') rwLoadConfig();
+    if(!state.bpLoaded && typeof bpLoad === 'function') bpLoad();
     refreshAppMeta(); // 手机应用信息表（包名→应用名），用于工作台「应用程序」分组
     // 需求：启动时不再弹连接成功提示，静默进入界面（界面本身已是连接成功的证明）
   } else {

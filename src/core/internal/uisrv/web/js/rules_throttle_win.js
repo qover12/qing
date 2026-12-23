@@ -179,17 +179,7 @@ function thRender(){
       + (thState.enabled && thState.profiles.length ? '' : QI18N.t('tw.dis_suffix'));
   }
 }
-async function thAfterChange(okMsg){
-  const res = await thPut();
-  if(!res.ok){
-    await thFetch();
-    toast(QI18N.t('tm.save_fail_msg', { msg: res.msg || '' }));
-  }else if(okMsg){
-    toast(okMsg);
-  }
-  thSyncTopIcon();
-  if(THROTTLE_WIN_PAGE) thRender();
-}
+// thAfterChange 已下沉至主窗共载的 rules_throttle_mcp.js。
 function thVisibleSelectedIdxs(){
   const raw = (window.QLIST && QLIST.getVisibleSelected) ? QLIST.getVisibleSelected('thRows') : [];
   const idxs = Array.from(new Set(raw.map(x => parseInt(x, 10)).filter(n => Number.isInteger(n) && n >= 0 && n < thState.profiles.length)));
@@ -401,8 +391,8 @@ function thDlgSync(p){
   const showHost = mtVal !== 'path';
   const showPath = mtVal !== 'host';
   if(hostEl){ hostEl.style.display = showHost ? '' : 'none'; hostEl.placeholder = QI18N.t('tw.host_ph'); }
-  if(pathEl){ pathEl.style.display = showPath ? '' : 'none'; pathEl.placeholder = QI18N.t('tw.path_ph'); }
-  if(wildRow) wildRow.style.display = showPath ? 'flex' : 'none';
+  if(pathEl){ pathEl.hidden = !showPath; pathEl.placeholder = QI18N.t('tw.path_ph'); }
+  if(wildRow) wildRow.hidden = !showPath;
   thSyncWildText();
   const downCard = document.getElementById('thDownCard'), upCard = document.getElementById('thUpCard');
   // 最小耗时只有一个字段 ⇒ 只渲一张卡（flex:1 自然占满两列），右卡隐藏。
@@ -445,25 +435,13 @@ function thDelayInputs(dir, d, label){
     + '<span>ms</span></div>'
     + '<div class="thchips">' + chips + '</div>';
 }
-function thDelaysOf(p){
-  const z = { minMs:0, maxMs:0 };
-  return { req: (p && p.reqDelay) || z, resp: (p && p.respDelay) || z };
-}
-function thMinDurOf(p){
-  return (p && p.minDuration) || { minMs:0, maxMs:0 };
-}
-// 丢包是规则级字段：优先读 p.loss，旧配置回落到 up/down 较大者（与后端 LossRate 同口径）。
+// thDelaysOf / thMinDurOf / thLossOf 已下沉至主窗共载的 rules_throttle_mcp.js。
 // 列表「匹配」列：带维度前缀，一眼分清是域名还是路径。
 function thMatchText(p){
   if(!p) return '';
   if(p.match === 'path') return QI18N.t('tw.path_prefix', { v: p.path || '' });
   if(p.match === 'url') return QI18N.t('tw.url_prefix', { v: (p.host || '') + (p.path || '') });
   return QI18N.t('tw.host_prefix', { v: p.host || '' });
-}
-function thLossOf(p){
-  if(p && +p.loss > 0) return Math.min(1, +p.loss);
-  const sp = thSpecsOf(p || {});
-  return Math.min(1, Math.max(+sp.up.loss || 0, +sp.down.loss || 0));
 }
 function thDlgValidate(){
   const okBtn = document.getElementById('thDlgOk');
@@ -934,6 +912,17 @@ function bindMcpWin(){
 // ：AI 独立功能的页内弹窗关闭按钮
 const _mcpAiDlgClose = document.getElementById('mcpAiDlgClose'); if(_mcpAiDlgClose) _mcpAiDlgClose.onclick = mcpAiDlgClose;
 const _mcpAiOvl = document.getElementById('mcpAiOverlay'); if(_mcpAiOvl) _mcpAiOvl.onclick = mcpAiDlgClose;
+if(window.LAYER && typeof LAYER.regEsc === 'function'){
+  LAYER.regEsc({
+    id: 'mcpAiDlg',
+    priority: 55,
+    isOpen: () => {
+      const d = document.getElementById('mcpAiDlg');
+      return !!(d && d.classList.contains('show'));
+    },
+    onEscape: mcpAiDlgClose
+  });
+}
   document.querySelectorAll('[data-mcp-tab]').forEach(b=>{
     b.onclick = ()=>{
       document.querySelectorAll('[data-mcp-tab]').forEach(x=>x.classList.toggle('on', x === b));

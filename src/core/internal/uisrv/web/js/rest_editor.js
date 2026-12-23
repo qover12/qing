@@ -35,7 +35,7 @@ function renderApiTab(stage, tab){
       </select>
       <div class="rest-url-wrap">
         <input class="rest-url-in" id="restUrlIn" type="text" value="${esc(fullUrl)}" placeholder="${esc(QI18N.t('re2.url_ph'))}" spellcheck="false" autocomplete="off">
-        <button class="rest-proto-btn" id="restProtoBtn" type="button" data-tip="${esc(QI18N.t('re2.proto_tip'))}">${esc(protoLabel)}</button>
+        <button class="btn sm rest-proto-btn" id="restProtoBtn" type="button" data-tip="${esc(QI18N.t('re2.proto_tip'))}">${esc(protoLabel)}</button>
         <button class="rest-dbg-btn${isDebug ? ' on' : ''}" id="restDbgBtn" type="button" data-tip="${esc(QI18N.t(isDebug ? 're2.dbg_on_tip' : 're2.dbg_off_tip'))}">${qSvg('ic_tab_capture', 'qi', 'width="15" height="15"')}
         </button>
       </div>
@@ -130,16 +130,28 @@ function renderApiTab(stage, tab){
     const order = ['auto', 'http1', 'http2'];
     const next = order[(order.indexOf(api.settings.protocol) + 1) % order.length];
     api.settings.protocol = next;
+    const btn = q('restProtoBtn');
+    if(btn) btn.textContent = next === 'http2' ? 'H2' : (next === 'http1' ? 'H1.1' : 'Auto');
     markDirty(tab);
-    renderApiTab(stage, tab);
+    if(tab.requestTab === 'settings' || (tab.requestTab === 'headers' && api.showInternalHeaders)){
+      renderReqSubPane(tab);
+    }
   };
 
   const toggleDebug = () => {
     api.settings.proxy = api.settings.proxy || { type: 'system', value: '' };
     api.settings.proxy.type = (api.settings.proxy.type === 'debug') ? 'system' : 'debug';
+    const nextDbg = api.settings.proxy.type === 'debug';
+    const dbgBtn = q('restDbgBtn');
+    if(dbgBtn){
+      dbgBtn.classList.toggle('on', nextDbg);
+      dbgBtn.setAttribute('data-tip', QI18N.t(nextDbg ? 're2.dbg_on_tip' : 're2.dbg_off_tip'));
+    }
+    const dbgBar = q('restDebugBar');
+    if(dbgBar) dbgBar.hidden = !nextDbg;
     markDirty(tab);
-    renderApiTab(stage, tab);
-    toast(QI18N.t(api.settings.proxy.type === 'debug' ? 're2.dbg_turned_on' : 're2.dbg_turned_off'));
+    if(tab.requestTab === 'settings') renderReqSubPane(tab);
+    toast(QI18N.t(nextDbg ? 're2.dbg_turned_on' : 're2.dbg_turned_off'));
   };
   q('restDbgBtn').onclick = toggleDebug;
   q('restDbgOffBtn').onclick = toggleDebug;
@@ -202,6 +214,7 @@ function bindRestSplitter(stage, tab){
 // ---------- 发送与取消 ----------
 async function sendApiTab(tab){
   if(!tab || !tab.api) return;
+  if(app().EDX && typeof app().EDX.flushAll === 'function') app().EDX.flushAll();
   const reqId = uid();
   tab._inflightReqId = reqId;
   restState.busyTabs.add(tab.key);
@@ -941,13 +954,16 @@ function renderReqBodyPane(body, tab){
   if(b.mode === 'json'){
     const hasComments = (s) => /(^|\s)\/\/|\/\*/.test(s);
     const applyJson = (pretty) => {
-      const raw = ta.value || '';
+      if(app().EDX && typeof app().EDX.flush === 'function') app().EDX.flush(ta);
+      const raw = (app().EDX && typeof app().EDX.getValue === 'function') ? app().EDX.getValue(ta) : (ta.value || '');
       if(hasComments(raw)){ toast(QI18N.t('re2.json_comment_err')); return; }
       try{
         const obj = JSON.parse(raw);
-        b.text = pretty ? JSON.stringify(obj, null, 2) : JSON.stringify(obj);
+        const next = pretty ? JSON.stringify(obj, null, 2) : JSON.stringify(obj);
+        b.text = next;
+        if(app().EDX && typeof app().EDX.setValue === 'function') app().EDX.setValue(ta, next);
+        else ta.value = next;
         markDirty(tab);
-        renderReqBodyPane(body, tab);
       }catch(_){ toast(QI18N.t('re2.json_bad_err')); }
     };
     q('restJsonFmt').onclick = () => applyJson(true);

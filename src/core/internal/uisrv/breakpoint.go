@@ -133,14 +133,9 @@ func (a *Server) handleBreakpointsPending(w http.ResponseWriter, r *http.Request
 	if pending == nil {
 		pending = []*proxy.PendingBreakpoint{}
 	}
-	res := a.srv.Resolutions()
-	if res == nil {
-		res = []*proxy.BreakpointResolution{}
-	}
 	st := a.srv.Breakpoints()
 	enabled := st != nil && st.Enabled
-	// lite=1：主界面只要「有没有 / 几条 / 各自阶段」（决定角标与弹哪个执行器窗口）。
-	// ：以前主界面也拿整份 pending（含正文），为了一个角标每 1200ms 白搬几 MB。
+	// lite=1 仅返回挂起计数与阶段摘要，提前返回避免无意义读取 resolutions。
 	if r.URL.Query().Get("lite") == "1" {
 		type liteItem struct {
 			ID    string `json:"id"`
@@ -156,6 +151,10 @@ func (a *Server) handleBreakpointsPending(w http.ResponseWriter, r *http.Request
 			"pending": out,
 		})
 		return
+	}
+	res := a.srv.Resolutions()
+	if res == nil {
+		res = []*proxy.BreakpointResolution{}
 	}
 	writeJSON(w, 200, map[string]interface{}{
 		"enabled":     enabled,

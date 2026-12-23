@@ -408,6 +408,72 @@
 
       const scrollEl = host.querySelector('.qd-jtree-scroll');
       const filterInp = host.querySelector('[data-jt-filter]');
+      const rowMeta = new WeakMap();
+      let selectedRowEl = null;
+
+      function selectTreeRow(rowEl){
+        if(selectedRowEl === rowEl) return;
+        if(selectedRowEl && selectedRowEl.isConnected) selectedRowEl.classList.remove('sel');
+        selectedRowEl = rowEl || null;
+        if(selectedRowEl) selectedRowEl.classList.add('sel');
+      }
+
+      scrollEl.addEventListener('click', (e) => {
+        const actBtn = e.target.closest('.qd-mini-btn[data-act]');
+        if(actBtn){
+          e.stopPropagation();
+          const r = actBtn.closest('.qd-jn-row');
+          const meta = r ? rowMeta.get(r) : null;
+          if(!meta) return;
+          const act = actBtn.getAttribute('data-act');
+          if(act === 'path') clickCopy(actBtn, meta.path, QI18N.t('dv.copied_jsonpath'));
+          else if(act === 'val') clickCopy(actBtn, meta.isObj ? JSON.stringify(meta.val, null, 2) : String(meta.val), QI18N.t('df.copied_value'));
+          return;
+        }
+        const decBtn = e.target.closest('.qd-dec-chip');
+        if(decBtn){
+          e.stopPropagation();
+          const r = decBtn.closest('.qd-jn-row');
+          const meta = r ? rowMeta.get(r) : null;
+          if(meta && meta.decs && meta.decs.length) toggleSmartDecodeBox(decBtn, meta.decs);
+          return;
+        }
+        const tog = e.target.closest('.qd-jn-toggle');
+        if(tog){
+          e.stopPropagation();
+          const r = tog.closest('.qd-jn-row');
+          const meta = r ? rowMeta.get(r) : null;
+          if(meta && meta.toggle) meta.toggle();
+          return;
+        }
+        if(e.target.closest('button')) return;
+        const r = e.target.closest('.qd-jn-row');
+        if(r) selectTreeRow(r);
+      });
+
+      scrollEl.addEventListener('dblclick', (e) => {
+        if(e.target.closest('button')) return;
+        const r = e.target.closest('.qd-jn-row');
+        const meta = r ? rowMeta.get(r) : null;
+        if(meta && meta.isContainer && meta.toggle) meta.toggle();
+      });
+
+      scrollEl.addEventListener('contextmenu', (e) => {
+        const r = e.target.closest('.qd-jn-row');
+        if(!r) return;
+        const meta = rowMeta.get(r);
+        if(!meta) return;
+        e.preventDefault();
+        e.stopPropagation();
+        selectTreeRow(r);
+        openJsonTreeMenu(e.clientX, e.clientY, {
+          key: meta.key,
+          value: meta.val,
+          path: meta.path,
+          isContainer: meta.isContainer,
+          onSub: meta.onSub,
+        });
+      });
 
       function createNodeEl(key, val, path, depth, isArrItem, forceExpand){
         const qLow = filterQ.trim().toLowerCase();
@@ -450,6 +516,7 @@
           row.appendChild(col);
         }
 
+        let decs = null;
         if(isObj){
           const openB = document.createElement('span');
           openB.className = 'qd-jn-brace';
@@ -475,36 +542,22 @@
           vEl.textContent = typeof val === 'string' ? JSON.stringify(val) : String(val);
           row.appendChild(vEl);
           if(typeof val === 'string'){
-            const decs = detectSmartDecodes(val);
+            decs = detectSmartDecodes(val);
             if(decs.length){
               const span = document.createElement('span');
               span.innerHTML = renderSmartChipsHTML(decs);
-              span.querySelectorAll('.qd-dec-chip').forEach(btn => {
-                btn.onclick = (e) => { e.stopPropagation(); toggleSmartDecodeBox(btn, decs); };
-              });
               row.appendChild(span);
             }
           }
         }
 
-        // 悬停快捷复制动作
+        // 悬停快捷复制动作（由 scrollEl 事件委托统一分发，消除每节点 5 个闭包监听）
         const acts = document.createElement('span');
         acts.className = 'qd-jn-acts';
         acts.innerHTML =
           `<button type="button" class="qd-mini-btn" data-act="path" data-tip="${esc(QI18N.t('dv.copy_jsonpath'))} (${esc(path)})">${ICONS.path}</button>` +
           `<button type="button" class="qd-mini-btn" data-act="val" data-tip="${esc(QI18N.t('bc.copy_value'))}">${ICONS.copy}</button>`;
-        acts.querySelector('[data-act="path"]').onclick = (e) => { e.stopPropagation(); clickCopy(e.currentTarget, path, QI18N.t('dv.copied_jsonpath')); };
-        acts.querySelector('[data-act="val"]').onclick = (e) => {
-          e.stopPropagation();
-          clickCopy(e.currentTarget, isObj ? JSON.stringify(val, null, 2) : String(val), QI18N.t('df.copied_value'));
-        };
         row.appendChild(acts);
-
-        row.addEventListener('click', (e) => {
-          if(e.target.closest('button')) return;
-          scrollEl.querySelectorAll('.qd-jn-row.sel').forEach(r => r.classList.remove('sel'));
-          row.classList.add('sel');
-        });
 
         let childrenBox = null;
         let childrenRendered = false;
@@ -565,28 +618,23 @@
           }
         }
 
-        toggle.onclick = (e) => { e.stopPropagation(); setExpanded(!expanded); };
-        row.ondblclick = (e) => { if(isObj && entriesLen && !e.target.closest('button')) setExpanded(!expanded); };
-        row.addEventListener('contextmenu', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          scrollEl.querySelectorAll('.qd-jn-row.sel').forEach(r => r.classList.remove('sel'));
-          row.classList.add('sel');
-          openJsonTreeMenu(e.clientX, e.clientY, {
-            key,
-            value: val,
-            path,
-            isContainer: isObj && entriesLen > 0,
-            onSub: (exp) => {
-              renderBudget = exp ? JTREE_EXPAND_ALL_MAX : Infinity;
-              budgetHit = false;
-              setExpanded(exp, exp);
-              renderBudget = Infinity;
-              if(budgetHit && typeof toast === 'function'){
-                toast(QI18N.t('dv.expand_capped', { max: JTREE_EXPAND_ALL_MAX }));
-              }
-            },
-          });
+        rowMeta.set(row, {
+          key,
+          val,
+          path,
+          isObj,
+          isContainer: isObj && entriesLen > 0,
+          decs,
+          toggle: () => setExpanded(!expanded),
+          onSub: (exp) => {
+            renderBudget = exp ? JTREE_EXPAND_ALL_MAX : Infinity;
+            budgetHit = false;
+            setExpanded(exp, exp);
+            renderBudget = Infinity;
+            if(budgetHit && typeof toast === 'function'){
+              toast(QI18N.t('dv.expand_capped', { max: JTREE_EXPAND_ALL_MAX }));
+            }
+          },
         });
 
         nodeWrap.appendChild(row);
@@ -597,6 +645,7 @@
       }
 
       function renderTree(forceExpand){
+        selectedRowEl = null;
         scrollEl.innerHTML = '';
         renderBudget = forceExpand === true ? JTREE_EXPAND_ALL_MAX : Infinity;
         budgetHit = false;
@@ -651,6 +700,16 @@
   // ==================== 7. 虚拟滚动交互式 Hex 查看器 ====================
   const HEX_ROW_H = 22;
   const HEX_BUFFER = 20;
+  // 预建 256 字节大写十六进制与已转义 ASCII 查找表，避免虚拟滚动逐帧重复 toString/padStart/esc。
+  const _HEX_BYTE_UP = Array.from({ length: 256 }, (_, b) => b.toString(16).toUpperCase().padStart(2, '0'));
+  const _HEX_ASCII_ESC = Array.from({ length: 256 }, (_, b) => {
+    if(b < 0x20 || b > 0x7e) return '.';
+    if(b === 0x26) return '&amp;';
+    if(b === 0x3c) return '&lt;';
+    if(b === 0x3e) return '&gt;';
+    if(b === 0x22) return '&quot;';
+    return String.fromCharCode(b);
+  });
 
   function base64ToBytes(b64){
     if(!b64) return new Uint8Array(0);
@@ -730,6 +789,15 @@
         (utf8 ? `<span class="qd-hex-ins-item">UTF-8 <b>${esc(utf8.slice(0, 32))}</b></span>` : '');
     }
 
+    function applyHoverDelta(prevIdx, nextIdx){
+      if(prevIdx >= 0){
+        winEl.querySelectorAll(`[data-bi="${prevIdx}"]`).forEach(el => el.classList.remove('hov'));
+      }
+      if(nextIdx >= 0){
+        winEl.querySelectorAll(`[data-bi="${nextIdx}"]`).forEach(el => el.classList.add('hov'));
+      }
+    }
+
     function applyHighlightClasses(){
       const [a, b] = selRange();
       winEl.querySelectorAll('[data-bi]').forEach(el => {
@@ -750,7 +818,7 @@
       lastEnd = endRow;
 
       const [a, b] = selRange();
-      let html = '';
+      const rowParts = [];
       for(let r = startRow; r < endRow; r++){
         const off = r * 16;
         const end = Math.min(total, off + 16);
@@ -760,21 +828,22 @@
           const idx = off + i;
           if(idx < end){
             const v = bytes[idx];
-            const cls = (i === 7 ? ' gap' : '') + (v === 0 ? ' zero' : '') + (idx >= a && idx <= b ? ' sel' : '') + (idx === hovIdx ? ' hov' : '');
-            hexHtml += `<span class="qd-hxb${cls}" data-bi="${idx}">${v.toString(16).toUpperCase().padStart(2, '0')}</span>`;
+            const inSel = idx >= a && idx <= b;
+            const isHov = idx === hovIdx;
+            const cls = (i === 7 ? ' gap' : '') + (v === 0 ? ' zero' : '') + (inSel ? ' sel' : '') + (isHov ? ' hov' : '');
+            hexHtml += `<span class="qd-hxb${cls}" data-bi="${idx}">${_HEX_BYTE_UP[v]}</span>`;
             const printable = v >= 0x20 && v <= 0x7e;
-            const ch = printable ? esc(String.fromCharCode(v)) : '.';
-            const aCls = (printable ? '' : ' np') + (idx >= a && idx <= b ? ' sel' : '') + (idx === hovIdx ? ' hov' : '');
-            ascHtml += `<span class="qd-hxa${aCls}" data-bi="${idx}">${ch}</span>`;
+            const aCls = (printable ? '' : ' np') + (inSel ? ' sel' : '') + (isHov ? ' hov' : '');
+            ascHtml += `<span class="qd-hxa${aCls}" data-bi="${idx}">${_HEX_ASCII_ESC[v]}</span>`;
           } else {
             hexHtml += `<span class="qd-hxb${i === 7 ? ' gap' : ''} u-vhide">00</span>`;
           }
         }
-        html += `<div class="qd-hxrow hxrow"><span class="qd-hxoff hxoff">${off.toString(16).toUpperCase().padStart(8, '0')}</span>` +
-          `<span class="qd-hxbytes hxbytes">${hexHtml}</span><span class="qd-hxascii hxascii">${ascHtml}</span></div>`;
+        rowParts.push(`<div class="qd-hxrow hxrow"><span class="qd-hxoff hxoff">${off.toString(16).toUpperCase().padStart(8, '0')}</span>` +
+          `<span class="qd-hxbytes hxbytes">${hexHtml}</span><span class="qd-hxascii hxascii">${ascHtml}</span></div>`);
       }
       winEl.style.transform = `translateY(${startRow * HEX_ROW_H}px)`;
-      winEl.innerHTML = html;
+      winEl.innerHTML = rowParts.join('');
     }
 
     let raf = 0;
@@ -795,10 +864,18 @@
     winEl.addEventListener('mouseover', (e) => {
       const cell = e.target.closest('[data-bi]');
       const idx = cell ? Number(cell.getAttribute('data-bi')) : -1;
-      if(idx !== hovIdx){ hovIdx = idx; applyHighlightClasses(); }
+      if(idx !== hovIdx){
+        const prev = hovIdx;
+        hovIdx = idx;
+        applyHoverDelta(prev, hovIdx);
+      }
     });
     winEl.addEventListener('mouseleave', () => {
-      if(hovIdx !== -1){ hovIdx = -1; applyHighlightClasses(); }
+      if(hovIdx !== -1){
+        const prev = hovIdx;
+        hovIdx = -1;
+        applyHoverDelta(prev, -1);
+      }
     });
     winEl.addEventListener('click', (e) => {
       const cell = e.target.closest('[data-bi]');

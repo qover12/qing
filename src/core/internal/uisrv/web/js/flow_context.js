@@ -107,14 +107,21 @@ function flowCopyField(f, k){
 }
 // 按当前可见列表顺序返回已选中的会话；无多选或不可见时兜底当前右键会话。
 function selectedVisibleFlows(){
-  let rows = [];
-  try{ rows = (typeof sortedFlows === 'function' ? sortedFlows() : (state.flows || [])); }catch(e){ rows = []; }
-  try{ rows = rows.filter(typeof passFilter === 'function' ? passFilter : function(){ return true; }); }catch(e){}
+  const rows = (typeof currentVisibleRows === 'function')
+    ? currentVisibleRows()
+    : (function(){
+        let r = [];
+        try{ r = (typeof sortedFlows === 'function' ? sortedFlows() : (state.flows || [])); }catch(e){ r = []; }
+        try{ r = r.filter(typeof passFilter === 'function' ? passFilter : function(){ return true; }); }catch(e){}
+        return r;
+      })();
   const sel = state.selectedIds || new Set();
   const bid = currentBatchId();
   const list = [];
-  for(const x of rows){
-    if(sel.has(x.id)) list.push(rememberFlowSource(x, bid));
+  if(sel.size > 0){
+    for(const x of rows){
+      if(sel.has(x.id)) list.push(rememberFlowSource(x, bid));
+    }
   }
   if(!list.length){
     const cur = curFlow();
@@ -170,6 +177,261 @@ function flowMenuCap(f){
     isMulti: isMulti,
   };
 }
+// ---------- 会话对比（Diff）跨源引用与基准管理 ----------
+const DIFF_BASE_KEY = 'qing.diff.base';
+const DIFF_RELAX_KEY = 'qing.diff.relaxPath';
+let _diffBaseCache = undefined;
+
+function diffReadBase(){
+  if(_diffBaseCache !== undefined) return _diffBaseCache;
+  try{
+    const raw = localStorage.getItem(DIFF_BASE_KEY);
+    if(!raw){ _diffBaseCache = null; return null; }
+    const obj = JSON.parse(raw);
+    if(obj && typeof obj.id === 'string' && obj.id){ _diffBaseCache = obj; return obj; }
+  }catch(e){}
+  _diffBaseCache = null;
+  return null;
+}
+
+function diffWriteBase(ref){
+  _diffBaseCache = ref || null;
+  try{ localStorage.setItem(DIFF_BASE_KEY, JSON.stringify(ref)); }catch(e){}
+}
+
+function diffClearBase(){
+  _diffBaseCache = null;
+  try{ localStorage.removeItem(DIFF_BASE_KEY); }catch(e){}
+}
+
+function diffReadRelaxPath(){
+  try{ return localStorage.getItem(DIFF_RELAX_KEY) === '1'; }catch(e){ return false; }
+}
+
+function diffWriteRelaxPath(v){
+  try{ localStorage.setItem(DIFF_RELAX_KEY, v ? '1' : '0'); }catch(e){}
+}
+
+function diffIsBaseFlow(f){
+  if(!f || !f.id) return false;
+  const base = diffReadBase();
+  if(!base || String(base.id || '') !== String(f.id)) return false;
+  const batch = String((typeof flowSource === 'function' ? flowSource(f) : '') || '');
+  return String(base.batch || '') === batch;
+}
+
+try{
+  window.addEventListener('storage', (e) => {
+    if(e && e.key === DIFF_BASE_KEY){
+      _diffBaseCache = undefined;
+      if(typeof renderList === 'function') renderList();
+    }
+  });
+}catch(e){}
+
+function diffSourceMeta(batch){
+  const b = String(batch || '');
+  if(!b) return { kind: 'live', label: '' };
+  if(typeof isFavTabId === 'function' && isFavTabId(b)){
+    const fo = (typeof favFolderByTabId === 'function') ? favFolderByTabId(b) : null;
+    return { kind: 'fav', label: (fo && fo.name) ? fo.name : '' };
+  }
+  if(typeof isFileTabId === 'function' && isFileTabId(b)){
+    const ft = (typeof histState === 'object' && histState && Array.isArray(histState.fileTabs))
+      ? histState.fileTabs.find(x => x && x.id === b) : null;
+    return { kind: 'file', label: (ft && ft.name) ? ft.name : '' };
+  }
+  const hb = (typeof histState === 'object' && histState && Array.isArray(histState.batches))
+    ? histState.batches.find(x => x && x.id === b) : null;
+  return { kind: 'history', label: (hb && hb.name) ? hb.name : b };
+}
+
+function diffBuildFlowRef(f){
+  if(!f) return null;
+  const batch = String((typeof flowSource === 'function' ? flowSource(f) : '') || '');
+  const src = diffSourceMeta(batch);
+  const url = String((typeof flowURL === 'function' ? flowURL(f) : '') || f.url || '');
+  const snapshot = {
+    id: String(f.id || ''),
+    method: String(f.method || ''),
+    url: url,
+    scheme: String(f.scheme || ''),
+    host: String((typeof flowHost === 'function' ? flowHost(f) : '') || f.host || ''),
+    path: String(f.path || ''),
+    protocol: String(f.protocol || ''),
+    statusCode: f.statusCode || 0,
+    statusText: String(f.statusText || ''),
+    durationMs: f.durationMs != null ? f.durationMs : null,
+    reqSize: f.reqSize || 0,
+    respSize: f.respSize || 0,
+    reqBodySize: f.reqBodySize || 0,
+    respBodySize: f.respBodySize || 0,
+    clientIP: String(f.clientIP || ''),
+    serverIP: String(f.serverIP || ''),
+    reqContentType: String(f.reqContentType || ''),
+    respContentType: String(f.respContentType || ''),
+    reqStartMs: f.reqStartMs || 0,
+  };
+  return {
+    id: snapshot.id,
+    batch: batch,
+    sourceKind: src.kind,
+    sourceLabel: src.label,
+    method: snapshot.method,
+    url: snapshot.url,
+    host: snapshot.host,
+    path: snapshot.path,
+    reqStartMs: snapshot.reqStartMs,
+    snapshot: snapshot,
+  };
+}
+
+function diffShortLabel(ref){
+  if(!ref) return '';
+  const m = String(ref.method || '').toUpperCase();
+  let p = String(ref.path || '');
+  if(!p && ref.url){
+    try{ p = new URL(ref.url).pathname || '/'; }catch(e){ p = ref.url; }
+  }
+  const full = (m ? (m + ' ') : '') + (p || ref.url || ref.id || '');
+  return full.length > 36 ? (full.slice(0, 35) + '…') : full;
+}
+
+function diffSameRef(a, b){
+  return !!(a && b && String(a.id || '') === String(b.id || '') && String(a.batch || '') === String(b.batch || ''));
+}
+
+// 归并路径中的动态资源段（纯数字 / UUID / 长十六进制哈希），用于放宽匹配同类 RESTful 接口。
+function diffNormalizePath(path, relax){
+  const p = String(path || '/') || '/';
+  if(!relax) return p;
+  return p.split('/').map(seg => {
+    if(!seg) return seg;
+    if(/^\d+$/.test(seg)) return ':id';
+    if(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(seg)) return ':uuid';
+    if(/^[0-9a-f]{24,}$/i.test(seg)) return ':hash';
+    return seg;
+  }).join('/');
+}
+window.diffNormalizePath = diffNormalizePath;
+
+// 按 Method + Host + Path（忽略 Query，可选归并路径参数）归一接口键。
+function diffEndpointKey(f, relax){
+  if(!f) return '';
+  const m = String(f.method || '').toUpperCase();
+  const raw = String((typeof flowURL === 'function' ? flowURL(f) : '') || f.url || '');
+  let host = String((typeof flowHost === 'function' ? flowHost(f) : '') || f.host || '').toLowerCase();
+  let path = String(f.path || '');
+  if(raw){
+    try{
+      const u = new URL(raw);
+      host = u.host.toLowerCase();
+      path = u.pathname || '/';
+    }catch(e){
+      const qi = path.indexOf('?');
+      if(qi >= 0) path = path.slice(0, qi);
+    }
+  } else {
+    const qi = path.indexOf('?');
+    if(qi >= 0) path = path.slice(0, qi);
+  }
+  if(!host && !path) return '';
+  return m + '|' + host + '|' + diffNormalizePath(path || '/', !!relax);
+}
+window.diffEndpointKey = diffEndpointKey;
+
+function diffNumericId(id){
+  const m = String(id || '').match(/(\d+)$/);
+  return m ? Number(m[1]) : NaN;
+}
+
+function diffFindSameEndpointFlows(target, relax){
+  if(!target) return [];
+  const key = diffEndpointKey(target, relax);
+  if(!key) return [];
+  const rows = (typeof activeFlows === 'function' ? activeFlows() : (state.flows || [])) || [];
+  const batch = typeof currentBatchId === 'function' ? currentBatchId() : '';
+  const out = [];
+  for(let i = 0; i < rows.length; i++){
+    const cand = rows[i];
+    if(!cand || String(cand.id) === String(target.id)) continue;
+    if(diffEndpointKey(cand, relax) !== key) continue;
+    out.push(typeof rememberFlowSource === 'function' ? rememberFlowSource(cand, batch) : cand);
+  }
+  out.sort((a, b) => {
+    const ta = Number(a.reqStartMs) || 0, tb = Number(b.reqStartMs) || 0;
+    if(ta !== tb) return tb - ta;
+    const na = diffNumericId(a.id), nb = diffNumericId(b.id);
+    if(!isNaN(na) && !isNaN(nb) && na !== nb) return nb - na;
+    return String(b.id || '').localeCompare(String(a.id || ''));
+  });
+  return out;
+}
+
+function diffFindPrevSameEndpoint(target){
+  if(!target) return null;
+  const key = diffEndpointKey(target);
+  if(!key) return null;
+  const rows = (typeof activeFlows === 'function' ? activeFlows() : (state.flows || [])) || [];
+  const tTs = Number(target.reqStartMs) || 0;
+  const tNum = diffNumericId(target.id);
+  const tIdx = rows.findIndex(x => x && String(x.id) === String(target.id));
+  const desc = (typeof sortState === 'object' && sortState && sortState.key === 'id') ? (sortState.dir === 'desc') : true;
+
+  let best = null;
+  let bestTs = -1;
+  let bestNum = -Infinity;
+  let bestDist = Infinity;
+
+  for(let i = 0; i < rows.length; i++){
+    const cand = rows[i];
+    if(!cand || String(cand.id) === String(target.id)) continue;
+    if(diffEndpointKey(cand) !== key) continue;
+    const cTs = Number(cand.reqStartMs) || 0;
+    const cNum = diffNumericId(cand.id);
+    let earlier = false;
+    if(tTs > 0 && cTs > 0 && cTs !== tTs){
+      earlier = cTs < tTs;
+    } else if(!isNaN(tNum) && !isNaN(cNum) && cNum !== tNum){
+      earlier = cNum < tNum;
+    } else if(tIdx >= 0){
+      earlier = desc ? (i > tIdx) : (i < tIdx);
+    }
+    if(!earlier) continue;
+
+    const dist = tIdx >= 0 ? Math.abs(i - tIdx) : i;
+    if(!best
+      || (cTs > 0 && bestTs > 0 && cTs > bestTs)
+      || (cTs === bestTs && !isNaN(cNum) && !isNaN(bestNum) && cNum > bestNum)
+      || (cTs === bestTs && (isNaN(cNum) || isNaN(bestNum)) && dist < bestDist)){
+      best = cand;
+      bestTs = cTs;
+      bestNum = cNum;
+      bestDist = dist;
+    }
+  }
+  return best ? rememberFlowSource(best, currentBatchId()) : null;
+}
+
+function openDiffPairRefs(leftRef, rightRef){
+  if(!leftRef || !rightRef) return;
+  if(typeof window.openDiffWithIntent === 'function'){
+    window.openDiffWithIntent({ left: leftRef, right: rightRef });
+  }
+}
+
+function openDiffTwoFlows(f1, f2){
+  const r1 = diffBuildFlowRef(f1);
+  const r2 = diffBuildFlowRef(f2);
+  if(!r1 || !r2) return;
+  // 按时间/序号升序排列（较早作左基准，较新作右对比）。
+  const t1 = Number(r1.reqStartMs) || 0, t2 = Number(r2.reqStartMs) || 0;
+  const n1 = diffNumericId(r1.id), n2 = diffNumericId(r2.id);
+  const swap = (t1 > 0 && t2 > 0 && t1 !== t2) ? (t1 > t2) : (!isNaN(n1) && !isNaN(n2) && n1 > n2);
+  if(swap) openDiffPairRefs(r2, r1);
+  else openDiffPairRefs(r1, r2);
+}
+
 // —— 子菜单 spec ——
 function flowSubSpec(mode, cap){
   const flows = (cap && cap.flows) || (cap && cap.f ? [cap.f] : []);
@@ -213,9 +475,10 @@ function flowSubSpec(mode, cap){
     return favItems;
   }
   if(mode === 'view'){
+    const hasUrl = !!(cap && cap.flow && cap.flow.url);
     const qrOk = !!(cap && cap.flow && cap.flow.http && cap.env.shell.qr);
     return [
-      { label:'URL', attr:{'data-fa':'viewurl'}, sc:'Ctrl+U', always:true, disabled:true, why:QI18N.t('fx.view_url_todo') },
+      { label:'URL', attr:{'data-fa':'viewurl'}, sc:(window.QSC ? QSC.getTextPlain('flow.viewUrl') : 'Ctrl+U'), always:true, disabled: !hasUrl, why:QI18N.t('fx.no_url') },
       { label:QI18N.t('fx.codegen'), attr:{'data-fa':'codegen'}, sc:'Alt+S', always:true },
       { label:QI18N.t('fx.qr'), attr:{'data-fa':'qrview'}, sc:'Alt+U', always:true, disabled: !qrOk, why:QI18N.t('fx.no_qr_win') },
     ];
@@ -234,6 +497,30 @@ function flowSubSpec(mode, cap){
       { label:QI18N.t('fx.new_rule'), attr:{'data-fa':'gwnew'}, sc:(window.QSC ? QSC.getTextPlain('rule.gateway.add') : 'Shift+Alt+G'), always:true, disabled: !ok, why:QI18N.t('fx.no_gw_win') },
       { label:QI18N.t('fx.manage_rules'), attr:{'data-fa':'gwmanage'}, sc:(window.QSC ? QSC.getTextPlain('rule.gateway.manage') : 'Alt+G'), always:true, disabled: !ok, why:QI18N.t('fx.no_gw_win') },
     ];
+  }
+  if(mode === 'diff'){
+    const primary = flows[0] || (cap && cap.f) || null;
+    const curRef = primary ? diffBuildFlowRef(primary) : null;
+    const base = diffReadBase();
+    const isBase = !!(base && curRef && diffSameRef(base, curRef));
+    const hasPrev = !!(primary && diffFindPrevSameEndpoint(primary));
+    const withBaseLbl = base
+      ? QI18N.t('fx.diff_with_base_named', { target: diffShortLabel(base) })
+      : QI18N.t('fx.diff_with_base');
+    const items = [
+      { label:QI18N.t('fx.diff_set_base'), attr:{'data-fa':'diff:setbase'}, always:true, tick: isBase ? '✓' : '' },
+      { label:withBaseLbl, attr:{'data-fa':'diff:withbase'}, always:true,
+        disabled: !base || isBase, why: !base ? QI18N.t('fx.diff_no_base') : QI18N.t('fx.diff_same_as_base') },
+      { sep:true },
+      { label:QI18N.t('fx.diff_with_prev'), attr:{'data-fa':'diff:withprev'}, always:true,
+        disabled: !hasPrev, why: QI18N.t('fx.diff_no_prev') },
+      { label:QI18N.t('fx.diff_pick_same'), attr:{'data-fa':'diff:picksame'}, always:true },
+    ];
+    if(base){
+      items.push({ sep:true });
+      items.push({ label:QI18N.t('fx.diff_clear_base'), attr:{'data-fa':'diff:clearbase'}, always:true });
+    }
+    return items;
   }
   if(mode === 'rewrite'){
     return (typeof RE_TYPES !== 'undefined' ? RE_TYPES : []).map(function(t){
@@ -256,7 +543,11 @@ function flowMenuSpec(cap){
     { label:QI18N.t('fx.view'), attr:{'data-flowact':'view'}, sub:true,
       when:function(c){ return c.isMulti ? !!(c.flows && c.flows.length) : S('view')(c); },
       disabled: isMulti, why: isMulti ? singleWhy : '' },
-    { label:QI18N.t('fx.diff'), attr:{'data-flowact':'diff'}, sub:true, always:true, disabled:true, why:QI18N.t('fx.diff_todo') },
+    (cap && cap.multi === 2)
+      ? { label:QI18N.t('fx.diff'), attr:{'data-flowact':'diff'}, always:true }
+      : (cap && cap.multi > 2)
+        ? { label:QI18N.t('fx.diff'), attr:{'data-flowact':'diff'}, always:true, disabled:true, why:QI18N.t('fx.diff_max_two') }
+        : { label:QI18N.t('fx.diff'), attr:{'data-flowact':'diff'}, sub:true, always:true },
     { label:QI18N.t('fx.export'), attr:{'data-flowact':'export'}, sub:true, when:S('export') },
     { sep:true },
     { label: (cap && !cap.isMulti && cap.flow && cap.flow.isWebSocket && !cap.flow.replayable) ? QI18N.t('rws.open_ws_in_wb') : QI18N.t('fx.edit'), attr:{'data-flowact':'replayedit'}, sc:(window.QSC ? QSC.getTextPlain('flow.editResend') : 'Ctrl+Shift+Enter'),
@@ -470,6 +761,16 @@ function bindFlowMenu(){
     const flows = selectedVisibleFlows();
     const f = flows[0] || curFlow(); if(!f) return;
     const a=it.dataset.flowact;
+    if(a==='diff'){
+      if(flows.length === 2){
+        hideFlowMenu();
+        openDiffTwoFlows(flows[0], flows[1]);
+        return;
+      }
+      e.stopPropagation();
+      SUBHOVER.press(it);
+      return;
+    }
     // 带二级菜单的一级项点击保持展开，统一交由 SUBHOVER 记账，避免悬停与点击状态分叉。
     if(a==='highlight' || a==='replay' || a==='view' || a==='sslproxy' || a==='gateway' ||
        a==='rewrite' || a==='copy' || a==='select' || a==='export' || a==='addto'){
@@ -477,7 +778,12 @@ function bindFlowMenu(){
       SUBHOVER.press(it);
       return;
     }
-    if(a==='mirror' || a==='script'){ hideFlowMenu(); flowPrefillRequest(a, flowHost(f)); openInterceptWin(a); return; }
+    if(a==='mirror' || a==='script'){
+      hideFlowMenu();
+      flowPrefillRequest(a, flowHost(f));
+      qWhenDeferred(() => typeof openInterceptWin === 'function', () => openInterceptWin(a));
+      return;
+    }
     if(a==='breakpoint'){ hideFlowMenu(); flowPrefillRequest('breakpoint', flowHost(f) + (f.path || '')); bpCtxOpenNew(); return; }
     if(a==='ai'){ hideFlowMenu(); openAIOperation(); return; }
     hideFlowMenu();
@@ -488,7 +794,11 @@ function bindFlowMenu(){
     } else if(a==='replay'){
       replayFlowsN(flows, 1, 0, 0, false); return;
     } else if(a==='replayedit'){
-      if(window.QRest && typeof window.QRest.composeFromFlow === 'function'){ window.QRest.composeFromFlow(f); } else { rpdOpen(f); }
+      qWhenDeferred(
+        () => !!(window.QRest && typeof window.QRest.composeFromFlow === 'function'),
+        () => window.QRest.composeFromFlow(f),
+        () => rpdOpen(f)
+      );
       return;
     } else if(a==='replaygrpc'){
       if(typeof replayFlowInGrpc === 'function') replayFlowInGrpc(f);
@@ -590,17 +900,29 @@ function bindFlowMenu(){
       const au = e.target.closest('[data-hlauto]');
       if(au){ e.stopPropagation(); hideFlowMenu(); ahOpen(); return; }
       const fa = e.target.closest('[data-fa]');
-      if(fa){ e.stopPropagation(); const flows = selectedVisibleFlows(); hideFlowMenu(); flowActRun(fa.dataset.fa, flows[0] || curFlow(), flows); return; }
+      if(fa){
+        e.stopPropagation();
+        const anchorRect = fa.getBoundingClientRect();
+        const flows = selectedVisibleFlows();
+        hideFlowMenu();
+        flowActRun(fa.dataset.fa, flows[0] || curFlow(), flows, { anchorRect: anchorRect });
+        return;
+      }
       const at = e.target.closest('[data-at]');
       if(at){
         e.stopPropagation(); const flows = selectedVisibleFlows(); const f = flows[0] || curFlow(); hideFlowMenu();
         if(!f) return;
         if(at.dataset.at === 'rest-coll'){
-          if(flows.length > 1 && window.QRest && typeof window.QRest.saveFlowsToCollection === 'function'){
-            window.QRest.saveFlowsToCollection(flows);
-          } else if(window.QRest && typeof window.QRest.saveFlowToCollection === 'function'){
-            window.QRest.saveFlowToCollection(f);
-          }
+          qWhenDeferred(
+            () => !!(window.QRest && (typeof window.QRest.saveFlowsToCollection === 'function' || typeof window.QRest.saveFlowToCollection === 'function')),
+            () => {
+              if(flows.length > 1 && typeof window.QRest.saveFlowsToCollection === 'function'){
+                window.QRest.saveFlowsToCollection(flows);
+              } else if(typeof window.QRest.saveFlowToCollection === 'function'){
+                window.QRest.saveFlowToCollection(f);
+              }
+            }
+          );
           return;
         }
         const fid = at.dataset.favfolder || (at.dataset.at === 'fav' ? 'fav:my' : at.dataset.at);
@@ -659,19 +981,35 @@ function selectedFlowIds(){
 // 用户看不见它们，却会被复制 / 导出 / 删除带上，状态栏计数也会大于列表总数。
 // 这里给出「当前可见行 ∩ 选中集合」的唯一口径，所有批量操作都走它。
 function visibleSelectedIds(){
-  let rows = [];
-  try{ rows = (typeof sortedFlows === 'function' ? sortedFlows() : (state.flows || [])); }catch(e){ rows = []; }
-  try{ rows = rows.filter(typeof passFilter === 'function' ? passFilter : function(){ return true; }); }catch(e){}
   const sel = state.selectedIds || new Set();
+  if(!sel.size) return [];
+  if(sel.size === 1 && typeof virtRowsSynced === 'function' && virtRowsSynced() && typeof virtIdxOf === 'function'){
+    const onlyId = sel.values().next().value;
+    const idx = virtIdxOf(onlyId);
+    return (idx >= 0 && _virt.rows[idx] && _virt.rows[idx].id === onlyId) ? [onlyId] : [];
+  }
+  const rows = (typeof currentVisibleRows === 'function')
+    ? currentVisibleRows()
+    : (function(){
+        let r = [];
+        try{ r = (typeof sortedFlows === 'function' ? sortedFlows() : (state.flows || [])); }catch(e){ r = []; }
+        try{ r = r.filter(typeof passFilter === 'function' ? passFilter : function(){ return true; }); }catch(e){}
+        return r;
+      })();
   const out = [];
   for(const f of rows){ if(sel.has(f.id)) out.push(f.id); }
   return out;
 }
 // 可见行的 id 集合（用于判断「全选是否覆盖了全部可见行」）
 function visibleFlowIds(){
-  let rows = [];
-  try{ rows = (typeof sortedFlows === 'function' ? sortedFlows() : (state.flows || [])); }catch(e){ rows = []; }
-  try{ rows = rows.filter(typeof passFilter === 'function' ? passFilter : function(){ return true; }); }catch(e){}
+  const rows = (typeof currentVisibleRows === 'function')
+    ? currentVisibleRows()
+    : (function(){
+        let r = [];
+        try{ r = (typeof sortedFlows === 'function' ? sortedFlows() : (state.flows || [])); }catch(e){ r = []; }
+        try{ r = r.filter(typeof passFilter === 'function' ? passFilter : function(){ return true; }); }catch(e){}
+        return r;
+      })();
   return rows.map(function(f){ return f.id; });
 }
 
@@ -832,6 +1170,7 @@ function ahValues(cat){
 }
 
 async function ahOpen(){
+  if(window.LAYER && LAYER.closeAll){ try{ LAYER.closeAll(); }catch(_e){} }
   const d = $('#ahDlg'); if(!d) return;
   let data = null, loadErr = null;
   try{
@@ -1003,6 +1342,7 @@ async function ahSubmit(opts){
     ahRender(false);
     const next = document.querySelector('[data-ahopen="' + cat + '"]'); if(next) next.focus();
   });
+  const cancel = $('#ahCancel'); if(cancel) cancel.addEventListener('click', requestCloseAh);
   const ok = $('#ahOk'); if(ok) ok.addEventListener('click', ()=> ahSubmit({ close: true }));
   const chk = $('#ahEnabled');
   if(chk) chk.addEventListener('change', ()=>{ if(ahS) ahS.cfg.enabled = !!chk.checked; });
@@ -1094,12 +1434,270 @@ function openFlowQR(f){
   toast(QI18N.t('fx.no_qr_win'));
 }
 
-function flowActRun(act, f, flows){
+let _flowDiffPickerCtx = null;
+
+function closeFlowDiffPicker(){
+  const pop = document.getElementById('flowDiffPicker');
+  if(pop) pop.classList.remove('show');
+  _flowDiffPickerCtx = null;
+}
+window.closeFlowDiffPicker = closeFlowDiffPicker;
+
+function diffPickerMethodCls(m){
+  const low = String(m || '').toLowerCase();
+  return ['get','post','put','delete','patch','options','head'].indexOf(low) >= 0 ? ('m-' + low) : '';
+}
+
+function diffPickerStatusCls(code){
+  const n = Number(code) || 0;
+  if(n >= 200 && n < 300) return 'st-ok';
+  if(n >= 300 && n < 400) return 'st-redir';
+  if(n >= 400 && n < 500) return 'st-warn';
+  if(n >= 500) return 'st-err';
+  return '';
+}
+
+function diffPickerFmtTime(ms){
+  const n = Number(ms) || 0;
+  if(!n) return '';
+  try{
+    const d = new Date(n);
+    const p = (x) => String(x).padStart(2, '0');
+    return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }catch(e){ return ''; }
+}
+
+function ensureFlowDiffPicker(){
+  let pop = document.getElementById('flowDiffPicker');
+  if(pop) return pop;
+  pop = document.createElement('div');
+  pop.id = 'flowDiffPicker';
+  pop.className = 'dw-picker-pop';
+  const closeIco = (typeof qSvg === 'function') ? qSvg('ic_close', '') : '×';
+  pop.innerHTML = ''
+    + '<div class="dw-picker-head">'
+    +   '<span class="dw-picker-title" id="fdpTitle"></span>'
+    +   '<label class="dw-picker-relax" data-tip="' + qEsc(QI18N.t('diff.relax_path_tip')) + '">'
+    +     '<input type="checkbox" id="fdpRelaxChk"> <span>' + qEsc(QI18N.t('diff.relax_path')) + '</span>'
+    +   '</label>'
+    +   '<button type="button" class="btn sm dw-picker-close" id="fdpCloseBtn" aria-label="' + qEsc(QI18N.t('common.close')) + '">' + closeIco + '</button>'
+    + '</div>'
+    + '<div class="dw-picker-sub">'
+    +   '<input type="text" class="finput" id="fdpSearch" data-qsearch autocomplete="off" placeholder="' + qEsc(QI18N.t('diff.picker_search_ph')) + '">'
+    + '</div>'
+    + '<div class="dw-picker-list" id="fdpList"></div>';
+  document.body.appendChild(pop);
+
+  const searchEl = document.getElementById('fdpSearch');
+  if(searchEl && window.QSEARCH && typeof QSEARCH.mount === 'function'){
+    QSEARCH.mount(searchEl);
+  }
+  const relaxChk = document.getElementById('fdpRelaxChk');
+  const closeBtn = document.getElementById('fdpCloseBtn');
+  if(closeBtn) closeBtn.onclick = () => closeFlowDiffPicker();
+  if(relaxChk){
+    relaxChk.onchange = () => {
+      diffWriteRelaxPath(relaxChk.checked);
+      renderFlowDiffPicker();
+    };
+  }
+  if(searchEl){
+    searchEl.addEventListener('input', () => renderFlowDiffPicker());
+  }
+  const listEl = document.getElementById('fdpList');
+  if(listEl){
+    listEl.addEventListener('click', (e) => {
+      const relaxBtn = e.target.closest('[data-fdp-relax]');
+      if(relaxBtn){
+        diffWriteRelaxPath(true);
+        if(relaxChk) relaxChk.checked = true;
+        renderFlowDiffPicker();
+        return;
+      }
+      const setBaseBtn = e.target.closest('[data-fdp-setbase]');
+      if(setBaseBtn && _flowDiffPickerCtx && _flowDiffPickerCtx.anchor){
+        const ref = diffBuildFlowRef(_flowDiffPickerCtx.anchor);
+        if(ref){
+          diffWriteBase(ref);
+          if(typeof renderList === 'function') renderList();
+          toast(QI18N.t('fx.diff_base_set', { target: diffShortLabel(ref) }));
+        }
+        closeFlowDiffPicker();
+        return;
+      }
+      const row = e.target.closest('[data-fdp-id]');
+      if(!row || !_flowDiffPickerCtx || !_flowDiffPickerCtx.anchor) return;
+      const cid = row.getAttribute('data-fdp-id');
+      const target = (_flowDiffPickerCtx.items || []).find(x => String(x.id) === String(cid));
+      if(!target) return;
+      const anchor = _flowDiffPickerCtx.anchor;
+      closeFlowDiffPicker();
+      if(String(target.id) === String(anchor.id)){
+        toast(QI18N.t('diff.same_flow_warn'));
+        return;
+      }
+      openDiffTwoFlows(target, anchor);
+    });
+  }
+  return pop;
+}
+
+function renderFlowDiffPicker(){
+  if(!_flowDiffPickerCtx || !_flowDiffPickerCtx.anchor) return;
+  const anchor = _flowDiffPickerCtx.anchor;
+  const relax = diffReadRelaxPath();
+  const relaxChk = document.getElementById('fdpRelaxChk');
+  if(relaxChk) relaxChk.checked = relax;
+  const titleEl = document.getElementById('fdpTitle');
+  if(titleEl) titleEl.textContent = QI18N.t('diff.picker_same_title');
+  const searchEl = document.getElementById('fdpSearch');
+  const q = String((searchEl && searchEl.value) || '').trim().toLowerCase();
+
+  const allSame = diffFindSameEndpointFlows(anchor, relax);
+  _flowDiffPickerCtx.items = allSame;
+  const listEl = document.getElementById('fdpList');
+  if(!listEl) return;
+
+  const filtered = q ? allSame.filter(f => {
+    const url = String((typeof flowURL === 'function' ? flowURL(f) : '') || f.url || '');
+    const hay = [f.id, f.method, f.statusCode, url, f.path, f.remark, diffPickerFmtTime(f.reqStartMs)].join(' ').toLowerCase();
+    return hay.indexOf(q) >= 0;
+  }) : allSame;
+
+  if(!allSame.length){
+    const relaxedList = !relax ? diffFindSameEndpointFlows(anchor, true) : [];
+    const anchorRef = diffBuildFlowRef(anchor);
+    const base = diffReadBase();
+    const alreadyBase = !!(base && anchorRef && diffSameRef(base, anchorRef));
+    if(relaxedList.length > 0){
+      listEl.innerHTML = ''
+        + '<div class="dw-picker-empty">'
+        +   '<div class="dw-picker-empty-title">' + qEsc(QI18N.t('diff.picker_empty_strict_title')) + '</div>'
+        +   '<div class="dw-picker-empty-sub">' + qEsc(QI18N.t('diff.picker_empty_relax_hint', { n: relaxedList.length })) + '</div>'
+        +   '<div class="dw-picker-empty-acts">'
+        +     '<button type="button" class="btn sm primary" data-fdp-relax="1">' + qEsc(QI18N.t('diff.enable_relax_path')) + '</button>'
+        +   '</div>'
+        + '</div>';
+    } else {
+      listEl.innerHTML = ''
+        + '<div class="dw-picker-empty">'
+        +   '<div class="dw-picker-empty-title">' + qEsc(QI18N.t('diff.picker_empty_title')) + '</div>'
+        +   '<div class="dw-picker-empty-sub">' + qEsc(QI18N.t('diff.picker_empty_sub')) + '</div>'
+        +   '<div class="dw-picker-empty-acts">'
+        +     '<button type="button" class="btn sm primary" id="fdpSetBaseBtn" data-fdp-setbase="1">' + qEsc(QI18N.t('fx.diff_set_base')) + '</button>'
+        +   '</div>'
+        + '</div>';
+      const setBtn = document.getElementById('fdpSetBaseBtn');
+      if(setBtn && alreadyBase && typeof setBtnDisabled === 'function'){
+        setBtnDisabled(setBtn, true, QI18N.t('fx.diff_same_as_base'));
+      }
+    }
+    return;
+  }
+
+  if(!filtered.length){
+    listEl.innerHTML = '<div class="dw-picker-empty"><div class="dw-picker-empty-title">' + qEsc(QI18N.t('diff.picker_no_match')) + '</div></div>';
+    return;
+  }
+
+  const base = diffReadBase();
+  const szFmt = (n) => (typeof fmtSize === 'function' ? fmtSize(Number(n) || 0) : ((Number(n) || 0) + ' B'));
+  listEl.innerHTML = filtered.map(f => {
+    const ref = diffBuildFlowRef(f);
+    const isBase = !!(base && ref && diffSameRef(base, ref));
+    const m = String(f.method || '').toUpperCase() || '—';
+    const st = f.statusCode ? String(f.statusCode) : '—';
+    const dur = f.durationMs != null ? (f.durationMs + 'ms') : '';
+    const sz = szFmt(f.respSize || f.respBodySize || 0);
+    const tm = diffPickerFmtTime(f.reqStartMs);
+    const p = String(f.path || '') || String((typeof flowURL === 'function' ? flowURL(f) : '') || f.url || '');
+    return ''
+      + '<div class="dw-picker-row" data-fdp-id="' + qEsc(f.id) + '">'
+      +   '<span class="dw-picker-method ' + diffPickerMethodCls(m) + '">' + qEsc(m) + '</span>'
+      +   '<div class="dw-picker-main">'
+      +     '<div class="dw-picker-top">'
+      +       '<span class="dw-picker-id">#' + qEsc(f.id) + '</span>'
+      +       '<span class="dw-picker-st ' + diffPickerStatusCls(f.statusCode) + '">' + qEsc(st) + '</span>'
+      +       (isBase ? '<span class="dw-picker-tag cur">' + qEsc(QI18N.t('diff.base_badge')) + '</span>' : '')
+      +       '<span class="dw-picker-meta">'
+      +         (dur ? '<span>' + qEsc(dur) + '</span>' : '')
+      +         '<span>' + qEsc(sz) + '</span>'
+      +         (tm ? '<span>' + qEsc(tm) + '</span>' : '')
+      +       '</span>'
+      +     '</div>'
+      +     '<div class="dw-picker-path" data-tip="' + qEsc(p) + '">' + qEsc(p) + '</div>'
+      +   '</div>'
+      + '</div>';
+  }).join('');
+}
+
+function openFlowDiffPicker(anchorFlow, anchorRect){
+  if(!anchorFlow) return;
+  const pop = ensureFlowDiffPicker();
+  _flowDiffPickerCtx = { anchor: anchorFlow, items: [] };
+  const searchEl = document.getElementById('fdpSearch');
+  if(searchEl){
+    searchEl.value = '';
+    searchEl.dispatchEvent(new Event('input'));
+  }
+  renderFlowDiffPicker();
+  pop.classList.add('show');
+  const pw = pop.offsetWidth || 430;
+  const ph = pop.offsetHeight || 320;
+  const x = anchorRect ? anchorRect.left : Math.round((innerWidth - pw) / 2);
+  const y = anchorRect ? anchorRect.top : Math.round((innerHeight - ph) / 3);
+  pop.style.left = Math.round(Math.max(10, Math.min(x, innerWidth - pw - 10))) + 'px';
+  pop.style.top = Math.round(Math.max(10, Math.min(y, innerHeight - ph - 10))) + 'px';
+  if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
+  setTimeout(() => { if(searchEl) searchEl.focus(); }, 20);
+}
+
+function flowActRun(act, f, flows, opts){
   const list = Array.isArray(flows) && flows.length ? flows : (f ? [f] : []);
   if(!list.length) return;
   const first = f || list[0];
   const host = flowHost(first);
-  if(act === 'viewurl'){ toast(QI18N.t('fx.view_url_todo')); return; }
+  if(act === 'diff:setbase'){
+    const ref = diffBuildFlowRef(first);
+    if(ref){
+      diffWriteBase(ref);
+      if(typeof renderList === 'function') renderList();
+      toast(QI18N.t('fx.diff_base_set', { target: diffShortLabel(ref) }));
+    }
+    return;
+  }
+  if(act === 'diff:withbase'){
+    const base = diffReadBase();
+    const curRef = diffBuildFlowRef(first);
+    if(!base){ toast(QI18N.t('fx.diff_no_base')); return; }
+    if(diffSameRef(base, curRef)){ toast(QI18N.t('fx.diff_same_as_base')); return; }
+    openDiffPairRefs(base, curRef);
+    return;
+  }
+  if(act === 'diff:withprev'){
+    const prev = diffFindPrevSameEndpoint(first);
+    if(!prev){ toast(QI18N.t('fx.diff_no_prev')); return; }
+    openDiffPairRefs(diffBuildFlowRef(prev), diffBuildFlowRef(first));
+    return;
+  }
+  if(act === 'diff:picksame'){
+    openFlowDiffPicker(first, opts && opts.anchorRect);
+    return;
+  }
+  if(act === 'diff:clearbase'){
+    diffClearBase();
+    if(typeof renderList === 'function') renderList();
+    toast(QI18N.t('fx.diff_base_cleared'));
+    return;
+  }
+  if(act === 'viewurl'){
+    if(window.QSC && typeof QSC.openUrlViewDialog === 'function'){
+      QSC.openUrlViewDialog(first);
+    } else {
+      toast(QI18N.t('fx.no_url'));
+    }
+    return;
+  }
   if(act === 'qrview'){ openFlowQR(first); return; }
   if(act === 'codegen'){ codegenOpen(first); return; }
   if(act === 'sslskip'){

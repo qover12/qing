@@ -325,9 +325,42 @@ func DiscoverDefaultOutbound() (ifaceName string, ifaceIndex uint32, gateway str
 	return info.IPv4Name, info.IPv4Index, info.IPv4GW, nil
 }
 
+// isPublicRoutableIP 判断目标 IP 是否属于应经物理公网出口直连的公网单播地址。
+// 回环、RFC 1918 私网、RFC 6598 CGNAT（常见 VPN 内网段）、链路本地与多播地址返回 false，
+// 以便这些流量继续遵循系统路由表（保障企业内网与 VPN 网段连通性）。
+func isPublicRoutableIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsPrivate() {
+		return false
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		// 100.64.0.0/10 (RFC 6598 CGNAT，常用于各类组网 VPN 虚拟网段)
+		if ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+			return false
+		}
+		// 198.18.0.0/15 (基准测试 / 虚拟网卡 Fake-IP 段)
+		if ip4[0] == 198 && (ip4[1] == 18 || ip4[1] == 19) {
+			return false
+		}
+	}
+	return true
+}
+
 // MakeOutboundControl 构造 net.Dialer.Control / net.ListenConfig.Control 钩子，
 // 通过 IP_UNICAST_IF（大端序）与 IPV6_UNICAST_IF（主机序）将所有出站 IPv4/IPv6 socket 强制绑定到真实物理出口网卡，彻底防止 TUN 回环。
 func MakeOutboundControl(v4Idx, v6Idx uint32) func(network, address string, c syscall.RawConn) error {
+	return makeOutboundControl(v4Idx, v6Idx, false)
+}
+
+// MakePublicOutboundControl 构造仅对公网目标绑定物理出口网卡的 socket 控制钩子。
+// 私有网段、回环与常见组网 VPN 网段保留系统默认路由，用于普通代理模式绕过本机第三方 TUN 而不破坏内网/VPN 访问。
+func MakePublicOutboundControl(v4Idx, v6Idx uint32) func(network, address string, c syscall.RawConn) error {
+	return makeOutboundControl(v4Idx, v6Idx, true)
+}
+
+func makeOutboundControl(v4Idx, v6Idx uint32, publicOnly bool) func(network, address string, c syscall.RawConn) error {
 	if v4Idx == 0 && v6Idx == 0 {
 		return nil
 	}
@@ -340,18 +373,23 @@ func MakeOutboundControl(v4Idx, v6Idx uint32) func(network, address string, c sy
 	hostEndianV6 := v6Idx
 
 	return func(network, address string, c syscall.RawConn) error {
+		var parsedIP net.IP
 		if host, _, err := net.SplitHostPort(address); err == nil {
-			if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil && ip.IsLoopback() {
+			parsedIP = net.ParseIP(strings.Trim(host, "[]"))
+		} else if ip := net.ParseIP(strings.Trim(address, "[]")); ip != nil {
+			parsedIP = ip
+		}
+		if parsedIP != nil {
+			if parsedIP.IsLoopback() {
+				return nil
+			}
+			if publicOnly && !isPublicRoutableIP(parsedIP) {
 				return nil
 			}
 		}
 		isV6 := strings.HasSuffix(network, "6")
-		if !isV6 {
-			if host, _, err := net.SplitHostPort(address); err == nil {
-				if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil && ip.To4() == nil {
-					isV6 = true
-				}
-			}
+		if !isV6 && parsedIP != nil && parsedIP.To4() == nil {
+			isV6 = true
 		}
 		var sockErr error
 		ctlErr := c.Control(func(fd uintptr) {
@@ -389,6 +427,51 @@ func MakeOutboundControl(v4Idx, v6Idx uint32) func(network, address string, c sy
 			return ctlErr
 		}
 		return sockErr
+	}
+}
+
+// NewPrioritizedDNSResolvers 构造两组经物理网卡直连的纯 Go DNS 解析器：
+// primary 仅包含物理网卡自身配置的系统 DNS（保障内网域名优先解析）；
+// fallback 包含公共 DNS（223.5.5.5 / 119.29.29.29），供物理网卡 DNS 失败或返回 Fake-IP 时自动回退。
+func NewPrioritizedDNSResolvers(primaryDNS []string, ctl func(network, address string, c syscall.RawConn) error) (primary, fallback *net.Resolver) {
+	if len(primaryDNS) > 0 {
+		primary = newDNSResolverForTargets(primaryDNS, ctl)
+	}
+	fallback = newDNSResolverForTargets([]string{"223.5.5.5:53", "119.29.29.29:53"}, ctl)
+	return primary, fallback
+}
+
+func newDNSResolverForTargets(dnsServers []string, ctl func(network, address string, c syscall.RawConn) error) *net.Resolver {
+	var targets []string
+	seen := map[string]bool{}
+	for _, raw := range dnsServers {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		if _, _, err := net.SplitHostPort(s); err != nil {
+			s = net.JoinHostPort(strings.Trim(s, "[]"), "53")
+		}
+		if !seen[s] {
+			seen[s] = true
+			targets = append(targets, s)
+		}
+	}
+	if len(targets) == 0 {
+		return nil
+	}
+	var rr atomic.Uint32
+	return &net.Resolver{
+		PreferGo: true,
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			idx := int(rr.Add(1)-1) % len(targets)
+			target := targets[idx]
+			d := &net.Dialer{
+				Timeout: 2500 * time.Millisecond,
+				Control: ctl,
+			}
+			return d.DialContext(ctx, network, target)
+		},
 	}
 }
 

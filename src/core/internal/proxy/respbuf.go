@@ -117,11 +117,29 @@ func respAllowsBody(resp *http.Response) bool {
 
 // ---- 后台读泵 ----
 
+var respPumpBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, respPumpChunk)
+		return &b
+	},
+}
+
+type respPumpChunkItem struct {
+	data []byte
+	pool *[]byte
+}
+
+func (c respPumpChunkItem) release() {
+	if c.pool != nil {
+		respPumpBufPool.Put(c.pool)
+	}
+}
+
 // respPump 把响应体切成块投递到 channel，让「缓冲」与「流式」两种消费方式
 // 共用同一份已读出的字节，从而做到放弃缓冲时**零丢失**。
 type respPump struct {
 	src  io.ReadCloser
-	ch   chan []byte
+	ch   chan respPumpChunkItem
 	err  chan error
 	done chan struct{}
 	once sync.Once
@@ -130,7 +148,7 @@ type respPump struct {
 func newRespPump(src io.ReadCloser) *respPump {
 	p := &respPump{
 		src:  src,
-		ch:   make(chan []byte, 4),
+		ch:   make(chan respPumpChunkItem, 4),
 		err:  make(chan error, 1),
 		done: make(chan struct{}),
 	}
@@ -143,14 +161,19 @@ func newRespPump(src io.ReadCloser) *respPump {
 func (p *respPump) run() {
 	defer close(p.ch)
 	for {
-		buf := make([]byte, respPumpChunk)
+		bufPtr := respPumpBufPool.Get().(*[]byte)
+		buf := *bufPtr
 		n, err := p.src.Read(buf)
 		if n > 0 {
+			item := respPumpChunkItem{data: buf[:n], pool: bufPtr}
 			select {
-			case p.ch <- buf[:n]:
+			case p.ch <- item:
 			case <-p.done:
+				item.release()
 				return
 			}
+		} else {
+			respPumpBufPool.Put(bufPtr)
 		}
 		if err != nil {
 			select {
@@ -185,12 +208,22 @@ func (p *respPump) lastErr() error {
 type pumpReader struct {
 	p        *respPump
 	cur      []byte
+	curPool  *[]byte
 	finished bool
 	err      error
 }
 
+func (r *pumpReader) releaseCur() {
+	if r.curPool != nil {
+		respPumpBufPool.Put(r.curPool)
+		r.curPool = nil
+	}
+	r.cur = nil
+}
+
 func (r *pumpReader) Read(b []byte) (int, error) {
 	for len(r.cur) == 0 {
+		r.releaseCur()
 		if r.finished {
 			return 0, r.err
 		}
@@ -200,14 +233,19 @@ func (r *pumpReader) Read(b []byte) (int, error) {
 			r.err = r.p.lastErr()
 			return 0, r.err
 		}
-		r.cur = chunk
+		r.cur = chunk.data
+		r.curPool = chunk.pool
 	}
 	n := copy(b, r.cur)
 	r.cur = r.cur[n:]
+	if len(r.cur) == 0 {
+		r.releaseCur()
+	}
 	return n, nil
 }
 
 func (r *pumpReader) Close() error {
+	r.releaseCur()
 	r.p.stop()
 	return r.p.src.Close()
 }
@@ -269,7 +307,8 @@ func (s *Server) bufferUnknownRespBody(resp *http.Response) respBufResult {
 				total = time.NewTimer(s.bufTotalTimeout())
 				totalC = total.C
 			}
-			buf = append(buf, chunk...)
+			buf = append(buf, chunk.data...)
+			chunk.release()
 			if int64(len(buf)) >= s.maxBodyCapture {
 				return respBufResult{Pre: buf, Rest: &pumpReader{p: p}, Trunc: true}
 			}

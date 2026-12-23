@@ -9,6 +9,7 @@ window.QSELSCOPE = (() => {
     '#respBody',
     '#reqBodyStatus',
     '#respBodyStatus',
+    '#qdStatusPopover',
     '#respOverlayIn',
     '#statsList',
     '.ai-msgs',

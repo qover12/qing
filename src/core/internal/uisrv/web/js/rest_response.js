@@ -52,16 +52,37 @@ function guessRespFilename(tab, res){
   return base + ext;
 }
 
+const _resBytesCache = new WeakMap();
+const _resPlanCache = new WeakMap();
+let _restRespBodyRaf = 0;
+let _restRespBodyGen = 0;
+
+function cancelRestRespDeferred(){
+  if(_restRespBodyRaf){ cancelAnimationFrame(_restRespBodyRaf); _restRespBodyRaf = 0; }
+  ++_restRespBodyGen;
+}
+
 function getResRawBytes(res){
-  const QD = window.QDetail;
-  if(res && res.bodyBase64){
-    if(QD && typeof QD.base64ToBytes === 'function') return QD.base64ToBytes(res.bodyBase64);
-    if(typeof bytesFromBase64 === 'function') return bytesFromBase64(res.bodyBase64);
+  if(res && typeof res === 'object'){
+    const hit = _resBytesCache.get(res);
+    if(hit) return hit;
   }
-  const txt = (res && res.body) || '';
-  if(QD && typeof QD.toByteArray === 'function') return QD.toByteArray(txt);
-  try{ return new TextEncoder().encode(txt); }
-  catch(_){ return new Uint8Array(0); }
+  const QD = window.QDetail;
+  let out;
+  if(res && res.bodyBase64){
+    if(QD && typeof QD.base64ToBytes === 'function') out = QD.base64ToBytes(res.bodyBase64);
+    else if(typeof bytesFromBase64 === 'function') out = bytesFromBase64(res.bodyBase64);
+  }
+  if(!out){
+    const txt = (res && res.body) || '';
+    if(QD && typeof QD.toByteArray === 'function') out = QD.toByteArray(txt);
+    else {
+      try{ out = new TextEncoder().encode(txt); }
+      catch(_){ out = new Uint8Array(0); }
+    }
+  }
+  if(res && typeof res === 'object') _resBytesCache.set(res, out);
+  return out;
 }
 
 function downloadRespData(tab, res){
@@ -177,6 +198,14 @@ function isBitmapPayload(res, f){
 }
 
 function detectRespBodyPlan(tab, res, f){
+  if(res && typeof res === 'object'){
+    const cached = _resPlanCache.get(res);
+    if(cached) return cached;
+  }
+  const savePlan = (plan) => {
+    if(res && typeof res === 'object') _resPlanCache.set(res, plan);
+    return plan;
+  };
   const QD = window.QDetail;
   const ct = String(f.respContentType || '').toLowerCase();
   const cs = typeof kvCharset === 'function' ? kvCharset(ct) : '';
@@ -187,35 +216,35 @@ function detectRespBodyPlan(tab, res, f){
 
   if(pvKind === 'svg'){
     const vs = ['raw', 'hex', 'preview'];
-    return { views: hasCodec ? ['decoded'].concat(vs) : vs, spec: null, pvKind, rawBytes };
+    return savePlan({ views: hasCodec ? ['decoded'].concat(vs) : vs, spec: null, pvKind, rawBytes });
   }
   if(isBitmapPayload(res, f)){
-    return { views: ['image', 'hex'], spec: null, pvKind: '', rawBytes };
+    return savePlan({ views: ['image', 'hex'], spec: null, pvKind: '', rawBytes });
   }
   const parts = (/multipart\/form-data/i.test(ct) && typeof multipartPartsOf === 'function')
     ? multipartPartsOf(f.respHeaders, body, f.respBodyBase64) : [];
   if(parts.length){
-    return {
+    return savePlan({
       views: ['multiparts', 'raw', 'hex'],
       spec: { kind: 'multipart', title: QI18N.t('rr.form_fields'), rows: typeof multipartRowsFrom === 'function' ? multipartRowsFrom(parts) : [] },
       pvKind: '', rawBytes,
-    };
+    });
   }
   const pairs = (/x-www-form-urlencoded/i.test(ct) && typeof parseFormCharset === 'function')
     ? parseFormCharset(body, cs) : [];
   if(pairs.length){
-    return {
+    return savePlan({
       views: ['urlencode', 'raw', 'hex'],
       spec: { kind: 'form', title: QI18N.t('rr.form_params'), rows: typeof kvPairsRows === 'function' ? kvPairsRows(pairs) : [] },
       pvKind: '', rawBytes,
-    };
+    });
   }
   if((!ct || /^text\/plain/i.test(ct)) && typeof looksLikeForm === 'function' && looksLikeForm(body)){
-    return {
+    return savePlan({
       views: ['urlencode', 'raw', 'hex'],
       spec: { kind: 'form', title: QI18N.t('rr.form_guessed'), guessed: true, rows: typeof kvPairsRows === 'function' ? kvPairsRows(parseFormCharset(body, cs)) : [] },
       pvKind: '', rawBytes,
-    };
+    });
   }
 
   let isJsonBody = false;
@@ -235,7 +264,7 @@ function detectRespBodyPlan(tab, res, f){
   else views = ['raw', 'hex'];
 
   if(hasCodec) views = ['decoded'].concat(views);
-  return { views, spec: null, pvKind, rawBytes };
+  return savePlan({ views, spec: null, pvKind, rawBytes });
 }
 
 function respViewCategory(tabName, views){
@@ -470,6 +499,7 @@ function openRespMoreMenu(x, y, anchor, tab){
 }
 
 function renderRespPane(tab){
+  cancelRestRespDeferred();
   const pane = q('restRespPane');
   if(!pane) return;
   const QD = window.QDetail;
@@ -704,17 +734,23 @@ function bindRestFindController(tab, hostEl, isCodeView){
 }
 
 function postBindRestCodeView(hostEl){
-  if(typeof bindVirtualBodies === 'function') bindVirtualBodies();
-  if(typeof bindPlainTextHL === 'function') bindPlainTextHL();
+  if(typeof bindVirtualBodies === 'function') bindVirtualBodies(hostEl);
+  if(typeof bindPlainTextHL === 'function') bindPlainTextHL(hostEl);
   if(typeof flushAsyncHLJobs === 'function') flushAsyncHLJobs(hostEl);
   if(typeof qhlBindLongLineExpand === 'function') qhlBindLongLineExpand(hostEl);
   if(typeof kvMountAll === 'function') kvMountAll();
-  if(typeof foldJSONRow === 'function'){
-    hostEl.querySelectorAll('.jfold').forEach(fb => { fb.onclick = () => foldJSONRow(fb); });
+  if(hostEl && typeof foldJSONRow === 'function' && !hostEl._restFoldDelegated){
+    hostEl._restFoldDelegated = true;
+    hostEl.addEventListener('click', (e) => {
+      const fb = e.target && e.target.closest ? e.target.closest('.jfold:not(.leaf)') : null;
+      if(fb && hostEl.contains(fb) && !fb.closest('.vbody')) foldJSONRow(fb);
+    });
   }
 }
 
 function renderRespSubPane(tab){
+  cancelRestRespDeferred();
+  const gen = _restRespBodyGen;
   const body = q('restRespBody');
   const res = tab.lastResult;
   if(!body || !res) return;
@@ -802,46 +838,59 @@ function renderRespSubPane(tab){
     const txt = res.body || '';
     const ct = f.respContentType || '';
 
-    if(curMode === 'image' && QD && QD.mountImageViewer){
-      QD.mountImageViewer(host, {
-        scope: 'restImg',
-        mime: res.mime || ct || 'image/png',
-        bytes: plan.rawBytes,
-        size: res.size || plan.rawBytes.length,
-        onSave: () => downloadRespData(tab, res),
-        onCopy: copyBytesAsImage,
-      });
-    } else if(curMode === 'preview' && QD && QD.mountPreviewViewer){
-      QD.mountPreviewViewer(host, 'resp', f, {
-        scope: 'restResp',
-        useBlobOnly: true,
-        isActive: () => activeTab() === tab && tab.responseTab === 'body',
-        onSave: () => downloadRespData(tab, res),
-      });
-    } else if(curMode === 'tree' && QD && QD.mountJsonTree){
-      QD.mountJsonTree(host, txt);
-    } else if(curMode === 'hex' && QD && QD.mountHexViewer){
-      QD.mountHexViewer(host, plan.rawBytes);
-    } else if((curMode === 'urlencode' || curMode === 'multiparts') && plan.spec && typeof kvRenderTable === 'function'){
-      host.innerHTML = kvRenderTable(plan.spec, f, 'resp');
-      postBindRestCodeView(host);
-    } else if(curMode === 'decoded' && typeof renderDecodedBody === 'function'){
-      host.innerHTML = renderDecodedBody(res.bodyBase64 || '', txt, ct, 'resp');
-      postBindRestCodeView(host);
-    } else if(curMode === 'json' && typeof renderJSONView === 'function'){
-      const inner = renderJSONView(txt, { bytes: plan.rawBytes, ct, url: f.url, id: f.id, part: 'restjson', wrap });
-      host.innerHTML = `<div class="det-scroll${wrap ? ' wrap' : ''}">${inner}</div>`;
-      postBindRestCodeView(host);
-    } else if(typeof renderRawView === 'function'){
-      const cls = typeof classifyBody === 'function' ? classifyBody(txt, plan.rawBytes, ct, f.url) : { lang: 'plain' };
-      const inner = renderRawView(txt, cls.lang, { bytes: plan.rawBytes, ct, url: f.url, id: f.id, part: 'restraw', wrap });
-      host.innerHTML = `<div class="det-scroll${wrap ? ' wrap' : ''}">${inner}</div>`;
-      postBindRestCodeView(host);
-    } else {
-      host.innerHTML = `<div class="rest-resp-view raw-pre${wrap ? '' : ' nowrap'}">${esc(txt)}</div>`;
-    }
+    const mountBodyContent = () => {
+      if(gen !== _restRespBodyGen || !host || !host.isConnected) return;
+      if(curMode === 'image' && QD && QD.mountImageViewer){
+        QD.mountImageViewer(host, {
+          scope: 'restImg',
+          mime: res.mime || ct || 'image/png',
+          bytes: plan.rawBytes,
+          size: res.size || plan.rawBytes.length,
+          onSave: () => downloadRespData(tab, res),
+          onCopy: copyBytesAsImage,
+        });
+      } else if(curMode === 'preview' && QD && QD.mountPreviewViewer){
+        QD.mountPreviewViewer(host, 'resp', f, {
+          scope: 'restResp',
+          useBlobOnly: true,
+          isActive: () => activeTab() === tab && tab.responseTab === 'body',
+          onSave: () => downloadRespData(tab, res),
+        });
+      } else if(curMode === 'tree' && QD && QD.mountJsonTree){
+        QD.mountJsonTree(host, txt);
+      } else if(curMode === 'hex' && QD && QD.mountHexViewer){
+        QD.mountHexViewer(host, plan.rawBytes);
+      } else if((curMode === 'urlencode' || curMode === 'multiparts') && plan.spec && typeof kvRenderTable === 'function'){
+        host.innerHTML = kvRenderTable(plan.spec, f, 'resp');
+        postBindRestCodeView(host);
+      } else if(curMode === 'decoded' && typeof renderDecodedBody === 'function'){
+        host.innerHTML = renderDecodedBody(res.bodyBase64 || '', txt, ct, 'resp');
+        postBindRestCodeView(host);
+      } else if(curMode === 'json' && typeof renderJSONView === 'function'){
+        const inner = renderJSONView(txt, { bytes: plan.rawBytes, ct, url: f.url, id: f.id, part: 'restjson', wrap });
+        host.innerHTML = `<div class="det-scroll${wrap ? ' wrap' : ''}">${inner}</div>`;
+        postBindRestCodeView(host);
+      } else if(typeof renderRawView === 'function'){
+        const cls = typeof classifyBody === 'function' ? classifyBody(txt, plan.rawBytes, ct, f.url) : { lang: 'plain' };
+        const inner = renderRawView(txt, cls.lang, { bytes: plan.rawBytes, ct, url: f.url, id: f.id, part: 'restraw', wrap });
+        host.innerHTML = `<div class="det-scroll${wrap ? ' wrap' : ''}">${inner}</div>`;
+        postBindRestCodeView(host);
+      } else {
+        host.innerHTML = `<div class="rest-resp-view raw-pre${wrap ? '' : ' nowrap'}">${esc(txt)}</div>`;
+      }
+      bindRestFindController(tab, host, isCode);
+    };
 
-    bindRestFindController(tab, host, isCode);
+    const mayBeHeavy = curMode === 'hex' || curMode === 'tree' || curMode === 'multiparts'
+      || txt.length >= 8 * 1024 || (plan.rawBytes && plan.rawBytes.length >= 8 * 1024);
+    if(mayBeHeavy && typeof requestAnimationFrame === 'function'){
+      _restRespBodyRaf = requestAnimationFrame(() => {
+        _restRespBodyRaf = 0;
+        mountBodyContent();
+      });
+    } else {
+      mountBodyContent();
+    }
     return;
   }
 
@@ -944,29 +993,41 @@ function renderRespSubPane(tab){
     q('restRawCopyBtn').onclick = () => app().copyText(respFull, QI18N.t('rr.copied_raw'));
 
     const host = q('restRawHost');
-    if(rawView === 'hex' && QD && QD.mountHexViewer){
-      let rawBytes;
-      if(res.bodyBase64){
-        const hdrB = QD.toByteArray(respHead + '\r\n\r\n');
-        const bodyB = getResRawBytes(res);
-        rawBytes = new Uint8Array(hdrB.length + bodyB.length);
-        rawBytes.set(hdrB, 0);
-        rawBytes.set(bodyB, hdrB.length);
+    const mountRawContent = () => {
+      if(gen !== _restRespBodyGen || !host || !host.isConnected) return;
+      if(rawView === 'hex' && QD && QD.mountHexViewer){
+        let rawBytes;
+        if(res.bodyBase64){
+          const hdrB = QD.toByteArray(respHead + '\r\n\r\n');
+          const bodyB = getResRawBytes(res);
+          rawBytes = new Uint8Array(hdrB.length + bodyB.length);
+          rawBytes.set(hdrB, 0);
+          rawBytes.set(bodyB, hdrB.length);
+        } else {
+          rawBytes = QD.toByteArray(respFull);
+        }
+        QD.mountHexViewer(host, rawBytes);
+      } else if(typeof renderRespRawText === 'function'){
+        host.innerHTML = renderRespRawText(f, { wrap });
+        postBindRestCodeView(host);
+      } else if(typeof renderRawView === 'function'){
+        const inner = renderRawView(respFull, 'http', { id: f.id, part: 'restraw_resp', wrap });
+        host.innerHTML = `<div class="det-scroll${wrap ? ' wrap' : ''}">${inner}</div>`;
+        postBindRestCodeView(host);
       } else {
-        rawBytes = QD.toByteArray(respFull);
+        host.innerHTML = `<div class="rest-resp-view raw-pre${wrap ? '' : ' nowrap'}">${esc(respFull)}</div>`;
       }
-      QD.mountHexViewer(host, rawBytes);
-    } else if(typeof renderRespRawText === 'function'){
-      host.innerHTML = renderRespRawText(f, { wrap });
-      postBindRestCodeView(host);
-    } else if(typeof renderRawView === 'function'){
-      const inner = renderRawView(respFull, 'http', { id: f.id, part: 'restraw_resp', wrap });
-      host.innerHTML = `<div class="det-scroll${wrap ? ' wrap' : ''}">${inner}</div>`;
-      postBindRestCodeView(host);
+      bindRestFindController(tab, host, isCode);
+    };
+    const rawMayBeHeavy = rawView === 'hex' || respFull.length >= 8 * 1024;
+    if(rawMayBeHeavy && typeof requestAnimationFrame === 'function'){
+      _restRespBodyRaf = requestAnimationFrame(() => {
+        _restRespBodyRaf = 0;
+        mountRawContent();
+      });
     } else {
-      host.innerHTML = `<div class="rest-resp-view raw-pre${wrap ? '' : ' nowrap'}">${esc(respFull)}</div>`;
+      mountRawContent();
     }
-    bindRestFindController(tab, host, isCode);
     return;
   }
 

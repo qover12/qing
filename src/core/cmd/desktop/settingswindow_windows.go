@@ -122,7 +122,8 @@ func createSettingsWindow(mainHwnd uintptr, uiURL string, dark bool) {
 		theme = "dark"
 	}
 
-	sw, hwnd, fromPool := acquireChildWebView(theme)
+	sw, hwnd, fromPool, prebound, missReason := acquireChildWebView(theme)
+	acquireMS := time.Since(tStart).Milliseconds()
 	if sw == nil {
 		log.Printf("打开设置窗口失败：webview 实例创建失败")
 		return
@@ -143,29 +144,27 @@ func createSettingsWindow(mainHwnd uintptr, uiURL string, dark bool) {
 
 	sw.SetTitle(shellT(i18n.KeyShellTitleSettings))
 
-	// 不设 owner：窗口采用系统默认层级 —— 打开时置前，用户点击主窗口/其他窗口后，
-	// 被点击的窗口浮到上层（需求：层级与普通窗口一致，不永远压在主窗口之上）。
-	// 任务栏/Alt+Tab 独立条目由 WS_EX_APPWINDOW 保证；
-	// 主窗口关闭时由其窗口过程主动调 closeSettingsWindowNow 带走本窗口。
-	// WS_EX_APPWINDOW：让窗口出现在任务栏 / Alt+Tab
-	if ex, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle); ex != 0 {
-		procSetWindowLongPtrW.Call(hwnd, gwlExStyle, ex|wsExAppWindow)
+	// WS_EX_APPWINDOW / 图标 / 边框主题：空壳池已按同主题预设则跳过重复设置，减少 setupMs 与多余框架刷新。
+	if !fromPool {
+		if ex, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle); ex != 0 {
+			procSetWindowLongPtrW.Call(hwnd, gwlExStyle, ex|wsExAppWindow)
+		}
+		applyWindowIconEx(hwnd, selfExePath(), false)
+		applyWindowTheme(hwnd, dark)
 	}
 
-	// 窗口图标：与主窗口一致地从 exe 资源取。
-	// 不做这一步，标题栏左上角与任务栏会显示系统默认图标（实测反馈）。
-	applyWindowIcon(hwnd, selfExePath())
-	// 标题栏配色跟随应用主题，避免深色应用里突兀地出现一条浅色标题栏
-	applyWindowTheme(hwnd, dark)
-
-	// 供设置页面调用的关闭入口（走正常 WM_CLOSE，让引用计数正确递减）
-	sw.Bind("settingsWinClose", func() {
-		procPostMessageW.Call(hwnd, wmClose, 0, 0)
-	})
+	// 供设置页面调用的关闭入口（空壳预绑定已注入则跳过重复 Bind）
+	if !prebound {
+		sw.Bind("settingsWinClose", func() {
+			procPostMessageW.Call(hwnd, wmClose, 0, 0)
+		})
+	}
 	// 统一绑定全部子窗打开能力，使设置页内打开 SSL/快捷键等入口与主窗一致。
-	bindAllWindowOpeners(sw, mainWebView, mainHwnd, uiURL, dark)
+	if !prebound {
+		bindAllWindowOpeners(sw, mainWebView, mainHwnd, uiURL, dark)
+	}
 	// 自绘标题栏
-	setupChildWindowControls(sw, hwnd)
+	setupChildWindowControlsEx(sw, hwnd, prebound)
 	atomic.StoreInt32(&settingsWinShownFlag, 0) // 新窗口，重置"只显示一次"开关
 
 	settingsWinMu.Lock()
@@ -181,7 +180,7 @@ func createSettingsWindow(mainHwnd uintptr, uiURL string, dark bool) {
 		settingsWinMu.Unlock()
 	})
 
-	startFallback := bindChildReadyShow(sw, hwnd, "/settings", tStart, fromPool, func() {
+	startFallback := bindChildReadyShow(sw, hwnd, "/settings", tStart, acquireMS, fromPool, prebound, missReason, func() {
 		showSettingsWindow(hwnd)
 	})
 	// /settings 由 uisrv 复用 index.html，页面按路径切到「设置窗口模式」

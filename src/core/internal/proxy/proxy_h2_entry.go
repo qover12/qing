@@ -106,7 +106,15 @@ func (s *Server) newH2CUpstreamTransport() *http2.Transport {
 // 优先使用 h2c transport（完整保留 gRPC trailers 等 h2 语义）；
 // 若上游不支持 h2c（仅说 HTTP/1.1）且请求体可重放，则自动降级为 HTTP/1.1 transport。
 func (s *Server) roundTripH2C(outReq *http.Request, f *Flow) (*http.Response, error) {
-	if s.transportH2C == nil {
+	targetHost := ""
+	if outReq != nil && outReq.URL != nil {
+		targetHost = outReq.URL.Host
+	}
+	if targetHost == "" && f != nil {
+		targetHost = f.Host
+	}
+	// h2c 专用 http2.Transport 不经 http.Transport.Proxy；命中二级代理时回落至 s.transport 走上游代理。
+	if s.transportH2C == nil || s.shouldBypassDirectProtoForUpstream(outReq.Context(), targetHost) {
 		return s.roundTrip(s.throttleTransportFor(s.transport, f, f.Host), outReq, f)
 	}
 	// 复制可重放体快照（仅当请求体为内存缓冲时），以便上游拒绝 h2c 时无损降级到 h1。

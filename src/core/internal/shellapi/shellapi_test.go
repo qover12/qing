@@ -30,6 +30,7 @@ var windowsBindSet = []string{
 	"openHostsWindow",
 	"openQRWindow",
 	"openSSLWindow",
+	"openSSLAutoBypassWindow",
 	"openAIWindow",
 	// 工具类窗口：与 cmd/desktop/toolwindows_windows.go 一一对应。
 	"openTerminalWindow",
@@ -42,6 +43,7 @@ var windowsBindSet = []string{
 	"openShortcutsWindow",
 	"openGrpcWindow",
 	"openProtobufWindow",
+	"openDiffWindow",
 }
 
 // windowsBridgeAliases 是 JS 桥在 18 个开窗函数之外还须注入的名字：
@@ -92,6 +94,7 @@ var windowsSpecBaseline = map[string]Spec{
 	"openHostsWindow":          {Path: "/hostswin", GeomKey: "hosts-window", DefaultW: 1160, DefaultH: 760},
 	"openQRWindow":             {Path: "/qr", GeomKey: "qr-window", DefaultW: 720, DefaultH: 560},
 	"openSSLWindow":            {Path: "/ssl", GeomKey: "ssl-window", DefaultW: 1160, DefaultH: 760},
+	"openSSLAutoBypassWindow":  {Path: "/ssl-autobypass", GeomKey: "ssl-autobypass-window", DefaultW: 1160, DefaultH: 760},
 	"openAIWindow":             {Path: "/ai", GeomKey: "ai-window", DefaultW: 1160, DefaultH: 760},
 	// 工具类窗口：与 cmd/desktop/toolwindows_windows.go 一一对应。
 	"openTerminalWindow":     {Path: "/terminal", GeomKey: "terminal-window", DefaultW: 1160, DefaultH: 760},
@@ -104,6 +107,7 @@ var windowsSpecBaseline = map[string]Spec{
 	"openShortcutsWindow":    {Path: "/shortcuts", GeomKey: "shortcuts-window", DefaultW: 1160, DefaultH: 760},
 	"openGrpcWindow":         {Path: "/grpc", GeomKey: "grpc-window", DefaultW: 1160, DefaultH: 760},
 	"openProtobufWindow":     {Path: "/protobuf", GeomKey: "protobuf-window", DefaultW: 1160, DefaultH: 760},
+	"openDiffWindow":         {Path: "/diff", GeomKey: "diff-window", DefaultW: 1160, DefaultH: 760},
 }
 
 // TestSpecsMatchWindowsBindSet 锁定「表恰好覆盖 Windows 实际 Bind 集」：
@@ -228,6 +232,7 @@ var windowsTitleBaseline = map[string]string{
 	"openHostsWindow":          "Hosts 管理 — qing",
 	"openQRWindow":             "二维码 — qing",
 	"openSSLWindow":            "SSL代理 — qing",
+	"openSSLAutoBypassWindow":  "SSL 自动绕行 — qing",
 	"openAIWindow":             "AI 助手 — qing",
 	// 工具类窗口：与 cmd/desktop/toolwindows_windows.go 的 SetTitle 一致。
 	"openTerminalWindow":     "代理终端 — qing",
@@ -240,6 +245,7 @@ var windowsTitleBaseline = map[string]string{
 	"openShortcutsWindow":    "快捷键 — qing",
 	"openGrpcWindow":         "gRPC 客户端 — qing",
 	"openProtobufWindow":     "Protobuf 工具 — qing",
+	"openDiffWindow":         "会话对比 — qing",
 }
 
 // TestSpecTitlesMatchWindowsSource 逐窗比对标题与 Windows 壳 SetTitle 字面量

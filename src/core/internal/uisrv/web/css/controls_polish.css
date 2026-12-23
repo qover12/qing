@@ -26,6 +26,7 @@ body.mcpwin #childTitleBar,
 body.throttlewin #childTitleBar,
 body.hostswin #childTitleBar,
 body.sslwin #childTitleBar,
+body.sslabwin #childTitleBar,
 body.upstreamwin #childTitleBar,
 body.rewriteeditwin #childTitleBar,
 body.dynassistwin #childTitleBar,
@@ -42,7 +43,8 @@ body.reverseproxywin #childTitleBar,
 body.shortcutswin #childTitleBar,
 body.scripttplwin #childTitleBar,
 body.grpcwin #childTitleBar,
-body.protobufwin #childTitleBar{
+body.protobufwin #childTitleBar,
+body.diffwin #childTitleBar{
   display:flex;
 }
 
@@ -70,7 +72,7 @@ body.protobufwin #childTitleBar{
   width:46px;height:36px;box-sizing:border-box;padding:0;border:0;background:transparent;
   color:var(--fg2);display:inline-flex;align-items:center;justify-content:center;
   cursor:default;border-radius:0;
-  transition:background var(--dur-fast,130ms) ease,color var(--dur-fast,130ms) ease;
+  transition:background-color var(--m-micro) var(--ease-enter),color var(--m-micro) var(--ease-enter);
 }
 #childTitleBar .ctb-btn:hover,#childTitleBar .ctb-btn.snap-hover{background:var(--bar-hover);color:var(--fg)}
 #childTitleBar .ctb-btn:active{background:var(--bar-active)}
@@ -99,10 +101,10 @@ html.mac-shell #childTitleBar .ctb-ico,html.mac-shell #childTitleBar .ctb-win{di
        结果容器仍从 top:0 开始、被标题栏盖住顶部 36px） */
 body.bpwin #bpPage,body.bpexecwin #bpexecPage,body.gatewaywin #gwPage,
 body.interceptwin #itcPage,body.mirrorwin #itcPage,body.scriptwin #itcPage,
-body.aiwin #aiPage,body.qrwin #qwPage,body.sslwin #sslPage,body.upstreamwin #upPage,
+body.aiwin #aiPage,body.qrwin #qwPage,body.sslwin #sslPage,body.sslabwin #sslAbPage,body.upstreamwin #upPage,
 body.reverseproxywin #rpPage,body.shortcutswin #scPage,body.hostswin #hostsPage,
 body.terminalwin #termPage,body.codecwin #codecPage,body.devtoolswin #dtPage,
-body.ipquerywin #ipqPage,body.curloptwin #coPage,body.grpcwin #grpcPage,body.protobufwin #protoPage{
+body.ipquerywin #ipqPage,body.curloptwin #coPage,body.grpcwin #grpcPage,body.protobufwin #protoPage,body.diffwin #diffPage{
   height:calc(100vh - 36px) !important;
 }
 body.setwin #setDrawer,body.rewritewin #drawer{
@@ -134,6 +136,7 @@ body.detailwin #childSkeleton,
 body.setwin #childSkeleton,
 body.rewritewin #childSkeleton,
 body.sslwin #childSkeleton,
+body.sslabwin #childSkeleton,
 body.hostswin #childSkeleton,
 body.upstreamwin #childSkeleton{
   display:none !important;
@@ -145,7 +148,7 @@ body.child-loaded #childSkeleton{display:none !important}
   background:var(--bg);overflow:hidden;padding:14px 16px;
   display:flex;flex-direction:column;gap:9px;
   /* 骨架出现/消失都不闪：淡入由页面本身首帧承担，这里只做淡出 */
-  transition:opacity 160ms ease;
+  transition:opacity var(--m-fast) var(--ease-enter);
 }
 body.child-loaded #childSkeleton{opacity:0}
 
@@ -204,7 +207,7 @@ body.motion-reduced #childSkeleton{transition:none}
   height:30px;padding:0 9px;min-width:170px;flex:0 1 240px;
   background:var(--bg2);border:1px solid var(--line);
   border-radius:var(--r-md);
-  transition:border-color var(--dur-fast,130ms) var(--ease-out,ease);
+  transition:border-color var(--m-micro) var(--ease-enter);
 }
 .csearch:focus-within{border-color:var(--accent)}
 .csearch svg{width:var(--ico-xs);height:var(--ico-xs);color:var(--fg3);flex:0 0 auto}
@@ -242,6 +245,7 @@ body.bpwin .bpbar,
 body.gatewaywin .bpbar,
 body.interceptwin .bpbar,
 body.sslwin .bpbar,
+body.sslabwin .bpbar,
 body.upstreamwin .bpbar,
 body.up-modal-open #upPage .bpbar,
 body.reverseproxywin .bpbar,
@@ -261,6 +265,8 @@ body.bpwin .bpbar .ttl,
 body.gatewaywin .bpbar .ttl,
 body.interceptwin .bpbar .ttl,
 body.hostswin .bpbar .ttl,
+body.sslwin .bpbar .ttl,
+body.sslabwin .bpbar .ttl,
 body.aiwin .ai-top .ttl,
 body.rewritewin #drawer .bpbar .ttl,
 body.rewritewin #drawer .drawer-head .ttl,
@@ -283,7 +289,7 @@ body.rewritewin #drawer .drawer-head{
 /* 搜索框统一：30 高 / --bg2 底 / 聚焦 --accent 边框 */
 body.bpwin .bpsearch,body.gatewaywin .bpsearch,
 body.interceptwin .bpsearch,body.rewritewin .bpsearch,
-body.sslwin .bpsearch,body.upstreamwin .bpsearch,body.up-modal-open #upPage .bpsearch,
+body.sslwin .bpsearch,body.sslabwin .bpsearch,body.upstreamwin .bpsearch,body.up-modal-open #upPage .bpsearch,
 body.reverseproxywin .bpsearch{
   height:30px;padding:0 9px;
   background:var(--bg2);border:1px solid var(--line);
@@ -291,7 +297,7 @@ body.reverseproxywin .bpsearch{
 }
 body.bpwin .bpsearch:focus,body.gatewaywin .bpsearch:focus,
 body.interceptwin .bpsearch:focus,body.rewritewin .bpsearch:focus,
-body.sslwin .bpsearch:focus,body.upstreamwin .bpsearch:focus,body.up-modal-open #upPage .bpsearch:focus,
+body.sslwin .bpsearch:focus,body.sslabwin .bpsearch:focus,body.upstreamwin .bpsearch:focus,body.up-modal-open #upPage .bpsearch:focus,
 body.reverseproxywin .bpsearch:focus{
   border-color:var(--accent);
 }
@@ -311,9 +317,9 @@ body.bpwin #bpPage .bpsearchwrap{
      特有的东西：单选圆点、内置锁标记、带行号的规则输入框。
      ⚠ 颜色全部走主题变量，浅色/深色都跟着变，不写死色值。
      ============================================================ */
-  #sslPage .sp{flex:1}
-  #sslPage .bpbody{flex:1;overflow:auto;min-height:0}
-  #sslPage .bpempty{padding:44px 12px}
+  #sslPage .sp,#sslAbPage .sp{flex:1}
+  #sslPage .bpbody,#sslAbPage .bpbody{flex:1;overflow:auto;min-height:0}
+  #sslPage .bpempty,#sslAbPage .bpempty{padding:44px 12px}
   /* 单选圆点：形状与尺寸对齐全局 :where(input[type=radio])（15px / 1.5px 中性描边 / 选中强调色实心点） */
   .sslradio{display:inline-block;width:15px;height:15px;border-radius:50%;
     border:1.5px solid var(--hb);position:relative;vertical-align:-2px;box-sizing:border-box;
@@ -354,6 +360,7 @@ body.gatewaywin #childSkeleton .sk-table,
 body.interceptwin #childSkeleton .sk-table,
 body.rewritewin #childSkeleton .sk-table,
 body.sslwin #childSkeleton .sk-table,
+body.sslabwin #childSkeleton .sk-table,
 body.hostswin #childSkeleton .sk-table,
 body.upstreamwin #childSkeleton .sk-table{display:flex;flex-direction:column;gap:8px}
 body.aiwin #childSkeleton .sk-chat{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0}
@@ -434,6 +441,7 @@ body.bpwin .bpbar .bpsearchwrap,
 body.gatewaywin .bpbar .bpsearchwrap,
 body.interceptwin .bpbar .bpsearchwrap,
 body.sslwin .bpbar .bpsearchwrap,
+body.sslabwin .bpbar .bpsearchwrap,
 body.rewritewin #drawer .bpbar .bpsearchwrap{
   display:inline-flex;align-items:center;gap:6px;
   height:28px;min-height:28px;padding:0 9px !important;
@@ -448,11 +456,13 @@ body.bpwin .bpbar .bpsearchwrap .bpsearch,
 body.gatewaywin .bpbar .bpsearchwrap .bpsearch,
 body.interceptwin .bpbar .bpsearchwrap .bpsearch,
 body.sslwin .bpbar .bpsearchwrap .bpsearch,
+body.sslabwin .bpbar .bpsearchwrap .bpsearch,
 body.rewritewin #drawer .bpbar .bpsearchwrap .bpsearch,
 body.bpwin .bpbar .bpsearch,
 body.gatewaywin .bpbar .bpsearch,
 body.interceptwin .bpbar .bpsearch,
 body.sslwin .bpbar .bpsearch,
+body.sslabwin .bpbar .bpsearch,
 body.rewritewin #drawer .bpbar .bpsearch{
   height:26px;min-height:26px;padding:0;
   background:transparent !important;border:0 !important;
@@ -466,6 +476,8 @@ body.rewritewin #drawer .bpbar .bpsearch{
 body.bpwin .bpbar .bpchklab,
 body.gatewaywin .bpbar .bpchklab,
 body.interceptwin .bpbar .bpchklab,
+body.sslwin .bpbar .bpchklab,
+body.sslabwin .bpbar .bpchklab,
 body.rewritewin #drawer .bpbar .bpchklab{
   gap:7px;font-size:12.5px;color:var(--fg2);
 }
@@ -481,6 +493,7 @@ body.interceptwin .bptable th,
 body.mirrorwin .bptable th,
 body.scriptwin .bptable th,
 body.sslwin .bptable th,
+body.sslabwin .bptable th,
 body.upstreamwin .bptable th,
 body.up-modal-open #upPage .bptable th,
 body.reverseproxywin .bptable th,
@@ -499,6 +512,7 @@ body.interceptwin .bptable th:not(:last-child):not(.qlist-pin-right):not(.qlist-
 body.mirrorwin .bptable th:not(:last-child):not(.qlist-pin-right):not(.qlist-filler),
 body.scriptwin .bptable th:not(:last-child):not(.qlist-pin-right):not(.qlist-filler),
 body.sslwin .bptable th:not(:last-child):not(.qlist-pin-right):not(.qlist-filler),
+body.sslabwin .bptable th:not(:last-child):not(.qlist-pin-right):not(.qlist-filler),
 body.upstreamwin .bptable th:not(:last-child):not(.qlist-pin-right):not(.qlist-filler),
 body.up-modal-open #upPage .bptable th:not(:last-child):not(.qlist-pin-right):not(.qlist-filler),
 body.reverseproxywin .bptable th:not(:last-child):not(.qlist-pin-right):not(.qlist-filler),
@@ -515,6 +529,7 @@ body.interceptwin .bptable th:hover,
 body.mirrorwin .bptable th:hover,
 body.scriptwin .bptable th:hover,
 body.sslwin .bptable th:hover,
+body.sslabwin .bptable th:hover,
 body.upstreamwin .bptable th:hover,
 body.up-modal-open #upPage .bptable th:hover,
 body.reverseproxywin .bptable th:hover,
@@ -526,6 +541,7 @@ body.interceptwin .bptable td,
 body.mirrorwin .bptable td,
 body.scriptwin .bptable td,
 body.sslwin .bptable td,
+body.sslabwin .bptable td,
 body.upstreamwin .bptable td,
 body.up-modal-open #upPage .bptable td,
 body.reverseproxywin .bptable td,
@@ -547,6 +563,7 @@ body.interceptwin .bptable tbody tr.off,
 body.mirrorwin .bptable tbody tr.off,
 body.scriptwin .bptable tbody tr.off,
 body.sslwin .bptable tbody tr.off,
+body.sslabwin .bptable tbody tr.off,
 body.upstreamwin .bptable tbody tr.off,
 body.up-modal-open #upPage .bptable tbody tr.off,
 body.rewritewin .bptable tbody tr.off{
@@ -558,6 +575,7 @@ body.interceptwin .bptable tbody tr.off td:not(.qlist-pin-right),
 body.mirrorwin .bptable tbody tr.off td:not(.qlist-pin-right),
 body.scriptwin .bptable tbody tr.off td:not(.qlist-pin-right),
 body.sslwin .bptable tbody tr.off td:not(.qlist-pin-right),
+body.sslabwin .bptable tbody tr.off td:not(.qlist-pin-right),
 body.upstreamwin .bptable tbody tr.off td:not(.qlist-pin-right),
 body.up-modal-open #upPage .bptable tbody tr.off td:not(.qlist-pin-right),
 body.rewritewin .bptable tbody tr.off td:not(.qlist-pin-right){
@@ -569,6 +587,7 @@ body.interceptwin .bptable tbody tr.off td.pat,
 body.mirrorwin .bptable tbody tr.off td.pat,
 body.scriptwin .bptable tbody tr.off td.pat,
 body.sslwin .bptable tbody tr.off td.pat,
+body.sslabwin .bptable tbody tr.off td.pat,
 body.rewritewin .bptable tbody tr.off td.pat,
 body.bpwin .bptable tbody tr.off td.bhv,
 body.gatewaywin .bptable tbody tr.off td.bhv,
@@ -576,6 +595,7 @@ body.interceptwin .bptable tbody tr.off td.bhv,
 body.mirrorwin .bptable tbody tr.off td.bhv,
 body.scriptwin .bptable tbody tr.off td.bhv,
 body.sslwin .bptable tbody tr.off td.bhv,
+body.sslabwin .bptable tbody tr.off td.bhv,
 body.rewritewin .bptable tbody tr.off td.bhv{color:var(--fg-dis)}
 body.bpwin .bptable tbody tr:hover:not(.sel):not(.multi):not(.off):not(.folder),
 body.gatewaywin .bptable tbody tr:hover:not(.sel):not(.multi):not(.off):not(.folder),
@@ -583,6 +603,7 @@ body.interceptwin .bptable tbody tr:hover:not(.sel):not(.multi):not(.off):not(.f
 body.mirrorwin .bptable tbody tr:hover:not(.sel):not(.multi):not(.off):not(.folder),
 body.scriptwin .bptable tbody tr:hover:not(.sel):not(.multi):not(.off):not(.folder),
 body.sslwin .bptable tbody tr:hover:not(.sel):not(.multi):not(.off):not(.folder),
+body.sslabwin .bptable tbody tr:hover:not(.sel):not(.multi):not(.off):not(.folder),
 body.upstreamwin .bptable tbody tr:hover:not(.sel):not(.multi):not(.off):not(.folder),
 body.up-modal-open #upPage .bptable tbody tr:hover:not(.sel):not(.multi):not(.off):not(.folder),
 body.rewritewin .bptable tbody tr:hover:not(.sel):not(.multi):not(.off):not(.folder){background-color:transparent}
@@ -634,6 +655,14 @@ body.sslwin .bptable tbody tr.sel.off,
 body.sslwin .bptable tbody tr.multi.off,
 body.sslwin .bptable tbody tr.sel.off:hover,
 body.sslwin .bptable tbody tr.multi.off:hover,
+body.sslabwin .bptable tbody tr.sel,
+body.sslabwin .bptable tbody tr.multi,
+body.sslabwin .bptable tbody tr.sel:hover,
+body.sslabwin .bptable tbody tr.multi:hover,
+body.sslabwin .bptable tbody tr.sel.off,
+body.sslabwin .bptable tbody tr.multi.off,
+body.sslabwin .bptable tbody tr.sel.off:hover,
+body.sslabwin .bptable tbody tr.multi.off:hover,
 body.upstreamwin .bptable tbody tr.sel,
 body.upstreamwin .bptable tbody tr.multi,
 body.upstreamwin .bptable tbody tr.sel:hover,

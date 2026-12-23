@@ -471,7 +471,7 @@
     const host = document.getElementById('pbErrBanner');
     if(!host) return;
     const errs = Array.isArray((pbState.status || {}).errors) ? pbState.status.errors : [];
-    host.innerHTML = errs.length ? `<div class="pb-err-box pb-err-banner">${PB_ESC(errs.join('\n'))}</div>` : '';
+    host.innerHTML = errs.length ? `<div class="pb-err-box pb-err-banner" data-sel-scope="pb-err">${PB_ESC(errs.join('\n'))}</div>` : '';
   }
 
   function pbRenderPathList(kind){
@@ -978,14 +978,14 @@
       <button class="btn primary" type="button" id="pbRuleAddBtn">${PB_ICO('ic_action_add')}<span>${PB_ESC(PB_T('pb.rule_add'))}</span></button>`;
     content.innerHTML = `<div class="qlist">
       <div class="qlist-wrap" id="pbRulesWrap">
-        <table class="qlist-table pb-qlist-table">
+        <table class="qlist-table pb-qlist-table" data-qlist="pbRules">
           <thead><tr>
-            <th class="qlist-chk pb-col-on"></th>
-            <th class="pb-col-host">${PB_ESC(PB_T('pb.rule_host'))}</th>
-            <th class="pb-col-path">${PB_ESC(PB_T('pb.rule_path'))}</th>
+            <th class="qlist-chk"></th>
+            <th>${PB_ESC(PB_T('pb.rule_host'))}</th>
+            <th>${PB_ESC(PB_T('pb.rule_path'))}</th>
             <th>${PB_ESC(PB_T('pb.rule_req_msg'))}</th>
             <th>${PB_ESC(PB_T('pb.rule_resp_msg'))}</th>
-            <th class="qlist-pin-right pb-col-act"></th>
+            <th class="qlist-pin-right"></th>
           </tr></thead>
           <tbody id="pbRulesTbody"></tbody>
         </table>
@@ -1012,16 +1012,8 @@
       };
     }
     cbar.querySelector('#pbRuleAddBtn').onclick = () => pbOpenRuleDialog(-1);
-    const wrap = content.querySelector('#pbRulesWrap');
-    if(wrap){
-      wrap.onmousedown = (e) => {
-        if(!e.target.closest('tr[data-pb-rule-row]')){
-          const tb = document.getElementById('pbRulesTbody');
-          if(tb) tb.classList.add('sel-dimmed');
-        }
-      };
-    }
     pbRenderRulesBody();
+    if(typeof qlistAttach === 'function') qlistAttach('pbRules');
   }
 
   // ---------------- 3. 结构浏览页（可点击下钻 + 返回 + 快捷联动） ----------------
@@ -1201,9 +1193,9 @@
             <button class="btn sm primary" type="button" id="pbGenSampleBtn">${PB_ESC(PB_T('pb.gen_sample'))}</button>
           </div>
           <div class="qlist-dlg-wrap">
-            <table class="qlist-table pb-qlist-table">
+            <table class="qlist-table pb-qlist-table" data-qlist="pbFields">
               <thead><tr>
-                <th class="pb-col-num">${PB_ESC(PB_T('pb.field_num'))}</th>
+                <th>${PB_ESC(PB_T('pb.field_num'))}</th>
                 <th>${PB_ESC(PB_T('pb.field_name'))}</th>
                 <th>${PB_ESC(PB_T('pb.field_type'))}</th>
                 <th>${PB_ESC(PB_T('pb.field_attr'))}</th>
@@ -1224,7 +1216,8 @@
               <span class="gp-spacer"></span>
               <button class="btn sm" type="button" id="pbCopySampleBtn">${PB_ICO('ic_action_copy')}<span>${PB_ESC(PB_T('common.copy'))}</span></button>
             </div>
-            <pre class="pb-exp-code">${pbHighlightJSON(pbState.sampleText)}</pre>` : ''}</div>`;
+            <pre class="pb-exp-code" data-sel-scope="pb-exp-code">${pbHighlightJSON(pbState.sampleText)}</pre>` : ''}</div>`;
+        if(typeof qlistAttach === 'function') qlistAttach('pbFields');
         const bk = host.querySelector('#pbExpBackBtn');
         if(bk) bk.onclick = () => {
           const prev = pbState.explorerStack.pop();
@@ -1452,7 +1445,7 @@
     const lab = pbState.lab;
     if(banners){
       banners.innerHTML = [
-        lab.error ? `<div class="pb-err-box">${PB_ESC(lab.error)}</div>` : '',
+        lab.error ? `<div class="pb-err-box" data-sel-scope="pb-lab-err">${PB_ESC(lab.error)}</div>` : '',
         lab.warning ? `<span class="gp-badge warn gp-badge-start">${PB_ESC(lab.warning)}</span>` : '',
       ].filter(Boolean).join('');
     }
@@ -1537,7 +1530,7 @@
             <span class="gp-spacer"></span>
             <button class="btn sm" type="button" id="pbLabCopyBtn">${PB_ICO('ic_action_copy')}<span>${PB_ESC(PB_T('pb.lab_copy_out'))}</span></button>
           </div>
-          <pre class="pb-lab-out" id="pbLabOutput"></pre>
+          <pre class="pb-lab-out" id="pbLabOutput" data-sel-scope="pb-lab-out"></pre>
           <div id="pbLabTrailersHost"></div>
         </div>
       </div>

@@ -77,7 +77,8 @@ func createRewriteWindow(mainHwnd uintptr, uiURL string, dark bool) {
 		theme = "dark"
 	}
 
-	rw, hwnd, fromPool := acquireChildWebView(theme)
+	rw, hwnd, fromPool, prebound, missReason := acquireChildWebView(theme)
+	acquireMS := time.Since(tStart).Milliseconds()
 	if rw == nil {
 		log.Printf("打开重写窗口失败：webview 实例创建失败")
 		return
@@ -98,19 +99,25 @@ func createRewriteWindow(mainHwnd uintptr, uiURL string, dark bool) {
 
 	rw.SetTitle(shellT(i18n.KeyShellTitleRewrite))
 
-	if ex, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle); ex != 0 {
-		procSetWindowLongPtrW.Call(hwnd, gwlExStyle, ex|wsExAppWindow)
+	if !fromPool {
+		if ex, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle); ex != 0 {
+			procSetWindowLongPtrW.Call(hwnd, gwlExStyle, ex|wsExAppWindow)
+		}
+		applyWindowIconEx(hwnd, selfExePath(), false)
+		applyWindowTheme(hwnd, dark)
 	}
-	applyWindowIcon(hwnd, selfExePath())
-	applyWindowTheme(hwnd, dark)
 
-	rw.Bind("rewriteWinClose", func() {
-		procPostMessageW.Call(hwnd, wmClose, 0, 0)
-	})
+	if !prebound {
+		rw.Bind("rewriteWinClose", func() {
+			procPostMessageW.Call(hwnd, wmClose, 0, 0)
+		})
+	}
 	// 统一绑定全部子窗打开能力（含重写详情、变量助手、修改助手等）。
-	bindAllWindowOpeners(rw, mainWebView, mainHwnd, uiURL, dark)
+	if !prebound {
+		bindAllWindowOpeners(rw, mainWebView, mainHwnd, uiURL, dark)
+	}
 	// 自绘标题栏
-	setupChildWindowControls(rw, hwnd)
+	setupChildWindowControlsEx(rw, hwnd, prebound)
 	atomic.StoreInt32(&rewriteWinShownFlag, 0)
 
 	rewriteWinMu.Lock()
@@ -126,7 +133,7 @@ func createRewriteWindow(mainHwnd uintptr, uiURL string, dark bool) {
 		rewriteWinMu.Unlock()
 	})
 
-	startFallback := bindChildReadyShow(rw, hwnd, "/rewrite", tStart, fromPool, func() {
+	startFallback := bindChildReadyShow(rw, hwnd, "/rewrite", tStart, acquireMS, fromPool, prebound, missReason, func() {
 		showRewriteWindow(hwnd)
 	})
 	rw.Navigate(uiURL + "/rewrite")

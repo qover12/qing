@@ -101,31 +101,34 @@
 
   function scriptRules(){ return L.rules.filter(function(r){ return r.kind === 'script'; }); }
   function findRule(id){ for(var i=0;i<L.rules.length;i++) if(L.rules[i].id === id) return L.rules[i]; return null; }
-  function folders(){ return L.cfg.scriptFolders || (L.cfg.scriptFolders = []); }
+  function folders(){
+    var fs = L.cfg.scriptFolders || (L.cfg.scriptFolders = []);
+    if(window.QRFOLDER) L.cfg.scriptFolders = QRFOLDER.ensureAncestors(fs);
+    return L.cfg.scriptFolders;
+  }
   function folderOf(r){
     var fs = folders();
-    return (r && r.folder && fs.indexOf(r.folder) >= 0) ? r.folder : '';
+    var fp = (r && r.folder && window.QRFOLDER) ? QRFOLDER.norm(r.folder) : ((r && r.folder) || '');
+    return (fp && fs.indexOf(fp) >= 0) ? fp : '';
   }
-  function visibleRules(){
-    var q = L.q.trim().toLowerCase();
-    var rs = scriptRules();
-    if(!q) return rs;
-    return rs.filter(function(r){
-      return String(r.name || '').toLowerCase().indexOf(q) >= 0 ||
-             String(r.url || r.filter || '').toLowerCase().indexOf(q) >= 0;
-    });
+  function openSetFromL(){
+    var s = new Set();
+    Object.keys(L.open || {}).forEach(function(k){ if(L.open[k]) s.add(k); });
+    return s;
   }
   function rowsModel(){
-    var out = [], vis = visibleRules(), fs = folders();
-    fs.forEach(function(f){
-      var kids = vis.filter(function(r){ return folderOf(r) === f; });
-      var all = scriptRules().filter(function(r){ return folderOf(r) === f; });
-      out.push({ folder:f, kids:kids, all:all, total:all.length });
-      if(L.open[f]) kids.forEach(function(r){ out.push({ rule:r, child:true }); });
+    if(!window.QRFOLDER) return [];
+    return QRFOLDER.flattenTree({
+      folders: folders(),
+      rules: scriptRules(),
+      getFolder: folderOf,
+      openSet: openSetFromL(),
+      query: L.q.trim().toLowerCase(),
+      matchRule: function(r, kw){
+        return String(r.name || '').toLowerCase().indexOf(kw) >= 0 ||
+               String(r.url || r.filter || '').toLowerCase().indexOf(kw) >= 0;
+      }
     });
-    vis.filter(function(r){ return !folderOf(r); })
-       .forEach(function(r){ out.push({ rule:r, child:false }); });
-    return out;
   }
   function visibleIds(){
     var out = [];
@@ -146,9 +149,14 @@
     var out = [], seen = new Set();
     function push(r){ if(r && r.id && r.kind === 'script' && !seen.has(r.id)){ seen.add(r.id); out.push(r); } }
     (ctx.ids || []).forEach(function(id){ push(findRule(id)); });
-    var fset = new Set(ctx.folders || []);
-    if(fset.size){
-      scriptRules().forEach(function(r){ if(fset.has(folderOf(r))) push(r); });
+    var flist = ctx.folders || [];
+    if(flist.length){
+      scriptRules().forEach(function(r){
+        var rf = folderOf(r);
+        if(window.QRFOLDER ? flist.some(function(f){ return QRFOLDER.isSameOrDescendant(rf, f); }) : flist.indexOf(rf) >= 0){
+          push(r);
+        }
+      });
     }
     return out;
   }
@@ -283,17 +291,16 @@
     var table = ensureScriptTable(body), html = '';
     rows.forEach(function(it, i){
       var zebra = i % 2 ? 'even' : 'odd';
-      if(it.folder !== undefined){
-        var onCnt = it.all.filter(function(r){ return r.enabled !== false; }).length;
-        var allOn = it.total > 0 && onCnt === it.total;
-        var open = !!L.open[it.folder];
-        var fSel = L.selF.has(it.folder);
-        html += '<tr class="qs-row folder ' + zebra + (fSel ? ' sel' : '') + '" data-folder="' + qesc(it.folder) + '">' +
-          '<td class="nm"><input type="checkbox" class="qs-chk" data-fen="' + qesc(it.folder) + '"' +
+      if(it.kind === 'folder'){
+        var allOn = it.checkState === 'all';
+        var fSel = L.selF.has(it.path);
+        var dCls = QRFOLDER.depthClass(it.depth);
+        html += '<tr class="qs-row folder ' + zebra + (fSel ? ' sel' : '') + '" data-folder="' + qesc(it.path) + '" data-chk="' + it.checkState + '">' +
+          '<td class="nm' + (dCls ? ' ' + dCls : '') + '"><input type="checkbox" class="qs-chk" data-fen="' + qesc(it.path) + '"' +
             (allOn ? ' checked' : '') + '>' +
-            qSvg(open ? 'ic_action_folder_expand' : 'ic_action_folder_collapse', 'qs-ico') +
-            '<span class="t">' + qesc(it.folder) + '</span>' +
-            '<span class="qs-cnt">' + onCnt + '/' + it.total + '</span>' +
+            qSvg(it.open ? 'ic_action_folder_expand' : 'ic_action_folder_collapse', 'qs-ico') +
+            '<span class="t">' + qesc(it.name) + '</span>' +
+            '<span class="qs-cnt">' + it.enabledRuleCount + '/' + it.subtreeRuleCount + '</span>' +
           '</td><td></td><td></td></tr>';
         return;
       }
@@ -301,8 +308,9 @@
       var cls = 'qs-row ' + zebra + (on ? '' : ' off') + (sel ? ' sel' : '');
       var cond = r.url || r.filter || '';
       var condHtml = cond ? qesc(cond) : '<span class="u-fg3">' + esc(QI18N.t('sc.no_match_cfg')) + '</span>';
-      html += '<tr class="' + cls + '" data-id="' + qesc(r.id) + '"' + (it.child ? ' data-in-folder="1"' : '') + '>' +
-        '<td class="nm' + (it.child ? ' child' : '') + '">' +
+      var rCls = QRFOLDER.depthClass(it.depth);
+      html += '<tr class="' + cls + '" data-id="' + qesc(r.id) + '">' +
+        '<td class="nm' + (rCls ? ' ' + rCls : '') + '">' +
           '<input type="checkbox" class="qs-chk" data-en="' + qesc(r.id) + '"' + (on ? ' checked' : '') + '>' +
           (L.renaming === r.id
             ? '<input class="qs-rename" data-rename="' + qesc(r.id) + '" value="' + qesc(r.name || '') + '">'
@@ -316,13 +324,23 @@
     if(empty.textContent !== emptyText) empty.textContent = emptyText;
     empty.classList.toggle('show', !rows.length);
     error.classList.remove('show');
-    var fs = body.querySelectorAll('[data-fen]');
-    Array.prototype.forEach.call(fs, function(cb){
-      var f = cb.getAttribute('data-fen');
-      var all = scriptRules().filter(function(r){ return folderOf(r) === f; });
-      var on = all.filter(function(r){ return r.enabled !== false; }).length;
-      if(on > 0 && on < all.length) cb.indeterminate = true;
+    body.querySelectorAll('tr.folder').forEach(function(tr){
+      var cb = tr.querySelector('[data-fen]');
+      if(cb) cb.indeterminate = (tr.getAttribute('data-chk') === 'some');
     });
+    if(window.QRFOLDER){
+      QRFOLDER.bindTableDrag(table.tBodies[0], body, {
+        isFiltered: function(){ return !!(L.q || '').trim(); },
+        getSelectedRuleIds: function(){ return Array.from(L.sel || []); },
+        getRowInfo: function(tr){
+          return tr.hasAttribute('data-folder')
+            ? { kind: 'folder', folder: tr.getAttribute('data-folder') || '' }
+            : { kind: 'rule', id: tr.getAttribute('data-id') || '', folder: folderOf(findRule(tr.getAttribute('data-id') || '')) };
+        },
+        onDropRules: function(ids, destFolder, ref){ moveTo(ids, destFolder, ref); },
+        onDropFolder: function(srcFolder, destParent, ref){ moveFolderToParent(srcFolder, destParent, ref); }
+      });
+    }
     var rn = body.querySelector('input[data-rename]');
     if(rn){
       rn.focus(); rn.setSelectionRange(rn.value.length, rn.value.length);
@@ -472,18 +490,31 @@
     if(!selFolders.length && !selIds.length) return;
     if(selFolders.length === 1 && !selIds.length){
       var f0 = selFolders[0];
-      var kids = scriptRules().filter(function(r){ return folderOf(r) === f0; });
-      var tip = kids.length > 0
-        ? (QI18N.t('sc.del_folder_scripts', { name: f0, n: kids.length }))
-        : (QI18N.t('rl.del_folder', { name: f0 }));
+      var sum = window.QRFOLDER
+        ? QRFOLDER.deleteFolderSummary(folders(), scriptRules(), f0, folderOf)
+        : { subFolderCount: 0, ruleCount: scriptRules().filter(function(r){ return folderOf(r) === f0; }).length };
+      var tip = QI18N.t('rl.del_folder', { name: f0 });
+      if(sum.subFolderCount > 0 && sum.ruleCount > 0){
+        tip = QI18N.t('rl.del_folder_tree', { name: f0, folders: sum.subFolderCount, rules: sum.ruleCount });
+      } else if(sum.subFolderCount > 0){
+        tip = QI18N.t('rl.del_folder_subfolders', { name: f0, folders: sum.subFolderCount });
+      } else if(sum.ruleCount > 0){
+        tip = QI18N.t('sc.del_folder_scripts', { name: f0, n: sum.ruleCount });
+      }
       askConfirm(tip, function(){
-        var set = new Set(kids.map(function(r){ return r.id; }));
-        L.rules = L.rules.filter(function(r){ return !set.has(r.id); });
-        var fs = folders().filter(function(x){ return x !== f0; });
-        L.cfg.scriptFolders = fs;
-        L.selF.delete(f0);
-        delete L.open[f0];
-        putInter({ config: { scriptFolders: fs }, rules: L.rules }).then(function(j){
+        var nextFs = folders();
+        if(window.QRFOLDER){
+          var otherRules = L.rules.filter(function(r){ return r && r.kind !== 'script'; });
+          var openS = openSetFromL();
+          var res = QRFOLDER.deleteFolder(nextFs, scriptRules(), f0, {
+            getFolder: folderOf, openSet: openS, selSet: L.selF
+          });
+          nextFs = res.folders;
+          L.rules = otherRules.concat(res.rules);
+          Object.keys(L.open).forEach(function(k){ if(QRFOLDER.isSameOrDescendant(k, f0)) delete L.open[k]; });
+        }
+        L.cfg.scriptFolders = nextFs;
+        putInter({ config: { scriptFolders: nextFs }, rules: L.rules }).then(function(j){
           if(j && j.config) L.cfg = j.config;
           if(j && j.rules) L.rules = j.rules;
           renderList(); bump(); qtoast(QI18N.t('rl.folder_deleted', { name: f0 }));
@@ -496,14 +527,16 @@
       parts.push(QI18N.t('rl.n_folders', { n: selFolders.length }));
       if(selIds.length) parts.push(QI18N.t('sc.n_scripts', { n: selIds.length }));
       askConfirm(QI18N.t('rl.del_selected_confirm', { items: parts.join(QI18N.t('rl.and_join')) }), function(){
-        var fset = new Set(selFolders);
-        var idSet = new Set(selIds);
-        L.rules = L.rules.filter(function(r){ return !(r.kind === 'script' && (fset.has(folderOf(r)) || idSet.has(r.id))); });
-        var fs = folders().filter(function(x){ return !fset.has(x); });
-        L.cfg.scriptFolders = fs;
-        selFolders.forEach(function(f){ L.selF.delete(f); delete L.open[f]; });
+        var otherRules = L.rules.filter(function(r){ return r && r.kind !== 'script'; });
+        var openS = openSetFromL();
+        var res = window.QRFOLDER
+          ? QRFOLDER.deleteSelection(folders(), scriptRules(), selFolders, selIds, { getFolder: folderOf, openSet: openS, selSet: L.selF })
+          : { folders: folders(), rules: scriptRules() };
+        L.cfg.scriptFolders = res.folders;
+        L.rules = otherRules.concat(res.rules);
+        selFolders.forEach(function(f){ L.selF.delete(f); Object.keys(L.open).forEach(function(k){ if(window.QRFOLDER && QRFOLDER.isSameOrDescendant(k, f)) delete L.open[k]; }); });
         selIds.forEach(function(id){ L.sel.delete(id); });
-        putInter({ config: { scriptFolders: fs }, rules: L.rules }).then(function(j){
+        putInter({ config: { scriptFolders: res.folders }, rules: L.rules }).then(function(j){
           if(j && j.config) L.cfg = j.config;
           if(j && j.rules) L.rules = j.rules;
           renderList(); bump(); qtoast(QI18N.t('rl.deleted_items', { items: parts.join(QI18N.t('rl.and_join')) }));
@@ -547,35 +580,58 @@
 
   function moveFolderOne(f, dir){
     var fs = folders();
-    var i = fs.indexOf(f), j = i + dir;
-    if(i < 0 || j < 0 || j >= fs.length) return;
-    var t = fs[i]; fs[i] = fs[j]; fs[j] = t;
-    putInter({ config: { scriptFolders: fs } }).then(function(j2){
+    if(window.QRFOLDER){
+      var res = QRFOLDER.reorderSiblingFolder(fs, f, dir);
+      if(!res.ok){ qtoast(QI18N.t(res.errKey)); return; }
+      putInter({ config: { scriptFolders: res.folders } }).then(function(j2){
+        if(j2 && j2.config) L.cfg = j2.config;
+        renderList(); bump();
+      }).catch(function(e){ qtoast(QI18N.t('common.save_failed', { msg: e.message })); });
+      return;
+    }
+  }
+
+  function moveFolderToParent(srcFolder, destParent, ref){
+    if(!window.QRFOLDER) return;
+    var openS = openSetFromL();
+    var opts = Object.assign({}, ref || {}, { openSet: openS, selSet: L.selF });
+    var res = QRFOLDER.moveFolder(folders(), scriptRules(), srcFolder, destParent, opts);
+    if(!res.ok){ if(res.errKey) qtoast(QI18N.t(res.errKey)); return; }
+    L.open = {};
+    openS.forEach(function(k){ L.open[k] = true; });
+    L.cfg.scriptFolders = res.folders;
+    putInter({ config: { scriptFolders: res.folders }, rules: L.rules }).then(function(j2){
       if(j2 && j2.config) L.cfg = j2.config;
+      if(j2 && j2.rules) L.rules = j2.rules;
       renderList(); bump();
+      if(res.newPath !== srcFolder){
+        var destName = destParent ? ('「' + destParent + '」') : QI18N.t('rl.root_dir');
+        qtoast(destParent ? QI18N.t('rl.moved_to', { dest: destName }) : QI18N.t('rl.moved_root'));
+      }
     }).catch(function(e){ qtoast(QI18N.t('common.save_failed', { msg: e.message })); });
   }
 
   function renameFolder(oldName){
-    ask(QI18N.t('rl.rename_folder'), QI18N.t('sc.name_req'), oldName, function(name){
-      if(!name || name === oldName) return;
-      var fs = folders();
-      if(fs.indexOf(name) >= 0) return qtoast(QI18N.t('rl.folder_exists'));
-      var idx = fs.indexOf(oldName);
-      if(idx < 0) return;
-      fs[idx] = name;
-      L.rules.forEach(function(r){ if(r.kind === 'script' && r.folder === oldName) r.folder = name; });
-      if(L.open[oldName]){ L.open[name] = true; delete L.open[oldName]; }
-      if(L.selF.has(oldName)){ L.selF.delete(oldName); L.selF.add(name); }
-      putInter({ config: { scriptFolders: fs }, rules: L.rules }).then(function(j){
-        if(j && j.config) L.cfg = j.config;
-        if(j && j.rules) L.rules = j.rules;
-        renderList(); bump(); qtoast(QI18N.t('rl.renamed_to', { name: name }));
-      }).catch(function(e){ qtoast(QI18N.t('common.save_failed', { msg: e.message })); });
+    var curBase = window.QRFOLDER ? QRFOLDER.base(oldName) : oldName;
+    ask(QI18N.t('rl.rename_folder'), QI18N.t('sc.name_req'), curBase, function(name){
+      if(!name) return;
+      if(window.QRFOLDER){
+        var openS = openSetFromL();
+        var res = QRFOLDER.renameFolder(folders(), scriptRules(), oldName, name, { openSet: openS, selSet: L.selF });
+        if(!res.ok) return qtoast(QI18N.t(res.errKey));
+        if(res.newPath === oldName) return;
+        L.open = {};
+        openS.forEach(function(k){ L.open[k] = true; });
+        putInter({ config: { scriptFolders: res.folders }, rules: L.rules }).then(function(j){
+          if(j && j.config) L.cfg = j.config;
+          if(j && j.rules) L.rules = j.rules;
+          renderList(); bump(); qtoast(QI18N.t('rl.renamed_to', { name: res.newPath }));
+        }).catch(function(e){ qtoast(QI18N.t('common.save_failed', { msg: e.message })); });
+      }
     });
   }
 
-  function moveTo(ids, folder){
+  function moveTo(ids, folder, ref){
     var seen = new Set();
     var targets = [];
     (ids || []).forEach(function(id){
@@ -585,19 +641,30 @@
       if(r && r.kind === 'script') targets.push(r);
     });
     if(!targets.length) return;
-    var dest = folder || '';
+    var dest = window.QRFOLDER ? QRFOLDER.norm(folder || '') : (folder || '');
     var destName = dest ? ('「' + dest + '」') : QI18N.t('rl.root_dir');
+    var hasReorder = !!(ref && ref.refId);
     var toMove = targets.filter(function(r){ return folderOf(r) !== dest; });
     var skipped = targets.length - toMove.length;
-    if(!toMove.length){
+    if(!toMove.length && !hasReorder){
       qtoast(targets.length > 1 ? QI18N.t('rl.already_in_dest_multi', { dest: destName }) : QI18N.t('rl.already_in_dest_one', { dest: destName }));
       return;
     }
-    toMove.forEach(function(r){ r.folder = dest; });
-    if(dest) L.open[dest] = true;
-    var msg = targets.length === 1
+    if(window.QRFOLDER && hasReorder){
+      var otherRules = L.rules.filter(function(r){ return r && r.kind !== 'script'; });
+      var rOpts = ref.pos === 'before' ? { insertBeforeId: ref.refId } : { insertAfterId: ref.refId };
+      var mRes = QRFOLDER.moveRules(scriptRules(), targets.map(function(r){ return r.id; }), dest, rOpts);
+      L.rules = otherRules.concat(mRes.rules);
+    } else {
+      toMove.forEach(function(r){ r.folder = dest; });
+    }
+    if(dest){
+      if(window.QRFOLDER) QRFOLDER.ancestors(dest).forEach(function(a){ L.open[a] = true; });
+      L.open[dest] = true;
+    }
+    var msg = !toMove.length ? '' : (targets.length === 1
       ? (dest ? QI18N.t('rl.moved_to', { dest: destName }) : QI18N.t('rl.moved_root'))
-      : (QI18N.t('rl.moved_n', { n: toMove.length, dest: destName, skip: skipped ? QI18N.t('rl.moved_skip', { n: skipped }) : '' }));
+      : (QI18N.t('rl.moved_n', { n: toMove.length, dest: destName, skip: skipped ? QI18N.t('rl.moved_skip', { n: skipped }) : '' })));
     persistRules(msg);
   }
 
@@ -608,7 +675,11 @@
   }
 
   /* ---------- 菜单 ---------- */
-  function closeMenus(){ var m = document.getElementById('qsRowMenu'); if(m) m.classList.remove('on'); qsMoveSubHide(); }
+  function closeMenus(){
+    var m = document.getElementById('qsRowMenu'); if(m) m.classList.remove('on');
+    qsMoveSubHide();
+    if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
+  }
 
   function placeMenu(m, x, y){
     if(window.QUI && QUI.placeMenu){ QUI.placeMenu(m, x, y, 8); return; }
@@ -663,17 +734,20 @@
     }
     if(isFolder){
       var f = c.folders[0] || '';
-      var open = !!L.open[f];
       var fs = folders();
-      var fi = fs.indexOf(f);
+      var par = window.QRFOLDER ? QRFOLDER.parent(f) : '';
+      var sibs = fs.filter(function(x){ return (window.QRFOLDER ? QRFOLDER.parent(x) : '') === par; });
+      var si = sibs.indexOf(f);
       return [
         I('newrule', QI18N.t('sc.new_btn'), 'Ctrl+N', { disabled: multi, why: QI18N.t('sc.no_multi_new') }),
+        I('newsubfolder', QI18N.t('rl.new_subfolder'), '', { disabled: multi, why: QI18N.t('sc.no_multi_new') }),
         { sep:true },
         toggle,
-        I('renfolder', QI18N.t('wp.rename'), 'Ctrl+R', { disabled: multi || open, why: multi ? QI18N.t('rl.no_multi_rename') : QI18N.t('rl.no_rename_open_folder') }),
+        I('renfolder', QI18N.t('wp.rename'), 'Ctrl+R', { disabled: multi, why: QI18N.t('rl.no_multi_rename') }),
+        I('move', QI18N.t('rl.move_to'), 'Ctrl+M', { sub:true, disabled: multi, why: QI18N.t('rl.no_multi_move') }),
         { sep:true },
-        I('fup', QI18N.t('rl.move_up'), 'Ctrl+↑', { disabled: multi || fi <= 0, why: multi ? QI18N.t('rl.no_multi_up') : QI18N.t('rl.already_first_folder') }),
-        I('fdown', QI18N.t('rl.move_down'), 'Ctrl+↓', { disabled: multi || fi >= fs.length - 1, why: multi ? QI18N.t('rl.no_multi_down') : QI18N.t('rl.already_last_folder') }),
+        I('fup', QI18N.t('rl.move_up'), 'Ctrl+↑', { disabled: multi || si <= 0, why: multi ? QI18N.t('rl.no_multi_up') : QI18N.t('rl.already_first_folder') }),
+        I('fdown', QI18N.t('rl.move_down'), 'Ctrl+↓', { disabled: multi || si < 0 || si >= sibs.length - 1, why: multi ? QI18N.t('rl.no_multi_down') : QI18N.t('rl.already_last_folder') }),
         { sep:true },
         I('selectall', QI18N.t('rl.select_all_menu'), 'Ctrl+A'),
         I('clearsel', QI18N.t('rl.clear_sel'), 'Esc'),
@@ -727,48 +801,60 @@
   }
   function qsMoveSubShow(anchor){
     qsMoveSubHide();
+    if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
     var m = document.getElementById('qsRowMenu');
     var ctx = qsSelCtx();
-    var ids = (ctx.kind === 'rule' && ctx.ids.length) ? ctx.ids : [];
-    var rules = ids.map(findRule).filter(Boolean);
-    var isMulti = rules.length > 1;
-    function inDest(dest){ return rules.length > 0 && rules.every(function(r){ return folderOf(r) === dest; }); }
+    var anchorEl = anchor || (m && m.querySelector('.mi[data-a="move"]')) || m;
     var fs = folders();
-    var items = [
-      { label:QI18N.t('rl.root_dir'), attr:{'data-mv':''}, always:true, disabled:inDest(''),
-        why: isMulti ? QI18N.t('rl.already_in_dest_multi', { dest: QI18N.t('rl.root_dir') }) : QI18N.t('rl.already_in_dest_one', { dest: QI18N.t('rl.root_dir') }) }
-    ];
-    if(fs.length){
-      fs.forEach(function(f){
-        items.push({ label:f, attr:{'data-mv':f}, always:true, disabled:inDest(f),
-          why: isMulti ? QI18N.t('rl.already_in_dest_multi', { dest: '「' + f + '」' }) : QI18N.t('rl.already_in_dest_one', { dest: '「' + f + '」' }) });
-      });
-    } else {
-      items.push({ label:QI18N.t('rl.no_folders_yet'), always:true, disabled:true, why:QI18N.t('rl.create_folder_first') });
+    function whyDest(dest, isMulti){
+      var destName = dest ? ('「' + dest + '」') : QI18N.t('rl.root_dir');
+      return isMulti ? QI18N.t('rl.already_in_dest_multi', { dest: destName }) : QI18N.t('rl.already_in_dest_one', { dest: destName });
     }
-    var s = document.createElement('div');
-    s.id = 'qsRowMenuSub';
-    s.className = 'qsmenu rwsubmenu on';
-    s.innerHTML = menuRender(items, {}, { cls:'mi', noTick:true, scClass:'sc', disClass:'dis' }).html;
-    document.body.appendChild(s);
-    ctxSubPlace(s, anchor || (m && m.querySelector('.mi[data-a="move"]')) || m, -2);
-    s.onclick = function(ev){
-      ev.stopPropagation();
-      var el = ev.target.closest('.mi');
-      if(!el) return;
-      if(el.classList.contains('dis')){ if(el.dataset.why) qtoast(el.dataset.why); return; }
-      if(!el.hasAttribute('data-mv')) return;
-      var to = el.getAttribute('data-mv') || '';
-      closeMenus();
-      moveTo(ids, to);
-    };
+    if(ctx.kind === 'folder' && ctx.folders.length === 1 && window.QRFOLDER){
+      var srcFolder = ctx.folders[0];
+      var fItems = QRFOLDER.buildMoveTargetMenu(fs, [srcFolder], {
+        currentFolder: QRFOLDER.parent(srcFolder),
+        whyInDest: function(dest){ return whyDest(dest, false); },
+        rootLabel: QI18N.t('rl.root_dir'),
+        emptyFoldersLabel: QI18N.t('rl.no_folders_yet'),
+        emptyFoldersWhy: QI18N.t('rl.create_folder_first')
+      });
+      QRFOLDER.cascade.open(anchorEl, fItems, 0, {
+        mode: 'move',
+        menuClass: 'qsmenu',
+        onAction: function(nd){ closeMenus(); moveFolderToParent(srcFolder, nd.path || ''); },
+        onMoveToFolder: function(destPath){ closeMenus(); moveFolderToParent(srcFolder, destPath); }
+      });
+      return;
+    }
+    var ids = (ctx.kind === 'rule' && ctx.ids.length) ? ctx.ids : [];
+    if(window.QRFOLDER){
+      var rules = ids.map(findRule).filter(Boolean);
+      var isMulti = rules.length > 1;
+      var items = QRFOLDER.buildMoveTargetMenu(fs, [], {
+        isInDest: function(dest){ return rules.length > 0 && rules.every(function(r){ return folderOf(r) === dest; }); },
+        whyInDest: function(dest){ return whyDest(dest, isMulti); },
+        rootLabel: QI18N.t('rl.root_dir'),
+        emptyFoldersLabel: QI18N.t('rl.no_folders_yet'),
+        emptyFoldersWhy: QI18N.t('rl.create_folder_first')
+      });
+      QRFOLDER.cascade.open(anchorEl, items, 0, {
+        mode: 'move',
+        menuClass: 'qsmenu',
+        onAction: function(nd){ closeMenus(); moveTo(ids, nd.path || ''); },
+        onMoveToFolder: function(destPath){ closeMenus(); moveTo(ids, destPath); }
+      });
+    }
   }
   try{
     if(window.SUBHOVER && SUBHOVER.reg){
       SUBHOVER.reg({
-        root: 'qsRowMenu', sub: 'qsRowMenuSub', sel: '.mi[data-a="move"]',
+        root: 'qsRowMenu',
+        sub: function(){ return document.querySelector('.qrf-sub') || document.getElementById('qsRowMenuSub'); },
+        extraEls: function(){ return Array.prototype.slice.call(document.querySelectorAll('.qrf-sub')); },
+        sel: '.mi[data-a="move"]',
         open: function(it){ qsMoveSubShow(it); },
-        close: function(){ qsMoveSubHide(); }
+        close: function(){ qsMoveSubHide(); if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0); }
       });
     }
   }catch(e){}
@@ -777,7 +863,8 @@
     var ctx = qsSelCtx();
     var ids = ctx.ids.slice();
     if(a === 'new') return createRule('');
-    if(a === 'newfolder') return askFolderName();
+    if(a === 'newfolder') return askFolderName('');
+    if(a === 'newsubfolder') return askFolderName((ctx.folders || [])[0] || '');
     if(a === 'newrule'){
       if(ctx.kind === 'mixed') return qtoast(QI18N.t('sc.no_mixed_new'));
       if(ctx.kind === 'folder' && ctx.folders.length > 1) return qtoast(QI18N.t('sc.no_multi_new'));
@@ -803,7 +890,6 @@
     if(a === 'rename'){
       if(ctx.kind === 'folder'){
         if(ctx.folders.length !== 1) return qtoast(QI18N.t('rl.no_multi_rename'));
-        if(L.open[ctx.folders[0]]) return qtoast(QI18N.t('rl.no_rename_open_folder'));
         return renameFolder(ctx.folders[0]);
       }
       if(ctx.kind === 'mixed') return qtoast(QI18N.t('rl.no_mixed_rename'));
@@ -815,16 +901,17 @@
       if(ctx.kind === 'mixed') return qtoast(QI18N.t('rl.no_mixed_rename'));
       if(ctx.kind !== 'folder') return;
       if(ctx.folders.length !== 1) return qtoast(QI18N.t('rl.no_multi_rename'));
-      if(L.open[ctx.folders[0]]) return qtoast(QI18N.t('rl.no_rename_open_folder'));
       return renameFolder(ctx.folders[0]);
     }
     if(a === 'move'){
       if(ctx.kind === 'mixed') return qtoast(QI18N.t('rl.no_mixed_move'));
-      if(ctx.kind === 'folder') return qtoast(QI18N.t('rl.no_move_folder'));
-      if(ctx.kind !== 'rule' || !ids.length) return;
+      if(ctx.kind === 'folder' && ctx.folders.length !== 1) return qtoast(QI18N.t('rl.no_multi_move'));
+      if(ctx.kind === 'rule' && !ids.length) return;
       var m = document.getElementById('qsRowMenu');
       if(m && !m.classList.contains('on')){
-        var row = document.querySelector('#qsBody tr[data-id="' + ids[0] + '"]');
+        var row = ctx.kind === 'folder'
+          ? document.querySelector('#qsBody tr[data-folder="' + CSS.escape(ctx.folders[0]) + '"]')
+          : document.querySelector('#qsBody tr[data-id="' + ids[0] + '"]');
         var r = row ? row.getBoundingClientRect() : null;
         openRowMenu(r ? Math.round(r.left + 20) : 300, r ? Math.round(r.top + 10) : 300);
       }
@@ -853,6 +940,11 @@
     }
     if(a === 'del') return deleteSel(ctx);
     if(a === 'selectall'){
+      var tbAll = document.querySelector('#qsBody tbody');
+      if(tbAll && typeof ruleListSelectAll === 'function'){
+        ruleListSelectAll(tbAll, L.sel, L.selF);
+        return;
+      }
       L.sel = new Set(visibleIds());
       L.selF = new Set(folders());
       return renderList();
@@ -865,16 +957,24 @@
     }
   }
 
-  function askFolderName(){
-    ask(QI18N.t('rl.new_folder'), QI18N.t('sc.name_req'), '', function(name){
+  function askFolderName(parentPath){
+    var rawPar = typeof parentPath === 'string' ? parentPath : '';
+    var par = window.QRFOLDER ? QRFOLDER.norm(rawPar) : '';
+    var title = par ? QI18N.t('rl.new_subfolder') : QI18N.t('rl.new_folder');
+    ask(title, QI18N.t('sc.name_req'), '', function(name){
       if(!name) return;
-      if(folders().indexOf(name) >= 0) return qtoast(QI18N.t('rl.folder_exists'));
-      folders().push(name);
-      L.open[name] = true;
-      putInter({ config: { scriptFolders: folders() } }).then(function(j){
-        if(j && j.config){ L.cfg = j.config; }
-        renderList(); bump(); qtoast(QI18N.t('rl.folder_created', { name: name }));
-      }).catch(function(e){ qtoast(QI18N.t('common.save_failed', { msg: e.message })); });
+      if(window.QRFOLDER){
+        var res = QRFOLDER.addFolder(folders(), par, name);
+        if(!res.ok) return qtoast(QI18N.t(res.errKey));
+        L.cfg.scriptFolders = res.folders;
+        if(par) L.open[par] = true;
+        L.open[res.path] = true;
+        putInter({ config: { scriptFolders: res.folders } }).then(function(j){
+          if(j && j.config){ L.cfg = j.config; }
+          renderList(); bump(); qtoast(QI18N.t('rl.folder_created', { name: res.path }));
+        }).catch(function(e){ qtoast(QI18N.t('sc.create_fail', { msg: e.message })); });
+        return;
+      }
     });
   }
 
@@ -882,19 +982,15 @@
     var all = scriptRules();
     var ctx = (scope === 'all') ? { kind:'bg', folders:[], ids:[] } : qsSelCtx();
     var scoped = ctx.kind !== 'bg';
-    var fset = new Set(ctx.folders || []);
-    var idSet = new Set(ctx.ids || []);
-    var picked = scoped ? all.filter(function(r){ return idSet.has(r.id) || fset.has(folderOf(r)); }) : all;
-    if(!picked.length && !fset.size) return qtoast(QI18N.t('sc.no_export_scripts'));
-    var usedFolders = new Set(fset);
-    if(scoped){ picked.forEach(function(r){ var f = folderOf(r); if(f) usedFolders.add(f); }); }
-    var outFolders = scoped ? folders().filter(function(f){ return usedFolders.has(f); }) : folders();
-    var data = { version: 2, folders: outFolders, scripts: picked };
-    var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    var res = window.QRFOLDER
+      ? QRFOLDER.collectExport(folders(), all, ctx.folders, ctx.ids, { scoped: scoped, getFolder: folderOf })
+      : { folders: folders(), rules: all };
+    if(!res.rules.length && !(ctx.folders && ctx.folders.length)) return qtoast(QI18N.t('sc.no_export_scripts'));
+    var data = { version: 2, folders: res.folders, scripts: res.rules };
     var nm = (ctx.kind === 'folder' && ctx.folders.length === 1)
       ? (String(ctx.folders[0]).replace(/[\\/:*?"<>|]/g, '_') + '.config')
       : 'qing-scripts.config';
-    return qingDownload(nm, blob);
+    return qingDownload(nm, new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
   }
   function importRules(){
     var inp = document.getElementById('qsImportFile');
@@ -910,24 +1006,31 @@
           var arr = j.scripts || j.rules || j;
           if(!Array.isArray(arr)) throw new Error(QI18N.t('sc.no_arr_in_file'));
           var srcFolders = Array.isArray(j.folders) ? j.folders.filter(function(x){ return typeof x === 'string'; }) : [];
-          var fs = folders();
-          var fmap = {};
-          srcFolders.forEach(function(fn){
-            var nm = typeof qingUniqName === 'function' ? qingUniqName(fn, function(x){ return fs.indexOf(x) >= 0; }) : fn;
-            fmap[fn] = nm;
-            if(fs.indexOf(nm) < 0) fs.push(nm);
-            L.open[nm] = true;
-          });
+          var fs = folders().slice();
+          var plan = window.QRFOLDER
+            ? QRFOLDER.planImportFolders(fs, srcFolders, typeof qingUniqName === 'function' ? qingUniqName : null)
+            : null;
+          if(plan){
+            plan.addedFolders.forEach(function(nm){
+              if(fs.indexOf(nm) < 0) fs.push(nm);
+              L.open[nm] = true;
+            });
+          }
           arr.forEach(function(r){
             var c = JSON.parse(JSON.stringify(r));
             c.kind = 'script';
             if(!c.id || findRule(c.id)) c.id = qid();
             if(!c.script) c.script = 'scripts/' + c.id + '.py';
             var fo = String(c.folder || '');
-            c.folder = fo ? (fmap[fo] !== undefined ? fmap[fo] : fo) : '';
-            if(c.folder && fs.indexOf(c.folder) < 0){ fs.push(c.folder); L.open[c.folder] = true; }
+            c.folder = plan ? plan.mapFolder(fo) : fo;
+            if(c.folder){
+              if(window.QRFOLDER) fs = QRFOLDER.ensureAncestors(fs.concat([c.folder]));
+              else if(fs.indexOf(c.folder) < 0) fs.push(c.folder);
+              L.open[c.folder] = true;
+            }
             L.rules.push(c);
           });
+          if(window.QRFOLDER) fs = QRFOLDER.ensureAncestors(fs);
           putInter({ config: { scriptFolders: fs }, rules: L.rules }).then(function(res){
             if(res && res.config) L.cfg = res.config;
             if(res && res.rules) L.rules = res.rules;
@@ -1011,7 +1114,9 @@
         }
         if(t.hasAttribute('data-fen')){
           var f = t.getAttribute('data-fen');
-          var kids = scriptRules().filter(function(r){ return folderOf(r) === f; });
+          var kids = window.QRFOLDER
+            ? scriptRules().filter(function(r){ return QRFOLDER.isSameOrDescendant(folderOf(r), f); })
+            : scriptRules().filter(function(r){ return folderOf(r) === f; });
           if(!kids.length){ t.checked = false; qtoast(QI18N.t('rl.folder_no_rules')); return; }
           toggleEnabled(kids.map(function(r){ return r.id; }), !!t.checked);
           return;
@@ -1039,26 +1144,8 @@
       if(!tr) return;
       if(tr.hasAttribute('data-folder')){
         var fo = tr.getAttribute('data-folder');
-        var tbQs = document.getElementById('qsBody');
-        if(L.open[fo]){
-          var finishQs = function(){ L.open[fo] = false; renderList(); };
-          if(window.QMOTION && tbQs) QMOTION.collapseRows(tbQs, tr, finishQs, 40);
-          else finishQs();
-        }else{
-          L.open[fo] = true;
-          renderList();
-          if(window.QMOTION && tbQs){
-            var ftr = tbQs.querySelector('tr[data-folder="' + CSS.escape(fo) + '"]');
-            if(ftr){
-              var cur = ftr.nextElementSibling, kids = [];
-              while(cur && !cur.hasAttribute('data-folder') && cur.hasAttribute('data-id')){ kids.push(cur); cur = cur.nextElementSibling; }
-              if(kids.length && kids.length <= 40 && !QMOTION.isReduced()){
-                kids.forEach(function(r){ r.classList.add('qm-row-in'); });
-                setTimeout(function(){ kids.forEach(function(r){ r.classList.remove('qm-row-in'); }); }, QMOTION.dur('--m-fast', 180) + 50);
-              }
-            }
-          }
-        }
+        L.open[fo] = !L.open[fo];
+        renderList();
         return;
       }
       if(tr.hasAttribute('data-id')) openEditor(tr.getAttribute('data-id'));
@@ -1097,11 +1184,12 @@
       if(e.key === 'Escape') closeAsk();
     };
     document.addEventListener('keydown', function(e){
+      if(e.defaultPrevented) return;
       var mask = document.getElementById('qsMask');
-      if(mask && mask.classList.contains('on')) return;
-      var tag = (e.target && e.target.tagName) || '';
-      if(tag === 'INPUT' || tag === 'TEXTAREA') return;
-      var ctrl = e.ctrlKey || e.metaKey;
+      var cfm = document.getElementById('cfmDlg');
+      if((mask && mask.classList.contains('on')) || (cfm && cfm.classList.contains('show'))) return;
+      if(isTypingEl(e.target) || isTypingEl(document.activeElement)) return;
+      var ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
       var kl = String(e.key || '').toLowerCase();
       if(ctrl && !e.shiftKey && kl === 'n'){ e.preventDefault(); return runRowAction('new'); }
       if(ctrl && e.shiftKey && kl === 'n'){ e.preventDefault(); return runRowAction('newfolder'); }
@@ -1119,6 +1207,8 @@
         return;
       }
       if(e.key === ' '){
+        var aeTag = (document.activeElement && document.activeElement.tagName || '').toUpperCase();
+        if(aeTag === 'INPUT' || aeTag === 'BUTTON' || aeTag === 'A') return;
         var cSp = qsSelCtx();
         if(cSp.kind === 'bg') return;
         e.preventDefault();
@@ -1267,14 +1357,15 @@
         (E.console ? '<div class="qs-console"><h4>' + qesc(QI18N.t('sc.console_title')) + '</h4><div class="empty">' + qesc(QI18N.t('sc.console_empty')) + '</div></div>' : '') +
       '</div>' +
       '<div class="qs-edfoot"><span class="qs-sp"></span><span id="qsPos">' + qesc(QI18N.t('ex.cursor_pos', { line: 1, col: 1 })) + '</span>' +
-        '<button class="qs-tool" id="qsConsoleBtn" title="' + (E.console ? QI18N.t('sc.hide_console') : QI18N.t('sc.show_console')) + '">' +
+        '<button class="qs-tool" id="qsConsoleBtn" data-tip="' + (E.console ? QI18N.t('sc.hide_console') : QI18N.t('sc.show_console')) + '">' +
           qSvg('ic_bar_console', 'qs-ico') +
         '</button></div>';
     qsEnhance(ed);            // 统一下拉：脚本编辑器的方法下拉
     var ta = document.getElementById('qsCode');
     ta.value = E.code;
-    paintCode();
+    // 先由 CM6 接管，避免首帧白跑旧版全量 highlight + 行号渲染后立刻被隐藏。
     if(typeof EDX === 'object') EDX.autoQs();
+    paintCode();
     ta.addEventListener('input', function(){ onCodeInput(ta); });
     ta.addEventListener('keyup', function(){ updatePos(ta); });
     ta.addEventListener('click', function(){ updatePos(ta); });
@@ -1284,7 +1375,6 @@
       document.getElementById('qsGutter').scrollTop = ta.scrollTop;
     });
     ta.addEventListener('keydown', function(e){
-      if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's'){ e.preventDefault(); flushCode(); }
       if(e.key === 'Tab'){
         e.preventDefault();
         var p = ta.selectionStart;
@@ -1293,6 +1383,14 @@
         onCodeInput(ta);
       }
     });
+    if(window.QSAVE && typeof QSAVE.register === 'function'){
+      QSAVE.register('qsEditor', function(){
+        var root = document.getElementById('qsRoot');
+        var mask = document.getElementById('qsMask');
+        if(mask && mask.classList.contains('on')) return false;
+        return !!(root && document.body.classList.contains('scripteditwin'));
+      }, function(){ flushCode(); flushRule(); });
+    }
     if(E.file) ta.disabled = false; else ta.disabled = true;
     syncUrlGuard();
 
@@ -1321,7 +1419,11 @@
         d.innerHTML = '<h4>' + qesc(QI18N.t('sc.console_title')) + '</h4><div class="empty">' + qesc(QI18N.t('sc.console_empty')) + '</div>';
         code.appendChild(d);
       }
-      document.getElementById('qsConsoleBtn').title = E.console ? QI18N.t('sc.hide_console') : QI18N.t('sc.show_console');
+      var cbtn = document.getElementById('qsConsoleBtn');
+      if(cbtn){
+        cbtn.removeAttribute('title');
+        cbtn.setAttribute('data-tip', E.console ? QI18N.t('sc.hide_console') : QI18N.t('sc.show_console'));
+      }
     };
   }
 
@@ -1370,6 +1472,7 @@
 
   function flushCode(){
     if(!E.file || !E.rule) return Promise.resolve();
+    if(typeof EDX === 'object' && EDX && typeof EDX.flush === 'function') EDX.flush(document.getElementById('qsCode'));
     clearTimeout(E.timer);
     return saveFile(E.file, E.code).then(function(){
       E.dirty = false;
@@ -1586,60 +1689,144 @@
     var tb = document.getElementById('tbScript');
     if(!tb || IS_LIST || IS_EDIT || IS_TPL) return;
     var m = document.createElement('div');
-    m.className = 'qsmenu';
+    m.className = 'qsmenu rwctx';
     m.id = 'qsTopMenu';
     document.body.appendChild(m);
-    // 脚本图标的右键菜单由本块接管；bindMirrorScriptEntries 对脚本只画图标 / 绑左键
-    // （ownMenu=true 时它不绑右键、也不绑 P 键，避免两套菜单/快捷键同时触发）。
     tb.oncontextmenu = function(e){
       e.preventDefault();
-      getInter().then(function(j){ paint(!!(j.config && j.config.scriptEnabled)); })
-                 .catch(function(){ paint(false); });
-      function paint(enabled){
-        const sc = (k, fb) => (window.QSC && typeof QSC.getText === 'function') ? QSC.getText('rule.script.' + k) : fb;
-        m.innerHTML = thMenuHTML([
-          { act:'toggle', label: enabled ? QI18N.t('rl.disable') : QI18N.t('rl.enable'), sc: sc('toggle', 'Shift+Ctrl+Alt+P') },
-          { sep:1 },
+      if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
+      var cfgData = {};
+      var allRules = [];
+      function getFolderOf(r){
+        var fs = window.QRFOLDER ? QRFOLDER.ensureAncestors(cfgData.scriptFolders || []) : (cfgData.scriptFolders || []);
+        var fp = (r && r.folder && window.QRFOLDER) ? QRFOLDER.norm(r.folder) : ((r && r.folder) || '');
+        return (fp && fs.indexOf(fp) >= 0) ? fp : '';
+      }
+
+      var curTree = [];
+      function paint(reposition){
+        var enabled = !!cfgData.scriptEnabled;
+        var locked = !enabled;
+        var lockedWhy = locked ? ' data-why="' + esc(QI18N.t('rule.master_disabled', { label: QI18N.t('rule.label.script') })) + '"' : '';
+        var sc = function(k, fb){ return (window.QSC && typeof QSC.getText === 'function') ? QSC.getText('rule.script.' + k) : fb; };
+        var h = thMenuHTML([{ act:'toggle', label: enabled ? QI18N.t('rl.disable') : QI18N.t('rl.enable'), sc: sc('toggle', 'Shift+Ctrl+Alt+P') }]);
+        h += '<div class="sep"></div>';
+        var sRules = allRules.filter(function(r){ return r && r.kind === 'script'; });
+        var fs = window.QRFOLDER ? QRFOLDER.ensureAncestors(cfgData.scriptFolders || []) : (cfgData.scriptFolders || []);
+        if(window.QRFOLDER && (fs.length || sRules.length)){
+          curTree = QRFOLDER.buildRuleTreeMenu(fs, sRules, {
+            getFolder: getFolderOf,
+            getId: function(r){ return r.id; },
+            getName: function(r, idx){ return r.name || QI18N.t('rl.rule_word') + (idx + 1); },
+            isEnabled: function(r){ return r && r.enabled !== false; }
+          });
+          var n = 0;
+          curTree.forEach(function(nd){
+            n++;
+            if(nd.kind === 'folder'){
+              h += '<div class="mi' + (locked ? ' dis' : '') + '" data-qsfolder="' + qesc(nd.path) + '"' + lockedWhy + '><span>' + esc(QI18N.t('rl.rule_word')) + n + ': ' + qesc(nd.name) + '</span><span class="chev">' + (locked ? '' : '›') + '</span></div>';
+            } else {
+              h += '<div class="mi' + (locked ? ' dis' : '') + '" data-qsrule="' + qesc(nd.id) + '"' + lockedWhy + '><span class="ctxchk">' + (nd.enabled ? '✓' : '') + '</span><span>' + esc(QI18N.t('rl.rule_word')) + n + ': ' + qesc(nd.name) + '</span></div>';
+            }
+          });
+        } else {
+          h += '<div class="mi dis"><span>' + esc(QI18N.t('rl.no_rules_paren')) + '</span></div>';
+        }
+        h += '<div class="sep"></div>' + thMenuHTML([
           { act:'env', label:QI18N.t('sc.script_env') },
           { sep:1 },
           { act:'add', label:QI18N.t('rl.add_rule'), sc: sc('add', 'Alt+Shift+P') },
           { act:'manage', label:QI18N.t('rl.manage_rules'), sc: sc('manage', 'Alt+P') },
           { sep:1 },
-          { act:'unpin', label:QI18N.t('sc.unpin_bar'), dis:true }
+          { act:'unpin', label:QI18N.t('sc.unpin_bar') }
         ]);
+        m.innerHTML = h;
         m.classList.add('on');
-        placeMenu(m, e.clientX, e.clientY);
-        // ：本菜单是**异步**上屏的（上面要 await getInter）⇒ 这一次手势的 sync 早已跑过，
-        // 补一次，让点外关闭 / 模态锁定立刻生效（与顶栏镜像 msMenu 同一条口径）。
+        if(reposition) placeMenu(m, e.clientX, e.clientY);
         try{ LAYER.sync(); }catch(err){}
-        m.querySelectorAll('.mi[data-a]').forEach(function(el){
-          el.onclick = function(){
-            var a = el.getAttribute('data-a');
-            // 置灰项仅提示原因，不关闭菜单
-            if(el.classList.contains('dis')){
-              if(a === 'unpin') toast(QI18N.t('sc.no_unpin_yet'));
-              return;
-            }
-            if(a === 'toggle'){
-              toggleMasterFromTop().then(function(on){
-                if(typeof on === 'boolean' && m.classList.contains('on')){
-                  var lbl = el.querySelector('span:first-child');
-                  if(lbl) lbl.textContent = on ? QI18N.t('rl.disable') : QI18N.t('rl.enable');
-                }
-              });
-              return;
-            }
-            m.classList.remove('on');
-            if(a === 'manage') openScriptList();
-            if(a === 'add'){
-              // 意图必须先写再开窗，避免新窗口 mountList 早于写入读不到信号
-              try{ localStorage.setItem('qing.script.add', String(Date.now())); }catch(err){}
-              openScriptList();
-            }
-            if(a === 'env') openScriptEnvDialog();
-          };
+      }
+
+      function toggleSingle(id, rowEl){
+        var r = allRules.find(function(x){ return x && x.kind === 'script' && x.id === id; });
+        if(!r) return Promise.resolve(null);
+        r.enabled = !(r.enabled !== false);
+        if(rowEl){
+          var ck = rowEl.querySelector('.ctxchk');
+          if(ck) ck.textContent = r.enabled ? '✓' : '';
+        }
+        return putInter({ config: cfgData, rules: allRules }).then(function(){
+          if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+          qtoast(QI18N.t(r.enabled ? 'rl.rule_enabled_name' : 'rl.rule_disabled_name', { name: r.name || QI18N.t('rl.unnamed') }));
+          return r.enabled;
         });
       }
+
+      function openFolderCascade(el, fp){
+        if(!m.classList.contains('on')) return;
+        var nd = curTree.find(function(x){ return x.kind === 'folder' && x.path === fp; });
+        QRFOLDER.cascade.open(el, nd ? nd.children : [], 0, {
+          menuClass: 'qsmenu',
+          locked: !cfgData.scriptEnabled,
+          lockedWhy: QI18N.t('rule.master_disabled', { label: QI18N.t('rule.label.script') }),
+          onToggleRule: function(ruleNd){
+            return toggleSingle(ruleNd.id, null);
+          }
+        });
+      }
+      window.__qsFolderSubOpen = openFolderCascade;
+
+      getInter().then(function(j){
+        cfgData = (j && j.config) || {};
+        allRules = (j && Array.isArray(j.rules)) ? j.rules : [];
+        paint(true);
+      }).catch(function(){ paint(true); });
+
+      m.onclick = function(ev){
+        var el = ev.target && ev.target.closest ? ev.target.closest('.mi') : null;
+        if(!el) return;
+        if(el.classList.contains('dis')){
+          if(el.dataset.why) toast(el.dataset.why);
+          return;
+        }
+        var a = el.getAttribute('data-a');
+        if(a === 'unpin'){
+          if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
+          m.classList.remove('on');
+          if(typeof window.qbSetVisible === 'function' && window.qbSetVisible('tbScript', false)){
+            qtoast(QI18N.t('qb.hide_icon'));
+          } else {
+            qtoast(QI18N.t('sc.no_unpin_yet'));
+          }
+          return;
+        }
+        if(a === 'toggle'){
+          toggleMasterFromTop().then(function(on){
+            if(typeof on === 'boolean'){
+              cfgData.scriptEnabled = on;
+              if(!on && window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
+              if(m.classList.contains('on')) paint(false);
+            }
+          });
+          return;
+        }
+        if(a === 'manage'){ if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0); m.classList.remove('on'); openScriptList(); return; }
+        if(a === 'add'){
+          if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
+          m.classList.remove('on');
+          try{ localStorage.setItem('qing.script.add', String(Date.now())); }catch(err){}
+          openScriptList();
+          return;
+        }
+        if(a === 'env'){ if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0); m.classList.remove('on'); openScriptEnvDialog(); return; }
+        var fp = el.getAttribute('data-qsfolder');
+        if(fp){
+          if(window.SUBHOVER && SUBHOVER.press) SUBHOVER.press(el);
+          else openFolderCascade(el, fp);
+          return;
+        }
+        var rid = el.getAttribute('data-qsrule');
+        if(rid) toggleSingle(rid, el);
+      };
     };
   }
 

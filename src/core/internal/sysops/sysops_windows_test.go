@@ -16,8 +16,11 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"qing/core/internal/testutil"
 )
 
 func hostsOf(ns ...string) map[string]struct{} {
@@ -285,5 +288,137 @@ func TestCheckCertInstalled_Windows(t *testing.T) {
 	st := CheckCertInstalled(pemPath)
 	if !st.Verified || st.Installed {
 		t.Fatalf("未安装证书应返回 Verified=true, Installed=false，实际 %+v", st)
+	}
+}
+
+func TestWinHTTP_WaitAndDropStaleSet(t *testing.T) {
+	origRunner := runNetshWinHTTP
+	defer func() {
+		WaitWinHTTP(testutil.RelaxUpper(2 * time.Second))
+		runNetshWinHTTP = origRunner
+	}()
+
+	firstEntered := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var (
+		mu    sync.Mutex
+		calls []string
+	)
+	runNetshWinHTTP = func(args ...string) error {
+		joined := strings.Join(args, " ")
+		mu.Lock()
+		calls = append(calls, joined)
+		callNo := len(calls)
+		mu.Unlock()
+		if callNo == 1 {
+			close(firstEntered)
+			<-releaseFirst
+		}
+		return nil
+	}
+
+	// 1) 发起第一次 set，占住 winhttpMu
+	enqueueWinHTTPSet(ProxyOptions{Server: "127.0.0.1:9000", Rule: 1})
+	select {
+	case <-firstEntered:
+	case <-time.After(testutil.RelaxUpper(2 * time.Second)):
+		t.Fatal("首个 WinHTTP 操作未按预期启动")
+	}
+
+	// 2) 在首个操作尚未结束时，先后排队一个旧 set 和一个最新 reset；
+	//    旧 set 拿到锁后应因序号过期被跳过，最终以 reset 收尾。
+	enqueueWinHTTPSet(ProxyOptions{Server: "127.0.0.1:9001", Rule: 1})
+	enqueueWinHTTPReset()
+
+	// 3) 阻塞期间 WaitWinHTTP 短超时应返回 false
+	if WaitWinHTTP(40 * time.Millisecond) {
+		t.Fatal("在途 WinHTTP 阻塞期间 WaitWinHTTP 不应提前返回 true")
+	}
+
+	// 4) 放行后 WaitWinHTTP 必须等全部排队操作执行完成才返回 true
+	close(releaseFirst)
+	if !WaitWinHTTP(testutil.RelaxUpper(2 * time.Second)) {
+		t.Fatal("放行后 WaitWinHTTP 应在时限内完成并返回 true")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{
+		"set proxy 127.0.0.1:9000",
+		"reset proxy",
+	}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("WinHTTP 执行序列 = %v, want %v（过期 set 应被跳过且以 reset 收尾）", calls, want)
+	}
+}
+
+func TestWinHTTP_SetNonRule1ResetsProxy(t *testing.T) {
+	origRunner := runNetshWinHTTP
+	defer func() {
+		WaitWinHTTP(testutil.RelaxUpper(2 * time.Second))
+		runNetshWinHTTP = origRunner
+	}()
+
+	var (
+		mu    sync.Mutex
+		calls []string
+	)
+	runNetshWinHTTP = func(args ...string) error {
+		mu.Lock()
+		calls = append(calls, strings.Join(args, " "))
+		mu.Unlock()
+		return nil
+	}
+
+	enqueueWinHTTPSet(ProxyOptions{Server: "127.0.0.1:9000", Socks: true, Rule: 1})
+	if !WaitWinHTTP(testutil.RelaxUpper(2 * time.Second)) {
+		t.Fatal("WaitWinHTTP 超时")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"reset proxy"}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("Socks 模式下 WinHTTP 应执行 reset proxy，实得 %v", calls)
+	}
+}
+
+func TestWinHTTP_WaitTimeoutThenImmediateReuse(t *testing.T) {
+	origRunner := runNetshWinHTTP
+	defer func() {
+		WaitWinHTTP(testutil.RelaxUpper(2 * time.Second))
+		runNetshWinHTTP = origRunner
+	}()
+
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	runNetshWinHTTP = func(args ...string) error {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+		<-release
+		return nil
+	}
+
+	// 制造「WaitWinHTTP 短超时返回 false 后立刻继续入队新任务」的高并发窗口，
+	// 确认不会发生 WaitGroup 重用 panic 或永久阻塞。
+	enqueueWinHTTPReset()
+	select {
+	case <-entered:
+	case <-time.After(testutil.RelaxUpper(2 * time.Second)):
+		t.Fatal("首个 WinHTTP 操作未启动")
+	}
+	if WaitWinHTTP(20 * time.Millisecond) {
+		t.Fatal("阻塞期间 WaitWinHTTP 应超时返回 false")
+	}
+
+	close(release)
+	for i := 0; i < 8; i++ {
+		enqueueWinHTTPReset()
+		_ = WaitWinHTTP(5 * time.Millisecond)
+	}
+	if !WaitWinHTTP(testutil.RelaxUpper(2 * time.Second)) {
+		t.Fatal("放行后 WaitWinHTTP 应全部排空并返回 true")
 	}
 }

@@ -2,7 +2,10 @@
 
 package sysops
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // TestSysopsOtherStubContract 锁定 Linux 等非 Win/Mac 平台的桩降级契约：
 // 不得 panic、修改类操作返回明确错误、只读查询返回零值/false，且 ProxyServerValue 原样透传。
@@ -53,6 +56,9 @@ func TestSysopsOtherStubContract(t *testing.T) {
 		t.Fatal("ResetOwnedWinHTTPProxyFor 在 Linux 桩上应返回不支持错误")
 	}
 	ResetOwnedWinHTTPProxyAsync("127.0.0.1", 9000)
+	if !WaitWinHTTP(time.Second) {
+		t.Fatal("WaitWinHTTP 在 Linux 桩上应返回 true")
+	}
 
 	if SystemProxyPointsTo("127.0.0.1", 9000) {
 		t.Fatal("SystemProxyPointsTo 在 Linux 桩上应返回 false")

@@ -322,3 +322,65 @@ func TestUpstreamProbe_HTTPAndSOCKS5(t *testing.T) {
 		t.Fatalf("死端口不应测试通过: %+v", resDead)
 	}
 }
+
+func TestShouldBypassDirectProtoForUpstream(t *testing.T) {
+	s := newTestServer(512 * 1024)
+	if err := s.SetUpstreamProxy("http://127.0.0.1:17890"); err != nil {
+		t.Fatalf("SetUpstreamProxy: %v", err)
+	}
+	s.SetUpstreamBypassLocal(true)
+	if err := s.SetUpstreamProxyRules("allow", "*.example.com"); err != nil {
+		t.Fatalf("SetUpstreamProxyRules: %v", err)
+	}
+
+	s.SetUpstreamProxyEnabled(true)
+	if !s.shouldBypassDirectProtoForUpstream(context.Background(), "api.example.com:443") {
+		t.Fatal("启用且命中 allow 规则的外网域名应回落走二级代理 transport")
+	}
+	if s.shouldBypassDirectProtoForUpstream(context.Background(), "other.test:443") {
+		t.Fatal("未命中 allow 规则的域名不应强制回落")
+	}
+	if s.shouldBypassDirectProtoForUpstream(context.Background(), "127.0.0.1:8080") {
+		t.Fatal("开启本地回环绕行时 localhost/127.0.0.1 不应强制回落")
+	}
+	if s.shouldBypassDirectProtoForUpstream(withSkipUpstream(context.Background()), "api.example.com:443") {
+		t.Fatal("带 skipUpstream 上下文时不应强制回落")
+	}
+
+	// 关闭总开关（保留 URL）时必须返回 false，不能误降级 H3/h2c
+	s.SetUpstreamProxyEnabled(false)
+	if s.shouldBypassDirectProtoForUpstream(context.Background(), "api.example.com:443") {
+		t.Fatal("总开关关闭时不应回落走二级代理")
+	}
+}
+
+func TestRoundTripH2C_UsesUpstreamWhenEnabled(t *testing.T) {
+	var proxyHits atomic.Int32
+	upProxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxyHits.Add(1)
+		w.WriteHeader(200)
+		_, _ = w.Write([]byte("via-upstream:" + r.Host))
+	}))
+	defer upProxy.Close()
+
+	s := newTestServer(512 * 1024)
+	if err := s.SetUpstreamProxy(upProxy.URL); err != nil {
+		t.Fatalf("SetUpstreamProxy: %v", err)
+	}
+	s.SetUpstreamBypassLocal(true)
+	s.SetUpstreamProxyEnabled(true)
+
+	req, err := http.NewRequest(http.MethodGet, "http://h2c.example.test/ping", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := s.roundTripH2C(req, &Flow{Host: "h2c.example.test"})
+	if err != nil {
+		t.Fatalf("roundTripH2C 走二级代理失败: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if proxyHits.Load() != 1 || string(body) != "via-upstream:h2c.example.test" {
+		t.Fatalf("roundTripH2C 未按预期经二级代理转发: hits=%d body=%q", proxyHits.Load(), body)
+	}
+}

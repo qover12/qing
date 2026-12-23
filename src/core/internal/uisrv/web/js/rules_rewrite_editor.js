@@ -458,9 +458,10 @@ function renderRePane(animateSwitch){
     void pane.offsetWidth;
     pane.classList.add('re-pane-fade');
   }
+  // 先由 CM6 接管编辑区，使 bindRePane 内旧版行号镜像与高亮直接短路，消除首帧白算。
+  if(typeof EDX === 'object') EDX.autoRe();
   bindRePane();
   qsEnhance(pane);            // 统一下拉：重写编辑器里的方法/正文类型下拉
-  if(typeof EDX === 'object') EDX.autoRe();
   if(t === 'url' && reType === 'replaceRequest') bindReqLinePane();
   updateReDots();
 }
@@ -964,9 +965,9 @@ function renderKVModRowHTML(m, gi, posInScope, scopeLen, isFiltered){
   const gripTip = isFiltered ? QI18N.t('re.filt_no_drag') : QI18N.t('re.drag_reorder');
   if(act === 'replace'){
     const kPh = isQuery ? QI18N.t('re.param_name_ph') : QI18N.t('re.hdr_name_req_ph');
-    return `<div class="re-mod-row is-kv-replace${m.enabled === false ? ' off' : ''}" data-gi="${gi}" data-scope="${m.scope}" draggable="${isFiltered ? 'false' : 'true'}">`
+    return `<div class="re-mod-row is-kv-replace${m.enabled === false ? ' off' : ''}" data-gi="${gi}" data-scope="${m.scope}">`
       + `<div class="re-mod-kv-main is-replace">`
-      + `<span class="re-mod-grip${isFiltered ? ' disabled' : ''}" title="${gripTip}">⋮⋮</span>`
+      + `<span class="re-mod-grip${isFiltered ? ' disabled' : ''}" data-tip="${esc(gripTip)}">⋮⋮</span>`
       + `<input type="checkbox" class="rwchk" data-act="en"${m.enabled === false ? '' : ' checked'} data-tip="${esc(QI18N.t('re.enable_toggle'))}">`
       + `<select data-qsel class="re-type re-mod-act" data-f="action">${acts}</select>`
       + `<input class="re-input re-mod-in re-mod-k-sm" data-f="key" placeholder="${kPh}" value="${esc(m.key || '')}" spellcheck="false">`
@@ -996,9 +997,9 @@ function renderKVModRowHTML(m, gi, posInScope, scopeLen, isFiltered){
     fieldsHTML = `<input class="re-input re-mod-in re-mod-k" data-f="key" placeholder="${kPh}" value="${esc(m.key || '')}" spellcheck="false">`
       + `<input class="re-input re-mod-in re-mod-v" data-f="value" placeholder="${esc(QI18N.t('re.cond_val_ph'))}" value="${esc(m.value || '')}" spellcheck="false">`;
   }
-  return `<div class="re-mod-row${m.enabled === false ? ' off' : ''}" data-gi="${gi}" data-scope="${m.scope}" draggable="${isFiltered ? 'false' : 'true'}">`
+  return `<div class="re-mod-row${m.enabled === false ? ' off' : ''}" data-gi="${gi}" data-scope="${m.scope}">`
     + `<div class="re-mod-kv-main">`
-    + `<span class="re-mod-grip${isFiltered ? ' disabled' : ''}" title="${gripTip}">⋮⋮</span>`
+    + `<span class="re-mod-grip${isFiltered ? ' disabled' : ''}" data-tip="${esc(gripTip)}">⋮⋮</span>`
     + `<input type="checkbox" class="rwchk" data-act="en"${m.enabled === false ? '' : ' checked'} data-tip="${esc(QI18N.t('re.enable_toggle'))}">`
     + `<select data-qsel class="re-type re-mod-act" data-f="action">${acts}</select>`
     + fieldsHTML
@@ -1124,9 +1125,9 @@ function renderBodyModRowHTML(m, gi, posInScope, scopeLen, isFiltered){
       + `</div>`;
   }
   const gripTip = isFiltered ? QI18N.t('re.filt_no_drag') : QI18N.t('re.drag_reorder');
-  return `<div class="re-mod-row re-mod-body-card${m.enabled === false ? ' off' : ''}" data-gi="${gi}" data-scope="body" draggable="${isFiltered ? 'false' : 'true'}">`
+  return `<div class="re-mod-row re-mod-body-card${m.enabled === false ? ' off' : ''}" data-gi="${gi}" data-scope="body">`
     + `<div class="re-mod-main re-mod-card-hd">`
-    + `<span class="re-mod-grip${isFiltered ? ' disabled' : ''}" title="${gripTip}">⋮⋮</span>`
+    + `<span class="re-mod-grip${isFiltered ? ' disabled' : ''}" data-tip="${esc(gripTip)}">⋮⋮</span>`
     + `<input type="checkbox" class="rwchk" data-act="en"${m.enabled === false ? '' : ' checked'} data-tip="${esc(QI18N.t('re.enable_toggle'))}">`
     + `<select data-qsel class="re-type re-mod-act-body" data-f="action">${acts}</select>`
     + hdField
@@ -1199,10 +1200,12 @@ function syncModFilterControls(scope, state){
   const enBtn = $('#reModEnableAll');
   const disBtn = $('#reModDisableAll');
   const head = $('#reModColHead');
+  const modsList = $('#reModsList');
   const total = st.all.length;
   const vis = st.visible.length;
   const enVis = st.visible.filter(it => it.op.enabled !== false).length;
   const disVis = vis - enVis;
+  if(modsList) modsList.classList.toggle('is-filtered', !!st.isFiltered);
   if(stat){
     if(st.isFiltered){
       stat.textContent = QI18N.t('re.stat_matched', { vis: vis, total: total });
@@ -1284,7 +1287,6 @@ function bindModifyPane(scope){
   const list = $('#reModsList');
   if(!list) return;
 
-  let dragGi = -1;
   const scopedIndices = () => {
     const arr = [];
     (reDraft.mods || []).forEach((m, i) => { if(m && m.scope === scope) arr.push(i); });
@@ -1489,56 +1491,33 @@ function bindModifyPane(scope){
       refreshModListOnly();
       notifyModChanged();
     };
-
-    // HTML5 拖拽同部位调序（仅允许按住左侧 ⋮⋮ 把手触发；筛选中禁止拖拽避免跨隐藏项乱序）
-    let dragFromGrip = false;
-    const grip = rowEl.querySelector('.re-mod-grip');
-    if(grip){
-      grip.addEventListener('pointerdown', () => {
-        if(String(_reModFilter[scope] || '').trim()) return;
-        dragFromGrip = true;
-      });
-    }
-    const resetGrip = () => { dragFromGrip = false; };
-    rowEl.addEventListener('pointerup', resetGrip);
-    rowEl.addEventListener('pointercancel', resetGrip);
-    rowEl.addEventListener('dragstart', (e) => {
-      if(!dragFromGrip || e.defaultPrevented || String(_reModFilter[scope] || '').trim()){
-        e.preventDefault();
-        dragFromGrip = false;
-        return;
-      }
-      dragGi = gi;
-      rowEl.classList.add('dragging');
-      try{ e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(gi)); }catch(err){}
-    });
-    rowEl.addEventListener('dragend', () => {
-      dragFromGrip = false;
-      dragGi = -1;
-      list.querySelectorAll('.re-mod-row').forEach(r => r.classList.remove('dragging', 'drag-over'));
-    });
-    rowEl.addEventListener('dragover', (e) => {
-      if(dragGi < 0 || dragGi === gi) return;
-      e.preventDefault();
-      try{ if(e.dataTransfer) e.dataTransfer.dropEffect = 'move'; }catch(err){}
-      rowEl.classList.add('drag-over');
-    });
-    rowEl.addEventListener('dragleave', () => {
-      rowEl.classList.remove('drag-over');
-    });
-    rowEl.addEventListener('drop', (e) => {
-      e.preventDefault();
-      dragFromGrip = false;
-      rowEl.classList.remove('drag-over');
-      if(dragGi < 0 || dragGi === gi) return;
-      const item = reDraft.mods.splice(dragGi, 1)[0];
-      const targetIdx = dragGi < gi ? gi - 1 : gi;
-      reDraft.mods.splice(targetIdx, 0, item);
-      dragGi = -1;
-      refreshModListOnly();
-      notifyModChanged();
-    });
   };
+
+  if(window.QDRAGSORT && QDRAGSORT.bindLinear){
+    QDRAGSORT.bindLinear({
+      container: list,
+      axis: 'y',
+      itemSelector: '.re-mod-row',
+      draggingClass: 'dragging',
+      scrollEl: list,
+      ignoreSelector: '[data-qdrag-ignore], button, input, select, textarea, a, label, .qsel, .jp-in-wrap, .re-mod-err, .re-json-err-tip',
+      isDisabled: () => !!String(_reModFilter[scope] || '').trim(),
+      onCommit: (ctx) => {
+        if(!ctx.didMove) return;
+        const slots = scopedIndices();
+        const domGis = Array.from(list.querySelectorAll('.re-mod-row'))
+          .map(r => +r.dataset.gi)
+          .filter(n => !isNaN(n) && n >= 0 && n < (reDraft.mods || []).length);
+        if(domGis.length !== slots.length) return;
+        const reordered = domGis.map(idx => reDraft.mods[idx]);
+        for(let i = 0; i < slots.length; i++){
+          reDraft.mods[slots[i]] = reordered[i];
+        }
+        refreshModListOnly();
+        notifyModChanged();
+      },
+    });
+  }
 
   const bindAllModRows = () => {
     list.querySelectorAll('.re-mod-row').forEach(bindSingleModRow);

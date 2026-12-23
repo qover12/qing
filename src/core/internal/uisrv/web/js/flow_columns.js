@@ -528,13 +528,31 @@ function flowTotalSize(f){
 function replayMark(f){
   return (f && f.replay) ? '<span class="rp-mark" data-tip="' + esc(QI18N.t('fc.replay_tip')) + '">' + esc(QI18N.t('fc.replay')) + '</span>' : '';
 }
-// 拦截器图标（官方：镜像/重写/断点/脚本）
+// 拦截器图标（镜像/重写/断点/脚本）
+const FLOW_ITC_ICON_MAP = {
+  mirror: 'state_mirror',
+  rewrite: 'state_rewrite',
+  breakpoint: 'state_breakpoint',
+  script: 'state_script',
+};
+const FLOW_ITC_I18N_KEY = {
+  mirror: 'fl.itc_mirror',
+  rewrite: 'fl.itc_rewrite',
+  breakpoint: 'fl.itc_breakpoint',
+  script: 'fl.itc_script',
+};
 function flowInterceptors(f){
   const list = f.interceptors || [];
   if(!list.length) return '';
-  const map = { mirror:'state_mirror', rewrite:'state_rewrite', breakpoint:'state_breakpoint', script:'state_script' };
-  const title = { get mirror(){ return QI18N.t('fl.itc_mirror'); }, get rewrite(){ return QI18N.t('fl.itc_rewrite'); }, get breakpoint(){ return QI18N.t('fl.itc_breakpoint'); }, get script(){ return QI18N.t('fl.itc_script'); } };
-  return list.map(k => k in map ? `<svg class="fico" viewBox="0 0 24 24" fill="currentColor" width="12" height="12" title="${title[k]}">${REQ_ICONS[map[k]]}</svg>` : '').join('');
+  let out = '';
+  for(let i = 0; i < list.length; i++){
+    const k = list[i];
+    const iconKey = FLOW_ITC_ICON_MAP[k];
+    if(iconKey){
+      out += `<svg class="fico" viewBox="0 0 24 24" fill="currentColor" width="12" height="12" title="${QI18N.t(FLOW_ITC_I18N_KEY[k])}">${REQ_ICONS[iconKey]}</svg>`;
+    }
+  }
+  return out;
 }
 
 // ============================================================
@@ -697,7 +715,14 @@ function openInterceptorTarget(kind, id, name){
   interceptorOpenRequest(kind, id);
   if(kind === 'rewrite'){ openRewriteWindowIfSupported(); return; }
   if(kind === 'breakpoint'){ openBreakpointWin(); return; }
-  if(kind === 'mirror' || kind === 'script'){ openInterceptWin(kind); return; }
+  if(kind === 'mirror' || kind === 'script'){
+    qWhenDeferred(
+      () => typeof openInterceptWin === 'function',
+      () => openInterceptWin(kind),
+      () => toast(QI18N.t('fc.itc_no_win'))
+    );
+    return;
+  }
   toast(QI18N.t('fc.itc_no_win'));
 }
 // 委托绑定一次即可（页签内容每次渲染都是新的 DOM）

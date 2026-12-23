@@ -124,15 +124,27 @@ function restoreSidePane(){
     if(typeof sidePaneSyncLayout === 'function') sidePaneSyncLayout();
   }
 }
+const TAB_ORDER_KEY = 'qing.listTabOrder.v1';
 function saveOpenTabs(){
   try{ localStorage.setItem(OPEN_TABS_KEY, JSON.stringify(state.openTabs || [])); }catch(e){}
+  try{
+    if(Array.isArray(state.tabOrder)) localStorage.setItem(TAB_ORDER_KEY, JSON.stringify(state.tabOrder));
+  }catch(e){}
 }
 function loadOpenTabs(){
   try{
     const raw = localStorage.getItem(OPEN_TABS_KEY);
-    if(!raw) return;
-    const arr = JSON.parse(raw);
-    if(Array.isArray(arr)) state.openTabs = arr.filter(x => typeof x === 'string');
+    if(raw){
+      const arr = JSON.parse(raw);
+      if(Array.isArray(arr)) state.openTabs = arr.filter(x => typeof x === 'string');
+    }
+  }catch(e){}
+  try{
+    const rawOrd = localStorage.getItem(TAB_ORDER_KEY);
+    if(rawOrd){
+      const arrOrd = JSON.parse(rawOrd);
+      if(Array.isArray(arrOrd)) state.tabOrder = arrOrd.filter(x => typeof x === 'string' && x !== 'live');
+    }
   }catch(e){}
 }
 function isFileTabId(id){ return String(id || '').indexOf('file:') === 0; }
@@ -544,23 +556,27 @@ async function setProxyType(ptype){
   }catch(e){ toast(t('io.switch_failed_msg', { msg: coreErrText(e) })); }
 }
 
+function regCertModalsEsc(){
+  if(window.LAYER && LAYER.regEsc){
+    LAYER.regEsc({
+      id: 'certModals',
+      priority: 50,
+      isOpen: () => {
+        const qr = document.getElementById('qrDialog');
+        const cd = document.getElementById('certDlg');
+        return !!((qr && qr.classList.contains('show')) || (cd && cd.classList.contains('show')));
+      },
+      onEscape: () => {
+        if(typeof closeCertQR === 'function') closeCertQR();
+        if(typeof closeCertModal === 'function') closeCertModal();
+      }
+    });
+  }
+}
+
 function bindMenuBar(){
+  regCertModalsEsc();
   if(window.QPLAT && typeof QPLAT.isMacShell === 'function' && QPLAT.isMacShell()){
-    if(window.LAYER && LAYER.regEsc){
-      LAYER.regEsc({
-        id: 'certModals',
-        priority: 50,
-        isOpen: () => {
-          const qr = document.getElementById('qrDialog');
-          const cd = document.getElementById('certDlg');
-          return !!((qr && qr.classList.contains('show')) || (cd && cd.classList.contains('show')));
-        },
-        onEscape: () => {
-          if(typeof closeCertQR === 'function') closeCertQR();
-          if(typeof closeCertModal === 'function') closeCertModal();
-        }
-      });
-    }
     if(typeof window.__qingInstallMacMenuStateObserver === 'function') window.__qingInstallMacMenuStateObserver();
     if(typeof window.__qingScheduleMacMenuStateSync === 'function') window.__qingScheduleMacMenuStateSync();
     return;
@@ -591,10 +607,11 @@ function bindMenuBar(){
   const renderSubItemsHTML = (list)=>{
     return (list || []).map((s, idx) => {
       if(s && s.sep) return '<div class="md-sep"></div>';
-      const cls = 'md-item' + (s.hasSub || Array.isArray(s.sub) ? ' has-sub' : '') + (s.dis ? ' dis' : '');
+      const hasSub = !!(s.hasSub || Array.isArray(s.sub) || Array.isArray(s.qrfChildren));
+      const cls = 'md-item' + (hasSub ? ' has-sub' : '') + (s.dis ? ' dis' : '');
       const why = (s.dis && s.why) ? ` data-why="${esc(s.why)}"` : '';
       const ko = s.keepOpen ? ' data-keepopen="1"' : '';
-      if(Array.isArray(s.sub)){
+      if(Array.isArray(s.sub) || Array.isArray(s.qrfChildren)){
         return `<button class="${cls}" data-ms3="${idx}" data-fid="${esc(s.id || '')}"${why}><span class="md-lead"><span class="md-tick"></span><span>${esc(s.t)}</span></span><span class="md-tail"><span class="chev">›</span></span></button>`;
       }
       // 勾位永远占位，避免有勾/无勾的文字左边缘错位
@@ -607,6 +624,7 @@ function bindMenuBar(){
 
   const hideSub3 = ()=>{
     sub3FolderId = '';
+    if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
     if(!sub3) return;
     sub3.hidden = true;
     sub3.innerHTML = '';
@@ -614,7 +632,30 @@ function bindMenuBar(){
   };
 
   const openSub3 = (rowEl, groupItem, opts)=>{
-    if(!sub3 || !rowEl || !groupItem || !Array.isArray(groupItem.sub)){ hideSub3(); return; }
+    if(!rowEl || !groupItem){ hideSub3(); return; }
+    if(Array.isArray(groupItem.qrfChildren) && window.QRFOLDER){
+      if(sub3){ sub3.hidden = true; sub3.innerHTML = ''; }
+      sub3FolderId = groupItem.id || '';
+      sub.querySelectorAll('.md-item.has-sub').forEach(b => b.classList.toggle('on', b === rowEl));
+      const itRef = subItem;
+      const activeKey = curKey;
+      QRFOLDER.cascade.open(rowEl, groupItem.qrfChildren, 0, {
+        menuClass: 'md-sub',
+        locked: !!groupItem.dis,
+        lockedWhy: groupItem.why || '',
+        onToggleRule: async (nd) => {
+          if(itRef && typeof itRef.onSub === 'function') await itRef.onSub(nd.id);
+          // 仅刷新顶层红绿灯，不重建 #menuSub，避免正在操作的多级子菜单被塌缩。
+          if(curKey === activeKey && !drop.hidden && typeof window.__menuBarRedraw === 'function'){
+            window.__menuBarRedraw(activeKey, { skipSub: true });
+          }
+          return !nd.enabled;
+        },
+      });
+      return;
+    }
+    if(!sub3 || !Array.isArray(groupItem.sub)){ hideSub3(); return; }
+    if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
     const prevScroll = (opts && opts.preserveScroll) ? sub3.scrollTop : 0;
     sub3FolderId = groupItem.id || '';
     sub3.innerHTML = renderSubItemsHTML(groupItem.sub);
@@ -644,7 +685,7 @@ function bindMenuBar(){
         sub.scrollTop = prevScroll;
       }
       if(preserve && prevFolder){
-        const fIdx = normalized.findIndex(s => s && s.id === prevFolder && Array.isArray(s.sub) && !s.dis);
+        const fIdx = normalized.findIndex(s => s && s.id === prevFolder && (Array.isArray(s.sub) || Array.isArray(s.qrfChildren)) && !s.dis);
         const fRow = fIdx >= 0 ? sub.querySelector(`[data-ms3="${fIdx}"]`) : null;
         if(fRow){
           openSub3(fRow, normalized[fIdx], { preserveScroll: false });
@@ -959,20 +1000,4 @@ function bindMenuBar(){
   };
   sub.addEventListener('click', handleSubItemClick);
   if(sub3) sub3.addEventListener('click', handleSubItemClick);
-
-  if(window.LAYER && LAYER.regEsc){
-    LAYER.regEsc({
-      id: 'certModals',
-      priority: 50,
-      isOpen: () => {
-        const qr = document.getElementById('qrDialog');
-        const cd = document.getElementById('certDlg');
-        return !!((qr && qr.classList.contains('show')) || (cd && cd.classList.contains('show')));
-      },
-      onEscape: () => {
-        if(typeof closeCertQR === 'function') closeCertQR();
-        if(typeof closeCertModal === 'function') closeCertModal();
-      }
-    });
-  }
 }

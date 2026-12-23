@@ -51,7 +51,9 @@
       : (f.respContentType || (typeof headerVal === 'function' ? headerVal(f.respHeaders, 'content-type') : '') || '')
     ).toLowerCase();
     const body = String(isReq ? (f.reqBody || '') : (f.respBody || ''));
-    const head = body.trimStart().slice(0, 260).toLowerCase();
+    let h0 = 0;
+    while(h0 < body.length && body.charCodeAt(h0) <= 32) h0++;
+    const head = body.slice(h0, h0 + 260).toLowerCase();
     const ext = previewExtOf(f);
 
     if(/image\/svg\+xml/.test(ct) || ext === '.svg' || head.startsWith('<svg') || (/^<\?xml/.test(head) && head.includes('<svg'))){
@@ -686,9 +688,9 @@
       const isVideo = kind === 'video';
       const icPlay = qSvg('ui_play', '');
       const icPause = qSvg('ui_pause', '');
-      const icVol = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
-      const icMute = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>';
-      const icFs = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/></svg>';
+      const icVol = qSvg('ui_volume_on', '');
+      const icMute = qSvg('ui_volume_mute', '');
+      const icFs = qSvg('ic_action_expand', '');
       const ctrlHtml =
         `<div class="qmedia-ctrl">` +
           `<button type="button" class="qmedia-btn" data-qm-play data-tip="${esc(QI18N.t('dp.play_pause'))}" aria-label="${esc(QI18N.t('dp.play_pause'))}">${icPlay}</button>` +

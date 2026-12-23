@@ -33,7 +33,24 @@ func (a *Server) tunDir() string {
 	return dir
 }
 
+func (a *Server) getTUNController(create bool) *tun.Controller {
+	a.tunMu.Lock()
+	defer a.tunMu.Unlock()
+	if a.tunCtrl == nil && create {
+		a.initTUNControllerLocked()
+	}
+	return a.tunCtrl
+}
+
 func (a *Server) initTUNController() {
+	a.tunMu.Lock()
+	defer a.tunMu.Unlock()
+	if a.tunCtrl == nil {
+		a.initTUNControllerLocked()
+	}
+}
+
+func (a *Server) initTUNControllerLocked() {
 	dir := a.tunDir()
 	snapPath := filepath.Join(dir, "tun_route_snapshot.json")
 	ctrl := tun.NewController(a.srv, snapPath)
@@ -51,21 +68,17 @@ func (a *Server) handleTUNStatus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 405, map[string]string{"error": "method not allowed"})
 		return
 	}
-	if a.tunCtrl == nil {
-		a.initTUNController()
-	}
+	ctrl := a.getTUNController(true)
 	writeJSON(w, 200, map[string]any{
-		"status": a.tunCtrl.Status(),
-		"config": a.tunCtrl.Config(),
+		"status": ctrl.Status(),
+		"config": ctrl.Config(),
 	})
 }
 
 func (a *Server) handleTUNConfig(w http.ResponseWriter, r *http.Request) {
-	if a.tunCtrl == nil {
-		a.initTUNController()
-	}
+	ctrl := a.getTUNController(true)
 	if r.Method == http.MethodGet {
-		writeJSON(w, 200, map[string]any{"config": a.tunCtrl.Config(), "status": a.tunCtrl.Status()})
+		writeJSON(w, 200, map[string]any{"config": ctrl.Config(), "status": ctrl.Status()})
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -77,14 +90,14 @@ func (a *Server) handleTUNConfig(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": a.tReq(r, i18n.KeyCoreErrJsonFormatErr, "err", err.Error())})
 		return
 	}
-	saved := a.tunCtrl.PatchConfig(patch)
+	saved := ctrl.PatchConfig(patch)
 	if b, err := json.MarshalIndent(saved, "", "  "); err == nil {
 		_ = atomicfile.WriteFile(filepath.Join(a.tunDir(), "tun_config.json"), b, 0o600)
 	}
 	writeJSON(w, 200, map[string]any{
 		"ok":     true,
 		"config": saved,
-		"status": a.tunCtrl.Status(),
+		"status": ctrl.Status(),
 	})
 }
 
@@ -93,29 +106,27 @@ func (a *Server) handleTUNStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 405, map[string]string{"error": "method not allowed"})
 		return
 	}
-	if a.tunCtrl == nil {
-		a.initTUNController()
-	}
-	if err := a.tunCtrl.Start(); err != nil {
+	ctrl := a.getTUNController(true)
+	if err := ctrl.Start(); err != nil {
 		if errors.Is(err, tun.ErrElevationCancelled) {
 			writeJSON(w, 200, map[string]any{
 				"ok":        false,
 				"cancelled": true,
 				"error":     err.Error(),
-				"status":    a.tunCtrl.Status(),
+				"status":    ctrl.Status(),
 			})
 			return
 		}
 		writeJSON(w, 400, map[string]any{
 			"ok":     false,
 			"error":  err.Error(),
-			"status": a.tunCtrl.Status(),
+			"status": ctrl.Status(),
 		})
 		return
 	}
 	writeJSON(w, 200, map[string]any{
 		"ok":     true,
-		"status": a.tunCtrl.Status(),
+		"status": ctrl.Status(),
 	})
 }
 
@@ -124,31 +135,29 @@ func (a *Server) handleTUNRecover(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 405, map[string]string{"error": "method not allowed"})
 		return
 	}
-	if a.tunCtrl == nil {
-		a.initTUNController()
-	}
-	recovered, err := a.tunCtrl.RecoverStaleRoutesNow()
+	ctrl := a.getTUNController(true)
+	recovered, err := ctrl.RecoverStaleRoutesNow()
 	if err != nil {
 		if errors.Is(err, tun.ErrElevationCancelled) {
 			writeJSON(w, 200, map[string]any{
 				"ok":        false,
 				"cancelled": true,
 				"error":     err.Error(),
-				"status":    a.tunCtrl.Status(),
+				"status":    ctrl.Status(),
 			})
 			return
 		}
 		writeJSON(w, 400, map[string]any{
 			"ok":     false,
 			"error":  err.Error(),
-			"status": a.tunCtrl.Status(),
+			"status": ctrl.Status(),
 		})
 		return
 	}
 	writeJSON(w, 200, map[string]any{
 		"ok":        true,
 		"recovered": recovered,
-		"status":    a.tunCtrl.Status(),
+		"status":    ctrl.Status(),
 	})
 }
 
@@ -157,21 +166,22 @@ func (a *Server) handleTUNStop(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 405, map[string]string{"error": "method not allowed"})
 		return
 	}
-	if a.tunCtrl == nil {
+	ctrl := a.getTUNController(false)
+	if ctrl == nil {
 		writeJSON(w, 200, map[string]any{"ok": true})
 		return
 	}
-	err := a.tunCtrl.Stop()
+	err := ctrl.Stop()
 	if err != nil {
 		writeJSON(w, 500, map[string]any{
 			"ok":     false,
 			"error":  err.Error(),
-			"status": a.tunCtrl.Status(),
+			"status": ctrl.Status(),
 		})
 		return
 	}
 	writeJSON(w, 200, map[string]any{
 		"ok":     true,
-		"status": a.tunCtrl.Status(),
+		"status": ctrl.Status(),
 	})
 }

@@ -50,18 +50,21 @@ func (s *Server) SetUpstreamProxy(proxyURL string) error {
 	} else {
 		s.transport.Proxy = s.proxyFunc()
 	}
-	// h2 那份 transport 必须同步，否则「客户端走 h2」的请求会绕过上游代理直连出去
+	// h2 与第三方 TUN 绕过专用 transport 必须同步，否则对应分支会绕过或误走上游代理
 	if s.transportH2 != nil {
 		s.transportH2.Proxy = s.transport.Proxy
+	}
+	if s.tunBypassH1 != nil {
+		s.tunBypassH1.Proxy = s.transport.Proxy
+	}
+	if s.tunBypassH2 != nil {
+		s.tunBypassH2.Proxy = s.transport.Proxy
 	}
 	s.mu.Unlock()
 
 	// 关闭闲置连接并重置健康态，确保新配置立即生效（旧连接可能直连或指向旧代理）
 	s.ResetUpstreamHealth()
-	s.transport.CloseIdleConnections()
-	if s.transportH2 != nil {
-		s.transportH2.CloseIdleConnections()
-	}
+	s.closeIdleUpstreams()
 	s.upstreamRaw.Store(trimmed)
 	return nil
 }

@@ -20,9 +20,9 @@ type MenuRuleItem struct {
 
 // MenuRuleEngineSnapshot 描述单个规则引擎的原生菜单快照。
 type MenuRuleEngineSnapshot struct {
-	Kind       string   // mirror|gateway|rewrite|breakpoint|script|reverseproxy|throttle|hosts
+	Kind       string // mirror|gateway|rewrite|breakpoint|script|reverseproxy|throttle|hosts
 	Enabled    bool
-	HasFolders bool     // true for mirror, script, rewrite, breakpoint
+	HasFolders bool // true for mirror, script, rewrite, breakpoint
 	Folders    []string
 	Items      []MenuRuleItem
 }
@@ -46,6 +46,7 @@ type MenuUpstreamSnapshot struct {
 type MenuKernelSnapshot struct {
 	Capturing        bool
 	Incognito        bool
+	DNSCacheEnabled  bool
 	AutoDebug        bool
 	ProxyType        string // "http" | "socks5"
 	SysProxyRule     int    // 1 | 2 | 3 (default 1)
@@ -95,6 +96,7 @@ func (a *Server) MenuKernelSnapshot() MenuKernelSnapshot {
 	snap := MenuKernelSnapshot{
 		Capturing:        cfg.Capturing,
 		Incognito:        cfg.Incognito,
+		DNSCacheEnabled:  cfg.DNSCacheEnabled,
 		AutoDebug:        cfg.AutoDebug,
 		ProxyType:        proxyType,
 		SysProxyRule:     sysProxyRule,
@@ -109,7 +111,7 @@ func (a *Server) MenuKernelSnapshot() MenuKernelSnapshot {
 func (a *Server) menuRuleEnginesSnapshot() map[string]MenuRuleEngineSnapshot {
 	engines := map[string]MenuRuleEngineSnapshot{
 		"mirror":       {Kind: "mirror", HasFolders: true, Folders: []string{}, Items: []MenuRuleItem{}},
-		"gateway":      {Kind: "gateway", HasFolders: false, Folders: []string{}, Items: []MenuRuleItem{}},
+		"gateway":      {Kind: "gateway", HasFolders: true, Folders: []string{}, Items: []MenuRuleItem{}},
 		"rewrite":      {Kind: "rewrite", HasFolders: true, Folders: []string{}, Items: []MenuRuleItem{}},
 		"breakpoint":   {Kind: "breakpoint", HasFolders: true, Folders: []string{}, Items: []MenuRuleItem{}},
 		"script":       {Kind: "script", HasFolders: true, Folders: []string{}, Items: []MenuRuleItem{}},
@@ -196,10 +198,11 @@ func (a *Server) menuRuleEnginesSnapshot() map[string]MenuRuleEngineSnapshot {
 	}
 	engines["breakpoint"] = bpEng
 
-	// gateway (HasFolders: false to match frontend folderKinds)
+	// gateway
 	gwCfg := a.srv.GatewayConfig()
 	gwEng := engines["gateway"]
 	gwEng.Enabled = gwCfg.Enabled
+	gwEng.Folders = copyStrings(gwCfg.Folders)
 	gwEng.Items = make([]MenuRuleItem, 0, len(gwCfg.Entries))
 	for i, g := range gwCfg.Entries {
 		gwEng.Items = append(gwEng.Items, MenuRuleItem{

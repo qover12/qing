@@ -658,23 +658,31 @@ function pbDecode(u8, depth, budget){
 // 两种形态：裸查询串（以 query/mutation/subscription/{ 开头），
 // 或 JSON 包一层 { query, variables, operationName }。
 function graphqlParse(text){
-  const t = String(text == null ? '' : text).trim();
-  if(!t) return null;
-  if(/^(query|mutation|subscription)\b/i.test(t)){
+  const raw = String(text == null ? '' : text);
+  let s0 = 0;
+  const len = raw.length;
+  while(s0 < len && raw.charCodeAt(s0) <= 32) s0++;
+  if(s0 >= len) return null;
+  const head = raw.slice(s0, s0 + 128);
+  if(/^(query|mutation|subscription)\b/i.test(head)){
+    const t = raw.slice(s0).trimEnd();
     const m = /^(?:query|mutation|subscription)\s+([A-Za-z_][A-Za-z0-9_]*)/i.exec(t);
     return { operationName: m ? m[1] : '', query: t, variables: null };
   }
-  if(t.charAt(0) === '{'){
-    try{
-      const j = JSON.parse(t);
-      if(j && typeof j.query === 'string'){
-        return { operationName: j.operationName || '', query: j.query, variables: (j.variables === undefined ? null : j.variables) };
-      }
-      return null;   // 合法 JSON 但不是 GraphQL 信封 → 明确否掉（别让普通 JSON 响应长出「解码」页签）
-    }catch(e){}
+  if(raw.charCodeAt(s0) === 123){ // '{'
+    // 预检 "query" 键（含 unicode 转义兜底），避免普通大 JSON 响应在视图探测阶段白跑全量 JSON.parse。
+    if(raw.indexOf('"query"', s0) >= 0 || raw.indexOf('\\u', s0) >= 0){
+      try{
+        const j = JSON.parse(raw.slice(s0));
+        if(j && typeof j.query === 'string'){
+          return { operationName: j.operationName || '', query: j.query, variables: (j.variables === undefined ? null : j.variables) };
+        }
+        return null;   // 合法 JSON 但不是 GraphQL 信封 → 明确否掉（别让普通 JSON 响应长出「解码」页签）
+      }catch(e){}
+    }
     // 不是 JSON：可能是**匿名查询**（selection set）。要求形如 `{ name { … } }` 才认，
     // 避免把任意以 { 开头的非 JSON 文本误判成 GraphQL。
-    if(/^\{\s*[A-Za-z_][A-Za-z0-9_]*\s*[({:]/.test(t)) return { operationName: '', query: t, variables: null };
+    if(/^\{\s*[A-Za-z_][A-Za-z0-9_]*\s*[({:]/.test(head)) return { operationName: '', query: raw.slice(s0).trimEnd(), variables: null };
   }
   return null;
 }

@@ -23,8 +23,9 @@ const SCRIPT_WIN     = location.pathname.replace(/\/+$/, '') === '/script';
 const SCRIPT_EDIT_WIN = location.pathname.replace(/\/+$/, '') === '/scriptedit';
 const SCRIPT_TPL_WIN  = location.pathname.replace(/\/+$/, '') === '/scripttpl';
 
-// SSL 代理窗口：独立窗口，见 cmd/desktop/sslwindow_windows.go 与 initSSLWindow
+// SSL 代理窗口 / SSL 自动绕行窗口：独立窗口，见 cmd/desktop/sslwindow_windows.go
 const SSL_WIN        = location.pathname.replace(/\/+$/, '') === '/ssl';
+const SSL_AB_WIN     = location.pathname.replace(/\/+$/, '') === '/ssl-autobypass';
 const UPSTREAM_WIN   = location.pathname.replace(/\/+$/, '') === '/upstream';
 
 // 见 SPEC/ref §10
@@ -60,11 +61,16 @@ function bpIdx(id){ return state.bp.items.findIndex(b => b.id === id); }
 function bpNewId(){ return 'bp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
 // 文件夹归属：引用了不存在的文件夹时退回根目录（防止导入的文件结构残缺导致条目消失）
-function bpFolderOf(b){ return (b.folder && state.bp.folders.indexOf(b.folder) >= 0) ? b.folder : ''; }
+function bpFolderOf(b){
+  const fp = (b && b.folder && window.QRFOLDER) ? QRFOLDER.norm(b.folder) : ((b && b.folder) || '');
+  const list = (state.bp && Array.isArray(state.bp.folders)) ? state.bp.folders : [];
+  return (fp && list.indexOf(fp) >= 0) ? fp : '';
+}
 
 // ---------- 数据层 ----------
 
-async function bpLoad(){
+async function bpLoad(opts){
+  const skipIcons = !!(opts && opts.skipIcons);
   try{
     const r = await fetch(CORE + '/api/breakpoints');
     if(!r.ok) return false;
@@ -73,8 +79,10 @@ async function bpLoad(){
     state.bp.folders = Array.isArray(d.folders) ? d.folders.slice() : [];
     state.bp.items   = Array.isArray(d.items)   ? d.items.slice()   : [];
     state.bpLoaded = true;
+    const ctxMenu = document.getElementById('bpCtx');
+    if(ctxMenu) ctxMenu._bpTree = null;
     // 载入即刷新顶栏图标 —— 主界面正是靠这一步把「断点已禁用」改成真实状态
-    if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
+    if(!skipIcons && typeof refreshQuickIcons === 'function') refreshQuickIcons();
     return true;
   }catch(e){ return false; }
 }
@@ -130,11 +138,18 @@ function bpCtxSyncDOM(){
   const on = !!(state.bp && state.bp.enabled === true);
   const locked = !on;
   const lockedWhy = QI18N.t('bp.master_off');
+  const itemById = new Map();
+  const bpItems = (state.bp && Array.isArray(state.bp.items)) ? state.bp.items : [];
+  for(let i = 0; i < bpItems.length; i++){
+    const it = bpItems[i];
+    if(it && it.id) itemById.set(it.id, it);
+  }
   const tgl = m.querySelector('.mi[data-c="toggle"] > span:first-child');
   if(tgl) tgl.textContent = on ? QI18N.t('rl.disable') : QI18N.t('rl.enable');
   if(locked){
     const oldSub = document.getElementById('bpCtxSub');
     if(oldSub){ if(window.QMOTION) QMOTION.leaveAndRemove(oldSub, 'menu'); else oldSub.remove(); }
+    if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
   }
   m.querySelectorAll('.mi[data-bpgsub]').forEach(el => {
     el.classList.toggle('dis', locked);
@@ -149,7 +164,7 @@ function bpCtxSyncDOM(){
     el.setAttribute('aria-disabled', locked ? 'true' : 'false');
     if(locked) el.setAttribute('data-why', lockedWhy);
     else el.removeAttribute('data-why');
-    const b = bpFind(el.getAttribute('data-bptoggle'));
+    const b = itemById.get(el.getAttribute('data-bptoggle'));
     const chkEl = el.querySelector('.ctxchk');
     if(chkEl && b) chkEl.textContent = (b.enabled !== false) ? '✓' : '';
   });
@@ -158,15 +173,27 @@ function bpCtxSyncDOM(){
     sub.querySelectorAll('.mi[data-bptoggle]').forEach(el => {
       el.classList.toggle('dis', locked);
       el.setAttribute('aria-disabled', locked ? 'true' : 'false');
-      const b = bpFind(el.getAttribute('data-bptoggle'));
+      const b = itemById.get(el.getAttribute('data-bptoggle'));
       const chkEl = el.querySelector('.ctxchk');
       if(chkEl && b) chkEl.textContent = (b.enabled !== false) ? '✓' : '';
+    });
+  }
+  if(window.QRFOLDER && QRFOLDER.cascade){
+    QRFOLDER.cascade.syncRules({
+      locked,
+      lockedWhy,
+      isEnabledById: (id) => {
+        const b = itemById.get(id);
+        return b ? (b.enabled !== false) : null;
+      },
     });
   }
 }
 
 function bpSyncQuickUI(){
-  if(typeof bpRender === 'function' && document.getElementById('bpRows')) bpRender();
+  const isBpListVisible = (typeof BREAKPOINT_WIN !== 'undefined' && BREAKPOINT_WIN) ||
+    (document.body && document.body.classList.contains('bpwin'));
+  if(isBpListVisible && typeof bpRender === 'function' && document.getElementById('bpRows')) bpRender();
   if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
   bpCtxSyncDOM();
 }
@@ -238,15 +265,23 @@ function bpCtxHTML(){
   h += '<div class="sep"></div>';
 
   let n = 0;
-  (state.bp.folders || []).forEach(f => {
+  const rawFolders = (state.bp && Array.isArray(state.bp.folders)) ? state.bp.folders : [];
+  const allFolders = window.QRFOLDER ? QRFOLDER.ensureAncestors(rawFolders) : rawFolders;
+  const folderSet = new Set(rawFolders);
+  const rootFolders = window.QRFOLDER ? allFolders.filter(f => !QRFOLDER.parent(f)) : allFolders;
+  const ruleWord = esc(QI18N.t('rl.rule_word'));
+  const unnamedText = QI18N.t('rl.unnamed');
+  rootFolders.forEach(f => {
     n++;
-    h += '<div class="mi' + (locked ? ' dis' : '') + '" data-bpgsub="' + bpEsc(f) + '"' + lockedWhy + '><span>' + esc(QI18N.t('rl.rule_word')) + n + ': ' + bpEsc(f) +
+    h += '<div class="mi' + (locked ? ' dis' : '') + '" data-bpgsub="' + bpEsc(f) + '"' + lockedWhy + '><span>' + ruleWord + n + ': ' + bpEsc(f) +
          '</span><span class="chev">' + (locked ? '' : '›') + '</span></div>';
   });
-  (state.bp.items || []).filter(b => bpFolderOf(b) === '').forEach(b => {
+  (state.bp.items || []).forEach(b => {
+    const fp = (b && b.folder && window.QRFOLDER) ? QRFOLDER.norm(b.folder) : ((b && b.folder) || '');
+    if(fp && folderSet.has(fp)) return;
     n++;
     h += '<div class="mi' + (locked ? ' dis' : '') + '" data-bptoggle="' + bpEsc(b.id) + '"' + lockedWhy + '>' + chk(b.enabled !== false) +
-         '<span>' + esc(QI18N.t('rl.rule_word')) + n + ': ' + bpEsc(b.name || QI18N.t('rl.unnamed')) + '</span><span class="sc"></span></div>';
+         '<span>' + ruleWord + n + ': ' + bpEsc(b.name || unnamedText) + '</span><span class="sc"></span></div>';
   });
   if(!n) h += '<div class="mi dis"><span>' + esc(QI18N.t('bp.no_bps_paren')) + '</span><span class="sc"></span></div>';
 
@@ -261,6 +296,7 @@ function bpCtxClose(){
   if(m){ if(window.QMOTION) QMOTION.leaveAndRemove(m, 'menu'); else m.remove(); }
   const sub = document.getElementById('bpCtxSub');
   if(sub){ if(window.QMOTION) QMOTION.leaveAndRemove(sub, 'menu'); else sub.remove(); }
+  if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
 }
 
 // 打开顶栏「断点」的快捷菜单（右键触发）。子菜单展开见 bpCtxBindHover。
@@ -316,30 +352,51 @@ function bpPrefillFromSignal(){
   }catch(e){}
 }
 // bpCtxFolderSub 展开 / 收起顶栏「断点」菜单里的文件夹子菜单。
+function bpSyncTreeEnabled(nodes){
+  for(let i = 0; i < nodes.length; i++){
+    const nd = nodes[i];
+    if(!nd) continue;
+    if(nd.kind === 'rule' && nd.rule) nd.enabled = nd.rule.enabled !== false;
+    else if(nd.kind === 'folder' && Array.isArray(nd.children)) bpSyncTreeEnabled(nd.children);
+  }
+}
 function bpCtxFolderSub(mi){
   const f = mi.getAttribute('data-bpgsub') || '';
   const parentMenu = document.getElementById('bpCtx');
   if(parentMenu) parentMenu.querySelectorAll('.mi.sub-open').forEach(el => el.classList.remove('sub-open'));
-  const old = document.getElementById('bpCtxSub');
-  if(old && old.getAttribute('data-folder') === f){ old.remove(); return; }   // 再点一次 = 收起
-  if(old) old.remove();
-  if(mi && mi.classList) mi.classList.add('sub-open');
-  const list = (state.bp.items || []).filter(b => bpFolderOf(b) === f);
-  const s = document.createElement('div');
-  s.id = 'bpCtxSub';
-  s.className = 'bpmenu rwctx';
-  s.setAttribute('data-folder', f);
-  s.innerHTML = list.length
-    ? list.map(b => '<div class="mi" data-bptoggle="' + bpEsc(b.id) + '"><span class="ctxchk">' +
-        (b.enabled !== false ? '✓' : '') + '</span><span>' + bpEsc(b.name || QI18N.t('rl.unnamed')) + '</span><span class="sc"></span></div>').join('')
-    : '<div class="mi dis"><span>' + esc(QI18N.t('bp.folder_empty')) + '</span></div>';
-  s.classList.add('show');      // .bpmenu 默认 display:none，只有 .show 才可见
-  document.body.appendChild(s);
-  ctxSubPlace(s, mi, -2);
-  s.onclick = (e2) => {
-    const it = e2.target.closest('.mi[data-bptoggle]'); if(!it) return;
-    bpToggleRuleQuick(it.getAttribute('data-bptoggle'));
-  };
+  if(!window.QRFOLDER) return;
+  let tree = parentMenu && parentMenu._bpTree;
+  if(!tree){
+    const rawFolders = (state.bp && Array.isArray(state.bp.folders)) ? state.bp.folders : [];
+    const folderSet = new Set(rawFolders);
+    const unnamedText = QI18N.t('rl.unnamed');
+    tree = QRFOLDER.buildRuleTreeMenu(rawFolders, state.bp.items, {
+      getFolder: b => {
+        const fp = (b && b.folder) ? QRFOLDER.norm(b.folder) : '';
+        return (fp && folderSet.has(fp)) ? fp : '';
+      },
+      getId: b => b.id,
+      getName: b => b.name || unnamedText,
+      isEnabled: b => b && b.enabled !== false,
+    });
+    if(parentMenu) parentMenu._bpTree = tree;
+  } else {
+    bpSyncTreeEnabled(tree);
+  }
+  const node = tree.find(nd => nd.kind === 'folder' && nd.path === f);
+  const children = node ? node.children : [];
+  const locked = !(state.bp && state.bp.enabled === true);
+  QRFOLDER.cascade.open(mi, children, 0, {
+    menuClass: 'bpmenu',
+    locked,
+    lockedWhy: QI18N.t('bp.master_off'),
+    emptyLabel: QI18N.t('bp.folder_empty'),
+    onToggleRule: (nd) => {
+      bpToggleRuleQuick(nd.id);
+      const b = bpFind(nd.id);
+      return b ? (b.enabled !== false) : !nd.enabled;
+    },
+  });
 }
 
 function bpCtxOpenNew(){
@@ -363,17 +420,17 @@ function bpFiltered(){
     (b.filter || '').toLowerCase().indexOf(q) >= 0);
 }
 
-function bpRowHTML(b, inFolder){
+function bpRowHTML(b, depth){
   const on = b.enabled !== false;
   const sel = state.bpSel.has(b.id);
   const pat = b.filter
     ? '<span class="u-purple">' + qSvg('ic_tool_regex') + '</span> ' + bpEsc(b.filter)
     : (b.urlPattern ? bpEsc(b.urlPattern) : '<span class="u-fg3">' + esc(QI18N.t('rw.any_url')) + '</span>');
   const mt = (!b.filter && b.method && b.method !== 'ANY') ? bpEsc(b.method) : QI18N.t('bp.any');
-  return `<tr class="frow ${on ? '' : 'off'} ${sel ? 'sel' : ''}" data-id="${bpEsc(b.id)}"${inFolder ? ' data-in-folder="1"' : ''}>
+  const dCls = window.QRFOLDER ? QRFOLDER.depthClass(depth) : '';
+  return `<tr class="frow ${on ? '' : 'off'} ${sel ? 'sel' : ''}" data-id="${bpEsc(b.id)}">
     <td class="c-chk"><input type="checkbox" class="rwchk" data-act="en" ${on ? 'checked' : ''}></td>
-    <td><div class="nm">${inFolder ? '<span class="rw-ind"></span>' : '<span class="rw-foldind"></span>'}
-
+    <td><div class="nm${dCls ? ' ' + dCls : ''}"><span class="rw-foldind"></span>
       <span class="u-ellip">${bpEsc(b.name || QI18N.t('rl.unnamed'))}</span></div></td>
     <td class="pat">${bpEsc(mt)} ${pat}</td>
     <td class="c-mt"><input type="checkbox" class="rwchk" data-act="req" ${b.onRequest ? 'checked' : ''}></td>
@@ -385,58 +442,65 @@ function bpRender(){
   const tb = document.getElementById('bpRows');
   if(!tb) return;
   qlistAttach('bpRows');
-  const items = bpFiltered();
-
-  // 分组：'' 表示根目录
-  const groups = new Map();
-  groups.set('', []);
-  state.bp.folders.forEach(f => { if(!groups.has(f)) groups.set(f, []); });
-  items.forEach(b => {
-    const k = bpFolderOf(b);
-    if(!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(b);
-  });
+  if(window.QRFOLDER) state.bp.folders = QRFOLDER.ensureAncestors(state.bp.folders);
+  const q = (state.bpSearch || '').trim().toLowerCase();
+  const treeRows = window.QRFOLDER ? QRFOLDER.flattenTree({
+    folders: state.bp.folders,
+    rules: state.bp.items,
+    getFolder: bpFolderOf,
+    openSet: state.bpOpen,
+    query: q,
+    matchRule: (b, kw) =>
+      String(b.name || '').toLowerCase().indexOf(kw) >= 0 ||
+      String(b.urlPattern || '').toLowerCase().indexOf(kw) >= 0 ||
+      String(b.filter || '').toLowerCase().indexOf(kw) >= 0,
+  }) : [];
 
   let html = '';
-  (groups.get('') || []).forEach(b => { html += bpRowHTML(b, false); });
-  state.bp.folders.forEach(f => {
-    const list = groups.get(f) || [];
-    const open = state.bpOpen.has(f);
-    const ids = list.map(b => b.id);
-    // ：文件夹勾选框 = 整组是否**全部启用**（与重写/网关同一口径；不再看「选中」）
-    const allOn = ids.length > 0 && ids.every(id => { const b = bpFind(id); return !!(b && b.enabled !== false); });
-    // （对齐重写）：文件夹行 = **组勾选框 + 缩进 + 图标 + 名字**，展开/折叠靠**双击整行**
-    // （原来是一个内联三角 + 单击展开，且没有组勾选）。计数徽标保留 —— 断点是一屏信息，重写没有这一项。
-    html += `<tr class="folder${state.bpSelF.has(f) ? ' sel' : ''}" data-folder="${bpEsc(f)}" data-gids="${bpEsc(ids.join(','))}">
-      <td class="c-chk"><input type="checkbox" class="rwchk" data-grp="1" ${allOn ? 'checked' : ''}></td>
-      <td><div class="nm">
-        <span class="rw-foldind"></span>
-        <span class="rwico">${RW_FOLDER_ICO_FOR(open)}</span>
-        <span class="rwname">${bpEsc(f)}</span>
-        <span class="u-fg3-ml6">${list.length}</span>
-      </div></td><td></td><td></td><td></td></tr>`;
-    if(open){ list.forEach(b => { html += bpRowHTML(b, true); }); }
+  const folderRows = treeRows.filter(x => x.kind === 'folder' || x.folder);
+  const rootRuleRows = treeRows.filter(x => x.kind === 'rule' && !x.folder);
+  rootRuleRows.forEach(item => { html += bpRowHTML(item.rule, item.depth); });
+  folderRows.forEach(item => {
+    if(item.kind === 'folder'){
+      const dCls = QRFOLDER.depthClass(item.depth);
+      const allOn = item.checkState === 'all';
+      html += `<tr class="folder${state.bpSelF.has(item.path) ? ' sel' : ''}" data-folder="${bpEsc(item.path)}" data-chk="${item.checkState}">
+        <td class="c-chk"><input type="checkbox" class="rwchk" data-grp="1" ${allOn ? 'checked' : ''}></td>
+        <td><div class="nm${dCls ? ' ' + dCls : ''}">
+          <span class="rw-foldind"></span>
+          <span class="rwico">${RW_FOLDER_ICO_FOR(item.open)}</span>
+          <span class="rwname">${bpEsc(item.name)}</span>
+          <span class="u-fg3-ml6">${item.subtreeRuleCount}</span>
+        </div></td><td></td><td></td><td></td></tr>`;
+    } else {
+      html += bpRowHTML(item.rule, item.depth);
+    }
   });
 
   tb.innerHTML = html;
-
-  // （对齐重写）：总开关关闭时列表**视觉置灰**（勾选照常可用，只是不生效）——
-  // 原先关了总开关看不出任何区别，用户会怀疑"到底开没开"。
   tb.classList.toggle('rwoff', !state.bp.enabled);
 
-  // ：文件夹勾选框的「部分启用」只能在渲染后设（HTML 属性做不到 indeterminate）。
-  // 只看**启用**（enabled），不看「选中」—— 选中一条规则不该让文件夹看起来半选。
   tb.querySelectorAll('tr.folder').forEach(tr => {
-    const gids = (tr.getAttribute('data-gids') || '').split(',').filter(Boolean);
-    const on = gids.map(id => { const b = bpFind(id); return !!(b && b.enabled !== false); });
     const cb = tr.querySelector('input[data-grp]');
-    if(cb) cb.indeterminate = on.some(Boolean) && !on.every(Boolean);
+    if(cb) cb.indeterminate = (tr.getAttribute('data-chk') === 'some');
   });
 
   const emp = document.getElementById('bpEmpty');
-  if(emp) emp.style.display = state.bp.items.length ? 'none' : '';
+  if(emp) emp.hidden = state.bp.items.length > 0;
   const en = document.getElementById('bpEnabled');
   if(en) en.checked = !!state.bp.enabled;
+
+  if(window.QRFOLDER){
+    QRFOLDER.bindTableDrag(tb, tb.closest('.qlist-wrap'), {
+      isFiltered: () => !!(state.bpSearch || '').trim(),
+      getSelectedRuleIds: () => Array.from(state.bpSel || []),
+      getRowInfo: (tr) => tr.classList.contains('folder')
+        ? { kind: 'folder', folder: tr.getAttribute('data-folder') || '' }
+        : { kind: 'rule', id: tr.getAttribute('data-id') || '', folder: bpFolderOf(bpFind(tr.getAttribute('data-id') || '')) },
+      onDropRules: async (ids, destFolder, ref) => { await bpMoveToFolder(ids, destFolder, ref); },
+      onDropFolder: async (srcFolder, destParent, ref) => { await bpMoveFolderToParent(srcFolder, destParent, ref); },
+    });
+  }
 }
 
 // ---------- 选中 ----------
@@ -719,9 +783,9 @@ function bpPrompt(title, defVal, onOk){
 function bpMenuClose(){
   const m = document.getElementById('bpMenu');
   if(m) m.classList.remove('show');
-  // 子菜单（移动到）是动态插进来的，一并清掉
   const sub = document.getElementById('bpMenuSub');
   if(sub){ if(window.QMOTION) QMOTION.leaveAndRemove(sub, 'menu'); else sub.remove(); }
+  if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
 }
 
 // 仅统计当前可见的已选项，避免搜索筛选隐藏掉的条目被批量误操作。
@@ -740,9 +804,14 @@ function bpCtxRuleTargets(ctx){
   const seen = new Set();
   const push = (b) => { if(b && b.id && !seen.has(b.id)){ seen.add(b.id); out.push(b); } };
   (ctx.ids || []).forEach(id => push(bpFind(id)));
-  const fset = new Set(ctx.folders || []);
-  if(fset.size){
-    ((state.bp && state.bp.items) || []).forEach(b => { if(fset.has(bpFolderOf(b))) push(b); });
+  const flist = ctx.folders || [];
+  if(flist.length){
+    ((state.bp && state.bp.items) || []).forEach(b => {
+      const bf = bpFolderOf(b);
+      if(window.QRFOLDER ? flist.some(f => QRFOLDER.isSameOrDescendant(bf, f)) : flist.indexOf(bf) >= 0){
+        push(b);
+      }
+    });
   }
   return out;
 }
@@ -756,7 +825,34 @@ function bpRuleMoveBounds(id){
   for(let k = i + 1; k < list.length; k++){ if(bpFolderOf(list[k]) === f){ canDown = true; break; } }
   return { canUp, canDown };
 }
-async function bpMoveToFolder(idsOrId, folder){
+async function bpSetFolderEnabled(folder, on){
+  const targets = window.QRFOLDER
+    ? ((state.bp && state.bp.items) || []).filter(b => b && QRFOLDER.isSameOrDescendant(bpFolderOf(b), folder))
+    : ((state.bp && state.bp.items) || []).filter(b => b && bpFolderOf(b) === folder);
+  if(!targets.length){ toast(QI18N.t('rl.folder_no_rules')); bpRender(); return; }
+  const prev = targets.map(b => [b, b.enabled !== false]);
+  targets.forEach(b => { b.enabled = on; });
+  bpRender();
+  const ok = await bpSave(true);
+  if(!ok){ prev.forEach(p => { p[0].enabled = p[1]; }); bpRender(); return; }
+  toast(QI18N.t(on ? 'rl.enabled_folder_n' : 'rl.disabled_folder_n', { name: folder, n: targets.length }));
+}
+async function bpMoveFolderToParent(srcFolder, destParent, ref){
+  if(!window.QRFOLDER) return;
+  const res = QRFOLDER.moveFolder(state.bp.folders, state.bp.items, srcFolder, destParent, {
+    ...(ref || {}),
+    openSet: state.bpOpen,
+    selSet: state.bpSelF,
+  });
+  if(!res.ok){ if(res.errKey) toast(QI18N.t(res.errKey)); return; }
+  state.bp.folders = res.folders;
+  bpRender(); await bpSave();
+  if(res.newPath !== srcFolder){
+    const destName = destParent ? ('「' + destParent + '」') : QI18N.t('rl.root_dir');
+    toast(destParent ? QI18N.t('rl.moved_to', { dest: destName }) : QI18N.t('rl.moved_root'));
+  }
+}
+async function bpMoveToFolder(idsOrId, folder, ref){
   const raw = Array.isArray(idsOrId) ? idsOrId : (idsOrId ? [idsOrId] : []);
   const seen = new Set();
   const targets = [];
@@ -767,22 +863,34 @@ async function bpMoveToFolder(idsOrId, folder){
     if(b) targets.push(b);
   });
   if(!targets.length) return;
-  const dest = folder || '';
+  const dest = window.QRFOLDER ? QRFOLDER.norm(folder || '') : (folder || '');
   const destName = dest ? ('「' + dest + '」') : QI18N.t('rl.root_dir');
+  const hasReorder = !!(ref && ref.refId);
   const toMove = targets.filter(b => bpFolderOf(b) !== dest);
   const skipped = targets.length - toMove.length;
-  if(!toMove.length){
+  if(!toMove.length && !hasReorder){
     toast(targets.length > 1 ? QI18N.t('bp.already_in_dest_multi', { dest: destName }) : QI18N.t('rl.already_in_dest_one', { dest: destName }));
     return;
   }
-  toMove.forEach(b => { b.folder = dest; });
-  if(dest) state.bpOpen.add(dest);
+  if(window.QRFOLDER && hasReorder){
+    const rOpts = ref.pos === 'before' ? { insertBeforeId: ref.refId } : { insertAfterId: ref.refId };
+    const mRes = QRFOLDER.moveRules(state.bp.items, targets.map(b => b.id), dest, rOpts);
+    state.bp.items = mRes.rules;
+  } else {
+    toMove.forEach(b => { b.folder = dest; });
+  }
+  if(dest){
+    if(window.QRFOLDER) QRFOLDER.ancestors(dest).forEach(a => state.bpOpen.add(a));
+    state.bpOpen.add(dest);
+  }
   bpRender();
   await bpSave();
-  if(targets.length === 1){
-    toast(dest ? QI18N.t('rl.moved_to', { dest: destName }) : QI18N.t('rl.moved_root'));
-  } else {
-    toast(QI18N.t('rl.moved_n', { n: toMove.length, dest: destName, skip: skipped ? QI18N.t('rl.moved_skip', { n: skipped }) : '' }));
+  if(toMove.length){
+    if(targets.length === 1){
+      toast(dest ? QI18N.t('rl.moved_to', { dest: destName }) : QI18N.t('rl.moved_root'));
+    } else {
+      toast(QI18N.t('rl.moved_n', { n: toMove.length, dest: destName, skip: skipped ? QI18N.t('rl.moved_skip', { n: skipped }) : '' }));
+    }
   }
 }
 function bpMenuSpec(){
@@ -830,17 +938,19 @@ function bpMenuSpec(){
   }
   if(isFolder){
     const f = c.folders[0] || '';
-    const open = state.bpOpen.has(f);
-    const fi = ((state.bp && state.bp.folders) || []).indexOf(f);
-    const fLen = ((state.bp && state.bp.folders) || []).length;
+    const par = window.QRFOLDER ? QRFOLDER.parent(f) : '';
+    const sibs = ((state.bp && state.bp.folders) || []).filter(x => (window.QRFOLDER ? QRFOLDER.parent(x) : '') === par);
+    const si = sibs.indexOf(f);
     return [
       I('newrule', QI18N.t('bp.new_bp'), 'Ctrl+N', { disabled: multi, why: QI18N.t('bp.no_multi_new') }),
+      I('newsubfolder', QI18N.t('rl.new_subfolder'), '', { disabled: multi, why: QI18N.t('bp.no_multi_new') }),
       { sep:true },
       toggle,
-      I('renamefolder', QI18N.t('wp.rename'), 'Ctrl+R', { disabled: multi || open, why: multi ? QI18N.t('rl.no_multi_rename') : QI18N.t('rl.no_rename_open_folder') }),
+      I('renamefolder', QI18N.t('wp.rename'), 'Ctrl+R', { disabled: multi, why: QI18N.t('rl.no_multi_rename') }),
+      I('move', QI18N.t('rl.move_to'), 'Ctrl+M', { sub:true, disabled: multi, why: QI18N.t('rl.no_multi_move') }),
       { sep:true },
-      I('fup', QI18N.t('rl.move_up'), 'Ctrl+↑', { disabled: multi || fi <= 0, why: multi ? QI18N.t('rl.no_multi_up') : QI18N.t('rl.already_first_folder') }),
-      I('fdown', QI18N.t('rl.move_down'), 'Ctrl+↓', { disabled: multi || fi >= fLen - 1, why: multi ? QI18N.t('rl.no_multi_down') : QI18N.t('rl.already_last_folder') }),
+      I('fup', QI18N.t('rl.move_up'), 'Ctrl+↑', { disabled: multi || si <= 0, why: multi ? QI18N.t('rl.no_multi_up') : QI18N.t('rl.already_first_folder') }),
+      I('fdown', QI18N.t('rl.move_down'), 'Ctrl+↓', { disabled: multi || si < 0 || si >= sibs.length - 1, why: multi ? QI18N.t('rl.no_multi_down') : QI18N.t('rl.already_last_folder') }),
       { sep:true },
       I('selectall', QI18N.t('rl.select_all_menu'), 'Ctrl+A'),
       I('clearsel', QI18N.t('rl.clear_sel'), 'Esc'),
@@ -898,7 +1008,6 @@ async function bpMenuAction(act){
     case 'rename':
       if(ctx.kind === 'folder'){
         if(ctx.folders.length !== 1){ toast(QI18N.t('rl.no_multi_rename')); break; }
-        if(state.bpOpen.has(ctx.folders[0])){ toast(QI18N.t('rl.no_rename_open_folder')); break; }
         bpRenameFolder(ctx.folders[0]);
         break;
       }
@@ -918,14 +1027,16 @@ async function bpMenuAction(act){
       await bpApplyEnabled(targets, act === 'enable');
       break;
     }
-    case 'newfolder': bpAddFolder(); break;
+    case 'newfolder': bpAddFolder(''); break;
     case 'move': {
       if(ctx.kind === 'mixed'){ toast(QI18N.t('rl.no_mixed_move')); break; }
-      if(ctx.kind === 'folder'){ toast(QI18N.t('rl.no_move_folder')); break; }
-      if(ctx.kind !== 'rule' || !ids.length) break;
+      if(ctx.kind === 'folder' && ctx.folders.length !== 1){ toast(QI18N.t('rl.no_multi_move')); break; }
+      if(ctx.kind === 'rule' && !ids.length) break;
       const m = document.getElementById('bpMenu');
       if(m && !m.classList.contains('show')){
-        const row = document.querySelector('#bpRows tr[data-id="' + ids[0] + '"]');
+        const row = ctx.kind === 'folder'
+          ? document.querySelector('#bpRows tr.folder[data-folder="' + CSS.escape(ctx.folders[0]) + '"]')
+          : document.querySelector('#bpRows tr[data-id="' + ids[0] + '"]');
         const r = row ? row.getBoundingClientRect() : null;
         bpMenuOpen(r ? Math.round(r.left + 20) : 300, r ? Math.round(r.top + 10) : 300);
       }
@@ -946,8 +1057,10 @@ async function bpMenuAction(act){
     case 'renamefolder':
       if(ctx.kind === 'mixed'){ toast(QI18N.t('rl.no_mixed_rename')); break; }
       if(ctx.folders.length !== 1){ toast(QI18N.t('rl.no_multi_rename')); break; }
-      if(state.bpOpen.has(ctx.folders[0])){ toast(QI18N.t('rl.no_rename_open_folder')); break; }
       bpRenameFolder(ctx.folders[0]);
+      break;
+    case 'newsubfolder':
+      await bpAddFolder((ctx.folders || [])[0] || '');
       break;
     case 'fup':
     case 'fdown':
@@ -977,7 +1090,7 @@ async function bpMenuAction(act){
       break;
     case 'import':    bpImport(); break;
     case 'export':    bpExport(); break;
-    case 'selectall': state.bpSel = new Set(bpOrderedIds()); state.bpSelF = new Set(state.bp.folders); bpRender(); break;
+    case 'selectall': ruleListSelectAll(document.getElementById('bpRows'), state.bpSel, state.bpSelF); break;
     case 'clearsel':  state.bpSel.clear(); state.bpSelF.clear(); bpRender(); break;
     case 'new':       openBreakpointEditor(''); break;
   }
@@ -988,44 +1101,78 @@ function bpMoveMenu(anchorEl){
   if(!m) return;
   const old = document.getElementById('bpMenuSub');
   if(old) old.remove();
+  if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
   const ctx = bpSelCtx();
-  const ids = (ctx.kind === 'rule' && ctx.ids.length) ? ctx.ids : (state.bpMenuId ? [state.bpMenuId] : []);
-  const rules = ids.map(id => bpFind(id)).filter(Boolean);
-  const isMulti = rules.length > 1;
-  const inDest = (dest) => rules.length > 0 && rules.every(b => bpFolderOf(b) === dest);
-  const sub = document.createElement('div');
-  sub.className = 'bpmenu show';
-  sub.id = 'bpMenuSub';
-  const items = [
-    { label:QI18N.t('rl.root_dir'), attr:{'data-mv':''}, always:true, disabled:inDest(''),
-      why: isMulti ? QI18N.t('bp.already_in_dest_multi', { dest: QI18N.t('rl.root_dir') }) : QI18N.t('rl.already_in_dest_one', { dest: QI18N.t('rl.root_dir') }) }
-  ];
-  if(state.bp.folders.length){
-    state.bp.folders.forEach(f => {
-      items.push({ label:f, attr:{'data-mv':f}, always:true, disabled:inDest(f),
-        why: isMulti ? QI18N.t('bp.already_in_dest_multi', { dest: '「' + f + '」' }) : QI18N.t('rl.already_in_dest_one', { dest: '「' + f + '」' }) });
-    });
-  } else {
-    items.push({ label:QI18N.t('rl.no_folders_yet'), always:true, disabled:true, why:QI18N.t('rl.create_folder_first') });
-  }
-  sub.innerHTML = menuRender(items, {}, { cls:'mi', noTick:true, scClass:'sc', disClass:'dis' }).html;
-  document.body.appendChild(sub);
-  ctxSubPlace(sub, anchorEl || m.querySelector('.mi[data-m="move"]') || m, -2);
-  sub.onclick = async (e) => {
-    e.stopPropagation();
-    const el = e.target.closest('.mi');
-    if(!el) return;
-    if(el.classList.contains('dis')){ if(el.dataset.why) toast(el.dataset.why); return; }
-    if(!el.hasAttribute('data-mv')) return;
-    const to = el.getAttribute('data-mv') || '';
-    bpMenuClose();
-    await bpMoveToFolder(ids, to);
+  const anchor = anchorEl || m.querySelector('.mi[data-m="move"]') || m;
+  const whyDest = (dest, isMulti) => {
+    const destName = dest ? ('「' + dest + '」') : QI18N.t('rl.root_dir');
+    return isMulti ? QI18N.t('rl.already_in_dest_multi', { dest: destName }) : QI18N.t('rl.already_in_dest_one', { dest: destName });
   };
+  if(ctx.kind === 'folder' && ctx.folders.length === 1 && window.QRFOLDER){
+    const srcFolder = ctx.folders[0];
+    const items = QRFOLDER.buildMoveTargetMenu(state.bp.folders, [srcFolder], {
+      currentFolder: QRFOLDER.parent(srcFolder),
+      whyInDest: (dest) => whyDest(dest, false),
+      rootLabel: QI18N.t('rl.root_dir'),
+      emptyFoldersLabel: QI18N.t('rl.no_folders_yet'),
+      emptyFoldersWhy: QI18N.t('rl.create_folder_first'),
+    });
+    QRFOLDER.cascade.open(anchor, items, 0, {
+      mode: 'move',
+      menuClass: 'bpmenu',
+      onAction: async (nd) => {
+        bpMenuClose();
+        await bpMoveFolderToParent(srcFolder, nd.path || '');
+      },
+      onMoveToFolder: async (destPath) => {
+        bpMenuClose();
+        await bpMoveFolderToParent(srcFolder, destPath);
+      },
+    });
+    return;
+  }
+  const ids = (ctx.kind === 'rule' && ctx.ids.length) ? ctx.ids : (state.bpMenuId ? [state.bpMenuId] : []);
+  if(window.QRFOLDER){
+    const rules = ids.map(id => bpFind(id)).filter(Boolean);
+    const isMulti = rules.length > 1;
+    const items = QRFOLDER.buildMoveTargetMenu(state.bp.folders, [], {
+      isInDest: (dest) => rules.length > 0 && rules.every(b => bpFolderOf(b) === dest),
+      whyInDest: (dest) => whyDest(dest, isMulti),
+      rootLabel: QI18N.t('rl.root_dir'),
+      emptyFoldersLabel: QI18N.t('rl.no_folders_yet'),
+      emptyFoldersWhy: QI18N.t('rl.create_folder_first'),
+    });
+    QRFOLDER.cascade.open(anchor, items, 0, {
+      mode: 'move',
+      menuClass: 'bpmenu',
+      onAction: async (nd) => {
+        bpMenuClose();
+        await bpMoveToFolder(ids, nd.path || '');
+      },
+      onMoveToFolder: async (destPath) => {
+        bpMenuClose();
+        await bpMoveToFolder(ids, destPath);
+      },
+    });
+    return;
+  }
 }
 
-// （批二）：文件夹重命名（组内条目的 folder 一起改）
 function bpRenameFolder(old){
-  bpPrompt(QI18N.t('rl.rename_folder'), old, async (name) => {
+  const curBase = window.QRFOLDER ? QRFOLDER.base(old) : old;
+  bpPrompt(QI18N.t('rl.rename_folder'), curBase, async (name) => {
+    if(window.QRFOLDER){
+      const res = QRFOLDER.renameFolder(state.bp.folders, state.bp.items, old, name, {
+        openSet: state.bpOpen,
+        selSet: state.bpSelF,
+      });
+      if(!res.ok){ toast(QI18N.t(res.errKey)); return; }
+      if(res.newPath === old) return;
+      state.bp.folders = res.folders;
+      bpRender(); await bpSave();
+      toast(QI18N.t('rl.renamed_to', { name: res.newPath }));
+      return;
+    }
     if(name === old) return;
     if(state.bp.folders.indexOf(name) >= 0){ toast(QI18N.t('rl.folder_exists')); return; }
     const i = state.bp.folders.indexOf(old);
@@ -1037,30 +1184,49 @@ function bpRenameFolder(old){
     toast(QI18N.t('rl.renamed_to', { name: name }));
   });
 }
-// 文件夹排序（只在文件夹之间换位）
 async function bpMoveFolder(f, dir){
+  if(window.QRFOLDER){
+    const res = QRFOLDER.reorderSiblingFolder(state.bp.folders, f, dir);
+    if(!res.ok){ toast(QI18N.t(res.errKey)); return; }
+    state.bp.folders = res.folders;
+    bpRender(); await bpSave();
+    return;
+  }
   const arr = state.bp.folders || [];
   const i = arr.indexOf(f), j = i + dir;
   if(i < 0 || j < 0 || j >= arr.length) return;
   const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
   bpRender(); await bpSave();
 }
-// （批二）：删文件夹 = 连同组内断点一起删（原来是移回根目录）
 async function bpDeleteFolder(f){
-  const n = ((state.bp && state.bp.items) || []).filter(b => bpFolderOf(b) === f).length;
-  const text = n > 0
-    ? (QI18N.t('rl.del_folder_rules', { name: f, n: n }))
-    : (QI18N.t('rl.del_folder', { name: f }));
+  const sum = window.QRFOLDER
+    ? QRFOLDER.deleteFolderSummary(state.bp.folders, state.bp.items, f, bpFolderOf)
+    : { subFolderCount: 0, ruleCount: ((state.bp && state.bp.items) || []).filter(b => bpFolderOf(b) === f).length };
+  let text = QI18N.t('rl.del_folder', { name: f });
+  if(sum.subFolderCount > 0 && sum.ruleCount > 0){
+    text = QI18N.t('rl.del_folder_tree', { name: f, folders: sum.subFolderCount, rules: sum.ruleCount });
+  } else if(sum.subFolderCount > 0){
+    text = QI18N.t('rl.del_folder_subfolders', { name: f, folders: sum.subFolderCount });
+  } else if(sum.ruleCount > 0){
+    text = QI18N.t('rl.del_folder_rules', { name: f, n: sum.ruleCount });
+  }
   const ok = await openConfirm({ text, okText: QI18N.t('common.delete') });
   if(!ok) return;
-  state.bp.items = (state.bp.items || []).filter(b => bpFolderOf(b) !== f);
-  state.bp.folders = (state.bp.folders || []).filter(x => x !== f);
-  state.bpOpen.delete(f);
-  if(state.bpSelF) state.bpSelF.delete(f);
+  if(window.QRFOLDER){
+    const res = QRFOLDER.deleteFolder(state.bp.folders, state.bp.items, f, {
+      getFolder: bpFolderOf, openSet: state.bpOpen, selSet: state.bpSelF,
+    });
+    state.bp.folders = res.folders;
+    state.bp.items = res.rules;
+  } else {
+    state.bp.items = (state.bp.items || []).filter(b => bpFolderOf(b) !== f);
+    state.bp.folders = (state.bp.folders || []).filter(x => x !== f);
+    state.bpOpen.delete(f);
+    if(state.bpSelF) state.bpSelF.delete(f);
+  }
   bpRender(); await bpSave();
   toast(QI18N.t('rl.folder_deleted', { name: f }));
 }
-// 混选（文件夹 + 规则）删除
 async function bpDeleteSel(ctx){
   const folders = (ctx.folders || []).slice();
   const ids = (ctx.ids || []).slice();
@@ -1070,23 +1236,45 @@ async function bpDeleteSel(ctx){
   if(ids.length) parts.push(QI18N.t('rl.n_rules', { n: ids.length }));
   const ok = await openConfirm({ text: QI18N.t('rl.del_selected_confirm', { items: parts.join(QI18N.t('rl.and_join')) }), okText: QI18N.t('common.delete') });
   if(!ok) return;
-  if(folders.length){
-    const fset = new Set(folders);
-    state.bp.items = (state.bp.items || []).filter(b => !fset.has(bpFolderOf(b)));
-    state.bp.folders = (state.bp.folders || []).filter(x => !fset.has(x));
-    folders.forEach(f => state.bpOpen.delete(f));
+  if(window.QRFOLDER){
+    const res = QRFOLDER.deleteSelection(state.bp.folders, state.bp.items, folders, ids, {
+      getFolder: bpFolderOf, openSet: state.bpOpen, selSet: state.bpSelF,
+    });
+    state.bp.folders = res.folders;
+    state.bp.items = res.rules;
+    ids.forEach(i => state.bpSel.delete(i));
+  } else {
+    if(folders.length){
+      const fset = new Set(folders);
+      state.bp.items = (state.bp.items || []).filter(b => !fset.has(bpFolderOf(b)));
+      state.bp.folders = (state.bp.folders || []).filter(x => !fset.has(x));
+      folders.forEach(f => state.bpOpen.delete(f));
+    }
+    if(ids.length){
+      const idSet = new Set(ids);
+      state.bp.items = (state.bp.items || []).filter(b => !idSet.has(b.id));
+    }
+    folders.forEach(f => state.bpSelF.delete(f));
+    ids.forEach(i => state.bpSel.delete(i));
   }
-  if(ids.length){
-    const idSet = new Set(ids);
-    state.bp.items = (state.bp.items || []).filter(b => !idSet.has(b.id));
-  }
-  folders.forEach(f => state.bpSelF.delete(f));
-  ids.forEach(i => state.bpSel.delete(i));
   bpRender(); await bpSave();
   toast(QI18N.t('rl.deleted_items', { items: parts.join(QI18N.t('rl.and_join')) }));
 }
-async function bpAddFolder(){
-  bpPrompt(QI18N.t('rl.new_folder'), '', async (name) => {
+async function bpAddFolder(parentPath){
+  const rawPar = typeof parentPath === 'string' ? parentPath : '';
+  const par = window.QRFOLDER ? QRFOLDER.norm(rawPar) : '';
+  const title = par ? QI18N.t('rl.new_subfolder') : QI18N.t('rl.new_folder');
+  bpPrompt(title, '', async (name) => {
+    if(window.QRFOLDER){
+      const res = QRFOLDER.addFolder(state.bp.folders, par, name);
+      if(!res.ok){ toast(QI18N.t(res.errKey)); return; }
+      state.bp.folders = res.folders;
+      if(par) state.bpOpen.add(par);
+      state.bpOpen.add(res.path);
+      bpRender(); await bpSave();
+      toast(QI18N.t('rl.folder_created', { name: res.path }));
+      return;
+    }
     if(state.bp.folders.indexOf(name) >= 0){ toast(QI18N.t('rl.folder_exists')); return; }
     state.bp.folders.push(name);
     state.bpOpen.add(name);

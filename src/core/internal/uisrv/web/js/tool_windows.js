@@ -919,14 +919,13 @@ function bindReverseProxyDlg(){
   document.getElementById('rpRuleCloseX').onclick = requestCloseRpRule;
   document.getElementById('rpRuleOk').onclick = rpSubmit;
   document.getElementById('rpRuleOverlay').onclick = requestCloseRpRule;
-  // Esc：只在弹窗打开时接管，且让位给更上层的确认框
-  document.addEventListener('keydown', (e)=>{
-    if(e.key !== 'Escape') return;
-    if(!dlg.classList.contains('show')) return;
-    if(document.getElementById('cfmDlg')?.classList.contains('show')) return;
-    e.preventDefault();
-    e.stopPropagation();
-    requestCloseRpRule();
-  }, true);
+  if(window.LAYER && typeof LAYER.regEsc === 'function'){
+    LAYER.regEsc({
+      id: 'rpRuleDlg',
+      priority: 50,
+      isOpen: () => dlg.classList.contains('show'),
+      onEscape: requestCloseRpRule
+    });
+  }
   if(window.QSAVE) QSAVE.register('rpRuleDlg', () => dlg.classList.contains('show'), rpSubmit);
 }

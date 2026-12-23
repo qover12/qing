@@ -11,7 +11,7 @@
   /* 滚动条改隐式：改由全局 ::-webkit-scrollbar + .sb-shown 控制（原 scrollbar-width/scrollbar-color 会压过 webkit 定制） */
 }
 /* 全站通用下拉/选择浮层统一液态玻璃外壳（仅视觉属性，定位与尺寸由各自组件规则保留） */
-.qsel-pop,.qmsel-pop,.qcombo-pop,.qtime-pop,.qcolor-pop,.fontpick-pop,.thdev-pop,.ai-modelpop,.rest-ac-menu,.rest-var-pop{
+.qsel-pop,.qmsel-pop,.qcombo-pop,.qtime-pop,.qcolor-pop,.fontpick-pop,.thdev-pop,.ai-modelpop,.ai-trigpop,.ai-plan-menu,.grpc-method-pop,.rest-ac-menu,.rest-var-pop{
   background-color:var(--glass-bg);background-image:var(--glass-sheen);
   -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
   border:1px solid var(--glass-bd);border-radius:var(--qm-r);
@@ -44,9 +44,9 @@
 .ai-plusmenu .qm-hi,.qsmenu .qm-hi{background:var(--qm-hover);color:var(--fg)}
 
 /* ---- 禁用 ---- */
-.colmenu .item.disabled,.colmenu .item.dis,.bpmenu .mi.dis,.qsmenu .mi.dis,
+.colmenu .item.disabled,.colmenu .item.dis,.bpmenu .mi.dis,.qsmenu .mi.dis,.cmenu .cmi.dis,
 .ai-plusmenu .ai-plusitem.disabled,.menu-drop .md-item.dis,.md-sub .md-item.dis{color:var(--fg3);opacity:.55}
-.colmenu .item.disabled:hover,.colmenu .item.dis:hover,.bpmenu .mi.dis:hover,
+.colmenu .item.disabled:hover,.colmenu .item.dis:hover,.bpmenu .mi.dis:hover,.cmenu .cmi.dis:hover,
 .qsmenu .mi.dis:hover,.ai-plusmenu .ai-plusitem.disabled:hover,
 .menu-drop .md-item.dis:hover,.md-sub .md-item.dis:hover{background:transparent}
 
@@ -90,7 +90,7 @@ html.plat-mac .kbd,
 html.plat-mac .set-item-desc b[data-sc-key],
 html.plat-mac .set-item-desc[data-sc-keys] b{
   font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",var(--font-ui);
-  font-size:12px;
+  font-size:var(--fs-1);
   font-weight:400;
   letter-spacing:0;
   font-variant-numeric:tabular-nums;
@@ -105,7 +105,7 @@ html.plat-mac .set-item-desc[data-sc-keys] b{
 /* 二级菜单父项的「快捷键 + ›」整组右对齐；直接挂在 .item 下的 › （系统代理「代理规则」）自己顶到行尾。 */
 .tail{margin-left:auto;display:inline-flex;align-items:center;gap:6px;flex:0 0 auto}
 .tail>.sc,.tail>.arrow{margin-left:0}
-.colmenu .item>.chev{margin-left:auto;flex:0 0 auto}
+.bpmenu .mi>.chev,.qsmenu .mi>.chev,.colmenu .item>.chev{margin-left:auto;flex:0 0 auto}
 
 /* ---- 分组标题（能力；本期不重排现有菜单） ---- */
 .qm-head,.menu-drop .md-head{
@@ -117,17 +117,19 @@ html.plat-mac .set-item-desc[data-sc-keys] b{
 .colmenu .tick{display:none;flex:0 0 16px;width:16px;text-align:center;color:var(--qm-check);font-size:var(--fs-2)}
 .colmenu:has(.tick:not(:empty)) .tick{display:inline-block}
 .colmenu:has(.tick:not(:empty)) .item{padding-left:8px}
-/* 顶栏断点右键（.rwctx）的复选列 */
-.bpmenu.rwctx .mi{position:relative;padding-left:32px}
-.bpmenu.rwctx .mi .ctxchk{position:absolute;left:8px;top:50%;transform:translateY(-50%);width:16px;text-align:center;color:var(--qm-check);font-size:var(--fs-2);line-height:1}
-.bpmenu.rwsubmenu .mi{justify-content:flex-start;gap:8px}
+/* 顶栏快捷右键（.rwctx）的复选列与子菜单左对齐（兼容 .bpmenu / .qsmenu / .colmenu） */
+.bpmenu.rwctx .mi,.qsmenu.rwctx .mi{position:relative;padding-left:32px}
+.bpmenu.rwctx .mi .ctxchk,.qsmenu.rwctx .mi .ctxchk{position:absolute;left:8px;top:50%;transform:translateY(-50%);width:16px;text-align:center;color:var(--qm-check);font-size:var(--fs-2);line-height:1}
+.bpmenu.rwsubmenu .mi,.qsmenu.rwsubmenu .mi,.colmenu.rwsubmenu .item{justify-content:flex-start;gap:8px}
+.colmenu.rwsubmenu .tick{display:inline-block;flex:0 0 12px;width:12px;text-align:center}
+.rwsubmenu .rwsub-name{flex:1 1 auto;min-width:0}
 
 /* ---- 入场与退场：改用过渡（2026-12-05 第二批）——规则统一写在 dialogs_extra.css「浮层开合 · 过渡版」，
    这里只留各菜单的静态样式。悬停二级菜单（.colmenu.sub / .md-sub）在那边设成纯淡入淡出：
    它的安全区是用 getBoundingClientRect 量的，位移 / 缩放会把同一时刻的测量结果一起带偏。 ---- */
 /* hover 展开态与 hover 同色（一级、二级与顶栏右键菜单保持统一） */
 .menu-drop .md-item.has-sub.on,.md-sub .md-item.has-sub.on,#sysProxyMenu .item.sub-hover,
-.bpmenu .mi.sub-open,.colmenu .item.sub-open{
+.bpmenu .mi.sub-open,.qsmenu .mi.sub-open,.colmenu .item.sub-open{
   background:var(--qm-hover);
   color:var(--fg);
 }

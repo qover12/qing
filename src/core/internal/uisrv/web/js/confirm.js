@@ -24,13 +24,12 @@ function openConfirm(opt){
         }
       });
     }
-    document.addEventListener('keydown', function(e){
-      const d = document.getElementById('cfmDlg');
-      if(!d || !d.classList.contains('show')) return;
-      if((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && String(e.key || '').toLowerCase() === 's'){
-        e.preventDefault(); e.stopImmediatePropagation();
-      }
-    }, true);
+    if(window.QSAVE && typeof QSAVE.register === 'function'){
+      QSAVE.register('cfmDlg', function(){
+        const d = document.getElementById('cfmDlg');
+        return !!(d && d.classList.contains('show'));
+      }, null, { priority: 100, stopPropagation: true });
+    }
   }
   // 重入保护：上一条还没答复就又弹时，先把旧 Promise 按取消结掉，避免调用方永远挂起。
   if(_cfmResolve){

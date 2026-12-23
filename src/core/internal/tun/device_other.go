@@ -34,8 +34,16 @@ func MakeOutboundControl(uint32, uint32) func(network, address string, c syscall
 	return nil
 }
 
+func MakePublicOutboundControl(uint32, uint32) func(network, address string, c syscall.RawConn) error {
+	return nil
+}
+
 func NewOutboundResolver([]string, func(network, address string, c syscall.RawConn) error) *net.Resolver {
 	return nil
+}
+
+func NewPrioritizedDNSResolvers([]string, func(network, address string, c syscall.RawConn) error) (*net.Resolver, *net.Resolver) {
+	return nil, nil
 }
 
 type WintunDevice struct{}

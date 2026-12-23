@@ -36,6 +36,7 @@ type UpstreamStatus struct {
 	State          string `json:"state"`
 	FallbackDirect bool   `json:"fallbackDirect"`
 	BypassLocal    bool   `json:"bypassLocal"`
+	BypassRemote   bool   `json:"bypassRemote"`
 	LastError      string `json:"lastError,omitempty"`
 	FailedAtMs     int64  `json:"failedAtMs,omitempty"`
 	NextProbeAtMs  int64  `json:"nextProbeAtMs,omitempty"`
@@ -134,6 +135,20 @@ func (s *Server) UpstreamBypassLocal() bool {
 	return s.upstreamBypassLocal.Load()
 }
 
+// SetUpstreamBypassRemote 设置是否绕行远程设备（手机/局域网其他主机）的流量。
+// 开启后仅本机流量走二级代理，远程设备自动直连（可叠加第三方 TUN 绕过经物理网卡直连）。
+func (s *Server) SetUpstreamBypassRemote(on bool) {
+	prev := s.upstreamBypassRemote.Swap(on)
+	if prev != on {
+		s.closeIdleUpstreams()
+	}
+}
+
+// UpstreamBypassRemote 返回是否绕行远程设备流量（默认 false，保持向后兼容）。
+func (s *Server) UpstreamBypassRemote() bool {
+	return s.upstreamBypassRemote.Load()
+}
+
 // SetUpstreamFallbackTiming 调整二级代理拨号超时与熔断冷却时间（<=0 使用默认值）。
 func (s *Server) SetUpstreamFallbackTiming(dialTimeout, cooldown time.Duration) {
 	h := s.ensureUpstreamHealth()
@@ -181,6 +196,7 @@ func (s *Server) UpstreamStatus() UpstreamStatus {
 	enabled := s.UpstreamProxyEnabled() && raw != ""
 	fb := s.UpstreamFallbackDirect()
 	bypassLocal := s.UpstreamBypassLocal()
+	bypassRemote := s.UpstreamBypassRemote()
 
 	h := s.ensureUpstreamHealth()
 	h.mu.Lock()
@@ -212,6 +228,7 @@ func (s *Server) UpstreamStatus() UpstreamStatus {
 		State:          st,
 		FallbackDirect: fb,
 		BypassLocal:    bypassLocal,
+		BypassRemote:   bypassRemote,
 		LastError:      lastErr,
 		FallbackCount:  fbCount,
 		DialTimeoutMs:  dialMs,
@@ -351,6 +368,107 @@ func checkUpstreamSelfLoop(u *url.URL, selfAddr string) error {
 	return nil
 }
 
+// isRemoteClientCtx 判断当前请求上下文是否来自远程客户端（非本机回环/本机网卡）。
+func isRemoteClientCtx(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	if f, _ := ctx.Value(dialFlowKey{}).(*Flow); f != nil {
+		client := f.ClientIP
+		if client == "" {
+			client = f.ClientAddr
+		}
+		if client != "" {
+			return !isLocalClientIP(client)
+		}
+	}
+	if addr := dialClientAddrFrom(ctx); addr != "" {
+		return !isLocalClientIP(addr)
+	}
+	return false
+}
+
+// isLoopbackProxyURL 判断二级代理地址是否指向本机回环（常见本机代理软件端口）。
+func isLoopbackProxyURL(rawURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u == nil {
+		return false
+	}
+	return isLocalUpstreamTarget(u.Host)
+}
+
+// isLoopbackUpstreamAbortErr 判断错误是否属于经本机二级代理转发后被代理规则主动断开或阻断的典型特征。
+func isLoopbackUpstreamAbortErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	for _, kw := range []string{
+		"eof",
+		"connection reset by peer",
+		"forcibly closed by the remote host",
+		"broken pipe",
+		"tls handshake timeout",
+	} {
+		if strings.Contains(msg, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// noteLoopbackUpstreamResetHint 在流量经由本机回环二级代理转发却被中断时追加温和排障备注，
+// 帮助用户快速区分「二级代理规则拦截」与「目标站点故障」。
+func noteLoopbackUpstreamResetHint(f *Flow, proxyURL string, err error) {
+	if f == nil || proxyURL == "" || !isLoopbackProxyURL(proxyURL) || !isLoopbackUpstreamAbortErr(err) {
+		return
+	}
+	client := f.ClientIP
+	if client == "" {
+		client = f.ClientAddr
+	}
+	if client != "" && !isLocalClientIP(client) {
+		appendFlowNote(f, fmt.Sprintf(
+			"该请求经由本机二级代理（%s）转发时连接中断，疑似被二级代理规则断开；若远程设备无需走二级代理，可在「二级代理」窗口勾选「绕行远程设备」",
+			proxyURL,
+		))
+		return
+	}
+	appendFlowNote(f, fmt.Sprintf(
+		"该请求经由本机二级代理（%s）转发时连接中断，疑似被二级代理分流或拦截规则断开，请检查本机二级代理规则",
+		proxyURL,
+	))
+}
+
+// shouldBypassDirectProtoForUpstream 判断目标请求按当前二级代理配置是否需要绕开直连专用协议（如 H3/h2c），
+// 回落至支持二级代理的 HTTP transport。纯只读，不产生熔断计数或探活副作用。
+func (s *Server) shouldBypassDirectProtoForUpstream(ctx context.Context, targetHost string) bool {
+	if skipUpstreamFrom(ctx) {
+		return false
+	}
+	if !s.UpstreamProxyEnabled() {
+		return false
+	}
+	raw := strings.TrimSpace(s.UpstreamProxy())
+	if raw == "" {
+		return false
+	}
+	if s.UpstreamBypassLocal() && isLocalUpstreamTarget(targetHost) {
+		return false
+	}
+	if s.UpstreamBypassRemote() && isRemoteClientCtx(ctx) {
+		return false
+	}
+	if !s.upstreamWanted(targetHost) {
+		return false
+	}
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme != "" && u.Host != ""
+}
+
 // shouldRouteViaUpstream 统一决定某次出站目标是否应走二级代理。
 //
 // 返回值：
@@ -368,6 +486,9 @@ func (s *Server) shouldRouteViaUpstream(ctx context.Context, targetHost string) 
 		return nil, false
 	}
 	if s.UpstreamBypassLocal() && isLocalUpstreamTarget(targetHost) {
+		return nil, false
+	}
+	if s.UpstreamBypassRemote() && isRemoteClientCtx(ctx) {
 		return nil, false
 	}
 	if !s.upstreamWanted(targetHost) {
@@ -700,6 +821,7 @@ func (s *Server) roundTrip(tr *http.Transport, outReq *http.Request, f *Flow) (*
 				}
 				return resp2, nil
 			}
+			noteLoopbackUpstreamResetHint(f, proxyURL, err2)
 			noteUpstreamTimeoutHint(f, err2)
 			return nil, err2
 		}
@@ -708,6 +830,7 @@ func (s *Server) roundTrip(tr *http.Transport, outReq *http.Request, f *Flow) (*
 	if tracker != nil {
 		_ = origBody.Close()
 	}
+	noteLoopbackUpstreamResetHint(f, proxyURL, err)
 	noteUpstreamTimeoutHint(f, err)
 	return nil, err
 }
@@ -805,13 +928,7 @@ func shouldRetryStaleReusedConn(reused, gotFirstByte bool, err error) bool {
 // noteUpstreamTimeoutHint 当上游连接在疑似 TUN/VPN 虚拟网卡（198.18.0.0/15）或 TCP 重传超时中失败时，
 // 在会话备注中补充可读的链路排障提示。
 func noteUpstreamTimeoutHint(f *Flow, err error) {
-	if f == nil || err == nil {
-		return
-	}
-	msg := strings.ToLower(err.Error())
-	if strings.Contains(msg, "198.18.") || strings.Contains(msg, "did not properly respond") {
-		appendFlowNote(f, "上游连接超时（疑似经过本机 TUN/VPN 虚拟网卡或链路中断，请求未到达目标服务端）")
-	}
+	noteUpstreamNetworkHint(f, err)
 }
 
 // isUpstreamConnectError 判定 Go net/http.Transport 返回的错误是否来自上游代理建连/握手失败。

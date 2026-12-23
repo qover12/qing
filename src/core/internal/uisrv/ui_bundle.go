@@ -21,6 +21,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"os"
+	"qing/core/internal/i18n"
 	"regexp"
 	"strings"
 	"sync"
@@ -57,12 +58,14 @@ var childDOMKeepRoutes = map[string]map[string]bool{
 	"hostsPage":    {"/hostswin": true},
 	"gwPage":       {"/gateway": true},
 	"sslPage":      {"/ssl": true},
+	"sslAbPage":    {"/ssl-autobypass": true},
 	"qwPage":       {"/qr": true},
 	"bpPage":       {"/breakpoint": true, "/bpedit": true},
 	"bpexecPage":   {"/bpexec": true, "/bpresp": true},
 	"itcPage":      {"/mirror": true, "/script": true, "/scriptedit": true, "/scripttpl": true},
 	"grpcPage":     {"/grpc": true},
 	"protoPage":    {"/protobuf": true},
+	"diffPage":     {"/diff": true},
 }
 
 // childDOMOrder 固定遍历顺序，保证每次编译输出字节完全确定。
@@ -70,8 +73,8 @@ var childDOMOrder = []string{
 	"bodyRow", "setDrawer", "aiPage",
 	"termPage", "codecPage", "dtPage", "ipqPage", "coPage", "rpPage", "scPage",
 	"mcpPage", "throttlePage", "hostsPage",
-	"gwPage", "sslPage", "qwPage", "bpPage", "bpexecPage", "itcPage",
-	"grpcPage", "protoPage",
+	"gwPage", "sslPage", "sslAbPage", "qwPage", "bpPage", "bpexecPage", "itcPage",
+	"grpcPage", "protoPage", "diffPage",
 }
 
 // trimDOMForChildRoute 仅对已知子路由裁剪无关的独立顶层窗口容器；
@@ -90,18 +93,151 @@ func trimDOMForChildRoute(data []byte, route string) []byte {
 	return out
 }
 
-// trimMainWindowUnused 剥离主窗路由下已彻底废弃页内入口、仅子窗专属的资源与容器，
-// 减少主窗首屏 HTML/CSS/JS 解析体积，同时不影响子窗或独立回归探针。
+// trimMainWindowUnused 剥离主窗路由下仅独立子窗使用的 DOM 容器与静态脚本/样式，
+// 减少主窗首屏 HTML/CSS/JS 解析体积；各子窗路由仍完整保留各自容器与依赖。
 func trimMainWindowUnused(data []byte) []byte {
-	out := bytes.ReplaceAll(data, childLibTagHostsCSS, nil)
-	out = bytes.ReplaceAll(out, childLibTagHostsJS, nil)
-	out = bytes.ReplaceAll(out, childLibTagGrpcProtoCSS, nil)
-	out = bytes.ReplaceAll(out, childLibTagGrpcWinJS, nil)
-	out = bytes.ReplaceAll(out, childLibTagProtoWinJS, nil)
-	out = removeDivByID(out, "hostsPage")
-	out = removeDivByID(out, "grpcPage")
-	out = removeDivByID(out, "protoPage")
+	for _, tag := range [][]byte{
+		childLibTagHostsCSS,
+		childLibTagHostsJS,
+		childLibTagGrpcProtoCSS,
+		childLibTagGrpcWinJS,
+		childLibTagProtoWinJS,
+		childLibTagDiffWinCSS,
+		childLibTagDiffWinJS,
+		childLibTagAIChat,
+		childLibTagAISettingsDrawer,
+		childLibTagAICards,
+		childLibTagAISidebar,
+		childLibTagAITasksSettings,
+		childLibTagAIInputSkills,
+		childLibTagDynAssist,
+		childLibTagModAssist,
+		childLibTagThrottleWin,
+	} {
+		data = bytes.ReplaceAll(data, tag, nil)
+	}
+	for _, id := range childDOMOrder {
+		if id == "bodyRow" {
+			continue
+		}
+		data = removeDivByID(data, id)
+	}
+	return data
+}
+
+// mainDeferredScripts 是主窗首屏渲染完成前无需阻塞解析的重型模块（总计 ~1.13 MB）：
+// 编辑器（CodeMirror 6）、高亮引擎、镜像/脚本弹窗、详情查看器扩展与 REST 调试台。
+// 主窗通过 preload 提前拉取，在首帧上屏后异步执行（刚好覆盖 180ms 原生淡出窗口）。
+var mainDeferredScripts = []struct {
+	name string
+	tag  []byte
+}{
+	{"editor.bundle.js", childLibTagEditor},
+	{"web/js/rules_mirror.js", childLibTagMirror},
+	{"hljs.bundle.js", childLibTagHLJS},
+	{"web/js/rules_scripts.js", childLibTagScripts},
+	{"detail.js", childLibTagDetailJS},
+	{"web/js/detail_viewers.js", childLibTagDetailViewers},
+	{"web/js/detail_preview.js", childLibTagDetailPreview},
+	{"web/js/detail_render.js", childLibTagDetailRender},
+	{"rest.js", childLibTagRestJS},
+	{"web/js/rest_editor.js", childLibTagRestEditor},
+	{"web/js/rest_response.js", childLibTagRestResponse},
+	{"web/js/rest_ws.js", childLibTagRestWS},
+	{"web/js/rest_sidebar.js", childLibTagRestSidebar},
+}
+
+// deferMainHeavyScripts 将主窗非首屏重型脚本抽离为单个不可变延迟 Bundle，
+// 在 <head> 注入 preload 并在 </body> 前注入按需/首帧后自动加载器。
+func (b *uiBundler) deferMainHeavyScripts(html []byte, u *uiAssets, used map[string]string) []byte {
+	var buf bytes.Buffer
+	included := make([]int, 0, len(mainDeferredScripts))
+	for idx, item := range mainDeferredScripts {
+		if !bytes.Contains(html, item.tag) {
+			continue
+		}
+		d, h, err := u.readWithHash(item.name)
+		if err != nil {
+			continue
+		}
+		used[item.name] = h
+		buf.WriteString("\n;/* --- ")
+		buf.WriteString(item.name)
+		buf.WriteString(" --- */\n")
+		buf.Write(d)
+		buf.WriteString("\n;")
+		included = append(included, idx)
+	}
+	if len(included) == 0 {
+		return html
+	}
+	content := buf.Bytes()
+	id := bundleHash16(content)
+	b.putBundle("js", id, content)
+	url := "/__bundle/js/" + id + ".js?v=" + id
+
+	out := html
+	for _, idx := range included {
+		out = bytes.ReplaceAll(out, mainDeferredScripts[idx].tag, nil)
+	}
+	preload := []byte(`<link rel="preload" as="script" href="` + url + `">` + "\n</head>")
+	if idx := bytes.Index(out, []byte("</head>")); idx >= 0 {
+		tmp := make([]byte, 0, len(out)+len(preload))
+		tmp = append(tmp, out[:idx]...)
+		tmp = append(tmp, preload...)
+		tmp = append(tmp, out[idx+len("</head>"):]...)
+		out = tmp
+	}
+	loader := []byte(`<script>(function(){var p=null,url=` + `"` + url + `";` +
+		`window.__qingLoadDeferred=function(){if(p)return p;p=new Promise(function(res){` +
+		`var s=document.createElement('script');s.src=url;s.async=true;` +
+		`s.onload=function(){try{if(window.QRest&&typeof sidePaneNow==='function'){var sp=sidePaneNow();` +
+		`if(sp==='collections'&&typeof QRest.renderCollectionsPane==='function')QRest.renderCollectionsPane();` +
+		`else if(sp==='envs'&&typeof QRest.renderEnvsPane==='function')QRest.renderEnvsPane();}` +
+		`if(typeof renderDetail==='function'&&typeof state!=='undefined'&&state&&state.selectedId)renderDetail();` +
+		`}catch(e){}res(true);};s.onerror=function(){res(false);};document.body.appendChild(s);});return p;};` +
+		`window.addEventListener('DOMContentLoaded',function(){setTimeout(function(){if(window.__qingLoadDeferred)window.__qingLoadDeferred();},0);},{once:true});` +
+		`})();</script>` + "\n</body>")
+	if idx := bytes.LastIndex(out, []byte("</body>")); idx >= 0 {
+		tmp := make([]byte, 0, len(out)+len(loader))
+		tmp = append(tmp, out[:idx]...)
+		tmp = append(tmp, loader...)
+		tmp = append(tmp, out[idx+len("</body>"):]...)
+		out = tmp
+	}
 	return out
+}
+
+// buildI18nBootSnippet 生成当前生效语言（及默认兜底语言）的预注入脚本片段，
+// 内联进不可变 JS Bundle 的 i18n.js 之前，彻底消除首屏同步 XMLHttpRequest。
+func buildI18nBootSnippet(u *uiAssets, loc string, used map[string]string) []byte {
+	locales := []string{loc}
+	if loc != i18n.DefaultLocale {
+		locales = append(locales, i18n.DefaultLocale)
+	}
+	var buf bytes.Buffer
+	wrote := false
+	for _, l := range locales {
+		rel := "web/i18n/" + l + ".json"
+		d, h, err := u.readWithHash(rel)
+		if err != nil || len(d) == 0 {
+			continue
+		}
+		used[rel] = h
+		if !wrote {
+			buf.WriteString("\n;window.__QING_I18N_BOOT__=window.__QING_I18N_BOOT__||{};\n")
+			wrote = true
+		}
+		buf.WriteString(`window.__QING_I18N_BOOT__["`)
+		buf.WriteString(l)
+		buf.WriteString(`"]=`)
+		buf.Write(bytes.TrimSpace(d))
+		buf.WriteString(";\n")
+	}
+	if !wrote {
+		return nil
+	}
+	return buf.Bytes()
 }
 
 // removeDivByID 精确移除 `<div ... id="<id>" ...>...</div>` 整块（按嵌套 <div> 配平）。
@@ -194,6 +330,7 @@ type bundleEntry struct {
 type htmlCacheKey struct {
 	route       string
 	theme       string
+	locale      string
 	childLibsOn bool
 	bundleOn    bool
 }
@@ -346,7 +483,7 @@ func (b *uiBundler) bundleCSSLinks(html []byte, u *uiAssets, used map[string]str
 
 // bundleScripts 将 HTML 中连续的本地 <script src="/...js"> 合并为少量内存 JS Bundle，
 // 遇到含可执行语句的内联 <script> 或非空白 HTML 节点时立即分段，严格保持执行顺序。
-func (b *uiBundler) bundleScripts(html []byte, u *uiAssets, used map[string]string) []byte {
+func (b *uiBundler) bundleScripts(html []byte, u *uiAssets, used map[string]string, loc string) []byte {
 	locs := scriptTagAnyRe.FindAllSubmatchIndex(html, -1)
 	if len(locs) == 0 {
 		return html
@@ -414,6 +551,11 @@ func (b *uiBundler) bundleScripts(html []byte, u *uiAssets, used map[string]stri
 					break
 				}
 				used[n] = h
+				if n == "web/js/i18n.js" && loc != "" {
+					if snippet := buildI18nBootSnippet(u, loc, used); len(snippet) > 0 {
+						buf.Write(snippet)
+					}
+				}
 				buf.WriteString("\n;/* --- ")
 				buf.WriteString(n)
 				buf.WriteString(" --- */\n")
@@ -436,17 +578,54 @@ func (b *uiBundler) bundleScripts(html []byte, u *uiAssets, used map[string]stri
 	return out.Bytes()
 }
 
-// renderIndexHTML 返回（并缓存）指定路由与主题的最终 HTML。
+// PrewarmMainHTML 预先编译并缓存主窗口首页 HTML 与全部 CSS/JS Bundle，
+// 在桌面壳初始化 WebView2 期间并行完成，使首次 Navigate 命中纯内存缓存。
+func (a *Server) PrewarmMainHTML() {
+	_, _ = a.renderIndexHTMLForLocale("/", a.EffectiveThemeOrDefault(), a.EffectiveLocale())
+}
+
+// PrewarmChildHTMLs 在主窗口首帧完成后的空闲期后台预编译高频子窗 HTML 与 CSS/JS Bundle，
+// 使首次打开这些独立子窗时命中纯内存缓存，省去服务端正则扫描、DOM 裁剪与 Bundle 拼接耗时。
+func (a *Server) PrewarmChildHTMLs() {
+	if a == nil {
+		return
+	}
+	theme := a.EffectiveThemeOrDefault()
+	loc := a.EffectiveLocale()
+	for _, route := range []string{
+		"/settings",
+		"/rewrite",
+		"/rewriteedit",
+		"/breakpoint",
+		"/detail",
+		"/bpexec",
+		"/bpresp",
+	} {
+		_, _ = a.renderIndexHTMLForLocale(route, theme, loc)
+	}
+}
+
+// renderIndexHTML 返回（并缓存）指定路由、当前生效语言与主题的最终 HTML。
 // 命中缓存且所有依赖源文件未变时直接返回，免去正则扫描、DOM 裁剪与 Bundle 拼接。
 func (a *Server) renderIndexHTML(origPath, effectiveTheme string) ([]byte, error) {
+	return a.renderIndexHTMLForLocale(origPath, effectiveTheme, a.EffectiveLocale())
+}
+
+// renderIndexHTMLForLocale 返回（并缓存）指定路由、主题与语言的最终 HTML。
+func (a *Server) renderIndexHTMLForLocale(origPath, effectiveTheme, effectiveLocale string) ([]byte, error) {
 	if a.bundler == nil {
 		a.bundler = newUIBundler()
+	}
+	loc := i18n.NormalizeLocale(effectiveLocale)
+	if loc == "" {
+		loc = i18n.DefaultLocale
 	}
 	childLibsOn := childLibsEnabled()
 	bundleOn := uiBundleEnabled()
 	key := htmlCacheKey{
 		route:       origPath,
 		theme:       effectiveTheme,
+		locale:      loc,
 		childLibsOn: childLibsOn,
 		bundleOn:    bundleOn,
 	}
@@ -488,7 +667,28 @@ func (a *Server) renderIndexHTML(origPath, effectiveTheme string) ([]byte, error
 		used["web/icons/sprite.svg"] = h
 	}
 
+	bootText := a.bootTextForLocale(loc, bootKeyForRoute(origPath), used)
+	i18nRel := "web/i18n/" + loc + ".json"
+	i18nHash := used[i18nRel]
+	if i18nHash == "" {
+		if h := a.ui.hashOf(i18nRel); h != "" {
+			i18nHash = h
+			used[i18nRel] = h
+		}
+	}
+	defI18nHash := ""
+	if loc != i18n.DefaultLocale {
+		defRel := "web/i18n/" + i18n.DefaultLocale + ".json"
+		defI18nHash = used[defRel]
+		if defI18nHash == "" {
+			if h := a.ui.hashOf(defRel); h != "" {
+				defI18nHash = h
+				used[defRel] = h
+			}
+		}
+	}
 	data := injectInitialTheme(raw, effectiveTheme)
+	data = injectInitialLocale(data, loc, origPath, bootText, i18nHash, defI18nHash)
 	if childLibsOn && origPath != "/" && origPath != "/index.html" {
 		if trimmed, ok := trimIndexForChildRoute(data, origPath); ok {
 			data = trimmed
@@ -499,9 +699,10 @@ func (a *Server) renderIndexHTML(origPath, effectiveTheme string) ([]byte, error
 			data = trimDOMForChildRoute(data, origPath)
 		} else {
 			data = trimMainWindowUnused(data)
+			data = a.bundler.deferMainHeavyScripts(data, a.ui, used)
 		}
 		data = a.bundler.bundleCSSLinks(data, a.ui, used)
-		data = a.bundler.bundleScripts(data, a.ui, used)
+		data = a.bundler.bundleScripts(data, a.ui, used, loc)
 		// 兜底为剩余未合并的单个资产标签（如有）补 ?v=<hash>
 		data = a.ui.versionHTML(data)
 	} else {

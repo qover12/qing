@@ -31,20 +31,58 @@ function qfIsEmpty(){
   return !((q.proto && q.proto.size) || (q.mime && q.mime.size) || (q.status && q.status.size));
 }
 // 段内「或」、段间「与」 —— 与现有的搜索行 / 工作台条件在 passFilter 里再串联
-function qfMatch(f){
-  const q = state.qf || {};
-  let ks = null;
-  for(const g of ['proto', 'mime', 'status']){
-    // （用户定板 · 回退了「进行中行免筛选」）：**进行中的行照样受筛选** ——
-    // 状态码/内容类型未知时无法预判它最终属于哪个筛选项，先显示就等于「可能显示一条本
-    // 该被筛掉的会话」，与筛选语义矛盾。勾了 2xx 时，进行中的行不显示，结束后命中了才出现。
-    const s = q[g];
-    if(!s || !s.size) continue;
-    if(!ks) ks = flowKindSet(f);
-    let hit = false;
-    for(const k of s){ if(ks.has(k)){ hit = true; break; } }
-    if(!hit) return false;
+// 性能：仅对实际勾选的分段按需判定，避免 5 万条重筛时每条分配 Set 并计算全部 15+ 分类。
+function _qfMatchProto(f, s){
+  const scheme = String(f.scheme || '').toLowerCase();
+  if(scheme === 'https'){ if(s.has('https')) return true; }
+  else if(scheme === 'http'){ if(s.has('http')) return true; }
+  const proto = String(f.protocol || '').toLowerCase();
+  if(s.has(proto.indexOf('http/2') >= 0 ? 'h2' : 'h1')) return true;
+  if(s.has('ws')){
+    if(f.isWebSocket) return true;
+    const ct = String(f.respContentType || '').toLowerCase();
+    const up = (headerVal(f.reqHeaders, 'upgrade') || '').toLowerCase();
+    if(up.indexOf('websocket') >= 0 || ct.indexOf('websocket') >= 0) return true;
   }
+  if(s.has('sse')){
+    const ct = String(f.respContentType || '').toLowerCase();
+    if(ct.indexOf('event-stream') >= 0) return true;
+  }
+  if(s.has('grpc')){
+    if(f.isGrpc) return true;
+    const ct = String(f.respContentType || '').toLowerCase();
+    if(ct.indexOf('grpc') >= 0) return true;
+    const reqCT = String(f.reqContentType || '').toLowerCase();
+    if(reqCT.indexOf('grpc') >= 0) return true;
+  }
+  return false;
+}
+function _qfMatchMime(f, s){
+  const ct = String(f.respContentType || '').toLowerCase();
+  if(ct.indexOf('json') >= 0){ if(s.has('json')) return true; }
+  else if(ct.indexOf('xml') >= 0){ if(s.has('xml')) return true; }
+  else if(ct.indexOf('html') >= 0){ if(s.has('html')) return true; }
+  else if(/javascript|ecmascript/.test(ct)){ if(s.has('js')) return true; }
+  else if(ct.indexOf('text/') === 0){ if(s.has('text')) return true; }
+  if(s.has('image') && ct.indexOf('image/') === 0) return true;
+  if(s.has('media') && /^(video|audio)\//.test(ct)) return true;
+  if(s.has('binary') && /octet-stream|protobuf|zip|gzip|pdf/.test(ct)) return true;
+  return false;
+}
+function _qfMatchStatus(f, s){
+  const sc = Number(f.statusCode || 0);
+  if(sc < 100 || sc >= 600) return false;
+  return s.has(Math.floor(sc / 100) + 'xx');
+}
+function qfMatch(f){
+  const q = state.qf;
+  if(!q) return true;
+  const sp = q.proto;
+  if(sp && sp.size && !_qfMatchProto(f, sp)) return false;
+  const sm = q.mime;
+  if(sm && sm.size && !_qfMatchMime(f, sm)) return false;
+  const ss = q.status;
+  if(ss && ss.size && !_qfMatchStatus(f, ss)) return false;
   return true;
 }
 function flowKindSet(f){
@@ -411,51 +449,167 @@ function findFieldValues(f, field, deep){
     default:           return [''];
   }
 }
+// 筛选正则与通配符编译缓存（有界 LRU），避免 5 万条会话过滤时逐行重复构造 RegExp。
+const _FIND_RX_CACHE_MAX = 128;
+const _findRxCache = new Map();
+function _findRxGet(key, build){
+  if(_findRxCache.has(key)){
+    const hit = _findRxCache.get(key);
+    _findRxCache.delete(key);
+    _findRxCache.set(key, hit);
+    return hit;
+  }
+  let rx = null;
+  try{ rx = build(); }catch(_e){ rx = null; }
+  _findRxCache.set(key, rx);
+  if(_findRxCache.size > _FIND_RX_CACHE_MAX){
+    const first = _findRxCache.keys().next().value;
+    if(first !== undefined) _findRxCache.delete(first);
+  }
+  return rx;
+}
 // 通配符 → 正则（* 任意串、? 单字符），整串匹配
 function wildcardToRegExp(pat){
-  const s = String(pat).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
-  return new RegExp('^' + s + '$');
+  const p = String(pat);
+  return _findRxGet('w\u0000' + p, () => {
+    const s = p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+    return new RegExp('^' + s + '$');
+  });
 }
-// 单条规则匹配（字段可能多值，任一值命中即算命中）
-function matchFindRule(f, r){
+function compileFindRegExp(pat, cs){
+  const p = String(pat);
+  return _findRxGet((cs ? 'r1\u0000' : 'r0\u0000') + p, () => new RegExp(p, cs ? '' : 'i'));
+}
+// 预编译单条规则的比较目标与正则，避免 5 万条列表重筛时每行重复 toLowerCase / RegExp 查表。
+function _prepareRuleMatcher(r){
   const op = r.op || 'contains';
-  const raw = Array.isArray(r.value) ? r.value : [String(r.value || '')];
+  const cs = !!r.cs;
+  const rawArr = Array.isArray(r.value) ? r.value : [String(r.value || '')];
+  const rawSig = Array.isArray(r.value) ? ('A:' + rawArr.length + ':' + rawArr.join('\u0000')) : ('S:' + rawArr[0]);
+  const sig = op + '|' + (cs ? '1' : '0') + '|' + rawSig;
+  const prev = r._compiled;
+  if(prev && prev.sig === sig) return prev;
+  const strs = new Array(rawArr.length);
+  const lows = new Array(rawArr.length);
+  let rxs = null;
+  const isWild = (op === 'wildcard' || op === 'nwildcard');
+  const isRe = (op === 'regex' || op === 'nregex');
+  if(isWild || isRe) rxs = new Array(rawArr.length);
+  for(let i = 0; i < rawArr.length; i++){
+    const t = String(rawArr[i]);
+    strs[i] = t;
+    lows[i] = t.toLowerCase();
+    if(isWild) rxs[i] = wildcardToRegExp(t);
+    else if(isRe) rxs[i] = compileFindRegExp(t, cs);
+  }
+  const compiled = {
+    sig, op, cs,
+    negate: (op === 'ncontains' || op === 'neq' || op === 'nwildcard' || op === 'nregex'),
+    strs, lows, rxs
+  };
+  r._compiled = compiled;
+  return compiled;
+}
+
+// 批量过滤计划：在 virtRebuildRows / renderWorkbench 等数万条全表扫描前构造一次，
+// 消除每行重复 .filter(findRuleActive) 分配与 hasActiveSrvBatchRule() 遍历。
+let _activeFilterPlan = null;
+function beginFilterPlan(){
+  const prev = _activeFilterPlan;
+  const fRules = state.findRules || [];
+  const activeFind = [];
+  let hasSrv = false;
+  for(let i = 0; i < fRules.length; i++){
+    const r = fRules[i];
+    if(!findRuleActive(r)) continue;
+    const isSrv = findRuleIsServerBatch(r);
+    if(isSrv) hasSrv = true;
+    activeFind.push({ r, isSrv, comp: _prepareRuleMatcher(r) });
+  }
+  const wRules = state.workRules || [];
+  const activeWork = [];
+  for(let i = 0; i < wRules.length; i++){
+    const r = wRules[i];
+    if(!findRuleActive(r)) continue;
+    activeWork.push({ r, comp: _prepareRuleMatcher(r) });
+  }
+  const plan = {
+    prev,
+    activeFind,
+    activeWork,
+    orMode: !!state.findOrMode && activeFind.length > 1,
+    hasSrv,
+    srvIds: (state.srvFind && state.srvFind.ids) ? state.srvFind.ids : null,
+    isBatch: (typeof isBatchTab === 'function') ? isBatchTab() : false,
+    batchIsReal: false,
+  };
+  if(plan.isBatch){
+    const b = (typeof activeBatch === 'function') ? activeBatch() : null;
+    plan.batchIsReal = !!(b && !isFavTabId(b.id));
+  }
+  _activeFilterPlan = plan;
+  return plan;
+}
+function endFilterPlan(plan){
+  if(_activeFilterPlan === plan){
+    _activeFilterPlan = plan ? plan.prev : null;
+  }
+}
+
+// 单条规则匹配（字段可能多值，任一值命中即算命中）
+function matchFindRule(f, r, preComp){
+  const c = preComp || _prepareRuleMatcher(r);
+  const op = c.op;
+  const cs = c.cs;
   const vals = findFieldValues(f, r.field, !!r.deep);
   // 这里刻意**不**再写 `if(!vals.length) return false`：
   // findFieldValues 现在保证每个字段至少返回一个值（可能为空串），
   // 空串参与比较才是自洽的 —— 否则「不包含」这类否定条件在空字段上永远不命中。
-  const cs = !!r.cs;
-  const negate = (op === 'ncontains' || op === 'neq' || op === 'nwildcard' || op === 'nregex');
-  const hit = vals.some(v => {
-    const s = String(v);
-    return raw.some(rv => {
-      const t = String(rv);
+  const strs = c.strs;
+  const lows = c.lows;
+  const rxs = c.rxs;
+  const lenT = strs.length;
+  let hit = false;
+  outer:
+  for(let vi = 0; vi < vals.length; vi++){
+    const s = String(vals[vi]);
+    const sLow = cs ? s : s.toLowerCase();
+    for(let ti = 0; ti < lenT; ti++){
       let m = false;
       switch(op){
         case 'contains': case 'ncontains':
-          m = cs ? s.indexOf(t) >= 0 : s.toLowerCase().indexOf(t.toLowerCase()) >= 0; break;
+          m = cs ? (s.indexOf(strs[ti]) >= 0) : (sLow.indexOf(lows[ti]) >= 0); break;
         case 'eq': case 'neq':
-          m = cs ? s === t : s.toLowerCase() === t.toLowerCase(); break;
-        case 'startsWith': case 'endsWith': {
-          const a = cs ? s : s.toLowerCase(), b = cs ? t : t.toLowerCase();
-          m = op === 'startsWith' ? a.indexOf(b) === 0 : a.slice(-b.length) === b;
+          m = cs ? (s === strs[ti]) : (sLow === lows[ti]); break;
+        case 'startsWith': {
+          const b = cs ? strs[ti] : lows[ti];
+          m = (cs ? s : sLow).indexOf(b) === 0;
+          break;
+        }
+        case 'endsWith': {
+          const b = cs ? strs[ti] : lows[ti];
+          const a = cs ? s : sLow;
+          m = b.length === 0 || (a.length >= b.length && a.slice(-b.length) === b);
           break;
         }
         case 'wildcard': case 'nwildcard':
-          try{ m = wildcardToRegExp(t).test(s); }catch(e){ m = false; } break;
-        case 'regex': case 'nregex':
-          try{ m = new RegExp(t, cs ? '' : 'i').test(s); }catch(e){ m = false; } break;
+        case 'regex': case 'nregex': {
+          const rx = rxs[ti];
+          m = !!(rx && rx.test(s));
+          break;
+        }
         case 'structPrefix': {
-          const a = cs ? s : s.toLowerCase(), b = cs ? t : t.toLowerCase();
+          const b = cs ? strs[ti] : lows[ti];
+          const a = cs ? s : sLow;
           m = !!b && (a === b || a.indexOf(b + '/') === 0);
           break;
         }
         default: m = false;
       }
-      return m;
-    });
-  });
-  return negate ? !hit : hit;
+      if(m){ hit = true; break outer; }
+    }
+  }
+  return c.negate ? !hit : hit;
 }
 
 // 一组规则的「与」判定（同一字段的多个值由 matchFindRule 内部按「或」处理）
@@ -493,20 +647,60 @@ function passRules(f, rules, skipServer){
 // 原因有两条：① 工作台多选需要 `value` 是数组，塞进 Ctrl+F 的规则行会渲染成乱码；
 // ② 原先 applyWorkbenchFilter 会把用户正在用的 Ctrl+F 条件整个清掉，属于误伤。
 function passFindRulesOnly(f){
+  const plan = _activeFilterPlan;
+  if(plan){
+    const af = plan.activeFind;
+    if(!af.length) return true;
+    const isSrvTarget = plan.isBatch ? plan.batchIsReal : isKernelFlow(f.id);
+    const ids = plan.srvIds;
+    if(plan.orMode){
+      const useIds = !!(ids && isSrvTarget);
+      for(let i = 0; i < af.length; i++){
+        const it = af[i];
+        if(useIds && it.isSrv){
+          if(ids.has(String(f.id))) return true;
+          continue;
+        }
+        if(matchFindRule(f, it.r, it.comp)) return true;
+      }
+      return false;
+    }
+    if(plan.hasSrv && ids && isSrvTarget && !ids.has(String(f.id))) return false;
+    for(let i = 0; i < af.length; i++){
+      const it = af[i];
+      if(it.isSrv && ids && isSrvTarget) continue;
+      if(!matchFindRule(f, it.r, it.comp)) return false;
+    }
+    return true;
+  }
   // （需求4）：搜索行支持「或」—— 多行条件任一命中即可。
   // 「或」只在**两条以上**生效条件时才有意义；单条时按「与」走同一条路径（结果等价）。
-  const orMode = !!state.findOrMode &&
-    (state.findRules || []).filter(findRuleActive).length > 1;
-  if(orMode) return passFindRulesAny(f);
-  // 服务端全量搜索的命中集合：只收口**正文类**条件（ 数据同构 —— 批次索引已含头，
-  // 头/URL/状态码类条件本地即时判，不再被服务端结果覆盖清空）。正文类条件的批次深搜
-  // 分块续拉：块到即并入 ids（增量追加、全程不清空，见 runSrvFindChunked）。
-  if(hasActiveSrvBatchRule() && state.srvFind && state.srvFind.ids && srvFindTarget(f) && !state.srvFind.ids.has(String(f.id))) return false;
-  return passRules(f, state.findRules, true);
+  const rules = state.findRules || [];
+  let activeCount = 0;
+  let hasSrv = false;
+  for(let i = 0; i < rules.length; i++){
+    const r = rules[i];
+    if(!findRuleActive(r)) continue;
+    activeCount++;
+    if(!hasSrv && findRuleIsServerBatch(r)) hasSrv = true;
+  }
+  if(!activeCount) return true;
+  if(state.findOrMode && activeCount > 1) return passFindRulesAny(f);
+  if(hasSrv && state.srvFind && state.srvFind.ids && srvFindTarget(f) && !state.srvFind.ids.has(String(f.id))) return false;
+  return passRules(f, rules, true);
 }
 function passFilter(f){
   if(!qfMatch(f)) return false;   // B2-1：快捷筛选三段（段间「与」、段内「或」）
-  return passFindRulesOnly(f) && passRules(f, state.workRules);
+  if(!passFindRulesOnly(f)) return false;
+  const plan = _activeFilterPlan;
+  if(plan){
+    const aw = plan.activeWork;
+    for(let i = 0; i < aw.length; i++){
+      if(!matchFindRule(f, aw[i].r, aw[i].comp)) return false;
+    }
+    return true;
+  }
+  return passRules(f, state.workRules);
 }
 
 // passFindRulesAny 是「或」模式的判定：任一条件命中即通过。
@@ -578,7 +772,43 @@ const _virt = {
   dir: 0, vel: 0, velAt: 0, lastSt: 0,
   thin: false,       // 当前窗口是「只铺视口」的瘦窗口（大跨度跳跃时），停下后由 virtFillLater 补齐
   fillT: 0,
+  syncTab: null,
+  syncSortKey: '',
+  syncSortDir: '',
+  syncSrcRef: null,
+  syncSrcLen: -1,
 };
+// 记录 _virt.rows 与当前数据源/排序/筛选的一致性锚点，供全选、区间选与状态栏计数安全复用，
+// 避免高频点击与 SSE 刷屏期重复执行全表 sortedFlows().filter(passFilter)。
+function virtMarkRowsSynced(){
+  try{
+    const src = typeof activeFlows === 'function' ? activeFlows() : (state.flows || []);
+    _virt.syncTab = state.listTab || 'live';
+    _virt.syncSortKey = sortState.key;
+    _virt.syncSortDir = sortState.dir;
+    _virt.syncSrcRef = src;
+    _virt.syncSrcLen = Array.isArray(src) ? src.length : -1;
+  }catch(_e){
+    _virt.syncSrcRef = null;
+    _virt.syncSrcLen = -1;
+  }
+}
+function virtRowsSynced(){
+  if(_findBusy || !Array.isArray(_virt.rows)) return false;
+  if(_listFilterSig === null) return false;
+  const src = typeof activeFlows === 'function' ? activeFlows() : (state.flows || []);
+  if(_virt.syncSrcRef !== src || !Array.isArray(src) || _virt.syncSrcLen !== src.length) return false;
+  if(_virt.syncTab !== (state.listTab || 'live')) return false;
+  if(_virt.syncSortKey !== sortState.key || _virt.syncSortDir !== sortState.dir) return false;
+  return _listFilterSig === listFilterSig();
+}
+function currentVisibleRows(){
+  if(virtRowsSynced()) return _virt.rows;
+  let rows = [];
+  try{ rows = (typeof sortedFlows === 'function' ? sortedFlows() : (state.flows || [])); }catch(_e){ rows = []; }
+  try{ rows = rows.filter(typeof passFilter === 'function' ? passFilter : function(){ return true; }); }catch(_e){}
+  return rows;
+}
 // （用户报「工作台筛选后列表看不到数据」）：
 // 根因不是筛选算错（状态栏「显示: N」一直是对的），而是**行集变了、滚动位置没归位**：
 // 3000 条滚到底再筛成 1000 条时 scrollTop 只会被浏览器夹到「新高度附近」，
@@ -789,11 +1019,17 @@ function virtRebuildRows(resolveTargetST){
     _virtRebuildToken++;            // 作废在途的分块任务
     if(_findBusy) setFindBusy(false);
     const out = [];
-    for(let i=0;i<arr.length && out.length<cap;i++){
-      if(passFilter(arr[i])) out.push(arr[i]);
+    const _fp = beginFilterPlan();
+    try{
+      for(let i=0;i<arr.length && out.length<cap;i++){
+        if(passFilter(arr[i])) out.push(arr[i]);
+      }
+    } finally {
+      endFilterPlan(_fp);
     }
     _virt.rows = out;
     virtIdsReset();
+    virtMarkRowsSynced();
     return out;
   }
   // 大集合：先快照（避免迭代途中 SSE 追加打乱下标），再分块过滤。
@@ -805,15 +1041,21 @@ function virtRebuildRows(resolveTargetST){
   const step = () => {
     if(token !== _virtRebuildToken) return;   // 已被更新的重建取代
     const t0 = performance.now();
-    while(i < snap.length && out.length < cap){
-      if(passFilter(snap[i])) out.push(snap[i]);
-      i++;
-      if((i & 63) === 0 && performance.now() - t0 > 8) break;   // 每 64 条量一次时间
+    const _fp = beginFilterPlan();
+    try{
+      while(i < snap.length && out.length < cap){
+        if(passFilter(snap[i])) out.push(snap[i]);
+        i++;
+        if((i & 63) === 0 && performance.now() - t0 > 8) break;   // 每 64 条量一次时间
+      }
+    } finally {
+      endFilterPlan(_fp);
     }
     if(i < snap.length && out.length < cap){ setTimeout(step, 0); return; }
     _virt.rows = out;
     virtIdsReset();
     setFindBusy(false);
+    virtMarkRowsSynced();
     const targetST = (typeof resolveTargetST === 'function') ? resolveTargetST() : null;
     if(typeof targetST === 'number' && isFinite(targetST)){
       virtRender(true, targetST);

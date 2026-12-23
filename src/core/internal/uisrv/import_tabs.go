@@ -10,7 +10,6 @@ package uisrv
 // 避免界面因为重新选文件而多出重复标签。内存导入（粘贴文本）用 MemoryOnly 标记。
 
 import (
-	"qing/core/internal/i18n"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/hex"
@@ -19,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"qing/core/internal/i18n"
 	"runtime"
 	"strings"
 	"sync"
@@ -37,9 +37,18 @@ type importTab struct {
 	Path       string
 	Kind       string
 	MemoryOnly bool
+	CreatedAt  int64
 	Flows      []*proxy.Flow
 	ByID       map[string]*proxy.Flow
 	Warnings   []string
+}
+
+// importTabMeta 是文件标签的轻量元数据（供 list_sources 等只读列举使用）。
+type importTabMeta struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Count     int    `json:"count"`
+	CreatedAt int64  `json:"createdAt"`
 }
 
 // importTabStore 保护所有文件标签。order 记录打开顺序，让「按 id 找会话」这类
@@ -137,6 +146,7 @@ func (s *importTabStore) OpenPath(idHint, path, nameHint string) (tab *importTab
 		Path:       path,
 		Kind:       kind,
 		MemoryOnly: false,
+		CreatedAt:  time.Now().UnixMilli(),
 		Flows:      flows,
 		ByID:       buildImportFlowIndex(flows),
 		Warnings:   warnings,
@@ -179,6 +189,7 @@ func (s *importTabStore) OpenMemory(text, nameHint, kindHint string) (*importTab
 		Path:       "",
 		Kind:       kind,
 		MemoryOnly: true,
+		CreatedAt:  time.Now().UnixMilli(),
 		Flows:      flows,
 		ByID:       buildImportFlowIndex(flows),
 		Warnings:   warnings,
@@ -193,6 +204,24 @@ func (s *importTabStore) Get(id string) *importTab {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.tabs[id]
+}
+
+// ListMeta 按打开顺序返回全部文件标签的轻量元数据（只读，不含会话列表）。
+func (s *importTabStore) ListMeta() []importTabMeta {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]importTabMeta, 0, len(s.order))
+	for _, id := range s.order {
+		if t := s.tabs[id]; t != nil {
+			out = append(out, importTabMeta{
+				ID:        t.ID,
+				Name:      t.Name,
+				Count:     len(t.Flows),
+				CreatedAt: t.CreatedAt,
+			})
+		}
+	}
+	return out
 }
 
 // Flow 返回标签内的一条会话；不存在时为 nil。

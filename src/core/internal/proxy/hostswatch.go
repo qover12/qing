@@ -128,9 +128,9 @@ func (s *Server) StartHostsWatch(path string, interval time.Duration) {
 				if st, err := os.Stat(path); err == nil {
 					mt := st.ModTime().UnixNano()
 					if last != 0 && mt != last {
-						s.closeIdleUpstreams()
+						s.ClearDNSCache()
 						cleared = true
-						log.Printf("hosts 文件已变化（%s）⇒ 已作废上游闲置连接，"+
+						log.Printf("hosts 文件已变化（%s）⇒ 已清空 DNS 缓存并作废上游闲置连接，"+
 							"后续请求会重新解析到新地址", path)
 					}
 					last = mt
@@ -143,9 +143,10 @@ func (s *Server) StartHostsWatch(path string, interval time.Duration) {
 					netTick = 0
 					if curNet := netInterfacesFingerprint(); curNet != "" && lastNet != "" && curNet != lastNet {
 						if !cleared {
-							s.closeIdleUpstreams()
+							s.ClearDNSCache()
 						}
-						log.Printf("检测到本机网络接口/IP 变化 ⇒ 已作废上游闲置连接，避免复用失效出口")
+						s.notifyNetChange()
+						log.Printf("检测到本机网络接口/IP 变化 ⇒ 已清空 DNS 缓存并作废上游闲置连接，避免复用失效出口")
 						lastNet = curNet
 					} else if curNet != "" && lastNet == "" {
 						lastNet = curNet

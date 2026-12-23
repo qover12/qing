@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"html"
 	"io"
 	"net/http"
 	"qing/core/internal/i18n"
@@ -97,7 +98,7 @@ func bootMarksKV(m map[string]float64) []any {
 	}
 	order := []string{
 		"scriptStart", "initStart", "historyLoaded", "themeLoaded",
-		"bootMaskHidden", "streamConnected", "firstRender",
+		"bootMaskHidden", "mainReady", "streamConnected", "firstRender",
 		// 兼容示例 / 其它窗口可能用到的键名
 		"navToPaint", "initAwaits",
 	}
@@ -247,7 +248,7 @@ func (a *Server) handleFavicon(w http.ResponseWriter, r *http.Request) {
 // 逐字节保持原行为）。
 func (a *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 	origPath := r.URL.Path
-	if a.serveNewUI(w, origPath) {
+	if a.serveNewUI(w, r, origPath) {
 		return
 	}
 	p := strings.TrimPrefix(origPath, "/")
@@ -258,16 +259,16 @@ func (a *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 	if p == "" || p == "settings" || p == "rewrite" || p == "detail" ||
 		p == "breakpoint" || p == "bpexec" || p == "bpresp" || p == "gateway" ||
 		p == "mirror" || p == "script" || p == "scriptedit" || p == "scripttpl" ||
-		p == "qr" || p == "ai" || p == "mcpwin" || p == "throttlewin" || p == "hostswin" || p == "ssl" ||
+		p == "qr" || p == "ai" || p == "mcpwin" || p == "throttlewin" || p == "hostswin" || p == "ssl" || p == "ssl-autobypass" ||
 		p == "rewriteedit" || p == "bpedit" || p == "dynassist" || p == "modassist" ||
 		// ：工具类窗口（见 cmd/desktop/toolwindows_windows.go）
 		p == "terminal" || p == "codec" || p == "devtools" ||
 		p == "ipquery" || p == "curlopt" || p == "reverseproxy" || p == "upstream" || p == "shortcuts" ||
-		p == "grpc" || p == "protobuf" {
+		p == "grpc" || p == "protobuf" || p == "diff" {
 		p = "index.html"
 	}
 	if p == "index.html" {
-		data, err := a.renderIndexHTML(origPath, a.EffectiveThemeOrDefault())
+		data, err := a.renderIndexHTMLForLocale(origPath, a.EffectiveThemeOrDefault(), a.RequestLocale(r))
 		if err != nil {
 			http.NotFound(w, r)
 			return
@@ -328,11 +329,14 @@ func (a *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 }
 
 var (
-	ssrHTMLTag      = []byte(`<html lang="zh-CN" class="stale-hover">`)
-	ssrHTMLLightTag = []byte(`<html lang="zh-CN" class="stale-hover light" data-ssr-theme="light">`)
-	ssrHTMLDarkTag  = []byte(`<html lang="zh-CN" class="stale-hover" data-ssr-theme="dark">`)
-	ssrBodyTag      = []byte(`<body class="booting">`)
-	ssrBodyLightTag = []byte(`<body class="booting light">`)
+	ssrHTMLTag        = []byte(`<html lang="zh-CN" class="stale-hover">`)
+	ssrHTMLLightTag   = []byte(`<html lang="zh-CN" class="stale-hover light" data-ssr-theme="light">`)
+	ssrHTMLDarkTag    = []byte(`<html lang="zh-CN" class="stale-hover" data-ssr-theme="dark">`)
+	ssrBodyTag        = []byte(`<body class="booting">`)
+	ssrBodyLightTag   = []byte(`<body class="booting light">`)
+	ssrHTMLLangPrefix = []byte(`<html lang="zh-CN"`)
+	ssrBootTextTag    = []byte(`<div class="boot-text" id="bootText" data-i18n="boot.starting">Starting…</div>`)
+	ssrNewUIBootTag   = []byte(`<div class="boot-text" id="bootText"></div>`)
 )
 
 // injectInitialTheme 在服务端返回 index.html 时直出当前有效明暗标记，消除首帧黑闪。
@@ -342,6 +346,121 @@ func injectInitialTheme(data []byte, effectiveTheme string) []byte {
 		return bytes.Replace(out, ssrBodyTag, ssrBodyLightTag, 1)
 	}
 	return bytes.Replace(data, ssrHTMLTag, ssrHTMLDarkTag, 1)
+}
+
+func bootKeyForRoute(route string) string {
+	p := strings.TrimRight(route, "/")
+	switch p {
+	case "", "/index.html":
+		return "boot.starting"
+	case "/settings":
+		return "boot.loading_settings"
+	case "/rewrite":
+		return "boot.loading_rewrite"
+	default:
+		return "boot.loading"
+	}
+}
+
+func (a *Server) bootTextForLocale(effectiveLocale, key string, used map[string]string) string {
+	loc := i18n.NormalizeLocale(effectiveLocale)
+	if loc == "" {
+		loc = i18n.DefaultLocale
+	}
+	readKey := func(code string) string {
+		if a == nil || a.ui == nil {
+			return ""
+		}
+		rel := "web/i18n/" + code + ".json"
+		raw, h, err := a.ui.readWithHash(rel)
+		if err != nil {
+			return ""
+		}
+		if used != nil && h != "" {
+			used[rel] = h
+		}
+		var dict map[string]string
+		if json.Unmarshal(raw, &dict) != nil {
+			return ""
+		}
+		return dict[key]
+	}
+	if v := readKey(loc); v != "" {
+		return v
+	}
+	if loc != i18n.DefaultLocale {
+		if v := readKey(i18n.DefaultLocale); v != "" {
+			return v
+		}
+	}
+	return i18n.T(loc, i18n.KeyShellBootStarting)
+}
+
+// injectInitialLocale 在服务端返回 index.html 时直出当前生效语言、词典版本哈希与路由专属启动遮罩文案，
+// 消除中文及多语言模式下首帧内联脚本抢跑导致的英文或错文案闪烁，并让前端同步词典请求命中 immutable 强缓存。
+func injectInitialLocale(data []byte, effectiveLocale, route, bootText, i18nHash, defaultI18nHash string) []byte {
+	loc := i18n.NormalizeLocale(effectiveLocale)
+	if loc == "" {
+		loc = i18n.DefaultLocale
+	}
+	var attr strings.Builder
+	attr.WriteString(`<html lang="`)
+	attr.WriteString(loc)
+	attr.WriteString(`" data-ssr-locale="`)
+	attr.WriteString(loc)
+	attr.WriteByte('"')
+	if i18nHash != "" {
+		attr.WriteString(` data-ssr-i18n-v="`)
+		attr.WriteString(i18nHash)
+		attr.WriteByte('"')
+	}
+	if defaultI18nHash != "" && loc != i18n.DefaultLocale {
+		attr.WriteString(` data-ssr-i18n-def-v="`)
+		attr.WriteString(defaultI18nHash)
+		attr.WriteByte('"')
+	}
+	out := bytes.Replace(
+		data,
+		ssrHTMLLangPrefix,
+		[]byte(attr.String()),
+		1,
+	)
+	if bootText != "" {
+		bootKey := bootKeyForRoute(route)
+		out = bytes.Replace(
+			out,
+			ssrBootTextTag,
+			[]byte(`<div class="boot-text" id="bootText" data-i18n="`+bootKey+`">`+html.EscapeString(bootText)+`</div>`),
+			1,
+		)
+	}
+	return out
+}
+
+// injectNewUILocale 为新前端入口 HTML（如 /qr）按当前生效语言直出 lang、data-ssr-locale 与 #bootText。
+// 仅在命中目标标记时替换，不影响测试注入的精简 mock HTML。
+func (a *Server) injectNewUILocale(data []byte, effectiveLocale, route string) []byte {
+	loc := i18n.NormalizeLocale(effectiveLocale)
+	if loc == "" {
+		loc = i18n.DefaultLocale
+	}
+	out := bytes.Replace(
+		data,
+		ssrHTMLLangPrefix,
+		[]byte(`<html lang="`+loc+`" data-ssr-locale="`+loc+`"`),
+		1,
+	)
+	if bytes.Contains(out, ssrNewUIBootTag) {
+		if bootText := a.bootTextForLocale(loc, bootKeyForRoute(route), nil); bootText != "" {
+			out = bytes.Replace(
+				out,
+				ssrNewUIBootTag,
+				[]byte(`<div class="boot-text" id="bootText">`+html.EscapeString(bootText)+`</div>`),
+				1,
+			)
+		}
+	}
+	return out
 }
 
 // handleClipboardImage 把前端给的 PNG 字节写进系统剪贴板。

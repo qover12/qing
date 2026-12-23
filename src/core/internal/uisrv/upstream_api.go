@@ -45,6 +45,14 @@ func cfgUpstreamBypassLocal(cfg Config) bool {
 	return true
 }
 
+func cfgUpstreamBypassRemote(cfg Config) bool {
+	if cfg.UpstreamBypassRemote != nil {
+		return *cfg.UpstreamBypassRemote
+	}
+	// 默认关闭：保持全部设备遵循二级代理的历史行为，需隔离手机等远程设备时由用户显式开启。
+	return false
+}
+
 // applyUpstreamConfig 原子化校验并应用二级代理的全部开关、规则与地址。
 func (a *Server) applyUpstreamConfig(cfg Config) error {
 	if err := a.srv.SetUpstreamProxyRules(cfg.UpstreamProxyMode, cfg.UpstreamProxyRules); err != nil {
@@ -56,6 +64,7 @@ func (a *Server) applyUpstreamConfig(cfg Config) error {
 	a.srv.SetUpstreamProxyEnabled(cfgUpstreamEnabled(cfg))
 	a.srv.SetUpstreamFallbackDirect(cfgUpstreamFallbackDirect(cfg))
 	a.srv.SetUpstreamBypassLocal(cfgUpstreamBypassLocal(cfg))
+	a.srv.SetUpstreamBypassRemote(cfgUpstreamBypassRemote(cfg))
 	return nil
 }
 
@@ -99,6 +108,7 @@ func (a *Server) handleUpstreamStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, 200, a.buildUpstreamStatusResp())
 }
 
@@ -140,6 +150,7 @@ func (a *Server) handleUpstreamTest(w http.ResponseWriter, r *http.Request) {
 	// 若测试的是当前配置的地址且通过，立即清除熔断态，让顶栏图标立刻变绿。
 	if target != "" && target == curURL && res.OK {
 		a.srv.ResetUpstreamHealth()
+		a.broadcastConfigChanged("upstream")
 	}
 	writeJSON(w, 200, struct {
 		proxy.UpstreamTestResult
@@ -159,6 +170,7 @@ func (a *Server) handleUpstreamRetry(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
 	res := a.srv.RetryUpstreamNow(ctx)
+	a.broadcastConfigChanged("upstream")
 	writeJSON(w, 200, struct {
 		proxy.UpstreamTestResult
 		Status upstreamStatusResponse `json:"status"`

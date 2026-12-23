@@ -273,11 +273,11 @@ func TestJankEmitConcurrentSameSigNoRace(t *testing.T) {
 	wg.Wait()
 }
 
-// 回归测试：配置变更广播与 MCP 审批广播在并发退订（close(ch)）时不得触发 send on closed channel panic。
+// 回归测试：配置变更广播在并发退订（close(ch)）时不得触发 send on closed channel panic。
 func TestBroadcastConfigAndMCPConcurrentUnsubscribeNoPanic(t *testing.T) {
 	s := &Server{}
 	var wg sync.WaitGroup
-	wg.Add(4)
+	wg.Add(2)
 	go func() {
 		defer wg.Done()
 		for i := 0; i < 400; i++ {
@@ -289,19 +289,6 @@ func TestBroadcastConfigAndMCPConcurrentUnsubscribeNoPanic(t *testing.T) {
 		defer wg.Done()
 		for i := 0; i < 400; i++ {
 			s.broadcastConfigChanged("throttle")
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		for i := 0; i < 400; i++ {
-			ch := s.SubscribeMCPApproval()
-			s.UnsubscribeMCPApproval(ch)
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		for i := 0; i < 400; i++ {
-			s.broadcastMCPApproval(mcpApprovalRequest{})
 		}
 	}()
 	wg.Wait()

@@ -62,6 +62,9 @@
   const _URL_FULL_RE = /^(https?|wss?)(:\/\/)([^/?#]+)(.*)$/i;
   const _URL_HOSTPORT_RE = /^(\[[^\]]+\]|[a-zA-Z0-9.-]+)(:)(\d+)$/;
   const _URL_QNUM_RE = /^(?:-?\d+(?:\.\d+)?|true|false|null)$/i;
+  const _URL_HL_CACHE_MAX = 256;
+  const _URL_HL_CACHE_LEN = 4096;
+  const _urlHlCache = new Map();
 
   function isDisplayUrl(s){
     if(typeof s !== 'string') return false;
@@ -74,71 +77,86 @@
     const s = String(raw == null ? '' : raw);
     if(!s) return '';
     if(s.length > 16384) return esc(s);
+    const cacheable = s.length <= _URL_HL_CACHE_LEN;
+    if(cacheable && _urlHlCache.has(s)){
+      const hit = _urlHlCache.get(s);
+      _urlHlCache.delete(s);
+      _urlHlCache.set(s, hit);
+      return hit;
+    }
     const m = _URL_FULL_RE.exec(s);
+    let out = '';
     if(!m){
       const hm = _URL_HOSTPORT_RE.exec(s);
-      if(hm){
-        return `<span class="qurl-host">${esc(hm[1])}</span><span class="qurl-sep">:</span><span class="qurl-port">${esc(hm[3])}</span>`;
-      }
-      return esc(s);
-    }
-    const scheme = m[1], sep = m[2], auth = m[3], rest = m[4] || '';
-    let out = `<span class="qurl-scheme">${esc(scheme)}</span><span class="qurl-sep">${esc(sep)}</span>`;
+      out = hm
+        ? `<span class="qurl-host">${esc(hm[1])}</span><span class="qurl-sep">:</span><span class="qurl-port">${esc(hm[3])}</span>`
+        : esc(s);
+    } else {
+      const scheme = m[1], sep = m[2], auth = m[3], rest = m[4] || '';
+      out = `<span class="qurl-scheme">${esc(scheme)}</span><span class="qurl-sep">${esc(sep)}</span>`;
 
-    let hostPart = auth;
-    const atIdx = auth.lastIndexOf('@');
-    if(atIdx >= 0){
-      out += `<span class="qurl-qkey">${esc(auth.slice(0, atIdx))}</span><span class="qurl-sep">@</span>`;
-      hostPart = auth.slice(atIdx + 1);
-    }
-    const hp = /^(\[[^\]]+\]|[^:]+)(?::(\d+))?$/.exec(hostPart);
-    if(hp){
-      out += `<span class="qurl-host">${esc(hp[1])}</span>`;
-      if(hp[2] !== undefined){
-        out += `<span class="qurl-sep">:</span><span class="qurl-port">${esc(hp[2])}</span>`;
+      let hostPart = auth;
+      const atIdx = auth.lastIndexOf('@');
+      if(atIdx >= 0){
+        out += `<span class="qurl-qkey">${esc(auth.slice(0, atIdx))}</span><span class="qurl-sep">@</span>`;
+        hostPart = auth.slice(atIdx + 1);
       }
-    } else if(hostPart){
-      out += `<span class="qurl-host">${esc(hostPart)}</span>`;
-    }
-
-    if(rest){
-      const hashIdx = rest.indexOf('#');
-      const beforeHash = hashIdx >= 0 ? rest.slice(0, hashIdx) : rest;
-      const hashStr = hashIdx >= 0 ? rest.slice(hashIdx + 1) : null;
-      const qIdx = beforeHash.indexOf('?');
-      const pathStr = qIdx >= 0 ? beforeHash.slice(0, qIdx) : beforeHash;
-      const queryStr = qIdx >= 0 ? beforeHash.slice(qIdx + 1) : null;
-
-      if(pathStr){
-        out += `<span class="qurl-path">${esc(pathStr)}</span>`;
+      const hp = /^(\[[^\]]+\]|[^:]+)(?::(\d+))?$/.exec(hostPart);
+      if(hp){
+        out += `<span class="qurl-host">${esc(hp[1])}</span>`;
+        if(hp[2] !== undefined){
+          out += `<span class="qurl-sep">:</span><span class="qurl-port">${esc(hp[2])}</span>`;
+        }
+      } else if(hostPart){
+        out += `<span class="qurl-host">${esc(hostPart)}</span>`;
       }
-      if(queryStr !== null){
-        out += `<span class="qurl-sep">?</span>`;
-        if(queryStr){
-          const pairs = queryStr.split('&');
-          for(let i = 0; i < pairs.length; i++){
-            if(i > 0) out += `<span class="qurl-sep">&amp;</span>`;
-            const pair = pairs[i];
-            if(!pair) continue;
-            const eq = pair.indexOf('=');
-            if(eq >= 0){
-              const k = pair.slice(0, eq);
-              const v = pair.slice(eq + 1);
-              if(k) out += `<span class="qurl-qkey">${esc(k)}</span>`;
-              out += `<span class="qurl-sep">=</span>`;
-              if(v){
-                const cls = _URL_QNUM_RE.test(v) ? 'qurl-qnum' : 'qurl-qval';
-                out += `<span class="${cls}">${esc(v)}</span>`;
+
+      if(rest){
+        const hashIdx = rest.indexOf('#');
+        const beforeHash = hashIdx >= 0 ? rest.slice(0, hashIdx) : rest;
+        const hashStr = hashIdx >= 0 ? rest.slice(hashIdx + 1) : null;
+        const qIdx = beforeHash.indexOf('?');
+        const pathStr = qIdx >= 0 ? beforeHash.slice(0, qIdx) : beforeHash;
+        const queryStr = qIdx >= 0 ? beforeHash.slice(qIdx + 1) : null;
+
+        if(pathStr){
+          out += `<span class="qurl-path">${esc(pathStr)}</span>`;
+        }
+        if(queryStr !== null){
+          out += `<span class="qurl-sep">?</span>`;
+          if(queryStr){
+            const pairs = queryStr.split('&');
+            for(let i = 0; i < pairs.length; i++){
+              if(i > 0) out += `<span class="qurl-sep">&amp;</span>`;
+              const pair = pairs[i];
+              if(!pair) continue;
+              const eq = pair.indexOf('=');
+              if(eq >= 0){
+                const k = pair.slice(0, eq);
+                const v = pair.slice(eq + 1);
+                if(k) out += `<span class="qurl-qkey">${esc(k)}</span>`;
+                out += `<span class="qurl-sep">=</span>`;
+                if(v){
+                  const cls = _URL_QNUM_RE.test(v) ? 'qurl-qnum' : 'qurl-qval';
+                  out += `<span class="${cls}">${esc(v)}</span>`;
+                }
+              } else {
+                out += `<span class="qurl-qkey">${esc(pair)}</span>`;
               }
-            } else {
-              out += `<span class="qurl-qkey">${esc(pair)}</span>`;
             }
           }
         }
+        if(hashStr !== null){
+          out += `<span class="qurl-sep">#</span>`;
+          if(hashStr) out += `<span class="qurl-hash">${esc(hashStr)}</span>`;
+        }
       }
-      if(hashStr !== null){
-        out += `<span class="qurl-sep">#</span>`;
-        if(hashStr) out += `<span class="qurl-hash">${esc(hashStr)}</span>`;
+    }
+    if(cacheable){
+      _urlHlCache.set(s, out);
+      if(_urlHlCache.size > _URL_HL_CACHE_MAX){
+        const oldest = _urlHlCache.keys().next().value;
+        if(oldest !== undefined) _urlHlCache.delete(oldest);
       }
     }
     return out;
@@ -148,13 +166,28 @@
   window.renderHighlightUrlHtml = renderHighlightUrlHtml;
 
   function fmtDuration(ms, zeroAsSubMs){
-    if(ms === undefined || ms === null || ms === '') return '-';
+    if(window.QCore && typeof window.QCore.fmtDuration === 'function'){
+      return window.QCore.fmtDuration(ms, { zeroAsSubMs: !!zeroAsSubMs, empty: '—' });
+    }
+    if(ms === undefined || ms === null || ms === '') return '—';
     const v = Number(ms);
-    if(!isFinite(v) || v < 0) return '-';
-    if(v === 0) return zeroAsSubMs ? '< 1 ms' : '-';
-    if(v < 1) return v.toFixed(2) + ' ms';
-    if(v < 1000) return Math.round(v) + ' ms';
-    return (v / 1000).toFixed(2) + ' s';
+    if(!isFinite(v) || v < 0) return '—';
+    if(v === 0) return zeroAsSubMs ? '<1ms' : '0ms';
+    if(v < 1) return '<1ms';
+    const msRounded = Math.round(v);
+    if(msRounded < 1000) return msRounded + 'ms';
+    const secTenths = Math.round(v / 100);
+    if(secTenths < 600) return (secTenths / 10).toFixed(1) + 's';
+    const totalSec = Math.round(v / 1000);
+    if(totalSec < 3600){
+      const m = Math.floor(totalSec / 60);
+      const s = totalSec % 60;
+      return s > 0 ? (m + 'm ' + s + 's') : (m + 'm');
+    }
+    const totalMin = Math.round(v / 60000);
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    return m > 0 ? (h + 'h ' + m + 'm') : (h + 'h');
   }
 
   function fmtLocalDate(ms){
@@ -192,10 +225,44 @@
   }
 
   // ==================== 3. 智能内联解码器（JWT / 时间戳 / Base64 / URL） ====================
+  // 有界 LRU 缓存：同一会话的头/Cookie/JSON 树常含重复 Token 与编码值，复用解码结果免去逐行重复 atob/JSON.parse。
+  const _SMART_DEC_CACHE_MAX = 256;
+  const _SMART_DEC_CACHE_LEN = 8192;
+  const _smartDecCache = new Map();
+  if(window.QI18N && typeof window.QI18N.onChange === 'function'){
+    window.QI18N.onChange(() => { _smartDecCache.clear(); });
+  }
+
   function detectSmartDecodes(rawValue){
     const val = String(rawValue == null ? '' : rawValue).trim();
     if(!val || val.length > 32768) return [];
+    const cacheable = val.length <= _SMART_DEC_CACHE_LEN;
+    const langTag = (document.documentElement && document.documentElement.lang) || '';
+    const cacheKey = cacheable ? (langTag + '\u0000' + val) : '';
+    if(cacheable && _smartDecCache.has(cacheKey)){
+      const entry = _smartDecCache.get(cacheKey);
+      // JWT 过期状态随当前时钟变化：仅在尚未跨越 exp 时刻时直接命中缓存。
+      if(!entry.expMs || entry.expired || Date.now() <= entry.expMs){
+        _smartDecCache.delete(cacheKey);
+        _smartDecCache.set(cacheKey, entry);
+        return entry.res;
+      }
+      _smartDecCache.delete(cacheKey);
+    }
     const results = [];
+    let jwtExpMs = 0;
+    let jwtExpired = false;
+
+    const saveCache = (res) => {
+      if(cacheable){
+        _smartDecCache.set(cacheKey, { res, expMs: jwtExpMs, expired: jwtExpired });
+        if(_smartDecCache.size > _SMART_DEC_CACHE_MAX){
+          const oldest = _smartDecCache.keys().next().value;
+          if(oldest !== undefined) _smartDecCache.delete(oldest);
+        }
+      }
+      return res;
+    };
 
     // 3.1 JWT（支持 Bearer 前缀或裸三段式）
     const jwtRaw = val.replace(/^Bearer\s+/i, '');
@@ -208,6 +275,8 @@
         if(pay && typeof pay.exp === 'number'){
           const expMs = pay.exp * 1000;
           const expired = Date.now() > expMs;
+          jwtExpMs = expMs;
+          jwtExpired = expired;
           const expTime = fmtLocalDate(expMs).slice(0, 19);
           expBadge = {
             expired,
@@ -216,7 +285,7 @@
         }
         const text = '// Header\n' + JSON.stringify(hdr, null, 2) + '\n\n// Payload\n' + JSON.stringify(pay, null, 2);
         results.push({ kind: 'jwt', label: 'JWT', title: QI18N.t('det.jwt_decode_title'), text, badge: expBadge });
-        return results;
+        return saveCache(results);
       }catch(_e){}
     }
 
@@ -274,7 +343,7 @@
       }catch(_e){}
     }
 
-    return results;
+    return saveCache(results);
   }
 
   function renderSmartChipsHTML(decodes){
@@ -333,43 +402,19 @@
   function bindDetailPopoverDismiss(){
     if(_popDismissBound) return;
     _popDismissBound = true;
-    document.addEventListener('pointerdown', (e) => {
-      const dec = $id('qdDecodePopover');
-      if(dec && dec.classList.contains('show')){
-        if(!dec.contains(e.target) && !(_decAnchorBtn && _decAnchorBtn.contains(e.target))){
-          closeDecodePopover();
-        }
-      }
-      const ip = $id('qdIpPopover');
-      if(ip && ip.classList.contains('show')){
-        if(!ip.contains(e.target) && !(_ipAnchorBtn && _ipAnchorBtn.contains(e.target))){
-          closeIpPopover();
-        }
-      }
-    }, true);
-    if(window.LAYER && typeof LAYER.regEsc === 'function'){
-      LAYER.regEsc({
-        id: 'qdDetailPopovers',
-        priority: 95,
-        isOpen: hasOpenDetailPopover,
-        onEscape: () => { closePopovers(); }
+    if(window.LAYER && typeof LAYER.reg === 'function'){
+      LAYER.reg({
+        id: 'qdDecodePopover',
+        els: [() => $id('qdDecodePopover')],
+        anchors: [() => _decAnchorBtn],
+        close: () => closeDecodePopover()
       });
-    } else {
-      document.addEventListener('keydown', (e) => {
-        if(e.key !== 'Escape' || !hasOpenDetailPopover()) return;
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        closePopovers();
-      }, true);
-    }
-    if(window.LAYER && typeof LAYER.bindTransientGuard === 'function'){
-      LAYER.bindTransientGuard({
-        isOpen: hasOpenDetailPopover,
-        contains: inDetailPopover,
-        onDismiss: () => { closePopovers(); }
+      LAYER.reg({
+        id: 'qdIpPopover',
+        els: [() => $id('qdIpPopover')],
+        anchors: [() => _ipAnchorBtn],
+        close: () => closeIpPopover()
       });
-    } else {
-      window.addEventListener('resize', () => { closePopovers(); });
     }
   }
 
@@ -440,6 +485,7 @@
     });
     el.classList.add('show');
     positionDecodePopover(el, btn);
+    if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
   }
 
   // ==================== 4. 扁平总览（全量字段对齐 + 三段耗时瀑布图 + IP 查询浮窗） ====================
@@ -700,12 +746,14 @@
       renderIpPopoverBody(el, ip, port, cached, '', anchor);
       el.classList.add('show');
       positionIpPopover(el, anchor);
+      if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
       return;
     }
 
     renderIpPopoverBody(el, ip, port, null, '', anchor);
     el.classList.add('show');
     positionIpPopover(el, anchor);
+    if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
 
     try{
       const base = (typeof CORE === 'string' ? CORE : '');
@@ -993,6 +1041,8 @@
         add(QI18N.t('ds.tls_client_exp'), t.clientCert.notAfter);
       }
       if(t.certWarning) add(QI18N.t('det.tls_cert_warn'), t.certWarning);
+      const sniNote = (Array.isArray(f.notes) ? f.notes : []).find(n => String(n || '').indexOf('IP 目标且客户端未发送 SNI') === 0); // i18n-ignore: backend note prefix
+      if(sniNote) add(QI18N.t('det.tls_verify_note'), sniNote);
       if(t.handshakeError) add(QI18N.t('ds.tls_handshake_err'), t.handshakeError);
       if(tRows.length){
         tlsHtml = `<div class="conn-head" id="tlsHead"><span>TLS</span><span class="cv">▾</span></div>` +

@@ -131,3 +131,152 @@ func TestHandleUIServesLocaleJSON(t *testing.T) {
 		t.Fatalf("unexpected Content-Type: %q", ct)
 	}
 }
+
+func TestSSRInitialLocaleAndBootMask(t *testing.T) {
+	t.Setenv(uiDiskEnv, "0")
+	t.Setenv(uiBundleEnv, "1")
+	t.Setenv(childLibsEnv, "1")
+
+	srv := &Server{
+		ui:      newUIAssetsAt(""),
+		bundler: newUIBundler(),
+	}
+	srv.ui.diskOn = false
+
+	cases := []struct {
+		locale   string
+		route    string
+		wantKey  string
+		wantText string
+	}{
+		{"zh-CN", "/settings", "boot.loading_settings", "正在加载设置…"},
+		{"zh-CN", "/rewrite", "boot.loading_rewrite", "正在加载重写规则…"},
+		{"zh-CN", "/diff", "boot.loading", "正在加载…"},
+		{"zh-CN", "/", "boot.starting", "正在启动…"},
+		{"en", "/settings", "boot.loading_settings", "Loading settings…"},
+		{"ja", "/settings", "boot.loading_settings", "設定を読み込み中…"},
+		{"ko", "/settings", "boot.loading_settings", "설정 불러오는 중…"},
+		{"zh-TW", "/settings", "boot.loading_settings", "正在載入設定…"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.locale+tc.route, func(t *testing.T) {
+			srv.cfgMu.Lock()
+			srv.cfg.Locale = tc.locale
+			srv.cfgMu.Unlock()
+
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, tc.route, nil)
+			// 即使请求带英文 Accept-Language，显式配置中文时也必须以服务端配置为准
+			req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+			srv.handleUI(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s status = %d", tc.route, rec.Code)
+			}
+			body := rec.Body.String()
+			wantHTMLPrefix := `<html lang="` + tc.locale + `" data-ssr-locale="` + tc.locale + `"`
+			if !strings.Contains(body, wantHTMLPrefix) {
+				t.Fatalf("missing SSR locale attribute %q", wantHTMLPrefix)
+			}
+			wantBoot := `<div class="boot-text" id="bootText" data-i18n="` + tc.wantKey + `">` + tc.wantText + `</div>`
+			if !strings.Contains(body, wantBoot) {
+				t.Fatalf("missing SSR bootText %q", wantBoot)
+			}
+		})
+	}
+}
+
+func TestNewUISSRInitialLocaleForQR(t *testing.T) {
+	srv := newTestServerWithProxy(t)
+	injectDist(srv, map[string]string{
+		"app/qr.html": `<!DOCTYPE html><html lang="zh-CN" class="stale-hover"><body class="booting"><div id="bootMask"><div class="boot-text" id="bootText"></div></div></body></html>`,
+	})
+	t.Setenv(newUIEnv, "qr")
+
+	for _, tc := range []struct {
+		locale   string
+		wantText string
+	}{
+		{"zh-CN", "正在加载…"},
+		{"en", "Loading…"},
+		{"ja", "読み込み中…"},
+	} {
+		srv.cfgMu.Lock()
+		srv.cfg.Locale = tc.locale
+		srv.cfgMu.Unlock()
+
+		rec := getUI(t, srv, "/qr")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /qr (%s) status = %d", tc.locale, rec.Code)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, `<html lang="`+tc.locale+`" data-ssr-locale="`+tc.locale+`"`) {
+			t.Fatalf("GET /qr (%s) missing SSR locale html attr, body=%s", tc.locale, body)
+		}
+		if !strings.Contains(body, `<div class="boot-text" id="bootText">`+tc.wantText+`</div>`) {
+			t.Fatalf("GET /qr (%s) missing SSR bootText %q, body=%s", tc.locale, tc.wantText, body)
+		}
+	}
+}
+
+func TestTrailingDOMOnlyPendingApplyDomGuard(t *testing.T) {
+	idxRaw, err := uiFS.ReadFile("index.html")
+	if err != nil {
+		t.Fatalf("read index.html: %v", err)
+	}
+	idxStr := string(idxRaw)
+	if !strings.Contains(idxStr, "document.documentElement.dataset.ssrLocale") {
+		t.Fatal("index.html bootMask script must honor data-ssr-locale before fallback")
+	}
+	if !strings.Contains(idxStr, "QI18N.applyDom(document, { onlyPending: true })") {
+		t.Fatal("index.html trailing script must apply pending i18n nodes synchronously")
+	}
+
+	i18nRaw, err := uiFS.ReadFile("web/js/i18n.js")
+	if err != nil {
+		t.Fatalf("read i18n.js: %v", err)
+	}
+	i18nStr := string(i18nRaw)
+	for _, must := range []string{"dataset.ssrLocale", "opts.onlyPending", "appliedNodeLocale"} {
+		if !strings.Contains(i18nStr, must) {
+			t.Fatalf("i18n.js missing %q", must)
+		}
+	}
+
+	swRaw, err := uiFS.ReadFile("web/js/settings_rewrite_win.js")
+	if err != nil {
+		t.Fatalf("read settings_rewrite_win.js: %v", err)
+	}
+	hideBody, ok := extractJSFuncBody(string(swRaw), "hideBootMask")
+	if !ok {
+		t.Fatal("settings_rewrite_win.js missing hideBootMask")
+	}
+	if !strings.Contains(hideBody, "onlyPending: true") {
+		t.Fatal("hideBootMask must apply pending i18n nodes before revealing window")
+	}
+	if !strings.Contains(hideBody, "const instantReveal = typeof window.childWinReady === 'function';") {
+		t.Fatal("hideBootMask must instant-reveal all child windows waiting for childWinReady")
+	}
+	if strings.Contains(hideBody, "requestAnimationFrame(()=>{ notifyChildWinReady(); })") {
+		t.Fatal("hideBootMask must not gate childWinReady behind rAF on hidden HWND")
+	}
+}
+
+func TestSSRI18nVersionHashForImmutableCache(t *testing.T) {
+	srv := newTestServerWithProxy(t)
+	srv.cfgMu.Lock()
+	srv.cfg.Locale = "en"
+	srv.cfgMu.Unlock()
+
+	rec := getUI(t, srv, "/settings")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /settings status = %d", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `data-ssr-i18n-v="`) {
+		t.Fatal("rendered HTML missing data-ssr-i18n-v hash attribute")
+	}
+	if !strings.Contains(body, `data-ssr-i18n-def-v="`) {
+		t.Fatal("non-default locale rendered HTML missing data-ssr-i18n-def-v hash attribute")
+	}
+}

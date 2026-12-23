@@ -7,6 +7,7 @@ body.bpwin .bpbar > *,
 body.gatewaywin .bpbar > *,
 body.interceptwin .bpbar > *,
 body.sslwin .bpbar > *,
+body.sslabwin .bpbar > *,
 body.hostswin .bpbar > *,
 body.rewritewin #drawer .bpbar > *{
   flex-shrink:0;
@@ -15,6 +16,7 @@ body.bpwin .bpbar .sp,
 body.gatewaywin .bpbar .sp,
 body.interceptwin .bpbar .sp,
 body.sslwin .bpbar .sp,
+body.sslabwin .bpbar .sp,
 body.hostswin .bpbar .sp,
 body.rewritewin #drawer .bpbar .sp{
   flex:1 1 auto;min-width:0;
@@ -37,6 +39,7 @@ body.bpwin .bpbar,
 body.gatewaywin .bpbar,
 body.interceptwin .bpbar,
 body.sslwin .bpbar,
+body.sslabwin .bpbar,
 body.upstreamwin .bpbar,
 body.up-modal-open #upPage .bpbar,
 body.reverseproxywin .bpbar,
@@ -50,25 +53,37 @@ body.rewritewin #drawer .bpbar{
 body.bpwin .bpbar .bpchklab,
 body.gatewaywin .bpbar .bpchklab,
 body.interceptwin .bpbar .bpchklab,
+body.sslwin .bpbar .bpchklab,
+body.sslabwin .bpbar .bpchklab,
 body.rewritewin #drawer .bpbar .bpchklab{ order:0 }
 body.bpwin .bpbar .bpsearchwrap,
 body.bpwin .bpbar .bpsearch,
 body.gatewaywin .bpbar .bpsearchwrap,
 body.gatewaywin .bpbar .bpsearch,
 body.interceptwin .bpbar .bpsearch,
+body.sslwin .bpbar .bpsearchwrap,
+body.sslwin .bpbar .bpsearch,
+body.sslabwin .bpbar .bpsearchwrap,
+body.sslabwin .bpbar .bpsearch,
 body.rewritewin #drawer .bpbar .bpsearch{ order:1 }
 body.bpwin .bpbar .sp,
 body.gatewaywin .bpbar .sp,
 body.interceptwin .bpbar .sp,
+body.sslwin .bpbar .sp,
+body.sslabwin .bpbar .sp,
 body.rewritewin #drawer .bpbar .sp{ order:2 }
 body.bpwin .bpbar :is(.btn,.qicon),
 body.gatewaywin .bpbar :is(.btn,.qicon),
 body.interceptwin .bpbar :is(.btn,.qicon),
+body.sslwin .bpbar :is(.btn,.qicon),
+body.sslabwin .bpbar :is(.btn,.qicon),
 body.rewritewin #drawer .bpbar :is(.btn,.qicon){ order:3 }
 /* 标题仍隐藏（页面名已在 36px 标题栏），order 给个靠后的值避免占位 */
 body.bpwin .bpbar .ttl,
 body.gatewaywin .bpbar .ttl,
 body.interceptwin .bpbar .ttl,
+body.sslwin .bpbar .ttl,
+body.sslabwin .bpbar .ttl,
 body.rewritewin #drawer .bpbar .ttl{ order:9 }
 
 /* ② 搜索框压到 28px（原型值）。
@@ -78,6 +93,7 @@ body.bpwin .bpbar .bpsearchwrap,
 body.gatewaywin .bpbar .bpsearchwrap,
 body.interceptwin .bpbar .bpsearchwrap,
 body.sslwin .bpbar .bpsearchwrap,
+body.sslabwin .bpbar .bpsearchwrap,
 body.upstreamwin .bpbar .bpsearchwrap,
 body.up-modal-open #upPage .bpbar .bpsearchwrap,
 body.reverseproxywin .bpbar .bpsearchwrap,
@@ -91,6 +107,7 @@ body.bpwin .bpbar .bpsearchwrap:focus-within,
 body.gatewaywin .bpbar .bpsearchwrap:focus-within,
 body.interceptwin .bpbar .bpsearchwrap:focus-within,
 body.sslwin .bpbar .bpsearchwrap:focus-within,
+body.sslabwin .bpbar .bpsearchwrap:focus-within,
 body.upstreamwin .bpbar .bpsearchwrap:focus-within,
 body.up-modal-open #upPage .bpbar .bpsearchwrap:focus-within,
 body.reverseproxywin .bpbar .bpsearchwrap:focus-within,
@@ -102,6 +119,7 @@ body.bpwin .bpbar .bpsearch,
 body.gatewaywin .bpbar .bpsearch,
 body.interceptwin .bpbar .bpsearch,
 body.sslwin .bpbar .bpsearch,
+body.sslabwin .bpbar .bpsearch,
 body.upstreamwin .bpbar .bpsearch,
 body.up-modal-open #upPage .bpbar .bpsearch,
 body.reverseproxywin .bpbar .bpsearch,
@@ -115,6 +133,7 @@ body.bpwin .bpbar .bpsearch:focus,
 body.gatewaywin .bpbar .bpsearch:focus,
 body.interceptwin .bpbar .bpsearch:focus,
 body.sslwin .bpbar .bpsearch:focus,
+body.sslabwin .bpbar .bpsearch:focus,
 body.upstreamwin .bpbar .bpsearch:focus,
 body.up-modal-open #upPage .bpbar .bpsearch:focus,
 body.reverseproxywin .bpbar .bpsearch:focus,
@@ -126,6 +145,7 @@ body.rewritewin #drawer .bpbar .bpsearch:focus{
 body.bpwin .bpbar .bpsearchico,
 body.gatewaywin .bpbar .bpsearchico,
 body.sslwin .bpbar .bpsearchico,
+body.sslabwin .bpbar .bpsearchico,
 body.upstreamwin .bpbar .bpsearchico,
 body.up-modal-open #upPage .bpbar .bpsearchico,
 body.reverseproxywin .bpbar .bpsearchico,
@@ -140,6 +160,7 @@ body.bpwin .bpbar .bpchklab,
 body.gatewaywin .bpbar .bpchklab,
 body.interceptwin .bpbar .bpchklab,
 body.sslwin .bpbar .bpchklab,
+body.sslabwin .bpbar .bpchklab,
 body.upstreamwin .bpbar .bpchklab,
 body.up-modal-open #upPage .bpbar .bpchklab,
 body.hostswin .bpbar .bpchklab,
@@ -151,6 +172,7 @@ body.bpwin .bpbar .bpchklab .rwchk,
 body.gatewaywin .bpbar .bpchklab .rwchk,
 body.interceptwin .bpbar .bpchklab .bpchk,
 body.sslwin .bpbar .bpchklab .rwchk,
+body.sslabwin .bpbar .bpchklab .rwchk,
 body.upstreamwin .bpbar .bpchklab .rwchk,
 body.up-modal-open #upPage .bpbar .bpchklab .rwchk,
 body.hostswin .bpbar .bpchklab .rwchk,
@@ -312,7 +334,7 @@ body.mcpwin #setOverlay,body.mcpwin .bodyrow{display:none !important}
 .org-badge.ai{background:var(--info-bg);color:var(--accent-text)}
 .org-badge.hit{margin-left:4px;background:var(--warn-bg-strong);color:var(--orange)}
 #mcpAiOverlay{z-index:var(--z-dialog2)}
-#mcpAiDlg{z-index:calc(var(--z-dialog2) + 1)}
+#mcpAiDlg{z-index:calc(var(--z-dialog2) + 1);width:min(600px, calc(100vw - 40px))}
 #aiIndepStrip{position:fixed;left:0;right:0;bottom:0;height:24px;line-height:24px;padding:0 14px;font-size:var(--fs-1);color:var(--accent-text);z-index:var(--z-panel);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* 令牌管理 */
 .tok-list{display:flex;flex-direction:column;gap:8px;min-height:120px;max-height:min(320px, 44vh);overflow:auto}
@@ -333,11 +355,8 @@ body.mcpwin #setOverlay,body.mcpwin .bodyrow{display:none !important}
 body.mcpwin #mcpPage{height:calc(100vh - 36px) !important}
 /* 代码块 / 端点的复制按钮 */
 .mcp-codewrap{position:relative}
-.mcp-copy{position:absolute;right:8px;top:8px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;cursor:pointer;
-  border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);color:var(--fg3);padding:0}
-.mcp-copy:hover{color:var(--fg);background:var(--hover)}
-.mcp-copy:active{color:var(--fg);background:var(--btn-press)}
-.mcp-copy.inline{position:static;display:inline-flex;vertical-align:-4px;margin-left:6px;width:22px;height:22px}
+.mcp-copy{position:absolute;right:8px;top:8px;border-color:var(--line);background:var(--panel)}
+.mcp-copy.inline{position:static;vertical-align:-4px;margin-left:6px;width:22px;height:22px}
 .mcp-copy svg{width:var(--ico-sm);height:var(--ico-sm);display:block}
 .mcp-copy .ic-check{display:none;color:var(--green)}
 .mcp-ai-grp-hd{margin:6px 0 2px;font-size:var(--fs-1);color:var(--fg3)}

@@ -11,8 +11,9 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
+
+	"qing/core/internal/sysproc"
 )
 
 var (
@@ -35,8 +36,7 @@ func lookupMAC(ip string) string {
 func readARPTable() map[string]string {
 	out := map[string]string{}
 	cmd := exec.Command("arp", "-a")
-	// 桌面壳是 windowsgui：不设 HideWindow 会闪一个黑框
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	sysproc.HideWindow(cmd)
 	data, err := cmd.Output()
 	if err != nil {
 		return out

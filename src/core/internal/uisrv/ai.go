@@ -1,7 +1,6 @@
 package uisrv
 
 import (
-	"qing/core/internal/i18n"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"qing/core/internal/ai"
+	"qing/core/internal/i18n"
 	"strings"
 	"sync"
 	"time"
@@ -21,15 +21,18 @@ const aiContextBodyLimit = 64 * 1024
 // aiConv 是一条对话的服务端状态。
 // runMu 串行化同一对话的执行轮次，防止插队（先 stop 再立刻发起新 chat）时并发读写 messages。
 type aiConv struct {
-	mu         sync.Mutex
-	runMu      sync.Mutex
-	running    bool
-	turnSeq    int64
-	messages   []ai.Message
-	runner     *ai.Runner
-	cancel     context.CancelFunc
-	flowIDs    []string
-	lastCtxKey string
+	mu               sync.Mutex
+	runMu            sync.Mutex
+	running          bool
+	turnSeq          int64
+	messages         []ai.Message
+	runner           *ai.Runner
+	cancel           context.CancelFunc
+	flowIDs          []string
+	lastCtxKey       string
+	projectID        string
+	pendingApprovals map[string]bool
+	activeRecorder   *aiTurnRecorder
 }
 
 // aiFlowRef 是前端选中的一条会话及其来源批次。
@@ -43,6 +46,9 @@ type aiFlowRef struct {
 func (a *Server) initAI() {
 	if a.configPath != "" {
 		a.aiStore = ai.NewStoreInDir(filepath.Dir(a.configPath))
+		a.aiConvStore = newAIConvStore(filepath.Dir(a.configPath))
+	} else {
+		a.aiConvStore = newAIConvStore("")
 	}
 	a.aiClient = ai.NewClient()
 	a.aiConvs = map[string]*aiConv{}
@@ -155,24 +161,83 @@ func (a *Server) handleAIConfig(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleAIPing 探测接入点连通性：既支持按已存 profileId 探测，也支持编辑器未保存草稿直测
+// （对齐 handleAIModels 的 POST 契约：baseUrl/model/headers 优先取草稿，apiKey 为空且未勾 clearKey 时回退已存 Key）。
 func (a *Server) handleAIPing(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	var in struct {
-		ProfileID string `json:"profileId"`
+		ProfileID string            `json:"profileId"`
+		BaseURL   string            `json:"baseUrl"`
+		APIKey    string            `json:"apiKey"`
+		ClearKey  bool              `json:"clearKey"`
+		Model     string            `json:"model"`
+		Headers   map[string]string `json:"headers"`
 	}
-	raw, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	_ = json.Unmarshal(raw, &in)
-	prof, ok := a.aiStore.GetProfile(in.ProfileID)
-	if !ok {
-		http.Error(w, a.tReq(r, i18n.KeyCoreErrAiProfileNotFound), http.StatusBadRequest)
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		http.Error(w, "read body: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	key, err := a.aiStore.ResolveKey(in.ProfileID)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	if strings.TrimSpace(string(raw)) != "" {
+		if err := json.Unmarshal(raw, &in); err != nil {
+			http.Error(w, "invalid json: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+
+	var (
+		prof ai.Profile
+		key  string
+	)
+	if id := strings.TrimSpace(in.ProfileID); id != "" {
+		stored, ok := a.aiStore.GetProfile(id)
+		if !ok {
+			if strings.TrimSpace(in.BaseURL) == "" {
+				http.Error(w, a.tReq(r, i18n.KeyCoreErrAiProfileNotFound), http.StatusBadRequest)
+				return
+			}
+		} else {
+			prof = stored
+			if in.APIKey == "" && !in.ClearKey {
+				k, err := a.aiStore.ResolveKey(id)
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				key = k
+			}
+		}
+	}
+	if u := strings.TrimSpace(in.BaseURL); u != "" {
+		prof.BaseURL = u
+	}
+	if m := strings.TrimSpace(in.Model); m != "" {
+		prof.Model = m
+	} else if prof.Model == "" && len(prof.Models) > 0 {
+		prof.Model = prof.Models[0]
+	}
+	if in.APIKey != "" {
+		key = in.APIKey
+	} else if in.ClearKey {
+		key = ""
+	}
+	if len(in.Headers) > 0 {
+		prof.Headers = in.Headers
+	}
+	if strings.TrimSpace(prof.BaseURL) == "" {
+		http.Error(w, a.tReq(r, i18n.KeyCoreErrAiBaseUrlEmpty), http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(prof.Model) == "" {
+		// 尚未填模型时退化为探测上游 /models，填完 Base URL 与 Key 即可先验证连通性。
+		if _, err := a.aiClient.ListModels(r.Context(), prof, key); err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"status": "ok"})
 		return
 	}
 	if err := a.aiClient.PingProfile(r.Context(), prof, key); err != nil {
@@ -275,6 +340,7 @@ func (a *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		ConversationID string   `json:"conversationId"`
+		ProjectID      string   `json:"projectId"`
 		FlowIDs        []string `json:"flowIds"`
 		Message        string   `json:"message"`
 		Permission     string   `json:"permission"`
@@ -301,12 +367,28 @@ func (a *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		// FlowRefs 是选中会话的权威定位（id + 来源批次）。
 		// Flows 只是摘要，正文/头可能缺失；有 FlowRefs 时后端按来源回源取完整件。
 		FlowRefs []aiFlowRef `json:"flowRefs"`
+		// FlowSnaps 是选中抓包会话的轻量展示快照，用于重启后恢复侧栏/顶部芯片。
+		FlowSnaps []aiFlowSnap `json:"flowSnaps"`
+		// SkillIDs 是本轮通过 / 激活的技能 ID（单轮生效）。
+		SkillIDs []string `json:"skillIds"`
+		// PlanMode 表示本轮是否开启计划模式开关。
+		PlanMode bool `json:"planMode"`
+		// MentionFiles 是本轮通过 @ 引用的工作目录相对路径文件。
+		MentionFiles []string `json:"mentionFiles"`
+		// MentionTools 是本轮通过 @ 软引导优先调用的内置工具名。
+		MentionTools []string `json:"mentionTools"`
+		// QuestionResponse 用于提交或跳过挂起的 ask_user 提问卡片。
+		QuestionResponse *struct {
+			QuestionID string         `json:"questionId"`
+			Skipped    bool           `json:"skipped,omitempty"`
+			Answers    map[string]any `json:"answers,omitempty"`
+		} `json:"questionResponse,omitempty"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		http.Error(w, "invalid json: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	if strings.TrimSpace(in.Message) == "" && len(in.Images) == 0 {
+	if strings.TrimSpace(in.Message) == "" && len(in.Images) == 0 && in.QuestionResponse == nil {
 		http.Error(w, a.tReq(r, i18n.KeyCoreErrAiMsgEmpty), http.StatusBadRequest)
 		return
 	}
@@ -348,7 +430,6 @@ func (a *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	if permission == "" {
 		permission = cfg.DefaultPermission
 	}
-	workDir := a.aiWorkDir(cfg)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -359,7 +440,29 @@ func (a *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
+	recorder := newAITurnRecorder()
+	var conv *aiConv
 	send := func(e ai.Event) {
+		recorder.observe(e)
+		if conv != nil {
+			switch e.Type {
+			case ai.EvApproval:
+				if e.RequestID != "" {
+					conv.mu.Lock()
+					if conv.pendingApprovals == nil {
+						conv.pendingApprovals = map[string]bool{}
+					}
+					conv.pendingApprovals[e.RequestID] = true
+					conv.mu.Unlock()
+				}
+			case ai.EvApprovalExpired:
+				if e.RequestID != "" {
+					conv.mu.Lock()
+					delete(conv.pendingApprovals, e.RequestID)
+					conv.mu.Unlock()
+				}
+			}
+		}
 		data, _ := json.Marshal(e)
 		_, _ = w.Write([]byte("data: "))
 		_, _ = w.Write(data)
@@ -368,7 +471,25 @@ func (a *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	}
 	send(ai.Event{Type: "meta", Message: in.ConversationID})
 
-	conv := a.aiConvFor(in.ConversationID)
+	conv = a.aiConvFor(in.ConversationID)
+	store := a.getAIConvStore()
+	effectiveProjectID := strings.TrimSpace(in.ProjectID)
+	if meta, ok := store.getMeta(in.ConversationID); ok {
+		effectiveProjectID = meta.ProjectID
+	} else {
+		conv.mu.Lock()
+		if conv.projectID != "" {
+			effectiveProjectID = conv.projectID
+		} else if effectiveProjectID != "" {
+			conv.projectID = effectiveProjectID
+		}
+		conv.mu.Unlock()
+	}
+	// 仅在对话所属项目存在有效目录时覆盖本次执行器的 workDir，不改写全局 ai.Config.WorkDir。
+	workDir := a.aiWorkDir(cfg)
+	if projDir := store.projectWorkDir(effectiveProjectID); projDir != "" {
+		workDir = projDir
+	}
 	if !conv.runMu.TryLock() {
 		send(ai.Event{Type: ai.EvPhase, Phase: "waiting_prev"})
 		locked := make(chan struct{})
@@ -393,6 +514,25 @@ func (a *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 
 	send(ai.Event{Type: ai.EvPhase, Phase: "assembling_context"})
 
+	// 处理挂起的 ask_user 提问：提交则格式化续跑；直接发新消息则自动跳过解除挂起。
+	effectiveMsg := in.Message
+	clearPending := false
+	if in.QuestionResponse != nil {
+		status := "answered"
+		if in.QuestionResponse.Skipped {
+			status = "skipped"
+		}
+		pq, _ := store.resolvePendingQuestion(in.ConversationID, in.QuestionResponse.QuestionID, status, in.QuestionResponse.Answers)
+		clearPending = true
+		if strings.TrimSpace(effectiveMsg) == "" {
+			effectiveMsg = ai.FormatQuestionResponse(pq, in.QuestionResponse.Skipped, in.QuestionResponse.Answers)
+		}
+	} else {
+		if _, cleared := store.resolvePendingQuestion(in.ConversationID, "", "skipped", nil); cleared {
+			clearPending = true
+		}
+	}
+
 	// 组装上下文（只有选中集合变化或首轮时才重算，避免每轮重复塞大段正文）。
 	// FlowRefs 是权威定位：按来源回源取完整件，前端内联的摘要只作为补充/兜底。
 	ctxBlock := a.aiBuildContext(in.FlowIDs, aiContextBodyLimit)
@@ -407,10 +547,43 @@ func (a *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	}
 	activeSources := aiActiveSources(in.FlowRefs)
 
+	// 附加本轮 / 技能、/plan 计划模式、@ 文件与工具软引导、以及人工修改过的脏工作清单状态。
+	var turnExtra strings.Builder
+	if in.PlanMode {
+		turnExtra.WriteString("\n【计划模式已开启】请先只读调研并调用 `update_plan` 拆解分步工作清单，暂不执行写操作。\n")
+	}
+	if len(in.MentionTools) > 0 {
+		fmt.Fprintf(&turnExtra, "\n【本轮优先工具（软引导，写操作仍走审批）】：%s\n", strings.Join(in.MentionTools, ", "))
+	}
+	if sb := a.aiBuildSkillsBlock(workDir, cfg.DisabledSkills, in.SkillIDs); sb != "" {
+		turnExtra.WriteString(sb)
+	}
+	if fb := aiBuildMentionFilesBlock(workDir, in.MentionFiles); fb != "" {
+		turnExtra.WriteString(fb)
+	}
+	planDirtyInjected := false
+	if rec, ok := store.getConv(in.ConversationID); ok && rec != nil && rec.Plan != nil && rec.Plan.Dirty {
+		planDirtyInjected = true
+		turnExtra.WriteString("\n【用户已手动更新工作清单状态】\n")
+		for i, step := range rec.Plan.Steps {
+			st := "pending"
+			if i < len(rec.Plan.PlanStatus) {
+				st = rec.Plan.PlanStatus[i]
+			}
+			fmt.Fprintf(&turnExtra, "%d. [%s] %s\n", i+1, st, step)
+		}
+	}
+	if turnExtra.Len() > 0 {
+		effectiveMsg = strings.TrimSpace(effectiveMsg) + "\n" + turnExtra.String()
+	}
+
 	conv.mu.Lock()
 	conv.running = true
 	conv.turnSeq++
 	myTurn := conv.turnSeq
+	conv.activeRecorder = recorder
+	conv.pendingApprovals = map[string]bool{}
+	conv.projectID = effectiveProjectID
 	reg := a.aiRegistry(workDir, prof, key, cfg, send, activeSources)
 	if conv.runner == nil {
 		conv.runner = ai.NewRunner(a.aiClient, reg)
@@ -440,19 +613,23 @@ func (a *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	sysPrompt := a.buildAISystemPrompt()
 	switch {
 	case len(conv.messages) == 0:
-		conv.messages = ai.InitialMessages(sysPrompt, ctxBlock, in.Message)
+		conv.messages = ai.InitialMessages(sysPrompt, ctxBlock, effectiveMsg)
 	case ctxKey != conv.lastCtxKey && ctxBlock != "":
 		if conv.messages[0].Role == ai.RoleSystem {
 			conv.messages[0].Content = sysPrompt
+		} else {
+			conv.messages = append([]ai.Message{{Role: ai.RoleSystem, Content: sysPrompt}}, conv.messages...)
 		}
 		// 上下文变了：保留历史，插入一条「上下文已更新」的说明 + 新上下文。
 		conv.messages = append(conv.messages,
-			ai.Message{Role: ai.RoleUser, Content: fmt.Sprintf("（我重新选择了 %d 条会话，以下是最新上下文）\n%s\n%s", len(in.FlowIDs), ctxBlock, in.Message)})
+			ai.Message{Role: ai.RoleUser, Content: fmt.Sprintf("（我重新选择了 %d 条会话，以下是最新上下文）\n%s\n%s", len(in.FlowIDs), ctxBlock, effectiveMsg)})
 	default:
 		if conv.messages[0].Role == ai.RoleSystem {
 			conv.messages[0].Content = sysPrompt
+		} else {
+			conv.messages = append([]ai.Message{{Role: ai.RoleSystem, Content: sysPrompt}}, conv.messages...)
 		}
-		conv.messages = append(conv.messages, ai.Message{Role: ai.RoleUser, Content: in.Message})
+		conv.messages = append(conv.messages, ai.Message{Role: ai.RoleUser, Content: effectiveMsg})
 	}
 	// 图片挂到本轮的 user 消息上（三个分支的末条都是 user）。
 	if len(in.Images) > 0 && len(conv.messages) > 0 {
@@ -472,41 +649,145 @@ func (a *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	conv.mu.Lock()
 	// 存回会话历史前把图片 base64 清掉（只留 `[图片]` 占位）：避免内存长期压着几 MB，
 	// 也正好符合「图片只发该轮」的口径。
-	conv.messages = ai.StripImages(out)
+	strippedOut := ai.StripImages(out)
+	conv.messages = strippedOut
 	if conv.turnSeq == myTurn {
 		conv.running = false
 		conv.cancel = nil
+		conv.pendingApprovals = nil
+		conv.activeRecorder = nil
 	}
+	lastCtxKey := conv.lastCtxKey
 	conv.mu.Unlock()
 
-	// 对话历史（P2）：开关开着才落盘；只记本轮新增的部分。
+	if runErr != nil {
+		send(ai.Event{Type: ai.EvError, Error: runErr.Error()})
+	}
+
+	now := time.Now()
+	imgDay := now.Format("2006-01-02")
+	var savedImgs []string
+	if cfg.HistoryEnabled && len(in.Images) > 0 {
+		savedImgs = a.saveHistoryImages(in.Images)
+	}
+	blocks, usage, recErr := recorder.snapshot()
+	if recErr == "" && runErr != nil {
+		recErr = runErr.Error()
+	}
+	// 无流式 delta（如部分非流式回退或错误路径）时，用最终消息兜底补齐正文块。
+	if len(blocks) == 0 && len(out) > len(history) {
+		if ans, _ := aiHistoryFromMessages(out[len(history):]); strings.TrimSpace(ans) != "" {
+			blocks = append(blocks, aiTurnBlock{Type: "text", Content: ans})
+		}
+	}
+	flowSnaps := in.FlowSnaps
+	if flowSnaps == nil {
+		if len(in.FlowRefs) > 0 {
+			flowSnaps = make([]aiFlowSnap, 0, len(in.FlowRefs))
+			for _, ref := range in.FlowRefs {
+				if ref.ID != "" {
+					flowSnaps = append(flowSnaps, aiFlowSnap{ID: ref.ID, Batch: ref.Batch})
+				}
+			}
+		} else if len(in.FlowIDs) > 0 {
+			flowSnaps = make([]aiFlowSnap, 0, len(in.FlowIDs))
+			for _, fid := range in.FlowIDs {
+				if fid != "" {
+					flowSnaps = append(flowSnaps, aiFlowSnap{ID: fid})
+				}
+			}
+		} else {
+			flowSnaps = []aiFlowSnap{}
+		}
+	}
+	kind := aiConvKindChat
+	taskID := ""
+	if strings.HasPrefix(in.ConversationID, "task:") {
+		kind = aiConvKindTask
+		taskID = strings.TrimPrefix(in.ConversationID, "task:")
+	}
+	latestPlan := recorder.latestPlan()
+	pendingQ := recorder.pendingQuestion()
+	displayQ := in.Message
+	if strings.TrimSpace(displayQ) == "" && in.QuestionResponse != nil {
+		if in.QuestionResponse.Skipped {
+			displayQ = "（跳过提问，按默认继续）"
+		} else {
+			displayQ = "（已提交提问答复）"
+		}
+	}
+	store.recordTurn(aiRecordTurnInput{
+		ConversationID:  in.ConversationID,
+		ProjectID:       effectiveProjectID,
+		Kind:            kind,
+		TaskID:          taskID,
+		ProfileID:       profID,
+		Model:           prof.Model,
+		ReasoningEffort: effort,
+		Permission:      permission,
+		FlowSnaps:       flowSnaps,
+		LastCtxKey:      lastCtxKey,
+		Messages:        strippedOut,
+		Plan:            latestPlan,
+		ClearPlanDirty:  planDirtyInjected,
+		PendingQuestion: pendingQ,
+		ClearPending:    clearPending && pendingQ == nil,
+		Turn: aiConvTurn{
+			TS:        now.Format(time.RFC3339),
+			Question:  displayQ,
+			Images:    savedImgs,
+			ImageDate: imgDay,
+			Blocks:    blocks,
+			Usage:     usage,
+			Error:     recErr,
+			Model:     prof.Model,
+			ProfileID: profID,
+		},
+		Persist: cfg.HistoryEnabled,
+	})
+
+	// 兼容旧版 /api/ai/history 按天记录。
 	if cfg.HistoryEnabled && len(out) > len(history) {
 		answer, tools := aiHistoryFromMessages(out[len(history):])
 		a.appendAIHistory(aiHistoryRecord{
-			TS:             time.Now().Format(time.RFC3339),
+			TS:             now.Format(time.RFC3339),
 			ConversationID: in.ConversationID,
 			FlowIDs:        in.FlowIDs,
 			Question:       in.Message,
 			Answer:         answer,
 			Tools:          tools,
-			Images:         a.saveHistoryImages(in.Images),
+			Usage:          usage,
+			Images:         savedImgs,
 		})
 	}
 
-	if runErr != nil {
-		send(ai.Event{Type: ai.EvError, Error: runErr.Error()})
-	}
 	send(ai.Event{Type: "end"})
 	_ = fl
 }
 
 func (a *Server) aiConvFor(id string) *aiConv {
 	a.aiMu.Lock()
-	defer a.aiMu.Unlock()
 	c := a.aiConvs[id]
 	if c == nil {
 		c = &aiConv{}
 		a.aiConvs[id] = c
+	}
+	a.aiMu.Unlock()
+
+	// 重启后首次续聊时从持久化档案懒加载上下文，确保无缝衔接历史对话。
+	c.mu.Lock()
+	needHydrate := len(c.messages) == 0
+	c.mu.Unlock()
+	if needHydrate {
+		if rec, ok := a.getAIConvStore().getConv(id); ok && rec != nil {
+			c.mu.Lock()
+			if len(c.messages) == 0 && len(rec.Messages) > 0 {
+				c.messages = append([]ai.Message(nil), rec.Messages...)
+				c.lastCtxKey = rec.LastCtxKey
+				c.projectID = rec.Meta.ProjectID
+			}
+			c.mu.Unlock()
+		}
 	}
 	return c
 }
@@ -581,6 +862,23 @@ func (a *Server) handleAIApprove(w http.ResponseWriter, r *http.Request) {
 	if !rn.ResolveApproval(in.RequestID, in.Approved, in.Always) {
 		http.Error(w, a.tReq(r, i18n.KeyCoreErrAiApprovalNotFound), http.StatusNotFound)
 		return
+	}
+	if conv != nil {
+		decision := "denied"
+		if in.Approved {
+			if in.Always {
+				decision = "always"
+			} else {
+				decision = "allowed"
+			}
+		}
+		conv.mu.Lock()
+		delete(conv.pendingApprovals, in.RequestID)
+		rec := conv.activeRecorder
+		conv.mu.Unlock()
+		if rec != nil {
+			rec.resolveApproval(in.RequestID, decision)
+		}
 	}
 	writeJSON(w, 200, map[string]string{"status": "ok"})
 }
@@ -716,8 +1014,21 @@ func (a *Server) buildAISystemPrompt() string {
 				mirN++
 			}
 		}
-		fmt.Fprintf(&b, "- 规则状态：重写(%s,%d条) / 断点(%s,%d条) / 网关(%s,%d条) / 限速(%s,%d条) / 镜像(%s,%d条) / 脚本(%s,%d条)\n",
-			onOff(rwOn), rwN, onOff(bpOn), bpN, onOff(gwOn), gwN, onOff(thOn), thN, onOff(mirOn), mirN, onOff(scrOn), scrN)
+		hostsCfg := a.srv.HostsConfig()
+		fmt.Fprintf(&b, "- 规则状态：重写(%s,%d条) / 断点(%s,%d条) / 网关(%s,%d条) / 限速(%s,%d条) / 镜像(%s,%d条) / 脚本(%s,%d条) / Hosts(%s,%d条)\n",
+			onOff(rwOn), rwN, onOff(bpOn), bpN, onOff(gwOn), gwN, onOff(thOn), thN, onOff(mirOn), mirN, onOff(scrOn), scrN, onOff(hostsCfg.Enabled), len(hostsCfg.Profiles))
+
+		tunRunning := false
+		if ctrl := a.getTUNController(false); ctrl != nil {
+			tunRunning = ctrl.Status().Running
+		}
+		rpCfg := a.srv.ReverseProxyConfig()
+		rpOn := rpCfg != nil && rpCfg.Enabled
+		rpN := 0
+		if rpCfg != nil {
+			rpN = len(rpCfg.Rules)
+		}
+		fmt.Fprintf(&b, "- 透明/反向代理：TUN(%s) / 反向代理(%s,%d条)\n", onOff(tunRunning), onOff(rpOn), rpN)
 
 		indep := a.aiIndependentSnapshot()
 		checked := make([]string, 0, len(indep.Features))

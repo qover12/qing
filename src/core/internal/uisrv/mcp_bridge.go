@@ -1,18 +1,19 @@
 package uisrv
 
 import (
-	"qing/core/internal/i18n"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"qing/core/internal/i18n"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"qing/core/internal/ai"
+	"qing/core/internal/appver"
 	"qing/core/internal/mcpsrv"
 )
 
@@ -30,27 +31,35 @@ import (
 // TODO(mcp-tools)：后续按需补齐镜像与脚本规则的 CRUD 工具（覆盖
 // capture_mirror_* / capture_script_*），加名字时同步 mcp_bridge_test.go 的期望值。
 var mcpReadToolNames = []string{
+	"list_sources",
 	"list_flows",
+	"search_flows",
 	"get_flow",
 	"read_other_flows",
 	"get_stats",
 	"get_raw",
+	"get_flow_stream",
+	"decode_protobuf",
+	"decode_data",
 	// ：设备列表（AI 指定设备前要先知道有哪些设备）
 	"list_devices",
 	"get_app_config",
 }
 
 var mcpWriteToolNames = []string{
+	"proto_schema",
+	"breakpoint_pending",
 	"replay",
 	"rewrite_rules_crud",
 	"breakpoint_rules_crud",
 	"gateway_rules_crud",
 	"capture_control",
-	// ：AI 独立功能（六个可配置功能 + 设备/调试会话）
+	// ：AI 独立功能（六个可配置功能 + SSL / Hosts + 设备/调试会话）
 	"throttle_rules_crud",
 	"mirror_rules_crud",
 	"script_rules_crud",
 	"ssl_proxying_crud",
+	"hosts_rules_crud",
 	"begin_debug_session",
 	"end_debug_session",
 }
@@ -89,22 +98,6 @@ func mcpBodyDir(configPath string) string {
 	return filepath.Join(filepath.Dir(configPath), "mcp-body")
 }
 
-// mcpApprovalState 是「单卡队列」审批状态。
-//
-// 单卡的理由：MCP 客户端会并发调工具，堆多张卡会互相遮挡，用户根本分不清
-// 哪张对应哪次调用；而 MCP 的写操作本身是低频的，一张一张处理完全够。
-type mcpApprovalState struct {
-	mu      sync.Mutex
-	pending *mcpApprovalRequest
-	runner  mcpRunnerRef
-}
-
-// mcpSubsState 是审批事件的 SSE 订阅者集合。
-type mcpSubsState struct {
-	mu sync.Mutex
-	ch map[chan mcpApprovalRequest]struct{}
-}
-
 // initMCP 构造 MCP server（进程启动时调一次）。
 //
 // 失败不阻断启动：MCP 是附加能力，配坏了不该让抓包工具起不来。原因写进
@@ -133,7 +126,7 @@ func (a *Server) initMCP() {
 		ai.PermFull,
 		approvalTimeoutOf(cfg.ApprovalTimeoutSec),
 	)
-	a.mcpApproval.runner.set(runner)
+	a.mcpRunner.set(runner)
 
 	exposed, err := buildExposedTools(reg)
 	if err != nil {
@@ -146,7 +139,7 @@ func (a *Server) initMCP() {
 		Tools:   exposed,
 		Invoker: mcpInvoker{a: a, runner: runner},
 		Auth:    a.mcpAuthorize,
-		Version: mcpServerVersion,
+		Version: mcpServerVersion(),
 	})
 	if err != nil {
 		StartupLog("mcp", "initPhase", "step=mcpsrv-new-fail", "err", err.Error())
@@ -164,8 +157,8 @@ func (a *Server) initMCP() {
 	StartupLog("mcp", "ready", fmt.Sprintf("tools=%d token=%v", len(exposed), a.aiStore.MCPTokenEnabled()))
 }
 
-// mcpServerVersion 是上报给 MCP 客户端的版本号。
-const mcpServerVersion = "1.0.0"
+// mcpServerVersion 是上报给 MCP 客户端的版本号（与主程序版本号统一真源）。
+func mcpServerVersion() string { return appver.Current() }
 
 // mcpWorkDir 取工作目录（配置为空时用默认值）。
 func mcpWorkDir(cfgWorkDir, def string) string {
@@ -506,53 +499,11 @@ func approvalTimeoutOf(sec int) time.Duration {
 	return time.Duration(sec) * time.Second
 }
 
-// mcpEmitApproval 把 Runner 的事件转给 UI。
-//
-// 处理两类：审批请求（弹单卡通知条，SPEC §2 #13/#14）与审批失效（撤卡）。
-// 其它事件（工具开始/结束）不推 UI——外部 AI 的工具调用不该混进内置
-// AI 的对话流里，否则用户看到的是「我没问过的话」。
-//
-// 为什么要有 EvApprovalExpired：
-// askApproval 超时/被取消后，Runner 那边只删了自己的 r.approvals，
-// 这张卡在 UI 的单卡队列里仍挂着 ⇒ 界面一直显示一张已经点不动的审批卡
-// （实测：调用已返回「用户未批准该操作，已跳过」，GET /api/mcp/approval
-//
-// 仍返回 pending={requestId: ap_1}）。这里收到失效事件就撤卡。
-func (a *Server) mcpEmitApproval(e ai.Event) {
-	switch e.Type {
-	case ai.EvApproval:
-		a.pushMCPApproval(mcpApprovalRequest{
-			RequestID: e.RequestID,
-			Tool:      e.Tool,
-			Scope:     e.Scope,
-			Preview:   e.Preview,
-		})
-	case ai.EvApprovalExpired:
-		// 只清「还是这一张」的卡：可能已经有后到的新卡顶上来了，
-		// 那张是活的，不能被这条迟到的失效事件误删。
-		a.clearMCPApprovalIf(e.RequestID)
-	}
-}
-
-// clearMCPApprovalIf 仅当当前待审批卡就是 reqID 时才撤掉它。
-func (a *Server) clearMCPApprovalIf(reqID string) {
-	a.mcpApproval.mu.Lock()
-	if a.mcpApproval.pending != nil && a.mcpApproval.pending.RequestID == reqID {
-		a.mcpApproval.pending = nil
-	}
-	a.mcpApproval.mu.Unlock()
-}
-
 // syncMCPRunnerFromConfig 把当前配置快照热应用到 MCP 的 runner。
-//
-// 为什么需要：MCP 的 runner 只在 initMCP 里配过一次（进程启动 +
-// 重置 Token），此后用户在设置里改的「权限档 / 工作目录 / 工具输出上限 /
-// 审批超时」都**不会**传到它 —— 表现为「降成只读后，MCP 写工具照样执行」
-// （实测确认）。内置 AI 对话侧没这问题（ai.go 每轮都重设），只有 MCP 侧漏了。
 //
 // 没有 MCP runner 时静默返回：MCP 是附加能力，不该影响设置保存。
 func (a *Server) syncMCPRunnerFromConfig() {
-	rn := a.mcpApproval.runner.get()
+	rn := a.mcpRunner.get()
 	if rn == nil {
 		return
 	}
@@ -565,19 +516,7 @@ func (a *Server) syncMCPRunnerFromConfig() {
 	)
 }
 
-// mcpApprovalRequest 是一条待用户确认的 MCP 写操作。
-type mcpApprovalRequest struct {
-	RequestID string `json:"requestId"`
-	Tool      string `json:"tool"`
-	Scope     string `json:"scope"`
-	Preview   string `json:"preview"`
-	At        int64  `json:"at"`
-}
-
-// mcpRunnerRef 保存当前 runner，供 /api/mcp/approve 回调 ResolveApproval。
-//
-// 为什么需要：审批结果要回到 Runner 的 pendingApproval 通道，而审批是从
-// HTTP（UI 的 click）进来的，跟发起调用的 goroutine 不在一条链上。
+// mcpRunnerRef 保存当前 MCP runner 的并发安全引用，供配置变更时热同步。
 type mcpRunnerRef struct {
 	mu     sync.RWMutex
 	runner *ai.Runner
@@ -593,184 +532,4 @@ func (r *mcpRunnerRef) get() *ai.Runner {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.runner
-}
-
-// pushMCPApproval 把审批请求存进单卡队列并推给 UI。
-//
-// 单卡语义（SPEC §2 #14）：新卡到达时，旧卡对应的请求判为拒绝。
-func (a *Server) pushMCPApproval(req mcpApprovalRequest) {
-	req.At = time.Now().UnixMilli()
-
-	a.mcpApproval.mu.Lock()
-	prev := a.mcpApproval.pending
-	a.mcpApproval.pending = &req
-	a.mcpApproval.mu.Unlock()
-
-	// 旧卡作废：先拒掉它，避免它一直挂到超时
-	if prev != nil && prev.RequestID != req.RequestID {
-		if rn := a.mcpApproval.runner.get(); rn != nil {
-			rn.ResolveApproval(prev.RequestID, false, false)
-		}
-	}
-
-	a.broadcastMCPApproval(req)
-}
-
-// takeMCPApproval 取出当前待审批（并清空）。
-func (a *Server) takeMCPApproval() *mcpApprovalRequest {
-	a.mcpApproval.mu.Lock()
-	defer a.mcpApproval.mu.Unlock()
-	p := a.mcpApproval.pending
-	a.mcpApproval.pending = nil
-	return p
-}
-
-// pendingMCPApproval 只读查看当前待审批。
-func (a *Server) pendingMCPApproval() *mcpApprovalRequest {
-	a.mcpApproval.mu.Lock()
-	defer a.mcpApproval.mu.Unlock()
-	return a.mcpApproval.pending
-}
-
-// handleMCPApproval 处理 GET（查待审批）/ POST（提交审批结果）。
-func (a *Server) handleMCPApproval(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		p := a.pendingMCPApproval()
-		if p == nil {
-			writeJSON(w, 200, map[string]any{"pending": nil})
-			return
-		}
-		writeJSON(w, 200, map[string]any{"pending": p})
-	case http.MethodPost:
-		var in struct {
-			RequestID string `json:"requestId"`
-			Approved  bool   `json:"approved"`
-			Always    bool   `json:"always"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			writeJSON(w, 400, map[string]string{"error": "bad json"})
-			return
-		}
-		rn := a.mcpApproval.runner.get()
-		if rn == nil {
-			writeJSON(w, 409, map[string]string{"error": a.tReq(r, i18n.KeyCoreErrMcpNoActiveCall)})
-			return
-		}
-		// 先清掉卡（用户已经看到并处理了），再回 ResolveApproval
-		cur := a.takeMCPApproval()
-		if cur != nil && cur.RequestID != in.RequestID {
-			// id 不匹配说明这是个过期卡（比如用户点的是上一张）
-			a.restoreMCPApproval(cur)
-			writeJSON(w, 409, map[string]string{"error": a.tReq(r, i18n.KeyCoreErrApprovalExpired)})
-			return
-		}
-		ok := rn.ResolveApproval(in.RequestID, in.Approved, in.Always)
-		if !ok {
-			// 410 Gone 而不是 404：这张卡「曾经存在、现在已经没了」——最常见是
-			// 审批已超时作废（见 ai.askApproval 的超时分支，它返回 false 后这张
-			// 请求就从 Runner 的表里删了）。404 会被读成「接口/参数写错」，是无意义报错。
-			writeJSON(w, http.StatusGone, map[string]string{"error": a.tReq(r, i18n.KeyCoreErrApprovalTimeout)})
-			return
-		}
-		writeJSON(w, 200, map[string]any{"ok": true})
-	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-	}
-}
-
-func (a *Server) restoreMCPApproval(p *mcpApprovalRequest) {
-	a.mcpApproval.mu.Lock()
-	if a.mcpApproval.pending == nil {
-		a.mcpApproval.pending = p
-	}
-	a.mcpApproval.mu.Unlock()
-}
-
-// broadcastMCPApproval 把一个审批请求推给所有订阅了 MCP 事件流的 UI。
-//
-// 为什么另开一条 SSE 而不是复用 AI 聊天那条：AI 聊天的事件流是**请求级**的
-// （直接写进 /api/ai/chat 那个请求的 ResponseWriter），而 MCP 审批的发起方
-// 是外部客户端，根本没有「对应的浏览器请求」可以写。所以这里维护一组
-// 长期订阅者（主窗口在加载时订阅一次）。
-func (a *Server) broadcastMCPApproval(req mcpApprovalRequest) {
-	// 必须在同一把锁内非阻塞发送：与 UnsubscribeMCPApproval 的 close(ch) 串行化，
-	// 避免并发退订触发 send on closed channel panic。
-	a.mcpSubs.mu.Lock()
-	for ch := range a.mcpSubs.ch {
-		select {
-		case ch <- req:
-		default:
-			// 订阅者处理不过来就丢这条（审批还有 GET /api/mcp/approval 兜底）
-		}
-	}
-	a.mcpSubs.mu.Unlock()
-}
-
-// SubscribeMCPApproval 订阅 MCP 审批事件（UI 用）。返回的 channel 需在用完后
-// 调 UnsubscribeMCPApproval 注销，否则会泄漏。
-func (a *Server) SubscribeMCPApproval() chan mcpApprovalRequest {
-	ch := make(chan mcpApprovalRequest, 4)
-	a.mcpSubs.mu.Lock()
-	if a.mcpSubs.ch == nil {
-		a.mcpSubs.ch = make(map[chan mcpApprovalRequest]struct{})
-	}
-	a.mcpSubs.ch[ch] = struct{}{}
-	a.mcpSubs.mu.Unlock()
-	return ch
-}
-
-// UnsubscribeMCPApproval 注销订阅。
-func (a *Server) UnsubscribeMCPApproval(ch chan mcpApprovalRequest) {
-	a.mcpSubs.mu.Lock()
-	if _, ok := a.mcpSubs.ch[ch]; ok {
-		delete(a.mcpSubs.ch, ch)
-		close(ch)
-	}
-	a.mcpSubs.mu.Unlock()
-}
-
-// handleMCPApprovalStream 是 GET /api/mcp/approval/stream（SSE）。
-//
-// 主窗口用它接收审批卡；断线自动重连，重连后第一次会先补发当前待审批。
-func (a *Server) handleMCPApprovalStream(w http.ResponseWriter, r *http.Request) {
-	fl, ok := w.(http.Flusher)
-	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-
-	ch := a.SubscribeMCPApproval()
-	defer a.UnsubscribeMCPApproval(ch)
-
-	// 重连补偿：如果现在就有待审批，先补发一次
-	if p := a.pendingMCPApproval(); p != nil {
-		writeSSE(fl, w, *p)
-	}
-
-	for {
-		select {
-		case <-r.Context().Done():
-			return
-		case req, ok := <-ch:
-			if !ok {
-				return
-			}
-			writeSSE(fl, w, req)
-		}
-	}
-}
-
-func writeSSE(fl http.Flusher, w http.ResponseWriter, v any) {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return
-	}
-	_, _ = w.Write([]byte("data: "))
-	_, _ = w.Write(data)
-	_, _ = w.Write([]byte("\n\n"))
-	fl.Flush()
 }

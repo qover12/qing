@@ -21,6 +21,7 @@ package proxy
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -426,6 +427,12 @@ var spoolChunkPool = sync.Pool{
 	},
 }
 
+var spoolBufWriterPool = sync.Pool{
+	New: func() any {
+		return bufio.NewWriterSize(io.Discard, spoolAsyncBufSize)
+	},
+}
+
 type spoolChunk struct {
 	data []byte
 	pool *[]byte
@@ -453,10 +460,12 @@ type spoolWriter struct {
 }
 
 func newAsyncSpoolWriter(sp *bodySpool, f *os.File, id, name string, maxFile int64) *spoolWriter {
+	bw := spoolBufWriterPool.Get().(*bufio.Writer)
+	bw.Reset(f)
 	w := &spoolWriter{
 		sp:      sp,
 		f:       f,
-		bw:      bufio.NewWriterSize(f, spoolAsyncBufSize),
+		bw:      bw,
 		id:      id,
 		name:    name,
 		maxFile: maxFile,
@@ -484,6 +493,11 @@ func (w *spoolWriter) writerLoop() {
 		if err := w.bw.Flush(); err != nil {
 			w.failed.Store(true)
 		}
+	}
+	if w.bw != nil {
+		w.bw.Reset(io.Discard)
+		spoolBufWriterPool.Put(w.bw)
+		w.bw = nil
 	}
 	if err := w.f.Close(); err != nil {
 		w.failed.Store(true)
@@ -747,6 +761,7 @@ type respSpoolRun struct {
 	fromStart bool          // 已知是大响应 / 类型不留内存 ⇒ 第一个字节就落盘
 	prefix    func() []byte // 取当前内存副本（懒启动时补写已读过的整段）
 	need      int64         // 懒启动门槛（= maxBodyCapture）
+	seen      int64         // 已见总字节（含构造时已存在于 prefix 的 respPre 及本轮 p）
 	w         *spoolWriter
 	done      bool
 }
@@ -767,12 +782,17 @@ func (s *Server) newRespSpoolRun(f *Flow, ct string, contentLength int64, prefix
 	if full {
 		return nil // 内存里已经是完整正文，不需要文件
 	}
+	var initSeen int64
+	if keep && prefix != nil {
+		initSeen = int64(len(prefix()))
+	}
 	return &respSpoolRun{
 		s:         s,
 		f:         f,
 		fromStart: !keep || contentLength > s.maxBodyCapture,
 		prefix:    prefix,
 		need:      s.maxBodyCapture,
+		seen:      initSeen,
 	}
 }
 
@@ -781,13 +801,14 @@ func (r *respSpoolRun) Write(p []byte) {
 	if r == nil || r.done {
 		return
 	}
+	r.seen += int64(len(p))
 	if r.w == nil {
 		var pre []byte
 		if r.prefix != nil {
 			pre = r.prefix()
 		}
-		// 懒启动：长度未知的响应要等内存副本写满才落盘；已知大响应立即开始。
-		if !r.fromStart && int64(len(pre)) < r.need {
+		// 懒启动：长度未知的响应要等累计读满内存上限才落盘；已知大响应立即开始。
+		if !r.fromStart && r.seen < r.need {
 			return
 		}
 		r.w = r.s.spool.open(r.f.ID)
@@ -796,10 +817,17 @@ func (r *respSpoolRun) Write(p []byte) {
 			r.f.RespBodyOmitted = "spool_failed"
 			return
 		}
-		// 开文件这一刻，已读过的字节都在内存副本里（含本轮）⇒ 先补写前缀，本轮不再重复写。
-		// ⚠ 二进制类型不建内存副本（pre 恒为空），那时本轮字节必须照常写下去。
+		// 开文件这一刻，内存副本可能按 maxBodyCapture 精确截断：
+		// 先补写内存前缀 pre，再把本轮 chunk 中超过 len(pre) 的尾段补齐，确保零丢字节且零重复写。
+		// ⚠ 二进制类型不建内存副本（pre 恒为空），那时本轮字节直接走末尾 Write(p)。
 		if len(pre) > 0 {
 			_, _ = r.w.Write(pre)
+			if tail := r.seen - int64(len(pre)); tail > 0 {
+				if tail > int64(len(p)) {
+					tail = int64(len(p))
+				}
+				_, _ = r.w.Write(p[int64(len(p))-tail:])
+			}
 			return
 		}
 	}

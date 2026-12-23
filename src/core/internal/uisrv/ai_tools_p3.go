@@ -199,7 +199,7 @@ func (a *Server) aiToolCapture() ai.Tool {
 func (a *Server) aiToolPlan(emit func(ai.Event)) ai.Tool {
 	return ai.Tool{
 		Name:        "update_plan",
-		Description: "提交/更新你的分步计划（计划模式）。用户会看到一份清单；执行中可用 status 标记每步进度。",
+		Description: "提交/更新你的分步计划（工作清单）。用户会看到一份可交互清单；执行中可用 status 标记每步进度（pending/doing/done/failed/skipped）。",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -209,7 +209,7 @@ func (a *Server) aiToolPlan(emit func(ai.Event)) ai.Tool {
 						"type": "object",
 						"properties": map[string]any{
 							"text":   map[string]any{"type": "string", "description": "这一步要做什么"},
-							"status": map[string]any{"type": "string", "enum": []string{"pending", "doing", "done"}, "description": "进度（可选）"},
+							"status": map[string]any{"type": "string", "enum": []string{"pending", "doing", "done", "failed", "skipped"}, "description": "进度（可选）"},
 						},
 						"required": []string{"text"},
 					},
@@ -234,8 +234,8 @@ func (a *Server) aiToolPlan(emit func(ai.Event)) ai.Tool {
 			statuses := make([]string, 0, len(in.Steps))
 			for _, s := range in.Steps {
 				steps = append(steps, s.Text)
-				st := s.Status
-				if st == "" {
+				st, ok := ai.NormalizePlanStatus(s.Status)
+				if !ok {
 					st = "pending"
 				}
 				statuses = append(statuses, st)
@@ -246,6 +246,38 @@ func (a *Server) aiToolPlan(emit func(ai.Event)) ai.Tool {
 			return fmt.Sprintf("已更新计划（%d 步）", len(steps)), nil
 		},
 	}
+}
+
+// subAgentRegistry 构造只读子智能体的受限工具表：
+// 包含文件系统只读工具、联网只读工具与全部只读抓包分析工具；严禁包含任何写工具与 spawn_agent。
+func (a *Server) subAgentRegistry(workDir string, cfg ai.PublicConfig) *ai.Registry {
+	sub := ai.NewRegistry()
+	for _, t := range ai.FsTools(workDir) {
+		sub.Add(t)
+	}
+	searchKey := ""
+	if a.aiStore != nil {
+		searchKey, _ = a.aiStore.ResolveSearchKey()
+	}
+	for _, t := range ai.WebTools(cfg.SearchURL, cfg.SearchProvider, searchKey) {
+		sub.Add(t)
+	}
+	// 全部只读抓包分析工具（不可修改配置/规则，不可再派生）
+	for _, t := range ai.DecodeTools() {
+		sub.Add(t)
+	}
+	sub.Add(a.aiToolListSources())
+	sub.Add(a.aiToolListFlows())
+	sub.Add(a.aiToolSearchFlows())
+	sub.Add(a.aiToolGetFlow(a.mcpBodyStore()))
+	sub.Add(a.aiToolGetRaw())
+	sub.Add(a.aiToolGetFlowStream())
+	sub.Add(a.aiToolGetStats())
+	sub.Add(a.aiToolDecodeProtobuf())
+	sub.Add(a.aiToolGetAppConfig())
+	sub.Add(a.aiToolListDevices())
+	sub.Add(a.aiToolReadOtherFlows())
+	return sub
 }
 
 // aiToolSpawnAgent 派生一个**只读、不可再派生**的子智能体，把结论交回主智能体。
@@ -273,15 +305,7 @@ func (a *Server) aiToolSpawnAgent(client *ai.Client, prof ai.Profile, key, workD
 				return "", fmt.Errorf("task 不能为空")
 			}
 			// 子智能体：**只读工具** + 不能再派生（子表里没有 spawn_agent）。
-			sub := ai.NewRegistry()
-			for _, t := range ai.FsTools(workDir) {
-				sub.Add(t)
-			}
-			searchKey, _ := a.aiStore.ResolveSearchKey()
-			for _, t := range ai.WebTools(cfg.SearchURL, cfg.SearchProvider, searchKey) {
-				sub.Add(t)
-			}
-			sub.Add(a.aiToolReadOtherFlows())
+			sub := a.subAgentRegistry(workDir, cfg)
 
 			runner := ai.NewRunner(client, sub)
 			runner.Profile = prof

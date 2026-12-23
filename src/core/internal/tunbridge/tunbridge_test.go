@@ -7,7 +7,9 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func buildFakeClientHello(sni string) []byte {
@@ -296,5 +298,86 @@ func TestWindowsTUNLoopPreventionAndBypassCIDRs(t *testing.T) {
 	}
 	if b.shouldBypassIP("1.1.1.1") {
 		t.Fatalf("expected public IPv4 NOT to match BypassCIDRs")
+	}
+}
+
+func TestResolvePackageBoundedTimeoutAndBusySlot(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+
+	var (
+		mu   sync.Mutex
+		logs []string
+	)
+	b := &Bridge{
+		cfg: Config{
+			ResolvePackage: func(proto int, srcIP string, srcPort int, dstIP string, dstPort int) string {
+				<-release
+				return "com.example.slow"
+			},
+			Logf: func(format string, args ...any) {
+				mu.Lock()
+				logs = append(logs, strings.TrimSpace(format))
+				mu.Unlock()
+			},
+		},
+		resolveTimeout: 35 * time.Millisecond,
+		resolveSem:     make(chan struct{}, 1),
+	}
+
+	start := time.Now()
+	if got := b.resolvePackageBounded(6, "10.215.0.1", 37426, "101.37.127.207", 80); got != "" {
+		t.Fatalf("expected empty package on timeout, got %q", got)
+	}
+	if elapsed := time.Since(start); elapsed > 250*time.Millisecond {
+		t.Fatalf("resolvePackageBounded took too long on timeout: %v", elapsed)
+	}
+
+	// 槽位仍被上一条慢查询占用时，后续连接必须 0 等待直接放行握手，防止级联雪崩。
+	startBusy := time.Now()
+	if got := b.resolvePackageBounded(6, "10.215.0.1", 37427, "101.37.127.207", 80); got != "" {
+		t.Fatalf("expected empty package when slots busy, got %q", got)
+	}
+	if elapsed := time.Since(startBusy); elapsed > 20*time.Millisecond {
+		t.Fatalf("busy slot should fast-path immediately, took %v", elapsed)
+	}
+
+	mu.Lock()
+	logCount := len(logs)
+	mu.Unlock()
+	if logCount < 2 {
+		t.Fatalf("expected timeout and busy-slot diagnostic logs, got %d", logCount)
+	}
+}
+
+func TestLogRateLimitedSuppressesBurst(t *testing.T) {
+	var (
+		mu   sync.Mutex
+		msgs []string
+	)
+	b := &Bridge{
+		cfg: Config{
+			Logf: func(format string, args ...any) {
+				mu.Lock()
+				msgs = append(msgs, strings.TrimSpace(format))
+				mu.Unlock()
+			},
+		},
+	}
+
+	for i := 0; i < 10; i++ {
+		b.logRateLimited("burst", "err-%d", i)
+	}
+	mu.Lock()
+	got := len(msgs)
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("expected burst logs to be rate-limited to 1 message, got %d", got)
+	}
+	b.diagLogMu.Lock()
+	suppressed := b.diagLogState["burst"].suppressed
+	b.diagLogMu.Unlock()
+	if suppressed != 9 {
+		t.Fatalf("expected 9 suppressed messages, got %d", suppressed)
 	}
 }

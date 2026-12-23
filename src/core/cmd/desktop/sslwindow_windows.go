@@ -20,6 +20,7 @@ import (
 )
 
 var sslWin = childWin{posName: "ssl-window", specName: "openSSLWindow"}
+var sslAbWin = childWin{posName: "ssl-autobypass-window", specName: "openSSLAutoBypassWindow"}
 
 // openSSLWindow 打开 SSL 代理窗口；已存在则激活置前。
 func openSSLWindow(mainWin webview.WebView, mainHwnd uintptr, uiURL string, dark bool) bool {
@@ -30,3 +31,13 @@ func openSSLWindow(mainWin webview.WebView, mainHwnd uintptr, uiURL string, dark
 
 // closeSSLWindowNow 在主窗口关闭时带走 SSL 窗口（不设 owner 就没人自动带走，进程会退不掉）。
 func closeSSLWindowNow() { sslWin.closeNow() }
+
+// openSSLAutoBypassWindow 打开 SSL 自动绕行独立窗口；已存在则激活置前。
+func openSSLAutoBypassWindow(mainWin webview.WebView, mainHwnd uintptr, uiURL string, dark bool) bool {
+	w, h := childDefaultSize("openSSLAutoBypassWindow")
+	return sslAbWin.open(mainWin, mainHwnd, uiURL, "/ssl-autobypass",
+		shellT(i18n.KeyShellTitleSslAutobypass), w, h, dark)
+}
+
+// closeSSLAutoBypassWindowNow 在主窗口关闭时带走 SSL 自动绕行窗口。
+func closeSSLAutoBypassWindowNow() { sslAbWin.closeNow() }

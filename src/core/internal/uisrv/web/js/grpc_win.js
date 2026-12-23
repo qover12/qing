@@ -2334,7 +2334,7 @@
         <button class="qicon sm grpc-msg-copy" type="button" data-gmsg-copy="${m.seq}" data-tip="${GRPC_ESC(GRPC_T('grpc.copy_msg'))}">${GRPC_ICO('ic_action_copy')}</button>
       </div>
       <div class="grpc-msg-body-wrap"${isOpen ? '' : ' hidden'}>
-        <pre class="grpc-msg-body" data-rendered="${isOpen ? '1' : '0'}">${renderedHtml}</pre>
+        <pre class="grpc-msg-body" data-sel-scope="grpc-msg-${m.seq}" data-rendered="${isOpen ? '1' : '0'}">${renderedHtml}</pre>
       </div>
     </div>`;
   }
@@ -2447,7 +2447,7 @@
 
     if(tab.respTab === 'headers' || tab.respTab === 'trailers'){
       const list = tab.respTab === 'headers' ? (tab.snap.headers || []) : (tab.snap.trailers || []);
-      host.innerHTML = `<div class="grpc-kv-list">${list.length
+      host.innerHTML = `<div class="grpc-kv-list" data-sel-scope="grpc-kv">${list.length
         ? list.map(kv => `<div class="grpc-kv-line"><span class="k">${GRPC_ESC(kv[0])}</span><span class="v">${GRPC_ESC(kv[1])}</span></div>`).join('')
         : `<div class="gp-empty"><span>—</span></div>`}</div>`;
       return;

@@ -18,17 +18,52 @@ func isMainWinHwnd(hwnd uintptr) bool {
 	return hwnd != 0 && hwnd == mainWinHwnd
 }
 
-// ---------- 子窗口生命周期：常规窗关闭即销毁 + 预热白名单隐藏挂起复用 ----------
+// ---------- 子窗口生命周期：常规窗关闭即销毁 + 预热白名单隐藏常驻复用 ----------
 //
 // 常规子窗口不再保留「关闭=隐藏」LRU 缓存：点击关闭后立即隐藏、同步清句柄、
 // 异步真正销毁 WebView2 实例，避免后台常驻 ~100MB/窗。
 // 仅被标记为「预热保活」的高实时性子窗（当前为按断点规则阶段精准预热的 /bpexec、/bpresp）
-// 在关闭时走「隐藏 + put_IsVisible(FALSE) + TrySuspend」复用，下次命中 <50ms 弹出。
+// 在关闭时走「隐藏 + 暂停轮询」复用（不 TrySuspend，免去唤醒解冻迟滞），下次命中毫秒级弹出；
+// 关闭断点总开关或清空对应启用规则后立即自动销毁释放内存。
 
 var (
 	prewarmKeepAliveMu    sync.Mutex
 	prewarmKeepAliveHwnds = map[uintptr]bool{}
+
+	// suspendedChildHwnds 仅记录真正执行过 TrySuspend 的最小化子窗，
+	// 防止 WM_SIZE 在每次 MoveWindow / ShowWindow 时无条件触发同步 COM Resume/SetVisible。
+	suspendedChildMu    sync.Mutex
+	suspendedChildHwnds = map[uintptr]bool{}
 )
+
+func markChildSuspended(hwnd uintptr) {
+	if hwnd == 0 {
+		return
+	}
+	suspendedChildMu.Lock()
+	suspendedChildHwnds[hwnd] = true
+	suspendedChildMu.Unlock()
+}
+
+func takeChildSuspended(hwnd uintptr) bool {
+	if hwnd == 0 {
+		return false
+	}
+	suspendedChildMu.Lock()
+	was := suspendedChildHwnds[hwnd]
+	delete(suspendedChildHwnds, hwnd)
+	suspendedChildMu.Unlock()
+	return was
+}
+
+func clearChildSuspended(hwnd uintptr) {
+	if hwnd == 0 {
+		return
+	}
+	suspendedChildMu.Lock()
+	delete(suspendedChildHwnds, hwnd)
+	suspendedChildMu.Unlock()
+}
 
 func markPrewarmKeepAliveHwnd(hwnd uintptr) {
 	if hwnd == 0 {
@@ -90,37 +125,8 @@ func runCloseResetHook(hwnd uintptr) {
 	}
 }
 
-// scheduleSuspendHiddenWebView 在预热窗口进入隐藏态后，延后一小段时间（让前端
-// __qingOnWinVis(false) 先完成 DOM/缓存清理），再在 UI 线程执行 SetVisible(false)+TrySuspend，
-// 压低隐藏态 WebView2 渲染进程内存并停止后台 CPU 消耗。
-func scheduleSuspendHiddenWebView(hwnd uintptr) {
-	if hwnd == 0 {
-		return
-	}
-	time.AfterFunc(150*time.Millisecond, func() {
-		if mainWebView == nil {
-			return
-		}
-		mainWebView.Dispatch(func() {
-			if !isPrewarmKeepAliveHwnd(hwnd) {
-				return
-			}
-			if alive, _, _ := procIsWindow.Call(hwnd); alive == 0 {
-				return
-			}
-			if vis, _, _ := procIsWindowVisible.Call(hwnd); vis != 0 {
-				return
-			}
-			if v := windowView(hwnd); v != nil {
-				v.SetVisible(false)
-				v.TrySuspend()
-			}
-		})
-	})
-}
-
 // scheduleSuspendMinimizedChild 在独立子窗最小化后延迟挂起其 WebView2 实例，
-// 降低后台渲染进程内存与 CPU 占用；窗口仍保持存在，还原时即时唤醒。
+// 降低后台渲染进程内存与 CPU 占用；窗口仍保持存在，还原时按实际挂起标记即时唤醒。
 func scheduleSuspendMinimizedChild(hwnd uintptr) {
 	if hwnd == 0 || isMainWinHwnd(hwnd) {
 		return
@@ -142,14 +148,19 @@ func scheduleSuspendMinimizedChild(hwnd uintptr) {
 			if v := windowView(hwnd); v != nil {
 				v.SetVisible(false)
 				v.TrySuspend()
+				markChildSuspended(hwnd)
 			}
 		})
 	})
 }
 
-// resumeChildWebView 在子窗从最小化还原或恢复显示时唤醒挂起的 WebView2。
+// resumeChildWebView 仅在子窗实际进入过最小化挂起态时唤醒 WebView2，
+// 避免 MoveWindow / ShowWindow / SWP_FRAMECHANGED 触发的常规 WM_SIZE 在 WndProc 栈内做冗余 COM IPC。
 func resumeChildWebView(hwnd uintptr) {
 	if hwnd == 0 || isMainWinHwnd(hwnd) {
+		return
+	}
+	if !takeChildSuspended(hwnd) {
 		return
 	}
 	if v := windowView(hwnd); v != nil {
@@ -238,13 +249,21 @@ func desktopMemStats() map[string]any {
 	subclassedN := len(wndSubclassed)
 	wndSubclassLock.Unlock()
 
+	poolReady, poolTheme, poolPrebound := childPoolStatus()
+	bpReqPrewarmed, bpRespPrewarmed := breakpointPrewarmStatus()
+
 	return map[string]any{
-		"activeViews":      activeViews,
-		"hiddenChildren":   prewarmN,
-		"prewarmKeepAlive": prewarmN,
-		"overlays":         overlaysN,
-		"subclassed":       subclassedN,
-		"webviewBindings":  webview.BindingCount(),
+		"activeViews":       activeViews,
+		"hiddenChildren":    prewarmN,
+		"prewarmKeepAlive":  prewarmN,
+		"bpReqPrewarmed":    bpReqPrewarmed,
+		"bpRespPrewarmed":   bpRespPrewarmed,
+		"childPoolReady":    poolReady,
+		"childPoolTheme":    poolTheme,
+		"childPoolPrebound": poolPrebound,
+		"overlays":          overlaysN,
+		"subclassed":        subclassedN,
+		"webviewBindings":   webview.BindingCount(),
 		"wndMsgs": map[string]any{
 			"total":       wndMsgTotal.Load(),
 			"paint":       wndMsgPaint.Load(),
@@ -274,7 +293,7 @@ func hideChildWindow(hwnd uintptr) bool {
 	if !child {
 		return false
 	}
-	// 预热保活白名单（断点执行器）：关闭 = 隐藏 + 挂起降内存，供下次命中秒弹。
+	// 预热保活白名单（断点执行器）：关闭 = 隐藏 + 通知前端暂停轮询清缓存（不 TrySuspend，确保下次命中毫秒弹）。
 	if isPrewarmKeepAliveHwnd(hwnd) {
 		if v := windowView(hwnd); v != nil {
 			postClearStaleHover(hwnd)
@@ -282,7 +301,6 @@ func hideChildWindow(hwnd uintptr) bool {
 		}
 		procShowWindow.Call(hwnd, swHide)
 		hideOverlays(hwnd)
-		scheduleSuspendHiddenWebView(hwnd)
 		return true
 	}
 	// ⚠ 本函数运行在 WM_CLOSE 的 WndProc 栈里：同步 DestroyWindow + v.Destroy()
@@ -325,7 +343,10 @@ func forceCloseChildWindow(hwnd uintptr) {
 	}
 	v := takeWindowView(hwnd)
 	unmarkPrewarmKeepAliveHwnd(hwnd)
+	clearChildSuspended(hwnd)
 	unmarkChildCloseConfirmHwnd(hwnd)
+	clearChildReadyCallback(hwnd)
+	clearChildShowTiming(hwnd)
 	runCloseResetHook(hwnd)
 	// 窗口已不在（重复调用 / 已被系统回收）：只补清理，不再发销毁消息。
 	if alive, _, _ := procIsWindow.Call(hwnd); alive == 0 {
@@ -359,6 +380,11 @@ func forceCloseChildWindow(hwnd uintptr) {
 // focusChildWindow 把已存在（可能被隐藏/最小化）的子窗口恢复并置前。
 // 返回 false 表示窗口已经不存在，调用方应走「新建」。
 func focusChildWindow(hwnd uintptr) bool {
+	return focusChildWindowWithName(hwnd, "")
+}
+
+// focusChildWindowWithName 在恢复隐藏子窗时尊重 posName 记住的最大化状态，并在显窗后确保覆盖窗挂载。
+func focusChildWindowWithName(hwnd uintptr, posName string) bool {
 	if hwnd == 0 {
 		return false
 	}
@@ -369,15 +395,27 @@ func focusChildWindow(hwnd uintptr) bool {
 		// 隐藏缓存唤醒前复检当前屏工作区与有效最小尺寸（防拔副屏后丢失或违例），
 		// 最大化窗口会被 ensureWindowWithinMinAndWorkArea 自动跳过。
 		ensureWindowWithinMinAndWorkArea(hwnd)
-		procShowWindow.Call(hwnd, swShow)
+		if posName != "" {
+			if g, ok := loadWinGeom(posName); ok && g.Maximized {
+				procShowWindow.Call(hwnd, swMaximize)
+			} else {
+				procShowWindow.Call(hwnd, swShow)
+			}
+		} else {
+			procShowWindow.Call(hwnd, swShow)
+		}
 	}
 	if icon, _, _ := procIsIconic.Call(hwnd); icon != 0 {
 		procShowWindow.Call(hwnd, swRestore)
 		ensureWindowWithinMinAndWorkArea(hwnd)
 	}
-	// 先置前再落位覆盖窗，避免刚抬起的覆盖窗立刻被 bringToTop 压回底层引发 z-order 互踩。
+	// 先置前再维护覆盖窗；若覆盖窗尚未创建则异步投递 wmOverlayInit 避免阻塞唤醒路径。
 	bringToTop(hwnd)
-	layoutOverlays(hwnd)
+	if peekOvSet(hwnd) != nil {
+		layoutOverlays(hwnd)
+	} else {
+		procPostMessageW.Call(hwnd, wmOverlayInit, 0, 0)
+	}
 	return true
 }
 
@@ -432,11 +470,15 @@ func postClearStaleHover(hwnd uintptr) {
 }
 
 // focusChildWindowAndClearHover 在窗口原本不可见（=从预热隐藏态恢复）时，
-// 先恢复 WebView2 挂起态与可见性、同步当前主题，再显示并唤醒页面；本来就可见的窗口不打扰。
+// 按需恢复挂起态、同步当前主题与最大化状态，再显示并唤醒页面；本来就可见的窗口不打扰。
 func focusChildWindowAndClearHover(w webview.WebView, hwnd uintptr) bool {
+	return focusChildWindowAndClearHoverWithName(w, hwnd, "")
+}
+
+func focusChildWindowAndClearHoverWithName(w webview.WebView, hwnd uintptr, posName string) bool {
 	vis, _, _ := procIsWindowVisible.Call(hwnd)
 	if vis == 0 {
-		if w != nil {
+		if w != nil && takeChildSuspended(hwnd) {
 			w.Resume()
 			w.SetVisible(true)
 		}
@@ -450,9 +492,11 @@ func focusChildWindowAndClearHover(w webview.WebView, hwnd uintptr) bool {
 		// 先挂抑制类再显示，避免首帧闪红色（隐藏前通常已挂过，这里是兜底）。
 		clearStaleHover(w)
 	}
-	ok := focusChildWindow(hwnd)
+	ok := focusChildWindowWithName(hwnd, posName)
 	if ok && vis == 0 {
 		notifyWinVisibleView(w, true)
+		// 隐藏期间若主窗切换过主题，唤醒时通知前端向内核校对主题，避免弹出仍是旧底色。
+		postWindowEval(hwnd, "typeof syncThemeFromKernel==='function'&&syncThemeFromKernel()")
 	}
 	return ok
 }

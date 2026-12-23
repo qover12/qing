@@ -919,6 +919,7 @@ function paintSseContent(host, rawBody){
     box.innerHTML = `<div class="empty-hdr">${esc(_ssePanel.open ? QI18N.t('di.sse_waiting') : QI18N.t('di.sse_empty'))}</div>`;
     return;
   }
+  const lazyRaw = new Map();
   const rows = list.map(ev => {
     const dt = ev.timeMs ? new Date(ev.timeMs).toTimeString().slice(0, 8) : '';
     const rawData = ev.data || '';
@@ -927,10 +928,16 @@ function paintSseContent(host, rawBody){
       : esc(rawData);
     const t = rawData.trim();
     if(t.length <= 262144 && ((t.startsWith('{') && t.endsWith('}')) || (t.startsWith('[') && t.endsWith(']')))){
-      try{
-        const pretty = JSON.stringify(JSON.parse(t), null, 2);
-        dataCell = `<details class="qfold"><summary>${esc(t.slice(0, 140))}${t.length>140?'…':''}</summary><pre class="qfold-body">${esc(pretty)}</pre></details>`;
-      }catch(_){}
+      if(t.length > 2048){
+        // 大块 JSON 事件在折叠态延迟至用户展开 <details> 时再格式化，消除切会话首帧全量 JSON.parse/stringify 卡顿。
+        lazyRaw.set(String(ev.seq), t);
+        dataCell = `<details class="qfold" data-sse-seq="${ev.seq}"><summary>${esc(t.slice(0, 140))}…</summary><pre class="qfold-body" data-sse-lazy="1"></pre></details>`;
+      } else {
+        try{
+          const pretty = JSON.stringify(JSON.parse(t), null, 2);
+          dataCell = `<details class="qfold"><summary>${esc(t.slice(0, 140))}${t.length>140?'…':''}</summary><pre class="qfold-body">${esc(pretty)}</pre></details>`;
+        }catch(_){}
+      }
     }
     return `<tr>
       <td class="m">#${ev.seq + 1}</td>
@@ -940,6 +947,21 @@ function paintSseContent(host, rawBody){
       <td class="mono">${dataCell}</td>
     </tr>`;
   }).join('');
+  box._sseLazyRaw = lazyRaw;
+  if(!box._sseToggleBound){
+    box._sseToggleBound = true;
+    box.addEventListener('toggle', (e) => {
+      const det = e.target;
+      if(!det || !det.open || !det.matches || !det.matches('details.qfold[data-sse-seq]')) return;
+      const pre = det.querySelector('pre.qfold-body[data-sse-lazy]');
+      if(!pre) return;
+      pre.removeAttribute('data-sse-lazy');
+      const raw = box._sseLazyRaw && box._sseLazyRaw.get(det.getAttribute('data-sse-seq'));
+      if(raw == null) return;
+      try{ pre.textContent = JSON.stringify(JSON.parse(raw), null, 2); }
+      catch(_){ pre.textContent = raw; }
+    }, true);
+  }
   box.innerHTML = `<table class="qdec-table">
     <thead><tr>
       <th>#</th>

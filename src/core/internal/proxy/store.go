@@ -68,6 +68,8 @@ func (s *Server) Clear() {
 	s.deletedInFlight = nil
 	s.flows = make([]*Flow, 0, 256)
 	s.flowIdx = make(map[string]*Flow, 256)
+	s.flowPos = make(map[string]int, 256)
+	s.flowBase = 0
 	s.flowBytes = 0
 	// 会话清空后旧缓存全部失效：一并清掉，避免占着 64MB 预算却搜不到任何会话。
 	s.searchCache = make(map[string]*searchCacheEntry, 256)
@@ -360,9 +362,18 @@ func (s *Server) connIDFor(clientAddr string) int {
 	if clientAddr == "" {
 		return int(atomic.AddUint64(&s.connSeq, 1))
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now()
+	s.connMu.Lock()
+	defer s.connMu.Unlock()
+	return s.connIDForLocked(clientAddr, time.Now())
+}
+
+func (s *Server) connIDForLocked(clientAddr string, now time.Time) int {
+	if s.connIDs == nil {
+		s.connIDs = make(map[string]int, 256)
+	}
+	if s.connLastSeen == nil {
+		s.connLastSeen = make(map[string]time.Time, 256)
+	}
 	if id, ok := s.connIDs[clientAddr]; ok {
 		s.connLastSeen[clientAddr] = now
 		return id
@@ -378,7 +389,7 @@ func (s *Server) connIDFor(clientAddr string) int {
 }
 
 // evictOldestConnsLocked 淘汰最久未使用的连接记录（按 lastSeen 升序）。
-// 调用方必须已持有 s.mu 写锁。
+// 调用方必须已持有 s.connMu 写锁。
 func (s *Server) evictOldestConnsLocked(n int) {
 	if n <= 0 || len(s.connLastSeen) == 0 {
 		return
@@ -405,9 +416,13 @@ func (s *Server) evictOldestConnsLocked(n int) {
 // nextStreamID 返回同一连接内的下一个流 ID（从 1 开始自增）。
 // HTTP/2 场景下编号为奇数（1、3、5…），HTTP/1 场景下为 1、2、3…
 func (s *Server) nextStreamID(clientAddr string, proto string) int {
+	s.connMu.Lock()
+	defer s.connMu.Unlock()
+	return s.nextStreamIDLocked(clientAddr, proto, time.Now())
+}
+
+func (s *Server) nextStreamIDLocked(clientAddr string, proto string, now time.Time) int {
 	isH2 := strings.HasPrefix(proto, "HTTP/2") || proto == "h2"
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.connStream == nil {
 		s.connStream = make(map[string]int, 256)
 	}
@@ -415,12 +430,29 @@ func (s *Server) nextStreamID(clientAddr string, proto string) int {
 		s.connLastSeen = make(map[string]time.Time, 256)
 	}
 	s.connStream[clientAddr]++
-	s.connLastSeen[clientAddr] = time.Now()
+	s.connLastSeen[clientAddr] = now
 	n := s.connStream[clientAddr]
 	if isH2 {
 		return n*2 - 1 // 1、3、5…
 	}
 	return n
+}
+
+// assignConnAndStream 在单次 connMu 加锁内同时分配 ConnID 与 StreamID，减少热路径锁与时间调用次数。
+func (s *Server) assignConnAndStream(clientAddr, proto string) (int, int) {
+	now := time.Now()
+	if clientAddr == "" {
+		connID := int(atomic.AddUint64(&s.connSeq, 1))
+		s.connMu.Lock()
+		streamID := s.nextStreamIDLocked("", proto, now)
+		s.connMu.Unlock()
+		return connID, streamID
+	}
+	s.connMu.Lock()
+	connID := s.connIDForLocked(clientAddr, now)
+	streamID := s.nextStreamIDLocked(clientAddr, proto, now)
+	s.connMu.Unlock()
+	return connID, streamID
 }
 
 // headersByteSize 估算头部原始字节数（含首行），用于「大小」列的精确统计。

@@ -120,8 +120,8 @@ function filterShowErr(errElId, msg){
   if(!errElId) return;
   const el = document.getElementById(errElId);
   if(!el) return;
-  if(msg){ el.innerHTML = qSvg('ic_warning') + ' ' + esc(msg); el.style.display = ''; }
-  else { el.textContent = ''; el.style.display = 'none'; }
+  if(msg){ el.innerHTML = qSvg('ic_warning') + ' ' + esc(msg); el.hidden = false; }
+  else { el.textContent = ''; el.hidden = true; }
 }
 
 // ---------- 深色 Tooltip（全站与所有子窗口共用）----------
@@ -724,6 +724,17 @@ async function syncThemeFromKernel(){
     if(seq !== themeSeq || _themeWritePending > 0) return false;
     return applyThemeKernel(tj);
   }catch(e){ return false; }
+}
+
+// 服务端已注入有效 data-ssr-theme 时首屏免串行等待 /api/theme，改为后台异步校准，避免拖慢子窗首帧显示。
+function syncThemeAfterSSR(){
+  const root = document.documentElement;
+  const ssr = root && root.dataset && root.dataset.ssrTheme;
+  if(ssr === 'light' || ssr === 'dark'){
+    try{ syncThemeFromKernel().catch(()=>{}); }catch(e){}
+    return Promise.resolve(true);
+  }
+  return syncThemeFromKernel();
 }
 
 function onThemeStorage(v){

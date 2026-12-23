@@ -1,5 +1,6 @@
 // ---------- 重发自定义弹窗 ----------
 function rpDlgOpen(){
+  if(window.LAYER && LAYER.closeAll){ try{ LAYER.closeAll(); }catch(_e){} }
   const d = $('#rpDlg'); if(!d) return;
   const flows = (typeof selectedVisibleFlows === 'function') ? selectedVisibleFlows() : (curFlow() ? [curFlow()] : []);
   const titleEl = d.querySelector('.rpd-head > span:not(.spacer)');
@@ -96,6 +97,7 @@ async function ipMenuApply(ip){
 // ---------- 修改端口号 ----------
 let portDlgBase = '';
 function portDlgOpen(){
+  if(window.LAYER && LAYER.closeAll){ try{ LAYER.closeAll(); }catch(_e){} }
   const d = $('#portDlg'); if(!d) return;
   const cur = ($('#captureAddr') && $('#captureAddr').textContent || '').split(':').pop();
   $('#portInput').value = /^\d+$/.test(cur) ? cur : '9000';
@@ -162,13 +164,12 @@ async function portDlgSubmit(opts){
     const it = e.target.closest('[data-ip]'); if(!it) return;
     ipMenuApply(it.dataset.ip);
   });
-  document.addEventListener('click', (e)=>{
-    if(!e.target.closest('#ipMenu') && !(e.target.closest('#btnRefreshAddr'))) ipMenuClose();
-  });
+  // #ipMenu 点外关闭与 Esc 均已由 LAYER.reg('ipMenu') 统一接管
   const set = (id, ev, fn)=>{ const el = $(id); if(el) el.addEventListener(ev, fn); };
   set('#rpCancel', 'click', rpDlgClose);
   set('#rpOk', 'click', rpDlgSubmit);
   set('#rpOverlay', 'click', rpDlgClose);
+  set('#portCancel', 'click', requestClosePortDlg);
   set('#portOk', 'click', () => portDlgSubmit({ close: true }));
   set('#portOverlay', 'click', requestClosePortDlg);
   QSAVE.register('portDlg', function(){
@@ -182,12 +183,20 @@ async function portDlgSubmit(opts){
     $('#portInput').value = b.dataset.port;
     const w = $('#portWarn'); if(w) w.textContent = '';
   });
-  document.addEventListener('keydown', (e)=>{
-    if(e.key !== 'Escape') return;
-    if($('#rpDlg') && $('#rpDlg').classList.contains('show')){ rpDlgClose(); return; }
-    if($('#portDlg') && $('#portDlg').classList.contains('show')){ requestClosePortDlg(); return; }
-    ipMenuClose();
-  });
+  if(window.LAYER && typeof LAYER.regEsc === 'function'){
+    LAYER.regEsc({
+      id: 'rpDlg',
+      priority: 50,
+      isOpen: () => !!($('#rpDlg') && $('#rpDlg').classList.contains('show')),
+      onEscape: () => rpDlgClose()
+    });
+    LAYER.regEsc({
+      id: 'portDlg',
+      priority: 50,
+      isOpen: () => !!($('#portDlg') && $('#portDlg').classList.contains('show')),
+      onEscape: () => requestClosePortDlg()
+    });
+  }
 })();
 
 
@@ -258,7 +267,10 @@ async function replayFlow(f){
     const d = await replayPost('/api/replay', body);
     if(!d || !d.ok){ toast(QI18N.t('fa.resend_failed_msg', { msg: (d && d.error) || QI18N.t('fa.unknown_error') })); return; }
     const nid = d.flow && d.flow.id;
-    if(nid){ selectOne(nid); openDetail(); }
+    if(nid){
+      if(typeof setMainInteractionArea === 'function') setMainInteractionArea('list');
+      selectOne(nid); openDetail();
+    }
     toast(QI18N.t('fa.resent_one_id', { idPart: nid ? ' (' + nid + ')' : '' }));
   }catch(e){ toast(QI18N.t('fa.resend_failed_msg', { msg: coreErrText(e) })); }
 }
@@ -335,6 +347,7 @@ function textToHeaders(text){
 
 // rpdOpen 打开编辑器。f 可以是列表摘要，也可以是内核/批次里的完整会话。
 async function rpdOpen(f){
+  if(window.LAYER && LAYER.closeAll){ try{ LAYER.closeAll(); }catch(_e){} }
   const why = replayBlockReason(f); if(why){ toast(why); return; }
   // 调试 tab 下摘要里没有头与体 → 先按 id 取完整会话；批次 tab 用的是本地存档，直接用。
   let full = f;
@@ -375,6 +388,7 @@ async function rpdOpen(f){
   setTimeout(()=>{ try{ $('#rpdUrl').focus(); }catch(e){} }, 0);
 }
 function rpdSnapshot(){
+  if(typeof EDX === 'object' && EDX && typeof EDX.flushAll === 'function') EDX.flushAll();
   return JSON.stringify({
     method: String((($('#rpdMethod') || {}).value) || ''),
     url: String((($('#rpdUrl') || {}).value) || ''),
@@ -401,8 +415,9 @@ async function requestCloseRpd(){
 }
 async function rpdSend(){
   if(rpdState.busy) return;
+  if(typeof EDX === 'object' && EDX && typeof EDX.flushAll === 'function') EDX.flushAll();
   const url = String($('#rpdUrl').value || '').trim();
-  if(!/^https?:\/\//i.test(url)){ toast('URL 必须是 http:// 或 https:// 开头'); return; }
+  if(!/^https?:\/\//i.test(url)){ toast(QI18N.t('fa.url_scheme_invalid')); return; }
   const spec = {
     method: String($('#rpdMethod').value || '').trim() || 'GET',
     url,
@@ -424,7 +439,10 @@ async function rpdSend(){
     if(d && d.ok){
       rpdClose();
       const nid = d.flow && d.flow.id;
-      if(nid){ selectOne(nid); openDetail(); }
+      if(nid){
+        if(typeof setMainInteractionArea === 'function') setMainInteractionArea('list');
+        selectOne(nid); openDetail();
+      }
       toast(QI18N.t('fa.resent_one_id', { idPart: '' }));
     } else {
       toast(QI18N.t('fa.resend_failed_msg', { msg: (d && d.error) || QI18N.t('fa.unknown_error') }));
@@ -443,11 +461,18 @@ function bindReplayDialog(){
   const ov = $('#rpdOverlay'); if(ov) ov.onclick = requestCloseRpd;
   const ta = $('#rpdBody'); if(ta) ta.addEventListener('input', () => { rpdState.dirty = true; });
   const dlg = $('#rpdDlg');
+  if(window.LAYER && typeof LAYER.regEsc === 'function'){
+    LAYER.regEsc({
+      id: 'rpdDlg',
+      priority: 55,
+      isOpen: () => !!($('#rpdDlg') && $('#rpdDlg').classList.contains('show')),
+      onEscape: () => requestCloseRpd()
+    });
+  }
   if(dlg) dlg.addEventListener('keydown', (e) => {
-    // 编辑器里 Esc 关闭（走脏确认）；Ctrl/Cmd+Enter 直接发送（编辑器里回车是换行，不能占用）。
+    // Ctrl/Cmd+Enter 直接发送（编辑器里回车是换行，不能占用）；Esc 由 LAYER.regEsc('rpdDlg') 统一接管。
     // 定板：Ctrl+S 在本窗**无效**（不发送、不拦截），见 QSAVE 注释。
-    if(e.key === 'Escape'){ e.preventDefault(); requestCloseRpd(); }
-    else if(e.key === 'Enter' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); rpdSend(); }
+    if(e.key === 'Enter' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); rpdSend(); }
   });
 }
 
@@ -489,6 +514,10 @@ function openDetail(){
   const dp = $('#detailPane');
   if(dp){ dp.classList.remove('closing'); dp.classList.add('open'); }
   markViewedReadIfAuto(curFlow());
+  if(state._detailCache && typeof detMarkActiveTabsSeen === 'function'){
+    detMarkActiveTabsSeen(state._detailCache);
+    if(typeof renderDetailStatus === 'function') renderDetailStatus(state._detailCache);
+  }
   syncDetailGeom();
   // 垂直布局打开详情时 #listPane 通过 padding-bottom 过渡让位，
   // 过渡首帧与落稳后各校验一次虚拟窗口，确保可视区下方条目完整绘制不丢失。
@@ -505,9 +534,12 @@ function openDetail(){
 // 同时立即收回让位内边距并用 GPU transform FLIP 驱动列表平滑下沉。
 function closeDetail(){
   state.detailOpen = false;
+  if(typeof clearDetailAreaFocus === 'function') clearDetailAreaFocus();
+  if(state.lastArea === 'detail') state.lastArea = 'list';
   wsStopPolling();
   clearDetailClosePending();
   try{ if(window.QDetail && typeof QDetail.closePopovers === 'function') QDetail.closePopovers(); else if(window.QDetail && typeof QDetail.closeIpPopover === 'function') QDetail.closeIpPopover(); }catch(_e){}
+  try{ if(typeof closeDetStatusPopover === 'function') closeDetStatusPopover(); }catch(_e){}
   try{ if(window.QKVOverlay) window.QKVOverlay.close(true); }catch(_e){}
   const dp = $('#detailPane');
   const lp = $('#listPane');
@@ -798,7 +830,12 @@ function fmtByteSize(n){
   return s + ' ' + units[i];
 }
 function fmtDuration(ms){
-  return (Number(ms) || 0) + ' ms';
+  if(typeof fmtDur === 'function') return fmtDur(ms);
+  if(window.QCore && typeof window.QCore.fmtDuration === 'function') return window.QCore.fmtDuration(ms, { empty: '—' });
+  if(ms === null || ms === undefined || ms === '') return '—';
+  const n = Number(ms);
+  if(!isFinite(n) || n < 0) return '—';
+  return Math.round(n) + 'ms';
 }
 // 按当前偏好刷新某一侧的徽标（req: 方法/请求大小；resp: 协议/状态/用时/响应大小）
 function syncLabelBadges(side, f){
@@ -851,7 +888,20 @@ function syncLabelBadges(side, f){
     }
   }
   const tm = $('#respTimeBadge');
-  if(tm){ tm.textContent = fmtDuration(f.durationMs); show(tm, cfg.time); }
+  if(tm){
+    const rawDur = (f.pending || f.durationMs === null || f.durationMs === undefined || f.durationMs === '') ? NaN : Number(f.durationMs);
+    const hasDur = isFinite(rawDur) && rawDur >= 0;
+    tm.textContent = hasDur ? fmtDuration(rawDur) : '—';
+    if(hasDur){
+      const exactMs = Number.isInteger(rawDur) ? String(rawDur) : String(Number(rawDur.toFixed(2)));
+      tm.setAttribute('data-tip', exactMs + ' ms');
+      tm.setAttribute('data-tip-always', '1');
+    } else {
+      tm.removeAttribute('data-tip');
+      tm.removeAttribute('data-tip-always');
+    }
+    show(tm, cfg.time);
+  }
   const sy = $('#respSizeBadge');
   if(sy){ sy.textContent = fmtByteSize(f.respSize); show(sy, cfg.respSize); }
 }
@@ -864,7 +914,7 @@ function renderHttpLabelDlg(){
     if(cfg.method) s.push('<span class="badge-method GET">GET</span>');
     if(cfg.proto) s.push('<span class="badge-proto">http/1.1</span>');
     if(cfg.status) s.push('<span class="badge-status s2">200</span>');
-    if(cfg.time) s.push('<span class="badge-meta">123 ms</span>');
+    if(cfg.time) s.push('<span class="badge-meta">123ms</span>');
     if(cfg.reqSize) s.push('<span class="badge-meta">1.2 MB</span>');
     if(cfg.respSize) s.push('<span class="badge-meta">1.2 MB</span>');
     pv.innerHTML = s.length ? s.join('') : '<span class="hl-none">' + esc(QI18N.t('fa.no_tabs_selected')) + '</span>';
@@ -883,7 +933,18 @@ function renderHttpLabelDlg(){
     });
   }
 }
+let _hlEscReg = false;
 function openHttpLabelDlg(){
+  if(window.LAYER && LAYER.closeAll){ try{ LAYER.closeAll(); }catch(_e){} }
+  if(!_hlEscReg && window.LAYER && typeof LAYER.regEsc === 'function'){
+    _hlEscReg = true;
+    LAYER.regEsc({
+      id: 'hlDlg',
+      priority: 55,
+      isOpen: () => !!($('#hlDlg') && $('#hlDlg').classList.contains('show')),
+      onEscape: () => closeHttpLabelDlg()
+    });
+  }
   hlDraft = httpLabelCfg();
   renderHttpLabelDlg();
   const ov = $('#hlOverlay'), dlg = $('#hlDlg');
@@ -1148,7 +1209,7 @@ function toggleMulti(id){
 }
 // 区间选：锚点 → 目标（按当前排序后的可见顺序）
 function selectRange(fromId, toId, additive){
-  const order = sortedFlows().filter(passFilter).map(f => f.id);
+  const order = (typeof currentVisibleRows === 'function' ? currentVisibleRows() : sortedFlows().filter(passFilter)).map(f => f.id);
   let a = order.indexOf(fromId), b = order.indexOf(toId);
   if(b < 0) return;
   if(a < 0){
@@ -1189,7 +1250,7 @@ function paintSelection(){
 }
 // 全选当前列表（区内 Ctrl+A 用）
 function selectAllFlows(){
-  const order = sortedFlows().filter(passFilter).map(f => f.id);
+  const order = (typeof currentVisibleRows === 'function' ? currentVisibleRows() : sortedFlows().filter(passFilter)).map(f => f.id);
   if(!order.length) return;
   state.selectedIds = new Set(order);
   if(!state.selectedId || !state.selectedIds.has(state.selectedId)) state.selectedId = order[0];

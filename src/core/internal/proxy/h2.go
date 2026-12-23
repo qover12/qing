@@ -218,8 +218,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 		Source:     "qing",
 	}
 	f.setClientWithLocalApp(clientAddr, pkg, opt.localApp)
-	f.ConnID = s.connIDFor(clientAddr)
-	f.StreamID = s.nextStreamID(clientAddr, r.Proto)
+	f.ConnID, f.StreamID = s.assignConnAndStream(clientAddr, r.Proto)
 	setServerAddr(f, host, opt.portOr(defaultPort))
 	f.ReqStartMs = start.UnixMilli()
 	// 在 setClient 之后、gatewayL7Gate/publishStarted 之前分配 ID，避免占号后阻塞导致跳号晚到。
@@ -243,6 +242,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	// 请求体：与其它路径同一套「边转发边捕获」（未知长度时走 bodyCaptureReader 旁听）
 	rb, _, rberr := s.prepareReqBody(f, r, s.reqCaptureLimit(f))
 	if rberr != nil {
+		f.Error = "读取请求体失败：" + rberr.Error()
 		s.finish(f, w, 502, "Bad Request", nil, start)
 		return
 	}
@@ -288,6 +288,8 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 
 	outReq, err := http.NewRequestWithContext(r.Context(), r.Method, f.URL, rb.forwardReader(reqBody))
 	if err != nil {
+		f.Error = "构造出站请求失败：" + err.Error()
+		rb.drain()
 		s.finish(f, w, 502, "Bad Request", nil, start)
 		return
 	}
@@ -424,6 +426,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		// 失败也要回填 trace 拿到的 IP（DNSDone 兜底），否则服务器列只剩 "-"
 		ipt.apply(f)
+		noteUpstreamNetworkHint(f, err)
 		f.Error = err.Error()
 		s.finish(f, w, 502, "Bad Gateway", nil, start)
 		return
@@ -630,7 +633,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	capture, omitReason := shouldCaptureBodyReason(ct, resp.ContentLength)
 	var captured []byte
 	if capture {
-		captured = append([]byte(nil), respPre...)
+		captured = allocCaptureBuf(resp.ContentLength, s.maxBodyCapture, respPre)
 	}
 	spool := s.newRespSpoolRun(f, ct, resp.ContentLength, func() []byte { return captured })
 	if len(respPre) > 0 && !capture {
@@ -652,7 +655,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 			if n > 0 {
 				seen += int64(n)
 				if capture && int64(len(captured)) < s.maxBodyCapture {
-					captured = append(captured, buf[:n]...)
+					captured = appendCapped(captured, buf[:n], s.maxBodyCapture)
 				}
 				if sseLive {
 					sseSess.Feed(buf[:n])

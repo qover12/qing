@@ -49,33 +49,36 @@ type childLibNeeds struct {
 	hosts         bool // rules_hosts.css + rules_hosts.js（仅主窗与 /hostswin 需要）
 	grpcWin       bool // grpc_proto.css + grpc_win.js（仅 /grpc 需要）
 	protoWin      bool // grpc_proto.css + protobuf_win.js（仅 /protobuf 需要）
+	diffWin       bool // diff_win.css + diff_win.js（仅 /diff 需要）
 }
 
 // childLibNeedsByRoute 是功能依赖核对后的子路由按需脚本清单。
 var childLibNeedsByRoute = map[string]childLibNeeds{
-	"/settings":     {ai: true, throttleMcp: true},
-	"/breakpoint":   {},
-	"/gateway":      {},
-	"/mirror":       {mirror: true},
-	"/script":       {scripts: true},
-	"/rewrite":      {editor: true, hljs: true, rewriteEditor: true},
-	"/bpedit":       {},
-	"/ssl":          {},
-	"/mcpwin":       {throttleMcp: true},
-	"/throttlewin":  {throttleMcp: true},
-	"/hostswin":     {throttleMcp: true, hosts: true},
-	"/terminal":     {toolWin: true},
-	"/devtools":     {toolWin: true},
-	"/ipquery":      {toolWin: true},
-	"/curlopt":      {toolWin: true},
-	"/reverseproxy": {toolWin: true},
-	"/upstream":     {},
-	"/shortcuts":    {toolWin: true},
-	"/codec":        {toolWin: true},
-	"/grpc":         {editor: true, hljs: true, toolWin: true, grpcWin: true},
-	"/protobuf":     {editor: true, hljs: true, toolWin: true, protoWin: true},
-	"/dynassist":    {rewriteEditor: true},
-	"/modassist":    {hljs: true, detail: true, detailDecode: true, rewriteEditor: true},
+	"/settings":       {qr: true, ai: true, throttleMcp: true},
+	"/breakpoint":     {},
+	"/gateway":        {},
+	"/mirror":         {mirror: true},
+	"/script":         {scripts: true},
+	"/rewrite":        {rewriteEditor: true},
+	"/bpedit":         {},
+	"/ssl":            {qr: true},
+	"/ssl-autobypass": {qr: true},
+	"/mcpwin":         {throttleMcp: true},
+	"/throttlewin":    {throttleMcp: true},
+	"/hostswin":       {throttleMcp: true, hosts: true},
+	"/terminal":       {toolWin: true},
+	"/devtools":       {toolWin: true},
+	"/ipquery":        {toolWin: true},
+	"/curlopt":        {toolWin: true},
+	"/reverseproxy":   {toolWin: true},
+	"/upstream":       {},
+	"/shortcuts":      {toolWin: true},
+	"/codec":          {toolWin: true},
+	"/grpc":           {editor: true, hljs: true, toolWin: true, grpcWin: true},
+	"/protobuf":       {editor: true, hljs: true, toolWin: true, protoWin: true},
+	"/diff":           {toolWin: true, diffWin: true},
+	"/dynassist":      {rewriteEditor: true},
+	"/modassist":      {hljs: true, detail: true, detailDecode: true, rewriteEditor: true},
 
 	"/qr": {qr: true},
 
@@ -106,7 +109,9 @@ var (
 	childLibTagAIChat           = []byte(`<script src="/web/js/ai_chat_settings.js"></script>`)
 	childLibTagAISettingsDrawer = []byte(`<script src="/web/js/ai_settings_drawer.js"></script>`)
 	childLibTagAICards          = []byte(`<script src="/web/js/ai_cards_tasks.js"></script>`)
+	childLibTagAISidebar        = []byte(`<script src="/web/js/ai_sidebar.js"></script>`)
 	childLibTagAITasksSettings  = []byte(`<script src="/web/js/ai_tasks_settings.js"></script>`)
+	childLibTagAIInputSkills    = []byte(`<script src="/web/js/ai_input_skills.js"></script>`)
 	childLibTagScriptsCSS       = []byte(`<link rel="stylesheet" href="/web/css/rules_scripts.css">`)
 	childLibTagScripts          = []byte(`<script src="/web/js/rules_scripts.js"></script>`)
 	childLibTagMirror           = []byte(`<script src="/web/js/rules_mirror.js"></script>`)
@@ -129,6 +134,8 @@ var (
 	childLibTagGrpcProtoCSS     = []byte(`<link rel="stylesheet" href="/web/css/grpc_proto.css">`)
 	childLibTagGrpcWinJS        = []byte(`<script src="/web/js/grpc_win.js"></script>`)
 	childLibTagProtoWinJS       = []byte(`<script src="/web/js/protobuf_win.js"></script>`)
+	childLibTagDiffWinCSS       = []byte(`<link rel="stylesheet" href="/web/css/diff_win.css">`)
+	childLibTagDiffWinJS        = []byte(`<script src="/web/js/diff_win.js"></script>`)
 )
 
 // trimIndexForChildRoute 按子路由裁剪无关的静态脚本与样式标签；
@@ -167,7 +174,9 @@ func trimIndexForChildRoute(data []byte, route string) ([]byte, bool) {
 		out = bytes.ReplaceAll(out, childLibTagAIChat, nil)
 		out = bytes.ReplaceAll(out, childLibTagAISettingsDrawer, nil)
 		out = bytes.ReplaceAll(out, childLibTagAICards, nil)
+		out = bytes.ReplaceAll(out, childLibTagAISidebar, nil)
 		out = bytes.ReplaceAll(out, childLibTagAITasksSettings, nil)
+		out = bytes.ReplaceAll(out, childLibTagAIInputSkills, nil)
 	}
 	if !needs.scripts {
 		out = bytes.ReplaceAll(out, childLibTagScriptsCSS, nil)
@@ -212,6 +221,10 @@ func trimIndexForChildRoute(data []byte, route string) ([]byte, bool) {
 	}
 	if !needs.protoWin {
 		out = bytes.ReplaceAll(out, childLibTagProtoWinJS, nil)
+	}
+	if !needs.diffWin {
+		out = bytes.ReplaceAll(out, childLibTagDiffWinCSS, nil)
+		out = bytes.ReplaceAll(out, childLibTagDiffWinJS, nil)
 	}
 	return out, true
 }

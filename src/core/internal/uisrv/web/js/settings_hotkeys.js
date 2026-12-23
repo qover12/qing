@@ -591,6 +591,7 @@ function focusCertGuideTarget(target){
 async function openCertModal(opts){
   const dlg = $('#certDlg'), ov = $('#certOverlay');
   if(!dlg || !ov) return;
+  bindCertModal();
   certModalFromGate = !!(opts && opts.reason === 'enable-ssl');
   const tab = (opts && opts.tab) || 'local';
   const focus = opts && opts.focus;
@@ -690,6 +691,7 @@ function bindCertModal(){
   if(c1) c1.onclick = closeCertModal;
   if(c2) c2.onclick = closeCertModal;
   if(ov) ov.onclick = closeCertModal;
+  if(typeof regCertModalsEsc === 'function') regCertModalsEsc();
 
   const tabs = $('#certTabs');
   if(tabs) tabs.addEventListener('click', (e)=>{
@@ -824,6 +826,157 @@ function bindCertModal(){
   if($('#btnDlPem')) $('#btnDlPem').onclick = ()=> dl('pem');
   if($('#btnDlZero')) $('#btnDlZero').onclick = ()=> dl('zero');
   if($('#btnDlP12')) $('#btnDlP12').onclick = ()=> dl('p12');
+}
+
+// ---------- i版：证书二维码（手机扫码 → /cert 安装引导页） ----------
+// 放在全路由必载的 settings_hotkeys.js 中，确保主窗以及 /settings、/ssl、/ssl-autobypass 等
+// 子窗从根证书向导点击「扫码安装二维码」均可正常打开与关闭。
+let qrIPs = [];
+let _qrLibLoadPromise = null;
+// 按需兜底加载 /qrcode.min.js：即便运行在旧版未重编二进制或外置热更场景下，也能确保 qrcode 可用。
+function ensureQRCodeLib(){
+  if(typeof window.qrcode === 'function') return Promise.resolve();
+  if(_qrLibLoadPromise) return _qrLibLoadPromise;
+  _qrLibLoadPromise = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = (typeof CORE === 'string' ? CORE : '') + '/qrcode.min.js';
+    s.async = true;
+    s.onload = () => {
+      if(typeof window.qrcode === 'function') resolve();
+      else { _qrLibLoadPromise = null; reject(new Error('qrcode is not defined')); }
+    };
+    s.onerror = () => {
+      _qrLibLoadPromise = null;
+      reject(new Error('failed to load /qrcode.min.js'));
+    };
+    (document.head || document.body || document.documentElement).appendChild(s);
+  });
+  return _qrLibLoadPromise;
+}
+// 网段优先级：192.168 > 10.x > 172.16-31 > 其他私网；保证默认选中最常见的 Wi-Fi 网卡
+function ipPrefScore(ip){
+  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(ip || '');
+  if(!m) return 0;
+  const a = +m[1], b = +m[2];
+  if(a === 192 && b === 168) return 100;
+  if(a === 10) return 80;
+  if(a === 172 && b >= 16 && b <= 31) return 60;
+  return 10;
+}
+function bindCertQRModal(){
+  const dlg = $('#qrDialog');
+  if(!dlg || dlg._bound) return;
+  dlg._bound = true;
+  const closeBtn = $('#btnQrClose');
+  const ov = $('#qrOverlay');
+  const copyBtn = $('#btnQrCopy');
+  if(closeBtn) closeBtn.onclick = closeCertQR;
+  if(ov) ov.onclick = closeCertQR;
+  if(copyBtn) copyBtn.onclick = ()=>{
+    const urlEl = $('#qrUrl');
+    const v = urlEl ? urlEl.value : '';
+    if(!v){ toast(QI18N.t('fcp.qr_not_ready')); return; }
+    qCopyText(v, QI18N.t('fcp.cert_link_copied'));
+  };
+  if(typeof regCertModalsEsc === 'function') regCertModalsEsc();
+}
+async function openCertQR(){
+  const dlg = $('#qrDialog'), ov = $('#qrOverlay');
+  const stage = $('#qrStage'), warn = $('#qrWarn');
+  if(!dlg || !ov || !stage || !warn) return;
+  bindCertQRModal();
+  dlg.classList.add('show'); ov.classList.add('show');
+  stage.setAttribute('aria-busy','true');
+  stage.innerHTML = '<span class="qr-loading">' + esc(QI18N.t('fcp.qr_generating')) + '</span>';
+  $('#qrUrl').value = '';
+  $('#qrIfaceWrap').hidden = true;
+  warn.classList.remove('show');
+  warn.innerHTML = '';
+  try{
+    const [_nr] = await Promise.all([
+      coreFetch(CORE + '/api/network'),
+      ensureQRCodeLib()
+    ]);
+    if(!_nr.ok) throw new Error('HTTP ' + _nr.status);
+    const data = await _nr.json();
+    // 仅保留非回环 IPv4，按网段优先级排序并去重
+    qrIPs = (data.ips || [])
+      .filter(x => x && x.ip && !x.isLoopback)
+      .sort((a,b) => ipPrefScore(b.ip) - ipPrefScore(a.ip));
+    const seen = new Set(); qrIPs = qrIPs.filter(x => seen.has(x.ip) ? false : seen.add(x.ip));
+    const cfg = data.config || {};
+    const pairToken = String(data.pairToken || '').trim();
+    const lip = (cfg.listenIP || '').trim();
+    const low = lip.toLowerCase();
+    const isLoop = !lip || low === '127.0.0.1' || low === '::1';
+
+    // 网卡下拉始终显示（只要存在局域网 IP）：默认选中与设置中「监听网卡」
+    // 一致的项；在下拉中切换网卡会同步修改监听网卡，保证
+    // 二维码地址 / 手机页面 / 实际代理监听三者严格一致。
+    if(!qrIPs.length){
+      stage.innerHTML = '<span class="qr-err">' + esc(QI18N.t('fcp.qr_no_lan')) + '<br>' + esc(QI18N.t('fcp.qr_check_wifi')) + '</span>';
+      stage.setAttribute('aria-busy','false');
+      return;
+    }
+    let cur = qrIPs.findIndex(x => x.ip.toLowerCase() === low);
+    if(cur < 0) cur = 0;
+
+    const sel = $('#qrIface');
+    sel.innerHTML = qrIPs.map((x,i) =>
+      `<option value="${i}">${x.ip}${x.iface ? '（'+x.iface+'）' : ''}</option>`).join('');
+    sel.value = String(cur);
+    if(typeof qsSyncEl === 'function') qsSyncEl(sel);
+    sel.onchange = async () => {
+      const ip = qrIPs[+sel.value].ip;
+      renderCertQR(ip, cfg.port, pairToken);
+      try{
+        const res = await coreFetch(CORE + '/api/proxy/config', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({ listenIP: ip })
+        });
+        const d = await res.json().catch(()=>({}));
+        if(res.ok && d.ok !== false){
+          toast(QI18N.t('fcp.iface_switched', { ip }));
+          // 用新配置重建弹窗（警告条/选中态都以最新配置为准）
+          await openCertQR();
+        }else{
+          toast(d.error || QI18N.t('fcp.iface_switch_fail'));
+        }
+      }catch(e){ toast(QI18N.t('fcp.iface_switch_fail_msg', { msg: coreErrText(e) })); }
+    };
+    $('#qrIfaceWrap').hidden = false;
+
+    if(isLoop){
+      // 当前监听为回环：二维码可先生成，但手机访问会被服务端拦截；
+      // 在下拉里选一块局域网网卡即会自动切换监听并刷新本弹窗。
+      warn.innerHTML =
+        qSvg('ic_warning') + ' ' + esc(QI18N.t('fcp.qr_loopback_warn_a')) + '<b>' + esc(QI18N.t('fcp.qr_loopback_only', { ip: lip || '127.0.0.1' })) + '</b>' + esc(QI18N.t('fcp.qr_loopback_warn_b')) +
+        '<br>' + esc(QI18N.t('fcp.qr_loopback_warn_c'));
+      warn.classList.add('show');
+    }
+    renderCertQR(qrIPs[cur].ip, cfg.port, pairToken);
+  }catch(e){
+    stage.innerHTML = '<span class="qr-err">' + esc(QI18N.t('fcp.load_fail', { msg: coreErrText(e) })) + '</span>';
+    stage.setAttribute('aria-busy','false');
+  }
+}
+function renderCertQR(ip, port, _pairToken){
+  // 地址 = 抓包监听 IP + 抓包端口，附带常驻控制端口 ui：
+  // 浏览器打开时访问代理端口证书页；qing 安卓端扫码时解析 ui 即可直接协同，无需令牌。
+  const uiPort = (location.port && /^\d+$/.test(location.port)) ? location.port : '9001';
+  const url = location.protocol + '//' + ip + ':' + port + '/?ui=' + uiPort;
+  $('#qrUrl').value = url;
+  // qrcode-generator：type 0 = 自动选版本，M 级容错
+  const qr = qrcode(0, 'M');
+  qr.addData(url);
+  qr.make();
+  $('#qrStage').innerHTML = qr.createSvgTag({cellSize:6, margin:2});
+  $('#qrStage').setAttribute('aria-busy','false');
+}
+function closeCertQR(){
+  const dlg = $('#qrDialog'), ov = $('#qrOverlay');
+  if(dlg) dlg.classList.remove('show');
+  if(ov) ov.classList.remove('show');
 }
 
 // 设置弹窗：代理类型 / 网卡 / 端口 / 系统代理

@@ -47,7 +47,7 @@ func TestMenu_KernelSnapshotDefaultsAndBareServer(t *testing.T) {
 		"script":       true,
 		"rewrite":      true,
 		"breakpoint":   true,
-		"gateway":      false,
+		"gateway":      true,
 		"reverseproxy": false,
 		"throttle":     false,
 		"hosts":        false,
@@ -130,12 +130,12 @@ func TestMenu_KernelSnapshotAllEightEngines(t *testing.T) {
 		},
 	})
 
-	// gateway (HasFolders must stay false even when Folders is populated)
+	// gateway
 	ps.SetGatewayConfig(&proxy.GatewayConfig{
 		Enabled: true,
-		Folders: []string{"gw-ignored-dir"},
+		Folders: []string{"gw-dir/sub"},
 		Entries: []proxy.GatewayEntry{
-			{ID: "g1", Name: "Block Ads", Folder: "gw-ignored-dir", Enabled: true},
+			{ID: "g1", Name: "Block Ads", Folder: "gw-dir/sub", Enabled: true},
 			{ID: "", Name: "", Enabled: false},
 		},
 	})
@@ -215,7 +215,7 @@ func TestMenu_KernelSnapshotAllEightEngines(t *testing.T) {
 
 	// gateway
 	gw := snap.Engines["gateway"]
-	if !gw.Enabled || gw.HasFolders || len(gw.Items) != 2 || gw.Items[0].ID != "rule:g1" || gw.Items[1].ID != "idx:1" || gw.Items[1].Name != "" {
+	if !gw.Enabled || !gw.HasFolders || len(gw.Folders) != 2 || gw.Folders[0] != "gw-dir" || gw.Folders[1] != "gw-dir/sub" || len(gw.Items) != 2 || gw.Items[0].ID != "rule:g1" || gw.Items[1].ID != "idx:1" || gw.Items[1].Name != "" {
 		t.Fatalf("gateway mismatch: %+v", gw)
 	}
 

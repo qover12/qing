@@ -97,8 +97,8 @@ func TestAllChildRoutesNoMissingWindowFlagsOrUnguardedInit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取内嵌 index.html 失败: %v", err)
 	}
-	if len(childLibNeedsByRoute) != 31 {
-		t.Fatalf("childLibNeedsByRoute 路由数=%d, 期望 31", len(childLibNeedsByRoute))
+	if len(childLibNeedsByRoute) != 33 {
+		t.Fatalf("childLibNeedsByRoute 路由数=%d, 期望 33", len(childLibNeedsByRoute))
 	}
 	for route := range childLibNeedsByRoute {
 		rec := httptest.NewRecorder()
@@ -120,7 +120,7 @@ func TestAllChildRoutesNoMissingWindowFlagsOrUnguardedInit(t *testing.T) {
 
 	// 5. 守护 rules_gateway_qr.js init()：bindMenuShortcuts / bindTabNavAltArrows 必须在全部子窗早退之后，
 	// 防止非工具子窗裁剪 tool_windows.js 后抛 ReferenceError 导致主窗口 DOM 外露。
-	for _, marker := range []string{"if(BPEXEC_WIN)", "if(BPRES_WIN)", "if(GATEWAY_WIN)", "if(QR_WIN)", "if(AI_WIN)", "if(SSL_WIN)", "if(UPSTREAM_WIN)", "if(SCRIPT_WIN)", "if(SCRIPT_EDIT_WIN)", "if(SCRIPT_TPL_WIN)", "if(MIRROR_WIN)"} {
+	for _, marker := range []string{"if(BPEXEC_WIN)", "if(BPRES_WIN)", "if(GATEWAY_WIN)", "if(QR_WIN)", "if(AI_WIN)", "if(SSL_WIN)", "if(SSL_AB_WIN)", "if(UPSTREAM_WIN)", "if(SCRIPT_WIN)", "if(SCRIPT_EDIT_WIN)", "if(SCRIPT_TPL_WIN)", "if(MIRROR_WIN)"} {
 		mIdx := strings.Index(initBody, marker)
 		sIdx := strings.Index(initBody, "bindMenuShortcuts(")
 		if mIdx < 0 || sIdx < 0 {

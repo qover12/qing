@@ -34,16 +34,12 @@
 package uisrv
 
 import (
-	"embed"
 	"io/fs"
 	"net/http"
 	"os"
 	"regexp"
 	"strings"
 )
-
-//go:embed all:dist
-var distFS embed.FS
 
 // newDistFS 返回以 dist/ 为根的产物 FS：入口路径形如 app/qr.html（与登记表的
 // entry 字段同基准）。fs.Sub 恒成功（dist 目录由占位文件保证存在），错误分支
@@ -112,7 +108,7 @@ func newUIActive(route string) bool {
 // 并返回 true——跳过子窗依赖裁剪（旧 index.html 的裁剪规则对新前端无意义）。
 // 返回 false = 不归新前端（未登记 / 开关拒绝 / **产物缺失**），调用方走旧前端。
 // 入口缺失回退旧前端是本函数的硬契约：产物没构建时任何开关取值下行为都不变。
-func (a *Server) serveNewUI(w http.ResponseWriter, route string) bool {
+func (a *Server) serveNewUI(w http.ResponseWriter, r *http.Request, route string) bool {
 	if a.dist == nil {
 		return false
 	}
@@ -127,6 +123,7 @@ func (a *Server) serveNewUI(w http.ResponseWriter, route string) bool {
 	if err != nil {
 		return false // 产物缺失一律回退旧前端
 	}
+	data = a.injectNewUILocale(data, a.RequestLocale(r), route)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// 入口 HTML 不长缓存：刷新即生效（长缓存只给带内容哈希的分片）。
 	w.Header().Set("Cache-Control", "no-store")

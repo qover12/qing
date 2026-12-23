@@ -110,8 +110,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 		Source:     "qing",
 	}
 	f.setClientWithLocalApp(clientAddr, pkg, opt.localApp)
-	f.ConnID = s.connIDFor(clientAddr)
-	f.StreamID = s.nextStreamID(clientAddr, req.Proto)
+	f.ConnID, f.StreamID = s.assignConnAndStream(clientAddr, req.Proto)
 	// 填充会话的 TLS 与证书元数据，供详情面板展示。
 	// 优先用上游（真实站点证书）；上游缓存未命中时回退到客户端腿
 	// （至少拿到版本/套件/ALPN/mTLS 客户端证书）。
@@ -349,6 +348,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 	if err != nil {
 		// 失败也要回填 trace 拿到的 IP（DNSDone 兜底），否则服务器列只剩 "-"
 		ipt.apply(f)
+		noteUpstreamNetworkHint(f, err)
 		f.Error = err.Error()
 		s.writeError(conn, 502, "Bad Gateway")
 		f.DurationMs = time.Since(start).Milliseconds()
@@ -658,7 +658,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 	var readErr error
 	var total int64
 	if capture {
-		captured = append([]byte(nil), respPre...)
+		captured = allocCaptureBuf(resp.ContentLength, s.maxBodyCapture, respPre)
 	}
 	// 落盘（A+C）：完整原始字节旁路写盘，内存副本仍只留前 maxBodyCapture。
 	spool := s.newRespSpoolRun(f, ct, resp.ContentLength, func() []byte { return captured })
@@ -688,7 +688,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 			if n > 0 {
 				seen += int64(n)
 				if capture && int64(len(captured)) < s.maxBodyCapture {
-					captured = append(captured, buf[:n]...)
+					captured = appendCapped(captured, buf[:n], s.maxBodyCapture)
 				}
 				if sseLive {
 					sseSess.Feed(buf[:n])

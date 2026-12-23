@@ -465,6 +465,19 @@ func stripStreamFlow(f *proxy.Flow) *proxy.Flow {
 	return &cp
 }
 
+func encodeJSONNoNewline(buf *bytes.Buffer, v any) bool {
+	start := buf.Len()
+	if err := json.NewEncoder(buf).Encode(v); err != nil {
+		buf.Truncate(start)
+		return false
+	}
+	b := buf.Bytes()
+	if len(b) > start && b[len(b)-1] == '\n' {
+		buf.Truncate(len(b) - 1)
+	}
+	return true
+}
+
 func writeSSEBatch(w http.ResponseWriter, fl http.Flusher, batch []*proxy.Flow, useBatchEvent bool) error {
 	if len(batch) == 0 {
 		return nil
@@ -478,15 +491,17 @@ func writeSSEBatch(w http.ResponseWriter, fl http.Flusher, batch []*proxy.Flow, 
 	}()
 	if useBatchEvent && len(batch) > 1 {
 		buf.WriteString("event: batch\ndata: [")
-		for i, f := range batch {
-			if i > 0 {
+		wrote := 0
+		for _, f := range batch {
+			mark := buf.Len()
+			if wrote > 0 {
 				buf.WriteByte(',')
 			}
-			b, err := json.Marshal(stripStreamFlow(f))
-			if err != nil {
+			if !encodeJSONNoNewline(buf, stripStreamFlow(f)) {
+				buf.Truncate(mark)
 				continue
 			}
-			buf.Write(b)
+			wrote++
 		}
 		buf.WriteString("]\n\n")
 	} else {
@@ -494,12 +509,10 @@ func writeSSEBatch(w http.ResponseWriter, fl http.Flusher, batch []*proxy.Flow, 
 		if useBatchEvent {
 			f = stripStreamFlow(f)
 		}
-		b, err := json.Marshal(f)
-		if err != nil {
+		buf.WriteString("data: ")
+		if !encodeJSONNoNewline(buf, f) {
 			return nil
 		}
-		buf.WriteString("data: ")
-		buf.Write(b)
 		buf.WriteString("\n\n")
 	}
 	if _, err := w.Write(buf.Bytes()); err != nil {

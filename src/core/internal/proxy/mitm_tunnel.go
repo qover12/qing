@@ -95,8 +95,7 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 		clientAddr = ra.String()
 	}
 	f.setClientWithLocalApp(clientAddr, pkg, opt.localApp)
-	f.ConnID = s.connIDFor(clientAddr)
-	f.StreamID = s.nextStreamID(clientAddr, req.Proto)
+	f.ConnID, f.StreamID = s.assignConnAndStream(clientAddr, req.Proto)
 	setServerAddr(f, host, opt.portOr(80))
 	f.ReqStartMs = start.UnixMilli()
 
@@ -121,7 +120,10 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 	// 完整性修复 #2：请求体一律「边转发边捕获」，绝不按截断结果转发
 	rb, _, rberr := s.prepareReqBody(f, req, s.reqCaptureLimit(f))
 	if rberr != nil {
-		f.Error = rberr.Error()
+		f.Error = "读取请求体失败：" + rberr.Error()
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
 		s.writeError(clientConn, 502, "Bad Request")
 		s.publish(f)
 		return
@@ -168,7 +170,8 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 
 	outReq, err := http.NewRequest(req.Method, targetURL, rb.forwardReader(reqBody))
 	if err != nil {
-		f.Error = err.Error()
+		f.Error = "构造出站请求失败：" + err.Error()
+		rb.drain()
 		s.writeError(clientConn, 502, "Bad Request")
 		s.publish(f)
 		return
@@ -278,6 +281,7 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 	if err != nil {
 		// 失败也要回填 trace 拿到的 IP（DNSDone 兜底），否则服务器列只剩 "-"
 		ipt.apply(f)
+		noteUpstreamNetworkHint(f, err)
 		f.Error = err.Error()
 		s.writeError(clientConn, 502, "Bad Gateway")
 		f.DurationMs = time.Since(start).Milliseconds()
@@ -397,6 +401,9 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 	} else {
 		capture, omitReason := shouldCaptureBodyReason(ct, resp.ContentLength)
 		var captured []byte
+		if capture {
+			captured = allocCaptureBuf(resp.ContentLength, s.maxBodyCapture, nil)
+		}
 		spool := s.newRespSpoolRun(f, ct, resp.ContentLength, func() []byte { return captured })
 		sseSess, sseLive := f.attachSSE(ct, enc, nil)
 		if sseSess != nil {
@@ -417,7 +424,7 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 			if rn > 0 {
 				seen += int64(rn)
 				if capture && int64(len(captured)) < s.maxBodyCapture {
-					captured = append(captured, buf[:rn]...)
+					captured = appendCapped(captured, buf[:rn], s.maxBodyCapture)
 				}
 				if sseLive {
 					sseSess.Feed(buf[:rn])

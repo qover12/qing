@@ -84,6 +84,9 @@ func bindAllWindowOpeners(v, mainWin webview.WebView, mainHwnd uintptr, uiURL st
 	v.Bind("openSSLWindow", func() bool {
 		return openSSLWindow(resolveMain(), mainHwnd, uiURL, darkNow())
 	})
+	v.Bind("openSSLAutoBypassWindow", func() bool {
+		return openSSLAutoBypassWindow(resolveMain(), mainHwnd, uiURL, darkNow())
+	})
 	v.Bind("openAIWindow", func() bool {
 		return openAIWindow(resolveMain(), mainHwnd, uiURL, darkNow())
 	})
@@ -116,6 +119,9 @@ func bindAllWindowOpeners(v, mainWin webview.WebView, mainHwnd uintptr, uiURL st
 	})
 	v.Bind("openProtobufWindow", func() bool {
 		return openProtobufWindow(resolveMain(), mainHwnd, uiURL, darkNow())
+	})
+	v.Bind("openDiffWindow", func() bool {
+		return openDiffWindow(resolveMain(), mainHwnd, uiURL, darkNow())
 	})
 	v.Bind("activateBreakpointExec", func() bool {
 		if activateBreakpointExec() {

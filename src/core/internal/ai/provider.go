@@ -239,7 +239,7 @@ type chatChunk struct {
 			ReasoningContent string `json:"reasoning_content"`
 			// 部分 OpenAI 兼容网关使用 reasoning 而非 reasoning_content 承载思考流。
 			Reasoning string `json:"reasoning"`
-			ToolCalls        []struct {
+			ToolCalls []struct {
 				Index    int    `json:"index"`
 				ID       string `json:"id"`
 				Function struct {
@@ -415,12 +415,13 @@ type ModelInfo struct {
 	ReasoningSupportedEfforts []string `json:"reasoningSupportedEfforts,omitempty"`
 	ReasoningDefaultEffort    string   `json:"reasoningDefaultEffort,omitempty"`
 	SupportsToolCall          bool     `json:"supportsToolCall"`
-	SupportsImages            bool     `json:"supportsImages"`
-	Credits                   string   `json:"credits,omitempty"`
-	Description               string   `json:"description,omitempty"`
+	// SupportsImages 为三态：true=明确支持，false=明确不支持，nil=上游未声明且未命中规则（前端默认放行）。
+	SupportsImages *bool  `json:"supportsImages,omitempty"`
+	Credits        string `json:"credits,omitempty"`
+	Description    string `json:"description,omitempty"`
 }
 
-// upstreamModel 是上游 /models 的原始形状（字段名保持上游口径，便于对照）。
+// upstreamModel 是上游 /models 的原始形状，兼容多种网关的能力元数据字段。
 type upstreamModel struct {
 	ID                        string   `json:"id"`
 	Name                      string   `json:"name"`
@@ -433,9 +434,158 @@ type upstreamModel struct {
 	ReasoningDefaultEffort    string   `json:"reasoning_default_effort"`
 	ReasoningSupportedEfforts []string `json:"reasoning_supported_efforts"`
 	SupportsToolCall          bool     `json:"supports_tool_call"`
-	SupportsImages            bool     `json:"supports_images"`
-	Credits                   string   `json:"credits"`
-	Description               string   `json:"description"`
+	SupportsImages            *bool    `json:"supports_images"`
+	SupportsVision            *bool    `json:"supports_vision"`
+	Vision                    *bool    `json:"vision"`
+	Capabilities              *struct {
+		Vision         *bool `json:"vision"`
+		ImageInput     *bool `json:"image_input"`
+		SupportsImages *bool `json:"supports_images"`
+		SupportsVision *bool `json:"supports_vision"`
+	} `json:"capabilities"`
+	Architecture *struct {
+		Modality        string   `json:"modality"`
+		InputModalities []string `json:"input_modalities"`
+	} `json:"architecture"`
+	InputModalities []string        `json:"input_modalities"`
+	Modalities      json.RawMessage `json:"modalities"`
+	Credits         string          `json:"credits"`
+	Description     string          `json:"description"`
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+func modalitiesIndicateImages(list []string) *bool {
+	if len(list) == 0 {
+		return nil
+	}
+	hasAny := false
+	for _, raw := range list {
+		s := strings.ToLower(strings.TrimSpace(raw))
+		if s == "" {
+			continue
+		}
+		hasAny = true
+		if s == "image" || s == "images" || s == "vision" || s == "multimodal" || strings.Contains(s, "image") {
+			return boolPtr(true)
+		}
+	}
+	if hasAny {
+		return boolPtr(false)
+	}
+	return nil
+}
+
+func parseModalitiesField(raw json.RawMessage) *bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil
+	}
+	if trimmed[0] == '[' {
+		var list []string
+		if json.Unmarshal(trimmed, &list) == nil {
+			return modalitiesIndicateImages(list)
+		}
+		return nil
+	}
+	if trimmed[0] == '{' {
+		var obj struct {
+			Input []string `json:"input"`
+		}
+		if json.Unmarshal(trimmed, &obj) == nil {
+			return modalitiesIndicateImages(obj.Input)
+		}
+	}
+	return nil
+}
+
+// resolveModelSupportsImages 按「上游显式字段 → 上游模态声明 → 内置模型名规则」解析视觉能力。
+func resolveModelSupportsImages(m upstreamModel) *bool {
+	for _, p := range []*bool{m.SupportsImages, m.SupportsVision, m.Vision} {
+		if p != nil {
+			return boolPtr(*p)
+		}
+	}
+	if m.Capabilities != nil {
+		for _, p := range []*bool{
+			m.Capabilities.Vision,
+			m.Capabilities.ImageInput,
+			m.Capabilities.SupportsImages,
+			m.Capabilities.SupportsVision,
+		} {
+			if p != nil {
+				return boolPtr(*p)
+			}
+		}
+	}
+	if v := modalitiesIndicateImages(m.InputModalities); v != nil {
+		return v
+	}
+	if m.Architecture != nil {
+		if v := modalitiesIndicateImages(m.Architecture.InputModalities); v != nil {
+			return v
+		}
+		if mod := strings.ToLower(strings.TrimSpace(m.Architecture.Modality)); mod != "" {
+			inPart := mod
+			if idx := strings.Index(mod, "->"); idx >= 0 {
+				inPart = mod[:idx]
+			}
+			if strings.Contains(inPart, "image") || strings.Contains(inPart, "vision") || strings.Contains(inPart, "multimodal") {
+				return boolPtr(true)
+			}
+			if strings.Contains(inPart, "text") {
+				return boolPtr(false)
+			}
+		}
+	}
+	if v := parseModalitiesField(m.Modalities); v != nil {
+		return v
+	}
+	return InferModelSupportsImages(m.ID)
+}
+
+// InferModelSupportsImages 根据模型 ID 启发式识别常见多模态模型；无法判断时返回 nil 以避免误拦截。
+func InferModelSupportsImages(modelID string) *bool {
+	s := strings.ToLower(strings.TrimSpace(modelID))
+	if s == "" {
+		return nil
+	}
+	// 剥离供应商路由前缀（如 openai/gpt-4o、google/gemini-2.5-pro）。
+	if idx := strings.LastIndex(s, "/"); idx >= 0 && idx+1 < len(s) {
+		s = s[idx+1:]
+	}
+	// 明确纯文本/非视觉专用模型。
+	for _, nonVision := range []string{
+		"gpt-3.5", "text-embedding", "embedding", "whisper", "tts-", "bge-", "rerank",
+		"o1-mini", "o1-preview", "o3-mini",
+	} {
+		if strings.Contains(s, nonVision) {
+			return boolPtr(false)
+		}
+	}
+	// 明确多模态关键词或主流视觉模型族。
+	for _, kw := range []string{
+		"-vision", "vision-", "-vl", "_vl", "multimodal", "-omni",
+		"gpt-4o", "gpt-4.1", "gpt-4.5", "gpt-4-turbo", "gpt-5", "gpt-6", "chatgpt-4o",
+		"claude-3", "claude-4", "claude-5", "claude-sonnet-", "claude-opus-", "claude-haiku-",
+		"gemini-1.5", "gemini-2", "gemini-3", "gemini-flash", "gemini-pro-vision", "gemini-exp", "gemini-helium", "gemini-neon", "gemini-carbon", "gemini-hydrogen", "gemma-3",
+		"qvq", "glm-4v", "glm-4.1v", "glm-4.5v", "glm-4.6v",
+		"kimi-k2.5", "doubao-1.5-vision", "doubao-seed-1.6", "step-1v", "step-1o", "step-2v",
+		"internvl", "minicpm-v", "pixtral", "llava", "cogvlm", "molmo", "janus",
+		"llama-4", "llama-3.2-11b", "llama-3.2-90b",
+		"grok-2-vision", "grok-3", "grok-4",
+	} {
+		if strings.Contains(s, kw) {
+			return boolPtr(true)
+		}
+	}
+	// OpenAI o1 / o3 / o4 系列（mini/preview 已在上方排除）。
+	for _, prefix := range []string{"o1", "o3", "o4"} {
+		if s == prefix || strings.HasPrefix(s, prefix+"-") {
+			return boolPtr(true)
+		}
+	}
+	return nil
 }
 
 // modelsEndpoint 由 BaseURL 推出 /models 端点（容忍末尾斜杠与已带 /chat/completions）。
@@ -504,7 +654,7 @@ func (c *Client) ListModels(ctx context.Context, profile Profile, apiKey string)
 			OnlyReasoning:             m.OnlyReasoning,
 			ReasoningSupportedEfforts: m.ReasoningSupportedEfforts,
 			ReasoningDefaultEffort:    def,
-			SupportsToolCall:          m.SupportsToolCall, SupportsImages: m.SupportsImages,
+			SupportsToolCall:          m.SupportsToolCall, SupportsImages: resolveModelSupportsImages(m),
 			Credits: m.Credits, Description: m.Description,
 		})
 	}

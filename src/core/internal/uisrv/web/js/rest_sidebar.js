@@ -6,7 +6,7 @@ const {
   apiFetch, blankAPI, normalizeApiItem, cloneObj, confirmAction, closeRestMenu,
   showRestMenu, scheduleSaveWorkspace, flushWorkspace, initRest, getTabs, findTab,
   newApiTab, newWsTab, parseRawHTTPText, openApiFromCollection, openWsFromCollection, openCollTab, openEnvTab,
-  closeTab, composeFromFlow, saveFlowToCollection, saveFlowsToCollection, importCurlText, bindTabBarExtras,
+  closeTab, reorderTabs, composeFromFlow, saveFlowToCollection, saveFlowsToCollection, importCurlText, bindTabBarExtras,
   renderEnvSwitcher, buildUrlFromSpec, activeTab, markDirty, activateTab,
   onLayoutChange, resolveVarsInText, blankWS, normalizeWsConfig, isDefaultWsName,
   renderApiTab, sendApiTab, sendAllTabs,
@@ -66,7 +66,7 @@ function renderCollectionTreeRows(host, nodes, kw, animParentId){
       ? `<span class="rest-lt-method m-ws">WS</span>`
       : (n.type === 'api' && n.api
         ? `<span class="rest-lt-method m-${esc((n.api.method||'get').toLowerCase())}">${esc(n.api.method||'GET')}</span>`
-        : `<span><span class="rest-tree-caret${exp ? ' open' : ''}">▸</span> ${qSvg(exp ? 'ic_action_folder_expand' : 'ic_action_folder_collapse')}</span>`);
+        : `<span><span class="rest-tree-caret${exp ? ' open' : ''}">${qSvg('ui_chevron_down', 'qi', 'width="12" height="12"')}</span> ${qSvg(exp ? 'ic_action_folder_expand' : 'ic_action_folder_collapse')}</span>`);
     const cls = 'rest-tree-row' + (doAnim && parentId === animParentId ? ' rest-row-in' : '');
     return `<div class="${cls}" data-nid="${esc(n.id)}" data-rid="${esc(rootId)}" data-ntype="${esc(n.type)}" style="padding-left:${pad}px">${badge}<span class="rest-tree-name">${esc(n.name)}</span></div>`; // ssot-allow: 动态树层级缩进
   }).join('');
@@ -480,7 +480,7 @@ function renderApiHistory(){
       const collapsed = restState.apiHistCollapsed.has(base);
       const grpAnim = restState._histAnimGrp === base && arr.length <= 40;
       bodyHtml += `<div class="rest-tree-row hgrp" data-hgrp="${esc(base)}">
-        <span class="rest-tree-caret${collapsed ? '' : ' open'}">▸</span>
+        <span class="rest-tree-caret${collapsed ? '' : ' open'}">${qSvg('ui_chevron_down', 'qi', 'width="12" height="12"')}</span>
         <span class="rest-tree-name">${esc(base)}</span><span class="cnt">(${arr.length})</span>
       </div>`;
       if(!collapsed){
@@ -701,6 +701,7 @@ function openInputModal(title, label, initVal){
 
 async function saveApiTab(tab){
   if(!tab || !tab.api) return;
+  if(app().EDX && typeof app().EDX.flushAll === 'function') app().EDX.flushAll();
   if(tab.api.collectionId){
     const root = findCollectionNode(restState.collections, tab.api.collectionId);
     const existing = root ? findCollectionNode([root], tab.api.id) : null;
@@ -1254,8 +1255,10 @@ function openRestTabMenu(key, x, y, anchor){
     <div class="item" data-ta="cancelall"><span>${esc(QI18N.t('rs.cancel_all'))}</span></div>
     <div class="sep"></div>
     <div class="item" data-ta="close"><span>${esc(QI18N.t('rs.close_tab'))}</span></div>
-    <div class="item" data-ta="closeright"><span>${esc(QI18N.t('rs.close_right'))}</span></div>
-    <div class="item" data-ta="closeother"><span>${esc(QI18N.t('rs.close_other_rest'))}</span></div>`;
+    <div class="item" data-ta="closeother"><span>${esc(QI18N.t('tab.close_other'))}</span></div>
+    <div class="item" data-ta="closeleft"><span>${esc(QI18N.t('tab.close_left'))}</span></div>
+    <div class="item" data-ta="closeright"><span>${esc(QI18N.t('tab.close_right'))}</span></div>
+    <div class="item" data-ta="closeall"><span>${esc(QI18N.t('tab.close_all'))}</span></div>`;
   showRestMenu('restTabMenu', menu, x, y, [anchor]);
   menu.onclick = async (e) => {
     const it = e.target.closest('[data-ta]');
@@ -1278,25 +1281,20 @@ function openRestTabMenu(key, x, y, anchor){
     else if(a === 'sendall') sendAllTabs();
     else if(a === 'cancelall') cancelAllTabs();
     else if(a === 'close') closeTab(key);
-    else if(a === 'closeright' || a === 'closeother'){
-      const idx = restState.tabs.findIndex(t => t.key === key);
-      if(idx < 0) return;
-      const targets = a === 'closeright' ? restState.tabs.slice(idx + 1) : restState.tabs.filter(t => t.key !== key);
+    else if(a === 'closeother' || a === 'closeleft' || a === 'closeright' || a === 'closeall'){
+      const allKeys = (app().listTabKeys && typeof app().listTabKeys === 'function') ? app().listTabKeys() : restState.tabs.map(t => t.key);
+      const pos = allKeys.indexOf(key);
+      let targets = [];
+      let keep = key;
+      if(a === 'closeleft') targets = pos > 0 ? allKeys.slice(0, pos) : [];
+      else if(a === 'closeright') targets = pos >= 0 ? allKeys.slice(pos + 1) : [];
+      else if(a === 'closeother') targets = allKeys.filter(k => k !== key);
+      else { targets = allKeys.slice(); keep = 'live'; }
+      targets = targets.filter(k => k && k !== 'live');
       if(!targets.length) return;
-      const dirtyCount = targets.filter(t => t.dirty).length;
-      const wsActiveCount = targets.filter(t => {
-        if(t.kind !== 'ws') return false;
-        const rt = getWsTabRuntime(t.key);
-        return !!(rt && isWsStatusActive(rt.status));
-      }).length;
-      if(dirtyCount > 0 || wsActiveCount > 0){
-        const ok = await confirmAction(QI18N.t('rs.close_tab_title'), QI18N.t('tab.close_batch_confirm_ws', { n: targets.length, ws: wsActiveCount, dirty: dirtyCount }), true);
-        if(!ok) return;
+      if(app().closeListTabsBatch){
+        await app().closeListTabsBatch(targets, keep);
       }
-      for(const tt of targets.slice()){
-        await closeTab(tt.key, true);
-      }
-      app().setActiveListTab(key);
     }
   };
 }
@@ -1400,6 +1398,7 @@ window.QRest = Object.assign(window.QRest || {}, {
   openCollTab,
   openEnvTab,
   closeTab,
+  reorderTabs: typeof reorderTabs === 'function' ? reorderTabs : undefined,
   activateTab,
   onLayoutChange,
   composeFromFlow,

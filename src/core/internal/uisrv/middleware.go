@@ -12,7 +12,15 @@ import (
 	"qing/core/internal/proxy"
 	"strconv"
 	"strings"
+	"sync"
 )
+
+var flowsGzipWriterPool = sync.Pool{
+	New: func() any {
+		gz, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+		return gz
+	},
+}
 
 func writeJSON(w http.ResponseWriter, code int, v interface{}) {
 	w.Header().Set("Content-Type", "application/json")
@@ -110,12 +118,15 @@ func writeFlowsJSON(w http.ResponseWriter, r *http.Request, flows []*proxy.Flow)
 		// 用 Add 而非 Set：cors 中间件可能已设 Vary: Origin，不能覆盖。
 		w.Header().Add("Vary", "Accept-Encoding")
 		if clientAcceptsGzip(r) {
-			if gz, err := gzip.NewWriterLevel(w, gzip.BestSpeed); err == nil {
+			if gz, ok := flowsGzipWriterPool.Get().(*gzip.Writer); ok && gz != nil {
+				gz.Reset(w)
 				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("Content-Encoding", "gzip")
 				w.WriteHeader(http.StatusOK)
 				_ = json.NewEncoder(gz).Encode(flows)
 				_ = gz.Close()
+				gz.Reset(io.Discard)
+				flowsGzipWriterPool.Put(gz)
 				return
 			}
 		}

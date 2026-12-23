@@ -8,7 +8,9 @@ import (
 	"io"
 	"mime"
 	"mime/multipart"
+	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,13 +24,13 @@ import (
 // aiToolListFlows 让模型（内置 AI 与外部 MCP 客户端共用）检索已抓到的会话。
 //
 // 与既有 read_other_flows 的区别：
-// - 支持按 方法/状态码/URL 过滤（read_other_flows 只能按 URL 子串）
+// - 支持按数据源、URL/方法/状态码、状态段、协议、设备、应用及 offset 分页过滤
 // - 明确分页语义与上限，超限时告知总数与缩小办法
 // - 始终**不含 body**（要看 body 用 get_flow，避免一次拖爆 token）
 func (a *Server) aiToolListFlows() ai.Tool {
 	return ai.Tool{
 		Name:        "list_flows",
-		Description: "检索已抓到的会话列表（不含请求/响应体）。可按 URL / 方法 / 状态码过滤，结果按时间倒序、最多 500 条。要看某条的完整内容请用 get_flow。",
+		Description: "检索抓包会话列表（不含请求/响应体）。支持按 source（live / file:... / 历史批次）、query、status、protocol、device、app 过滤及 offset 分页，结果按时间倒序、最多 500 条。要看某条完整内容请用 get_flow，全文/正文检索请用 search_flows。",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -36,21 +38,65 @@ func (a *Server) aiToolListFlows() ai.Tool {
 					"type":        "string",
 					"description": "过滤关键字：URL 子串、HTTP 方法（GET/POST…）、或状态码（如 404）。不区分大小写。",
 				},
+				"source": map[string]any{
+					"type":        "string",
+					"description": "数据源：live（默认）、file:... 导入标签或历史批次 id（可从 list_sources 获取）。",
+				},
+				"offset": map[string]any{
+					"type":        "integer",
+					"description": "分页偏移（跳过前 offset 条匹配结果），默认 0。",
+				},
 				"limit": map[string]any{
 					"type":        "integer",
 					"description": "最多返回条数，默认 50，上限 500。",
+				},
+				"status": map[string]any{
+					"type":        "string",
+					"description": "按状态码过滤：支持 2xx / 3xx / 4xx / 5xx / error 或具体状态码（如 502）。",
+				},
+				"protocol": map[string]any{
+					"type":        "string",
+					"description": "按协议过滤：http / https / h2 / ws / wss / sse / grpc / tcp / dns。",
+				},
+				"device": map[string]any{
+					"type":        "string",
+					"description": "按设备名（deviceName）或客户端 IP（clientIP）子串过滤。",
+				},
+				"app": map[string]any{
+					"type":        "string",
+					"description": "按应用名（appName）或包名（appPackage）子串过滤。",
 				},
 			},
 		},
 		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 			var in struct {
-				Query string `json:"query"`
-				Limit int    `json:"limit"`
+				Query    string `json:"query"`
+				Source   string `json:"source"`
+				Offset   int    `json:"offset"`
+				Limit    int    `json:"limit"`
+				Status   string `json:"status"`
+				Protocol string `json:"protocol"`
+				Device   string `json:"device"`
+				App      string `json:"app"`
 			}
-			_ = json.Unmarshal(args, &in)
-			// 默认值与上限夹取都在 listFlowsTextFrom 里做（唯一入口），
-			// 这里只负责解参数，避免两处各夹一次而漏掉一处。
-			return a.listFlowsText(in.Query, in.Limit), nil
+			if trimmed := strings.TrimSpace(string(args)); trimmed != "" && trimmed != "null" {
+				if err := json.Unmarshal(args, &in); err != nil {
+					return "", fmt.Errorf("参数解析失败: %v", err)
+				}
+			}
+			flows, _, err := a.resolveFlowsBySource(in.Source)
+			if err != nil {
+				return "", err
+			}
+			return listFlowsTextWithOpts(flows, listFlowsOpts{
+				Query:    in.Query,
+				Offset:   in.Offset,
+				Limit:    in.Limit,
+				Status:   in.Status,
+				Protocol: in.Protocol,
+				Device:   in.Device,
+				App:      in.App,
+			}), nil
 		},
 	}
 }
@@ -63,7 +109,17 @@ const (
 	maxListFlowsLimit = 500
 )
 
-// listFlowsText 是 list_flows 的入口。
+type listFlowsOpts struct {
+	Query    string
+	Offset   int
+	Limit    int
+	Status   string
+	Protocol string
+	Device   string
+	App      string
+}
+
+// listFlowsText 是 list_flows 的快捷入口。
 func (a *Server) listFlowsText(query string, limit int) string {
 	return listFlowsTextFrom(a.srv.Flows(), query, limit)
 }
@@ -83,45 +139,137 @@ func listFlowCT(f *proxy.Flow) string {
 	return " [" + ct + "]"
 }
 
-// listFlowsTextFrom 是 list_flows 的纯函数主体。
-//
-// 为什么把 flows 做成参数而不是在里面调 a.srv.Flows：这样测试能直接喂
-// []*proxy.Flow，不必为了造数据给 proxy.Server 加一个只服务测试的导出方法
-// （proxy 的 Flow 只能由真实请求产生，publish 是私有的）。
+func isFlowGRPC(f *proxy.Flow) bool {
+	if f == nil {
+		return false
+	}
+	if f.IsGRPC {
+		return true
+	}
+	return proxy.IsGRPCContentType(reqMIME(f)) || proxy.IsGRPCContentType(respMIME(f))
+}
+
+func isFlowDNS(f *proxy.Flow) bool {
+	if f == nil {
+		return false
+	}
+	if strings.EqualFold(f.Protocol, "dns") || strings.EqualFold(f.AppProto, "dns") {
+		return true
+	}
+	if proxy.IsDNSContentType(reqMIME(f)) || proxy.IsDNSContentType(respMIME(f)) {
+		return true
+	}
+	_, ok := proxy.ExtractDoHQueryParam(f.URL)
+	return ok
+}
+
+func formatFlowListLine(f *proxy.Flow) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s %s %s -> %d (%s, %dms, %s)%s",
+		f.ID, strings.ToUpper(f.Method), f.URL, f.StatusCode,
+		f.Protocol, f.DurationMs, f.Time.Format("15:04:05"), listFlowCT(f))
+	if f.Error != "" {
+		b.WriteString(" [error]")
+	}
+	if f.IsWebSocket {
+		b.WriteString(" [WS]")
+	}
+	if f.IsSSE {
+		b.WriteString(" [SSE]")
+	}
+	if isFlowGRPC(f) {
+		b.WriteString(" [gRPC]")
+	}
+	if app := strings.TrimSpace(f.AppName); app != "" {
+		b.WriteString(" [app:" + app + "]")
+	} else if pkg := strings.TrimSpace(f.AppPackage); pkg != "" {
+		b.WriteString(" [app:" + pkg + "]")
+	}
+	if dev := strings.TrimSpace(f.DeviceName); dev != "" {
+		b.WriteString(" [device:" + dev + "]")
+	}
+	return b.String()
+}
+
+// listFlowsTextFrom 是 list_flows 的纯函数主体（保持向后兼容签名）。
 func listFlowsTextFrom(all []*proxy.Flow, query string, limit int) string {
-	// 默认值与原值夹取放在这里而不是调用方：否则每个新调用点都要记得夹一次，
-	// 漏一个就等于把「上限 500」的承诺作废（实测踩过：limit=9999 原样透传）。
+	return listFlowsTextWithOpts(all, listFlowsOpts{Query: query, Limit: limit})
+}
+
+func listFlowsTextWithOpts(all []*proxy.Flow, opts listFlowsOpts) string {
+	limit := opts.Limit
 	if limit <= 0 {
 		limit = defaultListFlowsLimit
 	}
 	if limit > maxListFlowsLimit {
 		limit = maxListFlowsLimit
 	}
-	q := strings.ToLower(strings.TrimSpace(query))
+	offset := opts.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	q := strings.ToLower(strings.TrimSpace(opts.Query))
+	statusF := strings.ToLower(strings.TrimSpace(opts.Status))
+	protoF := strings.ToLower(strings.TrimSpace(opts.Protocol))
+	devF := strings.ToLower(strings.TrimSpace(opts.Device))
+	appF := strings.ToLower(strings.TrimSpace(opts.App))
+	hasFilter := q != "" || statusF != "" || protoF != "" || devF != "" || appF != ""
 
 	var b strings.Builder
-	n := 0
+	matched := 0
+	shown := 0
 	// 从新到旧（用户/AI 关心的几乎总是最近的）
-	for i := len(all) - 1; i >= 0 && n < limit; i-- {
+	for i := len(all) - 1; i >= 0; i-- {
 		f := all[i]
+		if f == nil {
+			continue
+		}
 		if q != "" && !flowMatches(f, q) {
 			continue
 		}
-		fmt.Fprintf(&b, "%s %s %s -> %d (%s, %dms, %s)%s\n",
-			f.ID, strings.ToUpper(f.Method), f.URL, f.StatusCode,
-			f.Protocol, f.DurationMs, f.Time.Format("15:04:05"), listFlowCT(f))
-		n++
+		if statusF != "" && !flowMatchesStatus(f, statusF) {
+			continue
+		}
+		if protoF != "" && !flowMatchesProtocol(f, protoF) {
+			continue
+		}
+		if devF != "" && !flowMatchesDevice(f, devF) {
+			continue
+		}
+		if appF != "" && !flowMatchesApp(f, appF) {
+			continue
+		}
+		if matched >= offset && shown < limit {
+			b.WriteString(formatFlowListLine(f))
+			b.WriteByte('\n')
+			shown++
+		}
+		matched++
 	}
 
-	if n == 0 {
-		if q == "" {
+	if matched == 0 {
+		if !hasFilter {
 			return "（暂无抓到的会话）"
 		}
-		return fmt.Sprintf("（没有匹配 %q 的会话；可用 query 只传 URL 的一部分，或去掉 query 看全部）", query)
+		if q != "" {
+			return fmt.Sprintf("（没有匹配 %q 的会话；可用 query 只传 URL 的一部分，或放宽过滤条件看全部）", opts.Query)
+		}
+		return "（没有匹配当前过滤条件的会话；可放宽 status / protocol / device / app 条件看全部）"
+	}
+	if shown == 0 {
+		return fmt.Sprintf("（已到末尾：共匹配 %d 条会话，offset=%d 超出范围）", matched, offset)
 	}
 
-	head := fmt.Sprintf("共 %d 条（本次显示 %d，上限 %d）", len(all), n, limit)
-	if len(all) > n {
+	var head string
+	if offset > 0 {
+		head = fmt.Sprintf("共 %d 条（匹配 %d，offset=%d，本次显示 %d，上限 %d）", len(all), matched, offset, shown, limit)
+	} else {
+		head = fmt.Sprintf("共 %d 条（本次显示 %d，上限 %d）", len(all), shown, limit)
+	}
+	if matched > offset+shown {
+		head += fmt.Sprintf("；还有更多，请加 query 过滤、传 offset=%d 翻页或提高 limit（上限 %d）", offset+shown, maxListFlowsLimit)
+	} else if len(all) > shown && offset == 0 && !hasFilter {
 		head += fmt.Sprintf("；还有更多，请加 query 过滤或提高 limit（上限 %d）", maxListFlowsLimit)
 	}
 	return head + "：\n" + b.String()
@@ -144,6 +292,64 @@ func flowMatches(f *proxy.Flow, q string) bool {
 	return false
 }
 
+func flowMatchesStatus(f *proxy.Flow, st string) bool {
+	switch st {
+	case "2xx":
+		return f.StatusCode >= 200 && f.StatusCode < 300
+	case "3xx":
+		return f.StatusCode >= 300 && f.StatusCode < 400
+	case "4xx":
+		return f.StatusCode >= 400 && f.StatusCode < 500
+	case "5xx":
+		return f.StatusCode >= 500 && f.StatusCode < 600
+	case "error":
+		return f.Error != "" || f.StatusCode >= 400
+	default:
+		code, err := strconv.Atoi(st)
+		if err != nil {
+			return false
+		}
+		return f.StatusCode == code
+	}
+}
+
+func flowMatchesProtocol(f *proxy.Flow, proto string) bool {
+	p := strings.ToLower(strings.TrimSpace(f.Protocol))
+	s := strings.ToLower(strings.TrimSpace(f.Scheme))
+	switch proto {
+	case "http":
+		return s == "http" || (s == "" && strings.HasPrefix(p, "http/1"))
+	case "https":
+		return s == "https"
+	case "h2", "http2":
+		return p == "h2" || p == "http/2" || p == "http/2.0" || strings.HasPrefix(p, "h2")
+	case "ws":
+		return f.IsWebSocket && s != "wss" && s != "https"
+	case "wss":
+		return f.IsWebSocket && (s == "wss" || s == "https")
+	case "sse":
+		return f.IsSSE || strings.Contains(strings.ToLower(respMIME(f)), "text/event-stream")
+	case "grpc":
+		return isFlowGRPC(f)
+	case "tcp":
+		return s == "tcp" || p == "tcp" || f.TCPChunkCount > 0 || f.TCP != nil
+	case "dns":
+		return isFlowDNS(f)
+	default:
+		return strings.Contains(p, proto) || s == proto
+	}
+}
+
+func flowMatchesDevice(f *proxy.Flow, q string) bool {
+	return strings.Contains(strings.ToLower(f.DeviceName), q) ||
+		strings.Contains(strings.ToLower(f.ClientIP), q)
+}
+
+func flowMatchesApp(f *proxy.Flow, q string) bool {
+	return strings.Contains(strings.ToLower(f.AppName), q) ||
+		strings.Contains(strings.ToLower(f.AppPackage), q)
+}
+
 // aiToolGetStats 一次返回抓包全貌（统计/聚合），只读。
 //
 // 为什么是「多维一次返回」而不是 group_by 分次：AI 排障时通常要同时看
@@ -151,10 +357,14 @@ func flowMatches(f *proxy.Flow, q string) bool {
 func (a *Server) aiToolGetStats() ai.Tool {
 	return ai.Tool{
 		Name:        "get_stats",
-		Description: "统计当前抓包会话（一次调用拿全貌）：总数、按域名/状态码/方法分组计数、耗时 p50/p95、请求与响应总字节。支持 query 过滤（URL / 方法 / 状态码子串），不含 body。",
+		Description: "统计抓包会话（一次调用拿全貌）：总数、按域名/状态码/方法分组计数、耗时 p50/p95、请求与响应总字节。支持 source 数据源与 query 过滤（URL / 方法 / 状态码子串），不含 body。",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
+				"source": map[string]any{
+					"type":        "string",
+					"description": "数据源：live（默认）、file:... 导入标签或历史批次 id（可从 list_sources 获取）。",
+				},
 				"query": map[string]any{
 					"type":        "string",
 					"description": "过滤关键字：URL 子串、HTTP 方法（GET/POST…）或状态码（如 404）。不区分大小写。",
@@ -167,11 +377,20 @@ func (a *Server) aiToolGetStats() ai.Tool {
 		},
 		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 			var in struct {
-				Query string `json:"query"`
-				Top   int    `json:"top"`
+				Source string `json:"source"`
+				Query  string `json:"query"`
+				Top    int    `json:"top"`
 			}
-			_ = json.Unmarshal(args, &in)
-			return renderFlowStats(a.srv.Flows(), in.Query, in.Top), nil
+			if trimmed := strings.TrimSpace(string(args)); trimmed != "" && trimmed != "null" {
+				if err := json.Unmarshal(args, &in); err != nil {
+					return "", fmt.Errorf("参数解析失败: %v", err)
+				}
+			}
+			flows, _, err := a.resolveFlowsBySource(in.Source)
+			if err != nil {
+				return "", err
+			}
+			return renderFlowStats(flows, in.Query, in.Top), nil
 		},
 	}
 }
@@ -316,39 +535,42 @@ func humanBytes(n int64) string {
 // aiToolGetRaw 取单条会话的原始报文视图（文本或 16 进制），只读。
 //
 // 与 get_flow 的分工：get_flow 面向「读内容」，会把文本内联并落盘；
-// get_raw 面向「看字节」——二进制/压缩/乱码时用 hex 才能判断真实内容。
+// get_raw 面向「看字节」——二进制/压缩/乱码/超大正文分段续读时用 offset + decoded + hex。
 func (a *Server) aiToolGetRaw() ai.Tool {
 	return ai.Tool{
 		Name:        "get_raw",
-		Description: "取单条会话的原始报文：side=req|resp，part=headers|body|all，format=text|hex（16 进制转储，含 ASCII 列）。二进制或乱码时用 hex；默认 resp/body/text，最多 8KB（可用 limit 调到 64KB）。",
+		Description: "取单条会话的原始报文：支持 source、side=req|resp、part=headers|body|all、format=text|hex（16 进制转储，含 ASCII 列）、offset 分段偏移、decoded=true(默认解压)|false(原始传输字节)。自动回源落盘大正文，默认 resp/body/text，最多 8KB（limit 上限 64KB）。",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"flowId": map[string]any{"type": "string", "description": "会话 id（从 list_flows 取）"},
-				"side":   map[string]any{"type": "string", "description": "req 或 resp，默认 resp"},
-				"part":   map[string]any{"type": "string", "description": "headers / body / all，默认 body"},
-				"format": map[string]any{"type": "string", "description": "text 或 hex，默认 text"},
-				"limit":  map[string]any{"type": "integer", "description": "最多返回字节数，默认 8192，上限 65536"},
+				"flowId":  map[string]any{"type": "string", "description": "会话 id（从 list_flows / search_flows 取）"},
+				"source":  map[string]any{"type": "string", "description": "数据源：live（默认）/ file:... / 历史批次 id；省略时自动兜底查找"},
+				"side":    map[string]any{"type": "string", "enum": []string{"req", "resp"}, "description": "req 或 resp，默认 resp"},
+				"part":    map[string]any{"type": "string", "enum": []string{"headers", "body", "all"}, "description": "headers / body / all，默认 body"},
+				"format":  map[string]any{"type": "string", "enum": []string{"text", "hex"}, "description": "text 或 hex，默认 text"},
+				"offset":  map[string]any{"type": "integer", "description": "字节偏移（默认 0，用于超 64KB 报文分页续读）"},
+				"limit":   map[string]any{"type": "integer", "description": "最多返回字节数，默认 8192，上限 65536"},
+				"decoded": map[string]any{"type": "boolean", "description": "默认 true 按 Content-Encoding 解压；false 返回原始传输字节（排查 gzip/br/zstd 压缩用）"},
 			},
 			"required": []string{"flowId"},
 		},
 		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 			var in struct {
-				FlowID string `json:"flowId"`
-				Side   string `json:"side"`
-				Part   string `json:"part"`
-				Format string `json:"format"`
-				Limit  int    `json:"limit"`
+				FlowID  string `json:"flowId"`
+				Source  string `json:"source"`
+				Side    string `json:"side"`
+				Part    string `json:"part"`
+				Format  string `json:"format"`
+				Offset  int    `json:"offset"`
+				Limit   int    `json:"limit"`
+				Decoded *bool  `json:"decoded"`
 			}
 			if err := json.Unmarshal(args, &in); err != nil {
+				return "", fmt.Errorf("参数解析失败: %v", err)
+			}
+			f, resolvedSrc, err := a.resolveFlowByIDAndSource(in.FlowID, in.Source)
+			if err != nil {
 				return "", err
-			}
-			if strings.TrimSpace(in.FlowID) == "" {
-				return "", fmt.Errorf("flowId 不能为空")
-			}
-			f := a.srv.FlowByID(in.FlowID)
-			if f == nil {
-				return "", fmt.Errorf("找不到 flowId=%s 的会话（可能已被清空或 id 抄错）", in.FlowID)
 			}
 			side := strings.ToLower(strings.TrimSpace(in.Side))
 			if side != "req" {
@@ -364,6 +586,10 @@ func (a *Server) aiToolGetRaw() ai.Tool {
 			if format != "hex" {
 				format = "text"
 			}
+			offset := in.Offset
+			if offset < 0 {
+				offset = 0
+			}
 			limit := in.Limit
 			if limit <= 0 {
 				limit = 8 * 1024
@@ -371,15 +597,48 @@ func (a *Server) aiToolGetRaw() ai.Tool {
 			if limit > 64*1024 {
 				limit = 64 * 1024
 			}
-			return renderRawView(f, side, part, format, limit), nil
+			decoded := true
+			if in.Decoded != nil {
+				decoded = *in.Decoded
+			}
+
+			var chunk []byte
+			var total int64
+			if part == "body" || part == "all" {
+				var rerr error
+				chunk, total, _, rerr = a.readFlowBodySlice(f, resolvedSrc, side, decoded, offset, limit)
+				if rerr != nil {
+					return "", rerr
+				}
+			}
+			return renderRawViewEx(f, side, part, format, offset, limit, decoded, chunk, total), nil
 		},
 	}
 }
 
-// renderRawView 渲染 headers / body / all 的文本或 hex 视图。
+// renderRawView 渲染 headers / body / all 的文本或 hex 视图（纯内存向后兼容入口）。
 func renderRawView(f *proxy.Flow, side, part, format string, limit int) string {
+	var chunk []byte
+	var total int64
+	if part == "body" || part == "all" {
+		raw := flowRawBody(f, side)
+		total = int64(len(raw))
+		if len(raw) > limit {
+			chunk = raw[:limit]
+		} else {
+			chunk = raw
+		}
+	}
+	return renderRawViewEx(f, side, part, format, 0, limit, true, chunk, total)
+}
+
+func renderRawViewEx(f *proxy.Flow, side, part, format string, offset, limit int, decoded bool, chunk []byte, total int64) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# %s %s (%s)\n", strings.ToUpper(f.Method), f.URL, side)
+	mode := "decoded"
+	if !decoded {
+		mode = "raw"
+	}
+	fmt.Fprintf(&b, "# %s %s (%s, %s)\n", strings.ToUpper(f.Method), f.URL, side, mode)
 	if part == "headers" || part == "all" {
 		hs := f.RespHeaders
 		if side == "req" {
@@ -391,26 +650,24 @@ func renderRawView(f *proxy.Flow, side, part, format string, limit int) string {
 		}
 	}
 	if part == "body" || part == "all" {
-		raw := flowRawBody(f, side)
 		b.WriteString("\n## 正文\n")
-		if len(raw) == 0 {
+		if total == 0 {
 			b.WriteString("（空）\n")
+		} else if int64(offset) >= total {
+			fmt.Fprintf(&b, "（offset=%d 超出正文总长度 total=%d）\n", offset, total)
 		} else {
-			truncated := false
-			if len(raw) > limit {
-				raw = raw[:limit]
-				truncated = true
-			}
 			if format == "hex" {
-				b.WriteString(hexDump(raw))
+				b.WriteString(hexDumpOffset(chunk, offset))
 			} else {
-				b.WriteString(string(raw))
-				if !strings.HasSuffix(string(raw), "\n") {
+				b.WriteString(string(chunk))
+				if !strings.HasSuffix(string(chunk), "\n") {
 					b.WriteString("\n")
 				}
 			}
-			if truncated {
-				fmt.Fprintf(&b, "\n…（已截断，仅前 %d 字节；要看更多请调大 limit，上限 65536）\n", limit)
+			nextOff := int64(offset) + int64(len(chunk))
+			if nextOff < total {
+				fmt.Fprintf(&b, "\n…（已截断，total=%d, offset=%d, returned=%d; 续读请传 offset=%d）\n",
+					total, offset, len(chunk), nextOff)
 			}
 		}
 	}
@@ -442,6 +699,10 @@ func flowRawBody(f *proxy.Flow, side string) []byte {
 
 // hexDump 输出经典的 16 字节一行转储：偏移 + hex + ASCII。
 func hexDump(raw []byte) string {
+	return hexDumpOffset(raw, 0)
+}
+
+func hexDumpOffset(raw []byte, baseOffset int) string {
 	var b strings.Builder
 	for off := 0; off < len(raw); off += 16 {
 		end := off + 16
@@ -449,7 +710,7 @@ func hexDump(raw []byte) string {
 			end = len(raw)
 		}
 		chunk := raw[off:end]
-		fmt.Fprintf(&b, "%08x  ", off)
+		fmt.Fprintf(&b, "%08x  ", baseOffset+off)
 		for i := 0; i < 16; i++ {
 			if i < len(chunk) {
 				fmt.Fprintf(&b, "%02x ", chunk[i])
@@ -473,21 +734,26 @@ func hexDump(raw []byte) string {
 	return b.String()
 }
 
-// aiToolGetFlow 返回单条会话的完整头部与 body。
+// aiToolGetFlow 返回单条会话的完整头部、排障元信息、流摘要与 body。
 //
-// body 策略（SPEC §2 #15）：
-// - 文本 body：前 8KB 内联（够看清结构），全量落盘并给出路径
-// - 二进制 body：只给路径 + MIME + 大小（base64 塞给模型等于白烧 token）
+// body 策略：
+// - 自动回源 ReqBodyFile / RespBodyFile 落盘正文；
+// - <=16MB：文本 body 内联前 8KB 并全量落盘至 BodyStore（返回路径），二进制只给路径/MIME/大小；
+// - >16MB：不二次拷贝到 BodyStore，文本内联前 8KB 并提示用 get_raw(offset=...) 分段续读。
 func (a *Server) aiToolGetFlow(bodyStore *mcpsrv.BodyStore) ai.Tool {
 	return ai.Tool{
 		Name:        "get_flow",
-		Description: "取单条会话的完整请求/响应头与 body。文本 body 内联前 8KB 并把完整内容落盘（返回文件路径）；二进制 body 只给路径、类型与大小。",
+		Description: "取单条会话的完整请求/响应头、排障元信息、流式协议摘要与 body（支持 source 与落盘大正文回源）。文本 body 内联前 8KB 并落盘（<=16MB 返回文件路径，>16MB 引导用 get_raw 分段续读）；二进制 body 只给路径/类型与大小。",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"flowId": map[string]any{
 					"type":        "string",
-					"description": "会话 id（可从 list_flows 的结果里取）",
+					"description": "会话 id（可从 list_flows / search_flows 的结果里取）",
+				},
+				"source": map[string]any{
+					"type":        "string",
+					"description": "数据源：live / file:... / 历史批次 id；省略时按 live -> 文件标签 -> 历史批次自动兜底查找。",
 				},
 			},
 			"required": []string{"flowId"},
@@ -495,44 +761,334 @@ func (a *Server) aiToolGetFlow(bodyStore *mcpsrv.BodyStore) ai.Tool {
 		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 			var in struct {
 				FlowID string `json:"flowId"`
+				Source string `json:"source"`
 			}
 			if err := json.Unmarshal(args, &in); err != nil {
+				return "", fmt.Errorf("参数解析失败: %v", err)
+			}
+			f, resolvedSrc, err := a.resolveFlowByIDAndSource(in.FlowID, in.Source)
+			if err != nil {
 				return "", err
-			}
-			if strings.TrimSpace(in.FlowID) == "" {
-				return "", fmt.Errorf("flowId 不能为空")
-			}
-			f := a.srv.FlowByID(in.FlowID)
-			if f == nil {
-				return "", fmt.Errorf("找不到 flowId=%s 的会话（可能已被清空或 id 抄错）", in.FlowID)
 			}
 			// body 落盘要顺手做一次清理（触发式，见 BodyStore.Cleanup 注释）
 			if bodyStore != nil {
 				_, _ = bodyStore.Cleanup()
 			}
-			return renderFlowDetail(f, bodyStore), nil
+			return a.renderFlowDetailFromSource(f, resolvedSrc, bodyStore), nil
 		},
 	}
 }
 
-// renderFlowDetail 把一条 Flow 渲染成给模型看的文本。
+// renderFlowDetail 把一条 Flow 渲染成给模型看的文本（纯内存向后兼容入口）。
 func renderFlowDetail(f *proxy.Flow, store *mcpsrv.BodyStore) string {
+	return renderFlowDetailCore(nil, f, "", store)
+}
+
+func (a *Server) renderFlowDetailFromSource(f *proxy.Flow, source string, store *mcpsrv.BodyStore) string {
+	return renderFlowDetailCore(a, f, source, store)
+}
+
+func renderFlowDetailCore(a *Server, f *proxy.Flow, source string, store *mcpsrv.BodyStore) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s %s\n", strings.ToUpper(f.Method), f.URL)
 	fmt.Fprintf(&b, "status: %d %s | protocol: %s | 耗时: %dms | 时间: %s\n",
 		f.StatusCode, f.StatusText, f.Protocol, f.DurationMs, f.Time.Format("2006-01-02 15:04:05"))
 
-	writeHeaders(&b, "请求头", f.ReqHeaders)
-	if f.ReqBody != "" || f.ReqBodyBase64 != "" || f.ReqBodyRawB64 != "" {
-		fmt.Fprintf(&b, "\n## 请求体（%d 字节）\n", f.ReqBodySize)
-		b.WriteString(renderBody(store, f.ID, "req", f.ReqBody, f.ReqBodyBase64, reqMIME(f)))
-		appendFormFields(&b, "表单字段", reqMIME(f), f.ReqBody)
+	// 补齐排障元信息（非空才输出，保持紧凑）
+	var meta []string
+	if source != "" && source != "live" {
+		meta = append(meta, "source="+source)
 	}
+	if f.ClientIP != "" {
+		meta = append(meta, "clientIP="+f.ClientIP)
+	}
+	if f.DeviceName != "" {
+		meta = append(meta, "deviceName="+f.DeviceName)
+	}
+	if f.AppName != "" {
+		meta = append(meta, "appName="+f.AppName)
+	}
+	if f.AppPackage != "" {
+		meta = append(meta, "appPackage="+f.AppPackage)
+	}
+	if f.Origin != "" {
+		meta = append(meta, "origin="+f.Origin)
+	}
+	if f.Tunnel {
+		meta = append(meta, "tunnel=true")
+	}
+	if f.Pending {
+		meta = append(meta, "pending=true")
+	}
+	if f.GatewayAction != "" {
+		gw := f.GatewayAction
+		if f.GatewayRule != "" {
+			gw += "(" + f.GatewayRule + ")"
+		}
+		meta = append(meta, "gateway="+gw)
+	}
+	if f.Highlight != "" {
+		meta = append(meta, "highlight="+f.Highlight)
+	}
+	if f.Remark != "" {
+		meta = append(meta, "remark="+singleLineText(f.Remark))
+	}
+	if len(meta) > 0 {
+		b.WriteString("meta: " + strings.Join(meta, " | ") + "\n")
+	}
+	if f.Error != "" {
+		fmt.Fprintf(&b, "error: %s\n", f.Error)
+	}
+	if len(f.Interceptors) > 0 || len(f.InterceptorHits) > 0 {
+		var parts []string
+		if len(f.Interceptors) > 0 {
+			parts = append(parts, "类别="+strings.Join(f.Interceptors, ","))
+		}
+		if len(f.InterceptorHits) > 0 {
+			hits := make([]string, 0, len(f.InterceptorHits))
+			for _, h := range f.InterceptorHits {
+				label := h.Name
+				if label == "" {
+					label = h.ID
+				}
+				if label == "" {
+					label = h.Kind
+				}
+				hits = append(hits, fmt.Sprintf("%s:%s(x%d)", h.Kind, label, h.Count))
+			}
+			parts = append(parts, "命中="+strings.Join(hits, ", "))
+		}
+		b.WriteString("interceptors: " + strings.Join(parts, " | ") + "\n")
+	}
+	if len(f.Notes) > 0 {
+		b.WriteString("notes: " + strings.Join(f.Notes, "; ") + "\n")
+	}
+	if hint := flowProtocolHint(f); hint != "" {
+		b.WriteString(hint + "\n")
+	}
+
+	writeHeaders(&b, "请求头", f.ReqHeaders)
+	reqRendered, reqTextForForm, reqSize := renderFlowSideBody(a, f, source, "req", store)
+	if reqRendered != "" {
+		fmt.Fprintf(&b, "\n## 请求体（%d 字节）\n", reqSize)
+		b.WriteString(reqRendered)
+		if reqTextForForm != "" {
+			appendFormFields(&b, "表单字段", reqMIME(f), reqTextForForm)
+		}
+	}
+
 	writeHeaders(&b, "响应头", f.RespHeaders)
-	if f.RespBody != "" || f.RespBodyBase64 != "" {
-		fmt.Fprintf(&b, "\n## 响应体（%d 字节）\n", f.RespBodySize)
-		b.WriteString(renderBody(store, f.ID, "resp", f.RespBody, f.RespBodyBase64, respMIME(f)))
-		appendFormFields(&b, "响应表单字段", respMIME(f), f.RespBody)
+	respRendered, respTextForForm, respSize := renderFlowSideBody(a, f, source, "resp", store)
+	if respRendered != "" {
+		fmt.Fprintf(&b, "\n## 响应体（%d 字节）\n", respSize)
+		b.WriteString(respRendered)
+		if respTextForForm != "" {
+			appendFormFields(&b, "响应表单字段", respMIME(f), respTextForForm)
+		}
+	}
+	return b.String()
+}
+
+func flowProtocolHint(f *proxy.Flow) string {
+	var hints []string
+	if f.IsWebSocket {
+		_, open, total, _ := f.SnapshotWS(0)
+		if total > 0 || f.WS != nil {
+			hints = append(hints, fmt.Sprintf("[流式协议] WebSocket 帧数=%d（open=%v），调用 get_flow_stream 查看", total, open))
+		} else {
+			hints = append(hints, "[流式协议] WebSocket 会话，调用 get_flow_stream 查看帧数据")
+		}
+	}
+	if f.IsSSE {
+		_, open, total, _ := f.SnapshotSSE(0)
+		if total == 0 && f.SSECount > 0 {
+			total = f.SSECount
+		}
+		hints = append(hints, fmt.Sprintf("[流式协议] SSE 事件数=%d（open=%v），调用 get_flow_stream 查看", total, open))
+	}
+	if f.TCPChunkCount > 0 || f.TCP != nil || (f.AppProto != "" && !strings.EqualFold(f.AppProto, "dns")) {
+		_, open, total, _, appProto, _ := f.SnapshotTCP(0)
+		if total == 0 {
+			total = f.TCPChunkCount
+		}
+		if appProto == "" {
+			appProto = f.AppProto
+		}
+		hints = append(hints, fmt.Sprintf("[流式协议] TCP 分片=%d（appProto=%s, open=%v），调用 get_flow_stream 查看", total, orUnknown(appProto), open))
+	}
+	if isFlowDNS(f) {
+		hints = append(hints, "[特殊协议] DNS 报文，可调用 get_flow_stream(kind=\"dns\") 解析查询与应答记录")
+	}
+	if isFlowGRPC(f) || strings.Contains(strings.ToLower(reqMIME(f)), "protobuf") || strings.Contains(strings.ToLower(respMIME(f)), "protobuf") {
+		extra := ""
+		if f.GRPCStatus != "" {
+			extra = fmt.Sprintf("（grpc-status=%s %s）", f.GRPCStatus, proxy.GRPCStatusName(f.GRPCStatus))
+		}
+		hints = append(hints, fmt.Sprintf("[Protobuf/gRPC]%s 可调用 decode_protobuf 解码", extra))
+	}
+	if strings.Contains(strings.ToLower(reqMIME(f)), "cbor") || strings.Contains(strings.ToLower(respMIME(f)), "cbor") {
+		hints = append(hints, "[特殊协议] CBOR 负载，可调用 get_flow_stream(kind=\"cbor\") 解码")
+	}
+	return strings.Join(hints, "\n")
+}
+
+// renderFlowSideBody 渲染单侧正文：优先回源 spool 文件（<=16MB 走 BodyStore 落盘，>16MB 不二次拷贝仅内联前 8KB 并提示用 get_raw 分段读）。
+func renderFlowSideBody(a *Server, f *proxy.Flow, source, side string, store *mcpsrv.BodyStore) (rendered, formText string, displaySize int64) {
+	var text, b64, rawB64, ct, enc string
+	var declaredSize int64
+	if side == "req" {
+		text, b64, rawB64 = f.ReqBody, f.ReqBodyBase64, f.ReqBodyRawB64
+		ct = reqMIME(f)
+		enc = headerValue(f.ReqHeaders, "Content-Encoding")
+		declaredSize = int64(f.ReqBodySize)
+	} else {
+		text, b64 = f.RespBody, f.RespBodyBase64
+		ct = respMIME(f)
+		enc = headerValue(f.RespHeaders, "Content-Encoding")
+		declaredSize = int64(f.RespBodySize)
+	}
+
+	var spoolPath string
+	if a != nil {
+		spoolPath = a.flowSpoolPath(f, source, side)
+	} else {
+		if side == "req" && f.ReqBodyFile != "" {
+			if _, err := os.Stat(f.ReqBodyFile); err == nil {
+				spoolPath = f.ReqBodyFile
+			}
+		} else if side == "resp" && f.RespBodyFile != "" {
+			if _, err := os.Stat(f.RespBodyFile); err == nil {
+				spoolPath = f.RespBodyFile
+			}
+		}
+	}
+
+	if spoolPath != "" {
+		if st, err := os.Stat(spoolPath); err == nil {
+			// 未压缩且超 16MB：绝不整读或二次拷贝到 BodyStore
+			if strings.TrimSpace(enc) == "" && st.Size() > getFlowMaxSpoolCopyBytes {
+				head, _ := readFilePrefix(spoolPath, mcpsrv.InlineBodyLimit+4)
+				head, _ = trimUTF8BytesPrefix(head, mcpsrv.InlineBodyLimit)
+				size := st.Size()
+				if declaredSize > size {
+					size = declaredSize
+				}
+				return renderOversizedBody(f.ID, source, side, ct, head, size), "", size
+			}
+			dec, status, msg := decodeSpooledBody(spoolPath, enc)
+			if status == http.StatusOK {
+				size := int64(len(dec))
+				if size == 0 {
+					return "", "", 0
+				}
+				if size > getFlowMaxSpoolCopyBytes {
+					head, _ := trimUTF8BytesPrefix(dec, mcpsrv.InlineBodyLimit)
+					return renderOversizedBody(f.ID, source, side, ct, head, size), "", size
+				}
+				out := renderBodyBytes(store, f.ID, side, dec, ct)
+				ft := ""
+				if isTextual(dec, ct) {
+					ft = string(dec)
+				}
+				return out, ft, size
+			}
+			// 超过 64MB 解码上限或解压失败：提示用 get_raw 查看原始字节，不让整个 get_flow 失败
+			size := st.Size()
+			if declaredSize > size {
+				size = declaredSize
+			}
+			return fmt.Sprintf("（落盘正文解码受限：%s；原始大小 %d 字节；可用 get_raw(flowId=%q%s, side=%q, decoded=false, offset=0) 查看原始字节）\n",
+				msg, size, f.ID, formatGetRawSourceArg(source), side), "", size
+		}
+	}
+
+	if text == "" && b64 == "" && rawB64 == "" {
+		return "", "", 0
+	}
+
+	// 兼容内存路径：有 ReqBodyRawB64 且 ReqBody/ReqBodyBase64 为空时优先解出字节
+	if text == "" && b64 == "" && rawB64 != "" {
+		b64 = rawB64
+	}
+	if declaredSize == 0 {
+		if text != "" {
+			declaredSize = int64(len(text))
+		}
+	}
+	if b64 != "" && text == "" {
+		if raw, err := base64.StdEncoding.DecodeString(b64); err == nil {
+			if strings.TrimSpace(enc) != "" && !strings.HasPrefix(strings.ToLower(strings.TrimSpace(ct)), "image/") {
+				if dec, status, _ := decodeRawBody(raw, enc); status == http.StatusOK {
+					raw = dec
+				}
+			}
+			if declaredSize == 0 {
+				declaredSize = int64(len(raw))
+			}
+			if int64(len(raw)) > getFlowMaxSpoolCopyBytes {
+				head, _ := trimUTF8BytesPrefix(raw, mcpsrv.InlineBodyLimit)
+				return renderOversizedBody(f.ID, source, side, ct, head, int64(len(raw))), "", int64(len(raw))
+			}
+			return renderBodyBytes(store, f.ID, side, raw, ct), "", declaredSize
+		}
+	}
+	return renderBody(store, f.ID, side, text, b64, ct), text, declaredSize
+}
+
+func formatGetRawSourceArg(source string) string {
+	s := strings.TrimSpace(source)
+	if s == "" || s == "live" {
+		return ""
+	}
+	return fmt.Sprintf(", source=%q", s)
+}
+
+func renderOversizedBody(flowID, source, side, ct string, head []byte, totalSize int64) string {
+	srcArg := formatGetRawSourceArg(source)
+	var b strings.Builder
+	if isTextual(head, ct) {
+		b.WriteString(string(head))
+		if !strings.HasSuffix(string(head), "\n") {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "…（已截断，仅内联前 %d 字节；正文总计 %d 字节，超 16MB 未二次落盘；续读请调用 get_raw(flowId=%q%s, side=%q, offset=%d)）\n",
+			len(head), totalSize, flowID, srcArg, side, len(head))
+	} else {
+		fmt.Fprintf(&b, "（二进制，%d 字节，%s；超 16MB 未二次落盘；如需查看原始字节请调用 get_raw(flowId=%q%s, side=%q, format=\"hex\", offset=0)）\n",
+			totalSize, orUnknown(ct), flowID, srcArg, side)
+	}
+	return b.String()
+}
+
+func renderBodyBytes(store *mcpsrv.BodyStore, flowID, name string, raw []byte, ct string) string {
+	if store == nil {
+		if isTextual(raw, ct) {
+			return truncateText(string(raw), mcpsrv.InlineBodyLimit)
+		}
+		return fmt.Sprintf("（二进制 body，%d 字节，%s，未配置落盘）\n", len(raw), orUnknown(ct))
+	}
+	info, err := store.Save(flowID, name, raw, ct)
+	if err != nil {
+		return "（body 处理失败：" + err.Error() + "）\n"
+	}
+	return formatBodyInfo(info)
+}
+
+func formatBodyInfo(info mcpsrv.BodyInfo) string {
+	var b strings.Builder
+	if info.Binary {
+		fmt.Fprintf(&b, "（二进制，%d 字节，%s）\n", info.Size, orUnknown(info.MIME))
+	} else if info.Inline != "" {
+		b.WriteString(info.Inline)
+		if info.Truncated {
+			fmt.Fprintf(&b, "\n…（已截断，仅前 %d 字节）\n", mcpsrv.InlineBodyLimit)
+		}
+		if !strings.HasSuffix(info.Inline, "\n") {
+			b.WriteString("\n")
+		}
+	}
+	if info.Path != "" {
+		fmt.Fprintf(&b, "→ 完整内容已落盘：%s（%d 字节）\n", info.Path, info.Size)
 	}
 	return b.String()
 }
@@ -654,22 +1210,7 @@ func renderBody(store *mcpsrv.BodyStore, flowID, name, text, b64, mime string) s
 	if err != nil {
 		return "（body 处理失败：" + err.Error() + "）\n"
 	}
-	var b strings.Builder
-	if info.Binary {
-		fmt.Fprintf(&b, "（二进制，%d 字节，%s）\n", info.Size, orUnknown(info.MIME))
-	} else if info.Inline != "" {
-		b.WriteString(info.Inline)
-		if info.Truncated {
-			fmt.Fprintf(&b, "\n…（已截断，仅前 %d 字节）\n", mcpsrv.InlineBodyLimit)
-		}
-		if !strings.HasSuffix(info.Inline, "\n") {
-			b.WriteString("\n")
-		}
-	}
-	if info.Path != "" {
-		fmt.Fprintf(&b, "→ 完整内容已落盘：%s（%d 字节）\n", info.Path, info.Size)
-	}
-	return b.String()
+	return formatBodyInfo(info)
 }
 
 func orUnknown(s string) string {
@@ -680,10 +1221,11 @@ func orUnknown(s string) string {
 }
 
 func truncateText(s string, n int) string {
-	if len(s) <= n {
+	trimmed, cut := trimUTF8Prefix(s, n)
+	if !cut {
 		return s
 	}
-	return s[:n] + "\n…（已截断）\n"
+	return trimmed + "\n…（已截断）\n"
 }
 
 // reqMIME / respMIME 从头部里取 Content-Type（没有就空）。

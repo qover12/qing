@@ -41,6 +41,7 @@ func TestServeIndexWithChildLibsTrimDetailAndRoutes(t *testing.T) {
 		`/qrcode.min.js`,
 		`/web/js/ai_chat_settings.js`,
 		`/web/js/ai_cards_tasks.js`,
+		`/web/js/ai_input_skills.js`,
 		`/web/css/rules_scripts.css`,
 		`/web/js/rules_scripts.js`,
 		`/web/js/rules_mirror.js`,
@@ -60,8 +61,10 @@ func TestServeIndexWithChildLibsTrimDetailAndRoutes(t *testing.T) {
 	}{
 		{"/ai", "/web/js/ai_chat_settings.js"},
 		{"/ai", "/web/js/ai_cards_tasks.js"},
+		{"/ai", "/web/js/ai_input_skills.js"},
 		{"/ai", "/web/js/rules_throttle_mcp.js"},
 		{"/settings", "/web/js/ai_chat_settings.js"},
+		{"/settings", "/web/js/ai_input_skills.js"},
 		{"/settings", "/web/js/rules_throttle_mcp.js"},
 		{"/script", "/web/css/rules_scripts.css"},
 		{"/script", "/web/js/rules_scripts.js"},
@@ -73,6 +76,13 @@ func TestServeIndexWithChildLibsTrimDetailAndRoutes(t *testing.T) {
 		{"/modassist", "/hljs.bundle.js"},
 		{"/modassist", "/web/js/detail_forms.js"},
 		{"/modassist", "/web/js/rules_mod_assist.js"},
+		{"/diff", "/web/css/diff_win.css"},
+		{"/diff", "/web/js/diff_win.js"},
+		{"/diff", "/web/js/tool_shortcuts_export.js"},
+		{"/qr", "/qrcode.min.js"},
+		{"/settings", "/qrcode.min.js"},
+		{"/ssl", "/qrcode.min.js"},
+		{"/ssl-autobypass", "/qrcode.min.js"},
 	}
 	for _, tc := range checks {
 		r := httptest.NewRecorder()
@@ -101,6 +111,22 @@ func TestServeIndexWithChildLibsTrimDetailAndRoutes(t *testing.T) {
 		}
 	}
 
+	// /rewrite 列表窗编辑已独立至 /rewriteedit，不应再背负 editor.bundle.js 与 hljs.bundle.js，
+	// 但必须保留 rules_rewrite_editor.js（供浏览器回退与规则摘要/预览使用）。
+	recRw := httptest.NewRecorder()
+	if !serveIndexWithChildLibs(recRw, indexHTML, "/rewrite") {
+		t.Fatalf("期望 /rewrite 命中子路由裁剪")
+	}
+	rwBody := recRw.Body.String()
+	if !strings.Contains(rwBody, `/web/js/rules_rewrite_editor.js`) {
+		t.Fatalf("/rewrite 应保留 rules_rewrite_editor.js")
+	}
+	for _, heavy := range []string{`/editor.bundle.js`, `/hljs.bundle.js`} {
+		if strings.Contains(rwBody, heavy) {
+			t.Fatalf("/rewrite 列表窗不应加载重库: %s", heavy)
+		}
+	}
+
 	// 主窗不走子路由裁剪
 	rMain := httptest.NewRecorder()
 	if serveIndexWithChildLibs(rMain, indexHTML, "/") {
@@ -110,22 +136,23 @@ func TestServeIndexWithChildLibsTrimDetailAndRoutes(t *testing.T) {
 
 func TestHandleUIInjectInitialTheme(t *testing.T) {
 	srv := &Server{ui: newUIAssetsAt("")}
+	srv.cfg.Locale = "zh-CN"
 
 	for _, tc := range []struct {
 		theme     string
-		wantHTML  string
+		wantAttrs []string
 		wantBody  string
 		forbidStr string
 	}{
 		{
 			theme:     "light",
-			wantHTML:  `<html lang="zh-CN" class="stale-hover light" data-ssr-theme="light">`,
+			wantAttrs: []string{`<html lang="zh-CN" data-ssr-locale="zh-CN"`, `class="stale-hover light" data-ssr-theme="light">`},
 			wantBody:  `<body class="booting light">`,
 			forbidStr: `<body class="booting">`,
 		},
 		{
 			theme:     "dark",
-			wantHTML:  `<html lang="zh-CN" class="stale-hover" data-ssr-theme="dark">`,
+			wantAttrs: []string{`<html lang="zh-CN" data-ssr-locale="zh-CN"`, `class="stale-hover" data-ssr-theme="dark">`},
 			wantBody:  `<body class="booting">`,
 			forbidStr: `<body class="booting light">`,
 		},
@@ -143,8 +170,10 @@ func TestHandleUIInjectInitialTheme(t *testing.T) {
 				t.Fatalf("theme=%s route=%s status=%d", tc.theme, route, rec.Code)
 			}
 			body := rec.Body.String()
-			if !strings.Contains(body, tc.wantHTML) {
-				t.Errorf("theme=%s route=%s 缺少 %s", tc.theme, route, tc.wantHTML)
+			for _, attr := range tc.wantAttrs {
+				if !strings.Contains(body, attr) {
+					t.Errorf("theme=%s route=%s 缺少 %s", tc.theme, route, attr)
+				}
 			}
 			if !strings.Contains(body, tc.wantBody) {
 				t.Errorf("theme=%s route=%s 缺少 %s", tc.theme, route, tc.wantBody)

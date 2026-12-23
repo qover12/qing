@@ -2533,7 +2533,7 @@
     }
     if(typeof initAccent === 'function') initAccent();
     if(typeof initSurface === 'function') initSurface();
-    try{ await syncThemeFromKernel(); }catch(e){}
+    try{ await syncThemeAfterSSR(); }catch(e){}
 
     const stored = readStoredCtx();
     st.hostSid = (typeof MOD_ASSIST_SID === 'string' && MOD_ASSIST_SID) ? MOD_ASSIST_SID : (stored && stored.sid) || '';

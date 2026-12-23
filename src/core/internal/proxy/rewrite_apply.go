@@ -336,7 +336,7 @@ func (s *Server) applyResponseRules(f *Flow, resp *http.Response, body *[]byte) 
 	// ：来源先定下来（响应侧的 AI 独立规则同样只看 AI 来源）。
 	s.ensureOrigin(f)
 	// R3：修改响应独立成一步（它和替换响应是两种不同语义，且修改类不碰状态码）。
-	s.rewriteResponsePhase(f, resp, body)
+	headersChanged := s.rewriteResponsePhase(f, resp, body) > 0
 
 	for _, r := range s.rulesForFlow(f) {
 		if !r.Enabled || r.Kind != "response" || !ruleMatches(r, f) {
@@ -344,6 +344,7 @@ func (s *Server) applyResponseRules(f *Flow, resp *http.Response, body *[]byte) 
 		}
 		if r.Type == typeReplaceResponse {
 			applyReplaceResponse(f, resp, body, r)
+			headersChanged = true
 			f.markInterceptor("rewrite", r.ID, interceptorNameFallback(r.Name, r.Filter, r.URLPattern), HitDirResponse)
 			continue
 		}
@@ -353,6 +354,7 @@ func (s *Server) applyResponseRules(f *Flow, resp *http.Response, body *[]byte) 
 		switch r.Target {
 		case "header":
 			applyHeaderRule(resp.Header, r)
+			headersChanged = true
 		case "body":
 			if body == nil {
 				continue // 未整读 body：该部分无法应用（调用方已按 hasResponseBodyRule 决定）
@@ -372,8 +374,10 @@ func (s *Server) applyResponseRules(f *Flow, resp *http.Response, body *[]byte) 
 		}
 		f.markInterceptor("rewrite", r.ID, interceptorNameFallback(r.Name, r.Filter, r.URLPattern), HitDirResponse) // 命中重写规则
 	}
-	// 规则可能改了头：同步回 Flow 用于详情展示
-	f.RespHeaders = headersToSliceOrdered(resp.Header, headerOrderFromSlice(f.RespHeaders))
+	// 仅在规则改过头或 Flow 尚未记录响应头时重建，避免无改头命中时重复拷贝排序。
+	if headersChanged || len(f.RespHeaders) == 0 {
+		f.RespHeaders = headersToSliceOrdered(resp.Header, headerOrderFromSlice(f.RespHeaders))
+	}
 	// ：响应侧命中 AI 独立规则时同样打标记
 	if !f.AIRuleHit && s.AIFeatureOn(AIFeatureRewrite) {
 		for _, h := range f.InterceptorHits {

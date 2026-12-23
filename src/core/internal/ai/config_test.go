@@ -346,15 +346,28 @@ func TestDefaultSystemPromptNativeTools(t *testing.T) {
 		"get_app_config",
 		"rewrite_rules_crud",
 		"breakpoint_rules_crud",
+		"breakpoint_pending",
 		"gateway_rules_crud",
 		"throttle_rules_crud",
 		"mirror_rules_crud",
 		"script_rules_crud",
 		"ssl_proxying_crud",
+		"hosts_rules_crud",
 		"capture_control",
+		"list_sources",
 		"list_flows",
+		"search_flows",
 		"get_flow",
 		"get_raw",
+		"get_flow_stream",
+		"get_stats",
+		"decode_data",
+		"decode_protobuf",
+		"proto_schema",
+		"list_devices",
+		"begin_debug_session",
+		"end_debug_session",
+		"export_har",
 		"replay",
 		`%APPDATA%\qing\`,
 	}
@@ -362,5 +375,69 @@ func TestDefaultSystemPromptNativeTools(t *testing.T) {
 		if !strings.Contains(DefaultSystemPrompt, kw) {
 			t.Errorf("DefaultSystemPrompt 缺少关键项 %q", kw)
 		}
+	}
+	presets := Presets()
+	gotModels := map[string]string{}
+	for _, p := range presets {
+		gotModels[p.ID] = p.DefaultModel
+	}
+	wantModels := map[string]string{
+		"openai":     "gpt-6.2-sol",
+		"anthropic":  "claude-sonnet-5-5",
+		"deepseek":   "deepseek-flash",
+		"gemini":     "gemini-helium",
+		"openrouter": "openai/gpt-6.2-sol",
+		"ollama":     "qwen3.5:9b",
+	}
+	for id, want := range wantModels {
+		if gotModels[id] != want {
+			t.Errorf("Preset %q defaultModel = %q, want %q", id, gotModels[id], want)
+		}
+	}
+}
+
+func TestProfileModelVisionOverrides(t *testing.T) {
+	dir := t.TempDir()
+	s := NewStoreInDir(dir)
+
+	in, err := DecodeUpdate([]byte(`{"profiles":[{"id":"p1","name":"ep","baseUrl":"https://x/v1","model":"m1","models":["m1","m2"],"modelVisionOverrides":{"m1":true,"m2":false}}]}`))
+	if err != nil {
+		t.Fatalf("DecodeUpdate: %v", err)
+	}
+	pub, err := s.Update(in)
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if len(pub.Profiles) != 1 || !pub.Profiles[0].ModelVisionOverrides["m1"] || pub.Profiles[0].ModelVisionOverrides["m2"] {
+		t.Fatalf("覆盖映射未生效: %+v", pub.Profiles)
+	}
+	if _, ok := pub.Profiles[0].ModelVisionOverrides["m2"]; !ok {
+		t.Fatalf("m2=false 应保留显式键: %+v", pub.Profiles[0].ModelVisionOverrides)
+	}
+
+	// 不携带 modelVisionOverrides 的旧调用方不应抹掉已有覆写。
+	inKeep, err := DecodeUpdate([]byte(`{"profiles":[{"id":"p1","name":"ep2","baseUrl":"https://x/v1","model":"m1"}]}`))
+	if err != nil {
+		t.Fatalf("DecodeUpdate(keep): %v", err)
+	}
+	pub, err = s.Update(inKeep)
+	if err != nil {
+		t.Fatalf("Update(keep): %v", err)
+	}
+	if len(pub.Profiles[0].ModelVisionOverrides) != 2 {
+		t.Fatalf("省略字段时应保留原覆写: %+v", pub.Profiles[0].ModelVisionOverrides)
+	}
+
+	// 显式传空对象 {} 应清空全部覆写。
+	inClear, err := DecodeUpdate([]byte(`{"profiles":[{"id":"p1","name":"ep2","baseUrl":"https://x/v1","model":"m1","modelVisionOverrides":{}}]}`))
+	if err != nil {
+		t.Fatalf("DecodeUpdate(clear): %v", err)
+	}
+	pub, err = s.Update(inClear)
+	if err != nil {
+		t.Fatalf("Update(clear): %v", err)
+	}
+	if len(pub.Profiles[0].ModelVisionOverrides) != 0 {
+		t.Fatalf("显式传 {} 应清空覆写: %+v", pub.Profiles[0].ModelVisionOverrides)
 	}
 }

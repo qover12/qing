@@ -50,7 +50,7 @@ var SUBHOVER = (function(){
   // 一级项所在的菜单是否还开着：热路径用轻量属性/类名判定，避免每次 mousemove 调 getClientRects 触发强制同步布局。
   function menuStillOpen(item){
     if(!item || !item.isConnected) return false;
-    var menu = item.closest ? item.closest('.colmenu,.bpmenu,.cmenu,.qsmenu,.menu-drop,.md-sub,.ai-plusmenu') : null;
+    var menu = item.closest ? item.closest('.colmenu,.bpmenu,.cmenu,.qsmenu,.menu-drop,.md-sub,.ai-plusmenu,.qrf-sub') : null;
     if(menu) return elVisFast(menu);
     return !item.hidden;
   }
@@ -163,7 +163,7 @@ var SUBHOVER = (function(){
     // 指针从父项移进 #menuSub 时命中不到任何根 → 直接 return，
     // 不走下面的 cancelClose → graceMs(300ms) 到点就 closeSub，
     // 表现为「二级菜单悬停 300ms 后自动消失」。
-    if(!active && !(t && t.closest && t.closest('.colmenu,.bpmenu,.menu-drop,.qsmenu,.md-sub,.colmenu .sub,.ai-plusmenu'))) return;
+    if(!active && !(t && t.closest && t.closest('.colmenu,.bpmenu,.menu-drop,.qsmenu,.md-sub,.colmenu .sub,.ai-plusmenu,.qrf-sub'))) return;
     var x = e.clientX, y = e.clientY;
     var prevPt = lastPt;
     lastPt = { x: x, y: y };
@@ -432,6 +432,7 @@ SUBHOVER.reg({
     var a = it.getAttribute('data-flowact');
     if(a === 'highlight') return openFlowHighlightSub(it);
     if(a === 'replay') return openFlowReplaySub(it);
+    if(a === 'diff') return it.querySelector('.chev') ? openFlowSub(a, it) : undefined;
     if(a === 'view' || a === 'sslproxy' || a === 'gateway' || a === 'rewrite' ||
        a === 'copy' || a === 'select' || a === 'export' || a === 'addto') return openFlowSub(a, it);
   },
@@ -449,27 +450,30 @@ SUBHOVER.reg({
   open: function(it){ var s = document.getElementById('detMenuSub'); if(!s) return; s.classList.add('show'); ctxSubPlace(s, it, -2); },
   close: function(){ var s = document.getElementById('detMenuSub'); if(s) s.classList.remove('show'); }
 });
+function qrfExtraEls(){ return Array.prototype.slice.call(document.querySelectorAll('.qrf-sub')); }
+function qrfSubOr(id){
+  return function(){ return document.querySelector('.qrf-sub') || document.getElementById(id); };
+}
+function closeQrfCascade(){ if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0); }
 // —— 注册：重写（列表行 + 顶栏右键共用 #rwMenu）「移动到」——
 SUBHOVER.reg({
-  root: 'rwMenu', sub: 'rwMenuSub', sel: '.mi[data-m="move"]',
+  root: 'rwMenu', sub: qrfSubOr('rwMenuSub'), extraEls: qrfExtraEls, sel: '.mi[data-m="move"]',
   open: function(it){ rwMoveMenu(it); },
-  close: function(){ hideRwMenuSub(); }
+  close: function(){ hideRwMenuSub(); closeQrfCascade(); }
 });
-// 关闭即淡出：三张动态建的二级菜单原先直接 remove()（入场有、退场无），2026-12-05 改走 QMOTION.leaveAndRemove ——
-// id 立刻让出（下一次 getElementById 拿不到它，重建逻辑不变），元素播完退场过渡再移除。
-// 兼容写法与 rules_breakpoint.js / rules_gateway_qr.js 里现有的关闭路径一致（没有 QMOTION 时直接 remove）。
+// 关闭即淡出：动态建的二级菜单走 QMOTION.leaveAndRemove，兼容无 QMOTION 环境。
 function subFadeRemove(s){ if(!s) return; if(window.QMOTION) QMOTION.leaveAndRemove(s, 'menu'); else s.remove(); }
 // —— 注册：断点列表「移动到」——
 SUBHOVER.reg({
-  root: 'bpMenu', sub: 'bpMenuSub', sel: '.mi[data-m="move"]',
+  root: 'bpMenu', sub: qrfSubOr('bpMenuSub'), extraEls: qrfExtraEls, sel: '.mi[data-m="move"]',
   open: function(it){ bpMoveMenu(it); },
-  close: function(){ subFadeRemove(document.getElementById('bpMenuSub')); }
+  close: function(){ subFadeRemove(document.getElementById('bpMenuSub')); closeQrfCascade(); }
 });
 // —— 注册：网关列表「移动到」——
 SUBHOVER.reg({
-  root: 'gwMenu', sub: 'gwMenuSub', sel: '.item[data-c="move"]',
+  root: 'gwMenu', sub: qrfSubOr('gwMenuSub'), extraEls: qrfExtraEls, sel: '.item[data-c="move"]',
   open: function(){ showGwMoveMenu(); },
-  close: function(){ subFadeRemove(document.getElementById('gwMenuSub')); }
+  close: function(){ subFadeRemove(document.getElementById('gwMenuSub')); closeQrfCascade(); }
 });
 // —— 注册：系统代理「代理规则」——
 SUBHOVER.reg({
@@ -478,40 +482,50 @@ SUBHOVER.reg({
   close: function(){ var s = document.getElementById('sysProxySub'); if(s) s.classList.remove('show'); }
 });
 // —— 注册：顶栏菜单（.md-item.has-sub；子菜单 #menuSub 用 hidden 属性）——
-// ：九组二级菜单里最后一套自写的 mouseenter/mouseleave 也并到这里。
 SUBHOVER.reg({
   root: 'menuDrop', sub: 'menuSub', sel: '.md-item.has-sub',
-  extraEls: ['menuSub3'],
+  extraEls: function(){
+    var out = [];
+    var s3 = document.getElementById('menuSub3');
+    if(s3) out.push(s3);
+    document.querySelectorAll('.qrf-sub').forEach(function(el){ out.push(el); });
+    return out;
+  },
   open: function(it){ if(window.__menuBarSub) window.__menuBarSub.open(it); },
   close: function(){ if(window.__menuBarSub) window.__menuBarSub.close(); }
 });
-// —— 注册：文件夹组（重写/断点**顶栏右键**里的「规则N: 文件夹」）——
-// root:'*' = 任意打开的菜单 ⇒ 以后哪张菜单再加文件夹类二级项（带 data-gsub / data-bpgsub）
-// 也自动沿用悬停，不需要再登记一次。置灰项（总开关关闭）由驱动统一跳过（.dis/.disabled）。
-// 注意 bpCtxFolderSub 是**切换**语义（再点同一夹 = 收起），悬停这里必须先判「是否已展开同一夹」。
+// —— 注册：顶栏右键菜单文件夹组（重写/断点/镜像/脚本/网关统一走 SUBHOVER 安全三角）——
 SUBHOVER.reg({
   root: '*',
-  sel: '.mi[data-gsub],.mi[data-bpgsub],.item[data-gsub],.item[data-bpgsub]',
+  sel: '.mi[data-gsub],.mi[data-bpgsub],.mi[data-msfolder],.mi[data-qsfolder],.item[data-gwfolder]',
   openMs: SUBHOVER_CFG.folderOpenMs,
+  extraEls: qrfExtraEls,
   sub: function(it){
-    return document.getElementById(it.hasAttribute('data-gsub') ? 'rwMenuSub' : 'bpCtxSub');
+    return document.querySelector('.qrf-sub') || document.getElementById(it.hasAttribute('data-gsub') ? 'rwMenuSub' : 'bpCtxSub');
   },
   open: function(it){
     if(it.hasAttribute('data-gsub')){ rwFolderSubMenu(it.getAttribute('data-gsub') || '', it); return; }
-    var f = it.getAttribute('data-bpgsub') || '';
-    var old = document.getElementById('bpCtxSub');
-    if(old && old.getAttribute('data-folder') === f) return;
-    bpCtxFolderSub(it);
+    if(it.hasAttribute('data-bpgsub')){ bpCtxFolderSub(it); return; }
+    if(it.hasAttribute('data-msfolder') && typeof window.__msFolderSubOpen === 'function'){
+      window.__msFolderSubOpen(it, it.getAttribute('data-msfolder') || ''); return;
+    }
+    if(it.hasAttribute('data-qsfolder') && typeof window.__qsFolderSubOpen === 'function'){
+      window.__qsFolderSubOpen(it, it.getAttribute('data-qsfolder') || ''); return;
+    }
+    if(it.hasAttribute('data-gwfolder') && typeof window.__gwFolderSubOpen === 'function'){
+      window.__gwFolderSubOpen(it, it.getAttribute('data-gwfolder') || '');
+    }
   },
   close: function(it){
-    if(it && it.hasAttribute('data-bpgsub')){ subFadeRemove(document.getElementById('bpCtxSub')); return; }
-    hideRwMenuSub();
+    if(it && it.hasAttribute('data-bpgsub')){ subFadeRemove(document.getElementById('bpCtxSub')); closeQrfCascade(); return; }
+    if(it && it.hasAttribute('data-gsub')){ hideRwMenuSub(); closeQrfCascade(); return; }
+    closeQrfCascade();
   }
 });
 // —— 注册：拦截器列表「移动到」——
 SUBHOVER.reg({
-  root: 'itcMenu', sub: 'itcMenuSub', sel: '.mi[data-act="move"]',
+  root: 'itcMenu', sub: qrfSubOr('itcMenuSub'), extraEls: qrfExtraEls, sel: '.mi[data-act="move"]',
   open: function(it){ itcMoveSubShow(it); },
-  close: function(){ itcMoveSubHide(); }
+  close: function(){ itcMoveSubHide(); closeQrfCascade(); }
 });
 SUBHOVER.boot();

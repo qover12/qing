@@ -510,6 +510,30 @@ function thDelayText(r){
   const b = Math.round((+((r && r.maxMs) || 0)) / 100) / 10;
   return (a === b ? String(a) : (a + '~' + b)) + 's';
 }
+function thDelaysOf(p){
+  const z = { minMs:0, maxMs:0 };
+  return { req: (p && p.reqDelay) || z, resp: (p && p.respDelay) || z };
+}
+function thMinDurOf(p){
+  return (p && p.minDuration) || { minMs:0, maxMs:0 };
+}
+// 丢包是规则级字段：优先读 p.loss，旧配置回落到 up/down 较大者（与后端 LossRate 同口径）。
+function thLossOf(p){
+  if(p && +p.loss > 0) return Math.min(1, +p.loss);
+  const sp = thSpecsOf(p || {});
+  return Math.min(1, Math.max(+sp.up.loss || 0, +sp.down.loss || 0));
+}
+async function thAfterChange(okMsg){
+  const res = await thPut();
+  if(!res.ok){
+    await thFetch();
+    toast(QI18N.t('tm.save_fail_msg', { msg: res.msg || '' }));
+  }else if(okMsg){
+    toast(okMsg);
+  }
+  thSyncTopIcon();
+  if(typeof THROTTLE_WIN_PAGE !== 'undefined' && THROTTLE_WIN_PAGE && typeof thRender === 'function') thRender();
+}
 function thModeSummary(p){
   if(!p) return '';
   if(p.mode === 'mindur'){

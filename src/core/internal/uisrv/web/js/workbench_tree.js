@@ -115,6 +115,12 @@ function setActiveListTab(key, animate){
   _listTabAnim = !!animate && !sameTab;
   renderListTabs();
   _listTabAnim = false;
+  try{
+    const activeTabEl = document.querySelector('#listTabs .ltab.active');
+    if(activeTabEl && typeof activeTabEl.scrollIntoView === 'function'){
+      activeTabEl.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: isMotionReduced() ? 'auto' : 'smooth' });
+    }
+  }catch(_e){}
   const isRest = /^(api|ws|coll|env):/.test(String(next));
   const rs = $('#restStage');
   const kb = $('#kindBar');
@@ -578,56 +584,40 @@ function openFavTab(folderId){
   renderWorkbench();
 }
 
-// removeFavoritesConfirm 弹**页内确认框**，确认后把选中的会话从收藏里移除。
-// 文案逐字对齐需求：「确定删除选中的收藏记录？删除后将无法恢复！」
-function removeFavoritesConfirm(ids, folderId){
+// removeFavoritesConfirm 统一复用全局确认框 openConfirm，确认后把选中的会话从收藏里移除。
+async function removeFavoritesConfirm(ids, folderId){
   const sel = new Set(ids || []);
   if(!sel.size){ toast(QI18N.t('wt.no_fav_selected')); return; }
-  const dlg = $('#favDelDlg'), ovl = $('#favDelOverlay');
-  if(!dlg){ // 兜底：弹窗没渲染出来时不静默失败
+  if(typeof openConfirm !== 'function'){
     toast(QI18N.t('wt.confirm_unavail'));
     return;
   }
-  const done = () => {
-    dlg.classList.remove('show'); if(ovl) ovl.classList.remove('show');
-    const okB = document.getElementById('favDelOk'); if(okB) okB.onclick = null;
-    const ccB = document.getElementById('favDelCancel'); if(ccB) ccB.onclick = null;
-    if(ovl) ovl.removeEventListener('click', onCancel);
-  };
-  // ⚠ 只在「删除」按钮上确认。「取消」也是弹窗内的一次点击，
-  // 若把 onOk 绑在弹窗容器上，点取消会变成删除 —— 这是本轮自己写出来又自己抓到的 bug。
-  const onOk = () => {
-    done();
-    const targetFo = folderId ? findWorkFolder('fav', folderId) : null;
-    const scope = targetFo ? [targetFo] : workFolders('fav');
-    let n = 0;
-    scope.forEach(fo => {
-      const before = (fo.items || []).length;
-      fo.items = (fo.items || []).filter(it => !(it.flow && sel.has(it.flow.id)));
-      n += before - fo.items.length;
-    });
-    // 同一条会话可能还在别的收藏夹里：只剩这里清掉了的才撤备注，否则会误抹别人的收藏标记。
-    (state.flows || []).forEach(live => {
-      if(live && sel.has(String(live.id)) && !isCollected(live) && live.remark === '收藏') live.remark = ''; // i18n-ignore: legacy sentinel
-    });
-    saveWorkTree();
-    state.selectedIds = new Set();
-    closeDetailForRemoved(sel);   // #4：删掉当前详情那条也要关面板
-    state.selectedId = null;
-    state.selAnchor = null;
-    // 必须重画 tab 栏：标签里带收藏条数，不重画会停在删除前的数字。
-    renderList(); renderListTabs(); renderWorkbench();
-    maybeResetFiltersForEmptyList();   // #6：收藏夹删空同样重置
-    toast(QI18N.t('wt.removed_from_fav', { name: targetFo ? targetFo.name : QI18N.t('fx.my_favorites'), n: n }));
-  };
-  const onCancel = () => done();
-  const okBtn = document.getElementById('favDelOk');
-  const cancelBtn = document.getElementById('favDelCancel');
-  if(okBtn) okBtn.onclick = onOk;
-  if(cancelBtn) cancelBtn.onclick = onCancel;
-  if(ovl) ovl.addEventListener('click', onCancel);
-  dlg.classList.add('show');
-  if(ovl) ovl.classList.add('show');
+  const ok = await openConfirm({
+    text: QI18N.t('htmlui.fav_del_confirm'),
+    okText: QI18N.t('common.delete')
+  });
+  if(!ok) return;
+  const targetFo = folderId ? findWorkFolder('fav', folderId) : null;
+  const scope = targetFo ? [targetFo] : workFolders('fav');
+  let n = 0;
+  scope.forEach(fo => {
+    const before = (fo.items || []).length;
+    fo.items = (fo.items || []).filter(it => !(it.flow && sel.has(it.flow.id)));
+    n += before - fo.items.length;
+  });
+  // 同一条会话可能还在别的收藏夹里：只剩这里清掉了的才撤备注，否则会误抹别人的收藏标记。
+  (state.flows || []).forEach(live => {
+    if(live && sel.has(String(live.id)) && !isCollected(live) && live.remark === '收藏') live.remark = ''; // i18n-ignore: legacy sentinel
+  });
+  saveWorkTree();
+  state.selectedIds = new Set();
+  closeDetailForRemoved(sel);   // #4：删掉当前详情那条也要关面板
+  state.selectedId = null;
+  state.selAnchor = null;
+  // 必须重画 tab 栏：标签里带收藏条数，不重画会停在删除前的数字。
+  renderList(); renderListTabs(); renderWorkbench();
+  maybeResetFiltersForEmptyList();   // #6：收藏夹删空同样重置
+  toast(QI18N.t('wt.removed_from_fav', { name: targetFo ? targetFo.name : QI18N.t('fx.my_favorites'), n: n }));
 }
 
 function addBookmark(domain, folderId){
@@ -912,8 +902,15 @@ function bindNameDialog(){
       if(ok && !ok.disabled && ok.getAttribute('aria-disabled') !== 'true') closeNameDialog(String(inp.value).trim());
       else if(ok && ok.dataset && ok.dataset.disReason && typeof toast === 'function') toast(ok.dataset.disReason);
     }
-    else if(e.key === 'Escape'){ e.preventDefault(); closeNameDialog(null); }
   });
+  if(window.LAYER && typeof LAYER.regEsc === 'function'){
+    LAYER.regEsc({
+      id: 'nameDlg',
+      priority: 92,
+      isOpen: () => !!($('#nameDlg') && $('#nameDlg').classList.contains('show')),
+      onEscape: () => closeNameDialog(null)
+    });
+  }
   const c = $('#ndCancel'); if(c) c.addEventListener('click', ()=>closeNameDialog(null));
   const k = $('#ndOk'); if(k) k.addEventListener('click', ()=>{ if(!k.disabled && k.getAttribute('aria-disabled') !== 'true') closeNameDialog(String(inp.value).trim()); });
   const ov = $('#nameOverlay'); if(ov) ov.addEventListener('click', ()=>closeNameDialog(null));
@@ -969,7 +966,10 @@ function toggleWorkGroup(k){
     }catch(e){}
   }
   const box = gEl.querySelector('.work-items');
-  if(!box) return;
+  if(!box){
+    if(next && k === '结构'){ renderWorkbench(); } // i18n-ignore: internal group key
+    return;
+  }
   if(next){
     box.classList.add('wb-anim-open');
     box.hidden = false;
@@ -1095,49 +1095,57 @@ function renderWorkbench(){
     }
     return true;
   };
-  for(let fi = 0; fi < flows.length; fi++){
-    const f = flows[fi];
-    const baseOk = qfMatch(f) && passFindRulesOnly(f);
-    if(!baseOk && !needAllSeen.size) continue;
-    for(let gi = 0; gi < facetGroups.length; gi++){
-      const g = facetGroups[gi];
-      const trackAll = needAllSeen.has(g.key);
-      if(!baseOk && !trackAll) continue;
-      const isApp = (g.key === '应用程序'); // i18n-ignore: internal group key // i18n-ignore: internal group key
-      const app = isApp ? flowApp(f) : null;
-      const v = String((app ? app.value : (g.get ? g.get(f) : '')) || '').trim();
-      if(!v) continue;
-      if(trackAll) facetAllSeen.get(g.key).add(v);
-      if(!baseOk) continue;
-      if(hasWorkRules && !passWorkExcept(f, g.field)) continue;
-      const map = facetMaps.get(g.key);
-      let e = map.get(v);
-      if(!e){ e = { n:0, pkg:false }; map.set(v, e); }
-      e.n++;
-      if(app && app.pkg) e.pkg = true;
-    }
-    if(baseOk && (!hasWorkRules || passWorkExcept(f, 'struct'))){
-      const sp = flowStructParts(f);
-      if(sp && sp.origin){
-        let node = structRoots.get(sp.origin);
-        if(!node){
-          node = { key: sp.origin, label: sp.origin, n: 0, children: new Map() };
-          structRoots.set(sp.origin, node);
-        }
-        node.n++;
-        for(let si = 0; si < sp.segs.length; si++){
-          const seg = sp.segs[si];
-          const childKey = node.key + '/' + seg;
-          let child = node.children.get(seg);
-          if(!child){
-            child = { key: childKey, label: '/' + seg, n: 0, children: new Map() };
-            node.children.set(seg, child);
+  const structOpen = !!workTree.open['结构']; // i18n-ignore: internal group key
+  const structHasSel = !!(Array.isArray(workSelection['结构']) ? workSelection['结构'].length : workSelection['结构']); // i18n-ignore: internal group key
+  const buildStruct = structOpen || structHasSel;
+  const _wbFilterPlan = (typeof beginFilterPlan === 'function') ? beginFilterPlan() : null;
+  try{
+    for(let fi = 0; fi < flows.length; fi++){
+      const f = flows[fi];
+      const baseOk = qfMatch(f) && passFindRulesOnly(f);
+      if(!baseOk && !needAllSeen.size) continue;
+      for(let gi = 0; gi < facetGroups.length; gi++){
+        const g = facetGroups[gi];
+        const trackAll = needAllSeen.has(g.key);
+        if(!baseOk && !trackAll) continue;
+        const isApp = (g.key === '应用程序'); // i18n-ignore: internal group key
+        const app = isApp ? flowApp(f) : null;
+        const v = String((app ? app.value : (g.get ? g.get(f) : '')) || '').trim();
+        if(!v) continue;
+        if(trackAll) facetAllSeen.get(g.key).add(v);
+        if(!baseOk) continue;
+        if(hasWorkRules && !passWorkExcept(f, g.field)) continue;
+        const map = facetMaps.get(g.key);
+        let e = map.get(v);
+        if(!e){ e = { n:0, pkg:false }; map.set(v, e); }
+        e.n++;
+        if(app && app.pkg) e.pkg = true;
+      }
+      if(buildStruct && baseOk && (!hasWorkRules || passWorkExcept(f, 'struct'))){
+        const sp = flowStructParts(f);
+        if(sp && sp.origin){
+          let node = structRoots.get(sp.origin);
+          if(!node){
+            node = { key: sp.origin, label: sp.origin, n: 0, children: new Map() };
+            structRoots.set(sp.origin, node);
           }
-          child.n++;
-          node = child;
+          node.n++;
+          for(let si = 0; si < sp.segs.length; si++){
+            const seg = sp.segs[si];
+            const childKey = node.key + '/' + seg;
+            let child = node.children.get(seg);
+            if(!child){
+              child = { key: childKey, label: '/' + seg, n: 0, children: new Map() };
+              node.children.set(seg, child);
+            }
+            child.n++;
+            node = child;
+          }
         }
       }
     }
+  } finally {
+    if(_wbFilterPlan && typeof endFilterPlan === 'function') endFilterPlan(_wbFilterPlan);
   }
   WORK_GROUPS.forEach(g => {
     const open = !!workTree.open[g.key];
@@ -1145,52 +1153,56 @@ function renderWorkbench(){
     const gItemState = new Map();
     const gFolderState = new Map();
     const gLeafState = new Map();
-    let body = '';
+    let buildBodyHtml = null;
     if(g.kind === 'facet'){
       const isApp = (g.key === '应用程序'); // i18n-ignore: internal group key
       const map = facetMaps.get(g.key) || new Map();
       const chosen = new Set(Array.isArray(workSelection[g.key]) ? workSelection[g.key] : (workSelection[g.key] ? [workSelection[g.key]] : []));
-      // 「应用程序」条目左侧显示原始图标：本机进程走 /api/appicon?name=，
-      // 手机应用走 /api/appicon?pkg=（图标由 CMFA 推送、后端内存缓存）
       const withIcon = isApp;
       const seenAll = facetAllSeen.get(g.key);
       // 固定项置顶且无流量也显示；但有流量却被当前筛选筛掉的固定项要隐藏。
-      workPins(g.key).forEach(v => {
+      const pinSet = new Set(workPins(g.key));
+      pinSet.forEach(v => {
         if(map.has(v)) return;
         if(seenAll && seenAll.has(v)) return;
         map.set(v, { n:0, pkg:false });
       });
-      body = Array.from(map.entries())
-        .sort((a,b) => {
-          const pa = workIsPinned(g.key, a[0]) ? 0 : 1;
-          const pb = workIsPinned(g.key, b[0]) ? 0 : 1;
-          return pa !== pb ? pa - pb : a[0].localeCompare(b[0]);
-        })
-        .map(([v,info]) => {
-          // 手机流量的显示名用 CMFA 推来的应用名（没拿到就先显示包名），分组值仍是包名；
-          // 本机进程的显示名去掉 .exe 后缀，分组值 data-wvalue 与
-          // 图标查询 ?name= 仍用原始进程名（sysproc 按原始名登记图标，动了会丢图）
-          const label = (info.pkg && APP_META[v]) ? APP_META[v] : (info.pkg ? v : v.replace(/\.exe$/i, ''));
-          const shown = g.disp ? g.disp(v) : label;     // 设备组：别名优先（g.label 是分组名，是字符串，不能当函数）
-          // 槽位常驻：无图与「未知应用」统一显示通用占位 SVG 图标，不留白、不引起文字横跳
-          const ico = withIcon ? appIconSlotHTML(v, !!info.pkg, 'wi-islot', 'wi-ico') : '';
-          const pinned = workIsPinned(g.key, v);
-          const isChosen = chosen.has(v);
-          const ckKey = 'i\0' + g.key + '\0' + v;
-          gSig.push([v, !!info.pkg, info.pkg ? _appMetaVer : 0, pinned]);
-          const hasAliasDiff = !!(shown && v && shown !== v && v.toLowerCase() !== (shown + '.exe').toLowerCase());
-          const fullTip = hasAliasDiff ? (shown + ' (' + v + ')') : '';
-          gItemState.set(v, { n: info.n, shown: shown, fullTip: fullTip, active: isChosen, ckKey: ckKey });
-          return `<div class="work-item ${isChosen?'active':''}" data-wgroup="${esc(g.key)}" data-wvalue="${esc(v)}"${info.pkg?' data-wpkg="1"':''}${pinned?' data-wpin="1"':''}${fullTip?' data-wfull="'+esc(fullTip)+'"':''}>${ico}<span class="wi-name">${esc(shown)}</span><span class="wi-count">${info.n}</span><span class="wi-check" aria-hidden="true">${checkIconHtml(ckKey, isChosen)}</span></div>`;
-        })
-        .join('');
-      if(!body) body = '';   // 空 → 不渲染占位
+      const sortedEntries = Array.from(map.entries()).sort((a,b) => {
+        const pa = pinSet.has(a[0]) ? 0 : 1;
+        const pb = pinSet.has(b[0]) ? 0 : 1;
+        return pa !== pb ? pa - pb : a[0].localeCompare(b[0]);
+      });
+      const metaList = new Array(sortedEntries.length);
+      for(let i = 0; i < sortedEntries.length; i++){
+        const v = sortedEntries[i][0];
+        const info = sortedEntries[i][1];
+        const label = (info.pkg && APP_META[v]) ? APP_META[v] : (info.pkg ? v : v.replace(/\.exe$/i, ''));
+        const shown = g.disp ? g.disp(v) : label;
+        const pinned = pinSet.has(v);
+        const isChosen = chosen.has(v);
+        const ckKey = 'i\0' + g.key + '\0' + v;
+        gSig.push([v, !!info.pkg, info.pkg ? _appMetaVer : 0, pinned]);
+        const hasAliasDiff = !!(shown && v && shown !== v && v.toLowerCase() !== (shown + '.exe').toLowerCase());
+        const fullTip = hasAliasDiff ? (shown + ' (' + v + ')') : '';
+        gItemState.set(v, { n: info.n, shown: shown, fullTip: fullTip, active: isChosen, ckKey: ckKey });
+        metaList[i] = { v, info, shown, pinned, isChosen, ckKey, fullTip };
+      }
+      buildBodyHtml = () => {
+        if(!metaList.length) return '';
+        const parts = new Array(metaList.length);
+        for(let i = 0; i < metaList.length; i++){
+          const m = metaList[i];
+          const ico = withIcon ? appIconSlotHTML(m.v, !!m.info.pkg, 'wi-islot', 'wi-ico') : '';
+          parts[i] = `<div class="work-item ${m.isChosen?'active':''}" data-wgroup="${esc(g.key)}" data-wvalue="${esc(m.v)}"${m.info.pkg?' data-wpkg="1"':''}${m.pinned?' data-wpin="1"':''}${m.fullTip?' data-wfull="'+esc(m.fullTip)+'"':''}>${ico}<span class="wi-name">${esc(m.shown)}</span><span class="wi-count">${m.info.n}</span><span class="wi-check" aria-hidden="true">${checkIconHtml(m.ckKey, m.isChosen)}</span></div>`;
+        }
+        return parts.join('');
+      };
     } else if(g.kind === 'struct'){
       const chosen = new Set(Array.isArray(workSelection[g.key]) ? workSelection[g.key] : (workSelection[g.key] ? [workSelection[g.key]] : []));
       const structOpenMap = workTree.structOpen || {};
-      const renderStructNodes = (map, depth) => {
-        if(!map || !map.size) return '';
-        let out = '';
+      const flatNodes = [];
+      const collectStructNodes = (map, depth) => {
+        if(!map || !map.size) return;
         const list = Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label));
         for(let i = 0; i < list.length; i++){
           const node = list[i];
@@ -1200,54 +1212,67 @@ function renderWorkbench(){
           const ckKey = 'i\0' + g.key + '\0' + node.key;
           gSig.push([node.key, node.label, nodeOpen, hasChildren]);
           gItemState.set(node.key, { n: node.n, shown: null, fullTip: null, active: isChosen, ckKey: ckKey });
-          const caretHtml = hasChildren
-            ? `<span class="ws-caret${nodeOpen ? ' open' : ''}" data-wstoggle="${esc(node.key)}" role="button" tabindex="-1" aria-label="${esc(QI18N.t('wt.toggle_expand_aria'))}">›</span>`
-            : '<span class="ws-caret-ph" aria-hidden="true"></span>';
-          out += `<div class="work-item work-struct-node${isChosen ? ' active' : ''}" data-wgroup="${esc(g.key)}" data-wvalue="${esc(node.key)}" data-depth="${depth}">`
-            + caretHtml
-            + `<span class="wi-name">${esc(node.label)}</span>`
-            + `<span class="wi-count">${node.n}</span>`
-            + `<span class="wi-check" aria-hidden="true">${checkIconHtml(ckKey, isChosen)}</span>`
-            + `</div>`;
+          flatNodes.push({ node, depth, hasChildren, nodeOpen, isChosen, ckKey });
           if(hasChildren && nodeOpen){
-            out += renderStructNodes(node.children, depth + 1);
+            collectStructNodes(node.children, depth + 1);
           }
         }
-        return out;
       };
-      body = renderStructNodes(structRoots, 0);
+      collectStructNodes(structRoots, 0);
+      buildBodyHtml = () => {
+        if(!flatNodes.length) return '';
+        const toggleAriaEsc = esc(QI18N.t('wt.toggle_expand_aria'));
+        const parts = new Array(flatNodes.length);
+        for(let i = 0; i < flatNodes.length; i++){
+          const it = flatNodes[i];
+          const caretHtml = it.hasChildren
+            ? `<span class="ws-caret${it.nodeOpen ? ' open' : ''}" data-wstoggle="${esc(it.node.key)}" role="button" tabindex="-1" aria-label="${toggleAriaEsc}">›</span>`
+            : '<span class="ws-caret-ph" aria-hidden="true"></span>';
+          parts[i] = `<div class="work-item work-struct-node${it.isChosen ? ' active' : ''}" data-wgroup="${esc(g.key)}" data-wvalue="${esc(it.node.key)}" data-depth="${it.depth}">`
+            + caretHtml
+            + `<span class="wi-name">${esc(it.node.label)}</span>`
+            + `<span class="wi-count">${it.node.n}</span>`
+            + `<span class="wi-check" aria-hidden="true">${checkIconHtml(it.ckKey, it.isChosen)}</span>`
+            + `</div>`;
+        }
+        return parts.join('');
+      };
     } else {
-      body = workFolders(g.kind).map(fo => {
+      const folders = workFolders(g.kind);
+      const folderPlans = folders.map(fo => {
         const on = workTree.active[g.kind] === fo.id;
-        // 收藏夹点击即跳右侧对应收藏 tab 页，左侧不再展开详细 URL 条目；
-        // 书签夹保持展开域名列表，以便点击筛选与右键修改/删除。
         const isOpen = (g.kind === 'fav') ? false : isWorkFolderOpen(g.kind, fo);
         gSig.push([fo.id, isOpen]);
         gFolderState.set(fo.id, { name: fo.name, active: on });
-        // 书签图标表示「这个夹自己展开没有」，不再表示「是不是当前夹」：
-        // 当前夹只代表筛选归属，与夹里的条目露不露出来是两件事。
-        const icon = g.kind === 'fav' ? WORK_FAV_ICON : (isOpen ? WORK_BM_ICON_OPEN : WORK_BM_ICON_CLOSED);
         const leaves = (g.kind !== 'fav' && isOpen) ? fo.items.map((it, i) => {
           const label = it.domain || '';
           const sel = (g.kind === 'bm') ? isWorkBmSelected(fo.id, label) : false;
           const ckKey = 'l\0' + fo.id + '\0' + label;
           gSig.push([i, label]);
           gLeafState.set(fo.id + '\0' + i, { active: sel, ckKey: ckKey });
-          return `<div class="work-leaf ${sel?'active':''}" data-wleaf="${esc(fo.id)}" data-wkind="${esc(g.kind)}" data-widx="${i}"><span class="wi-name">${esc(label)}</span><span class="wi-check" aria-hidden="true">${checkIconHtml(ckKey, sel)}</span></div>`;
-        }).join('') : '';
-        // 文件夹行 + 子条目包一层：激活时整枝一起右偏，且**不加蓝底**
-        return `<div class="work-fbox ${on?'active':''}" data-wfbox="${esc(fo.id)}" data-wkind="${esc(g.kind)}" data-wopen="${isOpen ? '1' : '0'}">`
-          + `<div class="work-folder" data-wfolder="${esc(fo.id)}" data-wkind="${esc(g.kind)}">${icon}<span class="wf-name">${esc(fo.name)}</span></div>${leaves}`
+          return { i, label, sel, ckKey };
+        }) : [];
+        return { fo, on, isOpen, leaves };
+      });
+      buildBodyHtml = () => folderPlans.map(fp => {
+        const icon = g.kind === 'fav' ? WORK_FAV_ICON : (fp.isOpen ? WORK_BM_ICON_OPEN : WORK_BM_ICON_CLOSED);
+        const leavesHtml = fp.leaves.length ? fp.leaves.map(lv =>
+          `<div class="work-leaf ${lv.sel?'active':''}" data-wleaf="${esc(fp.fo.id)}" data-wkind="${esc(g.kind)}" data-widx="${lv.i}"><span class="wi-name">${esc(lv.label)}</span><span class="wi-check" aria-hidden="true">${checkIconHtml(lv.ckKey, lv.sel)}</span></div>`
+        ).join('') : '';
+        return `<div class="work-fbox ${fp.on?'active':''}" data-wfbox="${esc(fp.fo.id)}" data-wkind="${esc(g.kind)}" data-wopen="${fp.isOpen ? '1' : '0'}">`
+          + `<div class="work-folder" data-wfolder="${esc(fp.fo.id)}" data-wkind="${esc(g.kind)}">${icon}<span class="wf-name">${esc(fp.fo.name)}</span></div>${leavesHtml}`
           + `</div>`;
       }).join('');
     }
-    // 展开但内容为空 → **连容器都不渲染**，否则空的 .work-items 会留出一小段空列表
-    const box = body
-      ? `<div class="work-items" data-witems="${esc(g.key)}"${open?'':' hidden'}>${body}</div>`
-      : '';
-    const gInnerHtml = `<div class="work-group-head" data-wtoggle="${esc(g.key)}"><span class="caret ${open?'open':''}">›</span><span>${esc(g.label)}</span></div>` + box;
+    const buildInnerHtml = () => {
+      const body = buildBodyHtml ? buildBodyHtml() : '';
+      const box = body
+        ? `<div class="work-items" data-witems="${esc(g.key)}"${open?'':' hidden'}>${body}</div>`
+        : '';
+      return `<div class="work-group-head" data-wtoggle="${esc(g.key)}"><span class="caret ${open?'open':''}">›</span><span>${esc(g.label)}</span></div>` + box;
+    };
     structSig.push(gSig);
-    groupPlans.push({ g, open, gSigText: JSON.stringify(gSig), gInnerHtml, gItemState, gFolderState, gLeafState });
+    groupPlans.push({ g, open, gSigText: JSON.stringify(gSig), buildInnerHtml, gItemState, gFolderState, gLeafState });
   });
   const sigText = JSON.stringify(structSig);
   const existingGroups = Array.from(root.children).filter(el => el.classList && el.classList.contains('work-group'));
@@ -1354,7 +1379,7 @@ function renderWorkbench(){
           });
         }
       }
-      gEl.innerHTML = plan.gInnerHtml;
+      gEl.innerHTML = plan.buildInnerHtml();
       gEl.__wbGroupSig = plan.gSigText;
       if(_canWbAnim && prevList){
         const box = gEl.querySelector('.work-items');
@@ -1408,7 +1433,7 @@ function renderWorkbench(){
     root.scrollTop = keepScroll;
     return;
   }
-  root.innerHTML = groupPlans.map(p => `<div class="work-group" data-wg="${esc(p.g.key)}">${p.gInnerHtml}</div>`).join('');
+  root.innerHTML = groupPlans.map(p => `<div class="work-group" data-wg="${esc(p.g.key)}">${p.buildInnerHtml()}</div>`).join('');
   Array.from(root.children).forEach((gEl, idx) => {
     if(groupPlans[idx]) gEl.__wbGroupSig = groupPlans[idx].gSigText;
   });

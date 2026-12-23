@@ -418,6 +418,9 @@ func (s *Server) SetHostsConfig(cfg HostsConfig) error {
 	s.hostsStore.Store(snap)
 	s.persistHosts(snap.cfg)
 	// 清空共享与隔离连接池中的空闲连接，确保新旧 Hosts 切换后下一个请求立即按新目标拨号。
+	if s.dnsCache != nil {
+		s.dnsCache.Clear()
+	}
 	s.closeIdleUpstreams()
 	return nil
 }

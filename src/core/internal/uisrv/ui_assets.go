@@ -27,9 +27,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -43,13 +43,7 @@ var uiAssetNames = []string{"index.html", "favicon.ico", "qrcode.min.js", "mobil
 var uiAssetAllowedSet map[string]bool
 
 func init() {
-	_ = fs.WalkDir(uiFS, "web", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return nil
-		}
-		uiAssetNames = append(uiAssetNames, p)
-		return nil
-	})
+	uiAssetNames = append(uiAssetNames, listEmbeddedWebAssets()...)
 	uiAssetAllowedSet = make(map[string]bool, len(uiAssetNames))
 	for _, n := range uiAssetNames {
 		uiAssetAllowedSet[n] = true
@@ -93,10 +87,10 @@ type uiAssets struct {
 	srcKey map[string]string
 }
 
-// newUIAssets 按环境变量构造（生产路径，启用 300ms os.Stat 节流以消除批量资源校验抖动）。
+// newUIAssets 按环境变量构造（生产路径，启用 1500ms os.Stat 节流以覆盖启动预热到首屏加载窗口并消除批量资源抖动）。
 func newUIAssets() *uiAssets {
 	u := newUIAssetsAt(uiDirFromEnv())
-	u.statTTL = 300 * time.Millisecond
+	u.statTTL = 1500 * time.Millisecond
 	return u
 }
 
@@ -152,9 +146,50 @@ func uiDiskEnabled() bool {
 	return true
 }
 
-// uiAssetAllowed 判断某资源名是否允许走磁盘（白名单，防目录穿越）。
+// allowedWebDiskExts 定义外置 ui\web\ 下允许热加载新增静态文件的目录与安全扩展名。
+var allowedWebDiskExts = map[string]map[string]bool{
+	"js":    {".js": true},
+	"css":   {".css": true},
+	"i18n":  {".json": true},
+	"icons": {".svg": true, ".png": true},
+	"img":   {".png": true, ".svg": true},
+}
+
+// isSafeWebDiskAsset 判定外置 ui\web\ 下新增的静态资源路径是否安全合法。
+// 外置热更时前端可能新增 web/js 或 web/css 文件；在严格防目录穿越、禁隐藏文件与限定扩展名的前提下放行，避免未重编本体前 404。
+func isSafeWebDiskAsset(name string) bool {
+	if !strings.HasPrefix(name, "web/") || strings.ContainsAny(name, "\\?#\x00") {
+		return false
+	}
+	if path.Clean(name) != name {
+		return false
+	}
+	parts := strings.Split(name, "/")
+	if len(parts) < 3 {
+		return false
+	}
+	exts, ok := allowedWebDiskExts[parts[1]]
+	if !ok {
+		return false
+	}
+	for _, seg := range parts[2:] {
+		if seg == "" || seg == "." || seg == ".." || seg[0] == '.' {
+			return false
+		}
+		for i := 0; i < len(seg); i++ {
+			c := seg[i]
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-') {
+				return false
+			}
+		}
+	}
+	ext := strings.ToLower(path.Ext(parts[len(parts)-1]))
+	return exts[ext]
+}
+
+// uiAssetAllowed 判断某资源名是否允许走磁盘（内嵌清单 + 受限 web/ 新增静态资产，防目录穿越）。
 func uiAssetAllowed(name string) bool {
-	return uiAssetAllowedSet[name]
+	return uiAssetAllowedSet[name] || isSafeWebDiskAsset(name)
 }
 
 // read 返回资源内容：磁盘优先，内嵌兜底。

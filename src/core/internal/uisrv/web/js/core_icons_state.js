@@ -104,6 +104,7 @@ const TOOL_WIN_KEYS = {
   '/shortcuts':    'shortcuts',
   '/grpc':         'grpc',
   '/protobuf':     'protobuf',
+  '/diff':         'diff',
 };
 const TOOL_WIN_KIND = (() => {
   const p = location.pathname.replace(/\/+$/, '') || '/';
@@ -437,6 +438,15 @@ function resultDot(f){
   return `<span class="rdot ${cls}" data-tip="${esc(tip)}" data-tip-always="1" aria-label="${esc(tip)}"></span>`;
 }
 
+// 通用请求/响应头读取：必须在全窗口必载的 core_icons_state.js 声明，
+// 供 flow_columns.js（如 flowIcon）等基础模块在 /ai 等裁剪掉 detail_forms.js 的子窗中安全调用。
+function headerVal(hs, name){
+  if(!Array.isArray(hs)) return '';
+  const n = String(name || '').toLowerCase();
+  for(const h of hs){ if(h && String(h[0]).toLowerCase() === n) return h[1]; }
+  return '';
+}
+
 /* ==================== QCore 通用纯工具原语真源（M7）====================
    统一收口 HTML 转义、剪贴板复制（含 execCommand 降级）、字节/耗时格式化与 Blob 下载；
  * 业务模块禁止再直调 navigator.clipboard.writeText / document.execCommand('copy') 或手写 HTML 转义链。 */
@@ -523,15 +533,26 @@ function qFmtBytes(n, opts){
 
 function qFmtDuration(ms, opts){
   const o = opts && typeof opts === 'object' ? opts : {};
+  const empty = o.empty !== undefined ? o.empty : '—';
+  if(ms === null || ms === undefined || ms === '') return empty;
   const v = Number(ms);
-  if(!isFinite(v) || v < 0) return o.empty !== undefined ? o.empty : '-';
+  if(!isFinite(v) || v < 0) return empty;
   if(v === 0) return o.zeroAsSubMs ? '<1ms' : '0ms';
   if(v < 1) return '<1ms';
-  if(v < 1000) return Math.round(v) + 'ms';
-  if(v < 60000) return (v / 1000).toFixed(2) + 's';
-  const m = Math.floor(v / 60000);
-  const s = ((v % 60000) / 1000).toFixed(1);
-  return m + 'm ' + s + 's';
+  const msRounded = Math.round(v);
+  if(msRounded < 1000) return msRounded + 'ms';
+  const secTenths = Math.round(v / 100);
+  if(secTenths < 600) return (secTenths / 10).toFixed(1) + 's';
+  const totalSec = Math.round(v / 1000);
+  if(totalSec < 3600){
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return s > 0 ? (m + 'm ' + s + 's') : (m + 'm');
+  }
+  const totalMin = Math.round(v / 60000);
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return m > 0 ? (h + 'h ' + m + 'm') : (h + 'h');
 }
 
 function qDownloadBlob(blobOrText, filename, mime){
@@ -551,10 +572,40 @@ function qDownloadBlob(blobOrText, filename, mime){
   }
 }
 
+// 跨窗传递设置页目标选择器（如「帮助→关于」「代理认证」），支持未开窗与已开窗两种场景。
+// 放在全路由必载模块中，确保主窗裁剪掉 ai_tasks_settings.js 后跨窗定位仍正常工作。
+const GOTO_PUSH_KEY = 'qing.settings.goto.push';
+function pushSettingsGoto(sel){
+  try{ localStorage.setItem('qing.settings.goto', sel); }catch(e){}
+  // 值必须每次不同，避免同毫秒连点不触发 storage 事件。
+  try{ localStorage.setItem(GOTO_PUSH_KEY, Date.now() + ':' + Math.random()); }catch(e){}
+}
+
+// 等待主窗延迟重型脚本（window.__qingLoadDeferred）就绪后再执行回调；
+// 已就绪时同步直接执行，未提供加载器或加载失败时走 fallback（如有）。
+function qWhenDeferred(readyCheck, run, fallback){
+  if(readyCheck()){
+    return run();
+  }
+  if(typeof window.__qingLoadDeferred === 'function'){
+    return Promise.resolve(window.__qingLoadDeferred()).then(function(){
+      if(readyCheck()) return run();
+      if(typeof fallback === 'function') return fallback();
+      return undefined;
+    }, function(){
+      if(typeof fallback === 'function') return fallback();
+      return undefined;
+    });
+  }
+  if(typeof fallback === 'function') return fallback();
+  return undefined;
+}
+
 window.QCore = {
   esc: qEsc,
   copyText: qCopyText,
   fmtBytes: qFmtBytes,
   fmtDuration: qFmtDuration,
-  downloadBlob: qDownloadBlob
+  downloadBlob: qDownloadBlob,
+  whenDeferred: qWhenDeferred
 };

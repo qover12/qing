@@ -5,6 +5,8 @@
 package sysops
 
 import (
+	"time"
+
 	"qing/core/internal/i18n"
 )
 
@@ -45,6 +47,7 @@ func ResetOwnedSystemProxyFor(string, int) error { return errUnsupported }
 func ResetOwnedWinINETProxyFor(string, int) (bool, error) { return false, nil }
 func ResetOwnedWinHTTPProxyFor(string, int) error         { return errUnsupported }
 func ResetOwnedWinHTTPProxyAsync(string, int)             {}
+func WaitWinHTTP(time.Duration) bool                      { return true }
 func SystemProxyPointsTo(string, int) bool                { return false }
 func SystemProxyEnabled() bool                            { return false }
 

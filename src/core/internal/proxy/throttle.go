@@ -770,12 +770,18 @@ func (s *Server) throttleNeedsPoolIsolation(f *Flow, host string) bool {
 
 // throttleTransportFor 选出本次请求要用的上游 transport。
 //
-// base 为 nil、且既不命中「指定设备」限速也不命中设备 Hosts 时原样返回 —— 绝大多数请求仍走共享连接池。
+// base 为 nil、且既不命中「指定设备」限速/设备 Hosts 也不需要第三方 TUN 绕过分池时原样返回。
 func (s *Server) throttleTransportFor(base *http.Transport, f *Flow, host string) *http.Transport {
-	if base == nil || (!s.throttleNeedsPoolIsolation(f, host) && !s.hostsNeedsPoolIsolation(f, host)) {
+	if base == nil {
 		return base
 	}
-	return s.deviceIsolatedTransport(base)
+	if s.throttleNeedsPoolIsolation(f, host) || s.hostsNeedsPoolIsolation(f, host) {
+		return s.deviceIsolatedTransport(base)
+	}
+	if s.tunBypassNeedsPoolIsolation(f) {
+		return s.tunBypassTransport(base)
+	}
+	return base
 }
 
 // deviceIsolatedTransport 返回「不复用连接」的专用 transport（h1 / h2 各缓存一份）。

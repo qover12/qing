@@ -102,7 +102,7 @@
 /* 渐变动画：Chromium 不支持滚动条伪元素自身的 background-color transition（实测直接跳变），
    但对注册为 <color> 的自定义属性做 transition 有效，伪元素逐帧读取 ⇒ 平滑淡入/淡出。 */
 @property --sb-fade-y{syntax:'<color>';inherits:true;initial-value:transparent}@property --sb-fade-x{syntax:'<color>';inherits:true;initial-value:transparent}
-.sb-fade{--sb-fade-y:transparent;--sb-fade-x:transparent;transition:--sb-fade-y 320ms cubic-bezier(.22,.61,.36,1),--sb-fade-x 320ms cubic-bezier(.22,.61,.36,1)}
-.sb-fade.sb-shown-y{--sb-fade-y:var(--hb);transition-duration:180ms}.sb-fade.sb-shown-x{--sb-fade-x:var(--hb);transition-duration:180ms}
+.sb-fade{--sb-fade-y:transparent;--sb-fade-x:transparent;transition:--sb-fade-y var(--m-slow) var(--ease-enter),--sb-fade-x var(--m-slow) var(--ease-enter)}
+.sb-fade.sb-shown-y{--sb-fade-y:var(--hb);transition-duration:var(--m-fast)}.sb-fade.sb-shown-x{--sb-fade-x:var(--hb);transition-duration:var(--m-fast)}
 .sb-fade.sb-fade.sb-fade::-webkit-scrollbar-thumb:vertical{background:var(--sb-fade-y)}.sb-fade.sb-fade.sb-fade::-webkit-scrollbar-thumb:horizontal{background:var(--sb-fade-x)}  /* 三写类压过两段类名容器规则（含 .colmenu .sub）；.sb-fade 自身显式 transparent 阻断继承，父容器淡入时子滚动条不会跟着亮 */
 .sb-fade.sb-fade.sb-fade.sb-shown-y::-webkit-scrollbar-thumb:vertical:hover{background:var(--fg3)}.sb-fade.sb-fade.sb-fade.sb-shown-x::-webkit-scrollbar-thumb:horizontal:hover{background:var(--fg3)}

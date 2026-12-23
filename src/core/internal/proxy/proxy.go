@@ -35,10 +35,12 @@ type Server struct {
 	// upCertFetch 仅测试用：非 nil 时替代真实上游 TLS 握手。
 	upCertFetch func(host, sni string) (*x509.Certificate, error)
 
-	mu      sync.RWMutex
-	flows   []*Flow
-	flowIdx map[string]*Flow // id -> Flow，用于按需取详情
-	subs    map[chan *Flow]struct{}
+	mu       sync.RWMutex
+	flows    []*Flow
+	flowIdx  map[string]*Flow // id -> Flow，用于按需取详情
+	flowPos  map[string]int   // id -> (flowBase + slice index)，用于 publish 原地更新 O(1) 定位
+	flowBase int              // s.flows 头部累计淘汰偏移，避免淘汰时重算全表下标
+	subs     map[chan *Flow]struct{}
 	// subDrop：订阅通道「满则静默丢弃」的累计条数。
 	// 只做观测 —— 有了它，「列表缺行 / 行停在进行中」才分得清是内核推得比界面快（丢弃>0）
 	// 还是界面渲染侧的问题；在此之前丢弃是**静默**的，只能靠猜。
@@ -198,11 +200,12 @@ type Server struct {
 	// 规则为空时 upstreamWanted 恒为 true ⇒ 与「一切走上游」的既有行为完全一致（零行为变化）。
 	upstreamMode  atomic.Value // string："allow" | "bypass"
 	upstreamRules atomic.Value // []string：域名模式（支持 *.example.com / *api.* / 10.0.0.0/8）
-	// 二级代理增强：独立总开关 / 不可达自动回退直连 / 本地回环绕行 / 熔断健康状态机。
-	upstreamEnabled     atomic.Bool
-	upstreamFallback    atomic.Bool
-	upstreamBypassLocal atomic.Bool
-	upHealth            *upstreamHealth
+	// 二级代理增强：独立总开关 / 不可达自动回退直连 / 本地回环与远程设备绕行 / 熔断健康状态机。
+	upstreamEnabled      atomic.Bool
+	upstreamFallback     atomic.Bool
+	upstreamBypassLocal  atomic.Bool
+	upstreamBypassRemote atomic.Bool
+	upHealth             *upstreamHealth
 
 	// 自动解密：开启时对所有 HTTPS 做 MITM；关闭时全部走盲转发（仅记录 CONNECT 元信息）
 	autoDecrypt atomic.Bool
@@ -217,12 +220,27 @@ type Server struct {
 	transportH2C *http2.Transport
 	// transportH3 是上游 HTTP/3 (QUIC) transport（Phase 5 D1）。
 	transportH3 *http3.Transport
+	// tunBypassH1 / tunBypassH2 专供第三方 TUN 绕过（remote 模式）使用，与本机流量隔离连接池同时保留长连接复用。
+	tunBypassH1 *http.Transport
+	tunBypassH2 *http.Transport
 	h3PinMu     sync.Mutex
 	h3PinUntil  map[string]time.Time
 	// outboundCtl 可选的出站 socket 控制钩子（Windows Wintun TUN 绑物理出口防环）。
 	outboundCtl atomic.Value // func(network, address string, c syscall.RawConn) error
 	// outboundRes 可选的纯 Go DNS 解析器（Windows TUN 激活时强制经物理出口解析，防止系统 GetAddrInfoW 回流 TUN）。
 	outboundRes atomic.Value // *net.Resolver
+	// tunBypassMode 控制第三方 TUN 绕过策略："off"（默认）| "remote" | "all"。
+	tunBypassMode atomic.Value // string
+	// tunBypassCtl / tunBypassPrimaryRes / tunBypassFallbackRes 专供第三方 TUN 绕过使用，与内置 Wintun 防环钩子相互独立。
+	tunBypassCtl         atomic.Value // func(network, address string, c syscall.RawConn) error
+	tunBypassPrimaryRes  atomic.Value // *net.Resolver
+	tunBypassFallbackRes atomic.Value // *net.Resolver
+	// onNetChange 本机网卡/IP 变化回调（供上层刷新第三方 TUN 绕过的物理出口与 DNS）。
+	onNetChange atomic.Value // func()
+	// dnsCache 应用层正向 DNS 缓存（域名 -> IP 列表，默认开启，改 Hosts/切网/清空时联动失效）。
+	dnsCache *DNSCache
+	// bypassDNSCache 专供绕过第三方 TUN 的出站流量使用，与系统 DNS 缓存物理隔离，避免 Fake-IP 串池污染。
+	bypassDNSCache *DNSCache
 
 	// clientTLS 缓存「客户端腿（浏览器 ⇄ qing）的 TLS 细节」，按连接地址索引。
 	//
@@ -322,6 +340,7 @@ type Server struct {
 	socksAcceptor atomic.Value // func(net.Conn)
 
 	connSeq      uint64               // TCP 连接自增 ID
+	connMu       sync.Mutex           // 独立保护 connIDs/connStream/connLastSeen，避免与 s.mu 列表锁互相阻塞
 	connIDs      map[string]int       // clientAddr -> connID（同一连接复用同一 ID）
 	connStream   map[string]int       // clientAddr -> 该连接上已处理的流数（流ID，从 1 开始）
 	connLastSeen map[string]time.Time // clientAddr -> 最后访问时间（PERF-5：按 LRU 淘汰）
@@ -415,6 +434,7 @@ func New(addr string, cm *certmgr.Manager) *Server {
 		upCertInflight: make(map[string]chan struct{}),
 		subs:           make(map[chan *Flow]struct{}),
 		flowIdx:        make(map[string]*Flow, 4096),
+		flowPos:        make(map[string]int, 4096),
 		searchCache:    make(map[string]*searchCacheEntry, 256),
 		connIDs:        make(map[string]int, 256),
 		connStream:     make(map[string]int, 256),
@@ -438,12 +458,17 @@ func New(addr string, cm *certmgr.Manager) *Server {
 	// - 客户端腿是 h2 → 允许上游协商 h2，抓包现场才与真实客户端一致。
 	s.transport = s.newUpstreamTransport(false)
 	s.transportH2 = s.newUpstreamTransport(true)
+	s.tunBypassH1 = s.newUpstreamTransport(false)
+	s.tunBypassH2 = s.newUpstreamTransport(true)
 	s.transportH2C = s.newH2CUpstreamTransport()
 	s.transportH3 = s.newH3UpstreamTransport()
 	// 客户端腿 TLS 细节缓存（见 client_tls.go）。必须在这里初始化，
 	// 否则 handleConnect 里的 store 是 nil receiver 调用（虽然 nil-safe，但取不到值）。
 	s.clientTLS = newClientTLSCache()
 	s.autoBypass = newAutoBypassStore()
+	s.dnsCache = NewDNSCache()
+	s.bypassDNSCache = NewDNSCache()
+	s.tunBypassMode.Store(TUNBypassOff)
 	s.rulesCache.Store([]*Rule(nil))
 	s.autoDecrypt.Store(true) // 默认开启自动解密
 	s.capturing.Store(true)   // 默认处于抓包中

@@ -239,11 +239,16 @@ function virtLowerBound(f){
 // 把 f 按当前排序放进 _virt.rows，返回插入下标（0 = 落在最前）。
 // 已在列表里则先摘后插（自定义排序下排序键变了要搬位）。
 function virtPlaceOrdered(f){
-  const old = _virt.rows.findIndex(x => x.id === f.id);
-  if(old >= 0) _virt.rows.splice(old, 1);
+  const fid = String(f.id);
+  const ids = virtIdsSync();
+  if(ids.has(fid)){
+    const old = virtIdxOf(f.id);
+    if(old >= 0) _virt.rows.splice(old, 1);
+  }
   const idx = virtLowerBound(f);
   _virt.rows.splice(idx, 0, f);
-  virtIdsSync().add(String(f.id));
+  ids.add(fid);
+  virtIdxInvalidate();
   while(_virt.rows.length > rowCap()) virtIdDrop();
   return idx;
 }
@@ -588,6 +593,7 @@ function flushPending(){
     }
   }
   _pendingFlows = carry || [];
+  if(typeof virtMarkRowsSynced === 'function') virtMarkRowsSynced();
   if(carry) scheduleFlush();
   updateListStats(_virt.rows.length);
 }

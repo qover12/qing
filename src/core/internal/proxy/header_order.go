@@ -66,9 +66,7 @@ func headersToSliceOrdered(h http.Header, rawOrder []string) [][2]string {
 	rem := make(map[string][]string, len(h))
 	total := 0
 	for k, vs := range h {
-		cp := make([]string, len(vs))
-		copy(cp, vs)
-		rem[http.CanonicalHeaderKey(k)] = cp
+		rem[http.CanonicalHeaderKey(k)] = vs
 		total += len(vs)
 	}
 	out := make([][2]string, 0, total)
@@ -130,24 +128,55 @@ func (p *prependReader) Read(dst []byte) (int, error) {
 	return p.r.Read(dst)
 }
 
+var rawReqHeaderBufPool = sync.Pool{
+	New: func() any {
+		b := new(bytes.Buffer)
+		b.Grow(4096)
+		return b
+	},
+}
+
 // readHTTP1RequestOrdered 先逐行收集 HTTP/1.x 请求头真实顺序，再回填字节交由标准库完整解析。
 func readHTTP1RequestOrdered(br *bufio.Reader, pr *prependReader) (*http.Request, []string, error) {
-	var rawBuf bytes.Buffer
-	var order []string
+	rawBuf := rawReqHeaderBufPool.Get().(*bytes.Buffer)
+	rawBuf.Reset()
+	defer func() {
+		if rawBuf.Cap() <= 64*1024 {
+			rawReqHeaderBufPool.Put(rawBuf)
+		}
+	}()
+	order := make([]string, 0, 16)
 	lineIdx := 0
 	for {
-		line, err := br.ReadBytes('\n')
-		if len(line) > 0 {
-			rawBuf.Write(line)
+		lineStart := rawBuf.Len()
+		var err error
+		for {
+			frag, serr := br.ReadSlice('\n')
+			if len(frag) > 0 {
+				rawBuf.Write(frag)
+			}
+			if serr != bufio.ErrBufferFull {
+				err = serr
+				break
+			}
+			if rawBuf.Len() > maxCapturedHeaderBytes {
+				break
+			}
+		}
+		if rawBuf.Len() > lineStart {
+			line := rawBuf.Bytes()[lineStart:]
 			if lineIdx > 0 {
-				trimmed := strings.TrimRight(string(line), "\r\n")
-				if trimmed == "" {
+				trimmed := bytes.TrimRight(line, "\r\n")
+				if len(trimmed) == 0 {
 					break
 				}
 				// 跳过 obs-fold 续行，只记录独立头字段的键名。
 				if trimmed[0] != ' ' && trimmed[0] != '\t' {
-					if colon := strings.IndexByte(trimmed, ':'); colon > 0 {
-						order = append(order, strings.TrimSpace(trimmed[:colon]))
+					if colon := bytes.IndexByte(trimmed, ':'); colon > 0 {
+						name := bytes.TrimSpace(trimmed[:colon])
+						if len(name) > 0 {
+							order = append(order, string(name))
+						}
 					}
 				}
 			}
@@ -231,26 +260,48 @@ func (c *http1ReqOrderConn) feedRead(data []byte) {
 	if c.disabled || !c.inHeaders {
 		return
 	}
-	for _, b := range data {
-		c.lineBuf = append(c.lineBuf, b)
-		if len(c.lineBuf) > 32*1024 {
-			c.disabled = true
-			c.lineBuf = nil
-			c.curOrder = nil
+	for len(data) > 0 {
+		nl := bytes.IndexByte(data, '\n')
+		var lineBytes []byte
+		if nl < 0 {
+			if len(c.lineBuf)+len(data) > 32*1024 {
+				c.disabled = true
+				c.lineBuf = nil
+				c.curOrder = nil
+				return
+			}
+			c.lineBuf = append(c.lineBuf, data...)
 			return
 		}
-		if b != '\n' {
-			continue
+		if len(c.lineBuf) > 0 {
+			if len(c.lineBuf)+nl+1 > 32*1024 {
+				c.disabled = true
+				c.lineBuf = nil
+				c.curOrder = nil
+				return
+			}
+			c.lineBuf = append(c.lineBuf, data[:nl+1]...)
+			lineBytes = c.lineBuf
+			c.lineBuf = c.lineBuf[:0]
+		} else {
+			if nl+1 > 32*1024 {
+				c.disabled = true
+				c.lineBuf = nil
+				c.curOrder = nil
+				return
+			}
+			lineBytes = data[:nl+1]
 		}
-		line := strings.TrimRight(string(c.lineBuf), "\r\n")
-		c.lineBuf = c.lineBuf[:0]
+		data = data[nl+1:]
+
+		trimmed := bytes.TrimRight(lineBytes, "\r\n")
 		if !c.sawReqLn {
-			if line == "" {
+			if len(trimmed) == 0 {
 				continue
 			}
 			// CONNECT / PRI（h2c 序言）之后不再属于明文 HTTP/1.1 请求序列。
-			upperLine := strings.ToUpper(line)
-			if strings.HasPrefix(upperLine, "CONNECT ") || strings.HasPrefix(upperLine, "PRI ") {
+			if (len(trimmed) >= 8 && strings.EqualFold(string(trimmed[:8]), "CONNECT ")) ||
+				(len(trimmed) >= 4 && strings.EqualFold(string(trimmed[:4]), "PRI ")) {
 				c.disabled = true
 				c.curOrder = nil
 				return
@@ -259,7 +310,7 @@ func (c *http1ReqOrderConn) feedRead(data []byte) {
 			c.curOrder = nil
 			continue
 		}
-		if line == "" {
+		if len(trimmed) == 0 {
 			if len(c.pending) < maxQueuedHeaderOrders {
 				cp := make([]string, len(c.curOrder))
 				copy(cp, c.curOrder)
@@ -270,9 +321,11 @@ func (c *http1ReqOrderConn) feedRead(data []byte) {
 			c.curOrder = nil
 			return
 		}
-		if line[0] != ' ' && line[0] != '\t' {
-			if colon := strings.IndexByte(line, ':'); colon > 0 {
-				c.curOrder = append(c.curOrder, strings.TrimSpace(line[:colon]))
+		if trimmed[0] != ' ' && trimmed[0] != '\t' {
+			if colon := bytes.IndexByte(trimmed, ':'); colon > 0 {
+				if name := bytes.TrimSpace(trimmed[:colon]); len(name) > 0 {
+					c.curOrder = append(c.curOrder, string(name))
+				}
 			}
 		}
 	}
@@ -359,31 +412,54 @@ func (c *h1RespOrderConn) feedResp(data []byte) {
 	if c.upgraded.Load() || !c.inHeaders.Load() {
 		return
 	}
-	for _, b := range data {
-		c.lineBuf = append(c.lineBuf, b)
-		if len(c.lineBuf) > 32*1024 {
-			c.inHeaders.Store(false)
-			c.lineBuf = nil
-			c.curOrder = nil
+	for len(data) > 0 {
+		nl := bytes.IndexByte(data, '\n')
+		var lineBytes []byte
+		if nl < 0 {
+			if len(c.lineBuf)+len(data) > 32*1024 {
+				c.inHeaders.Store(false)
+				c.lineBuf = nil
+				c.curOrder = nil
+				return
+			}
+			c.lineBuf = append(c.lineBuf, data...)
 			return
 		}
-		if b != '\n' {
-			continue
+		if len(c.lineBuf) > 0 {
+			if len(c.lineBuf)+nl+1 > 32*1024 {
+				c.inHeaders.Store(false)
+				c.lineBuf = nil
+				c.curOrder = nil
+				return
+			}
+			c.lineBuf = append(c.lineBuf, data[:nl+1]...)
+			lineBytes = c.lineBuf
+			c.lineBuf = c.lineBuf[:0]
+		} else {
+			if nl+1 > 32*1024 {
+				c.inHeaders.Store(false)
+				c.lineBuf = nil
+				c.curOrder = nil
+				return
+			}
+			lineBytes = data[:nl+1]
 		}
-		line := strings.TrimRight(string(c.lineBuf), "\r\n")
-		c.lineBuf = c.lineBuf[:0]
+		data = data[nl+1:]
+
+		trimmed := bytes.TrimRight(lineBytes, "\r\n")
 		if !c.sawStatus {
-			if !strings.HasPrefix(line, "HTTP/") {
+			if !bytes.HasPrefix(trimmed, []byte("HTTP/")) {
 				c.inHeaders.Store(false)
 				return
 			}
+			line := string(trimmed)
 			c.sawStatus = true
 			c.saw101 = isHTTP101StatusLine(line)
 			c.skip1xx = !c.saw101 && isHTTP1xxStatusLine(line)
 			c.curOrder = nil
 			continue
 		}
-		if line == "" {
+		if len(trimmed) == 0 {
 			if c.skip1xx {
 				// 100/103 等临时响应后紧跟着真正的最终响应，重置状态继续解析。
 				c.sawStatus = false
@@ -404,9 +480,11 @@ func (c *h1RespOrderConn) feedResp(data []byte) {
 			c.curOrder = nil
 			return
 		}
-		if !c.skip1xx && line[0] != ' ' && line[0] != '\t' {
-			if colon := strings.IndexByte(line, ':'); colon > 0 {
-				c.curOrder = append(c.curOrder, strings.TrimSpace(line[:colon]))
+		if !c.skip1xx && trimmed[0] != ' ' && trimmed[0] != '\t' {
+			if colon := bytes.IndexByte(trimmed, ':'); colon > 0 {
+				if name := bytes.TrimSpace(trimmed[:colon]); len(name) > 0 {
+					c.curOrder = append(c.curOrder, string(name))
+				}
 			}
 		}
 	}

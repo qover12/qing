@@ -308,6 +308,13 @@ func (s *Server) SetUpstreamTLS(c UpstreamTLSConfig) error {
 	if s.transport != nil {
 		s.transport.TLSClientConfig = cfg
 	}
+	if s.tunBypassH1 != nil {
+		if cfg == nil {
+			s.tunBypassH1.TLSClientConfig = nil
+		} else {
+			s.tunBypassH1.TLSClientConfig = cfg.Clone()
+		}
+	}
 	if s.transportH2 != nil {
 		// 两份 transport 各自持有一份 TLS 配置：Go 在装配 h2 时会往 NextProtos 里
 		// 写入 "h2"，共享同一个 *tls.Config 会让两份配置互相干扰。
@@ -321,15 +328,21 @@ func (s *Server) SetUpstreamTLS(c UpstreamTLSConfig) error {
 			s.transportH2.TLSClientConfig = h2cfg
 		}
 	}
+	if s.tunBypassH2 != nil {
+		if cfg == nil {
+			s.tunBypassH2.TLSClientConfig = nil
+		} else {
+			h2cfg := cfg.Clone()
+			if len(h2cfg.NextProtos) == 0 {
+				h2cfg.NextProtos = []string{"h2", "http/1.1"}
+			}
+			s.tunBypassH2.TLSClientConfig = h2cfg
+		}
+	}
 	s.mu.Unlock()
 
 	// 关闲置连接要在锁外做（避免持锁做 IO）
-	if s.transport != nil {
-		s.transport.CloseIdleConnections()
-	}
-	if s.transportH2 != nil {
-		s.transportH2.CloseIdleConnections()
-	}
+	s.closeIdleUpstreams()
 	return nil
 }
 

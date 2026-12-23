@@ -29,9 +29,11 @@ func syncBreakpointPrewarm(webview.WebView, uintptr, string, bool, bool)        
 func openQRWindow(webview.WebView, uintptr, string, bool) bool { return false }
 func closeQRWindowNow()                                        {}
 
-// SSL 代理窗口：非 Windows 平台同样是桩。
-func openSSLWindow(webview.WebView, uintptr, string, bool) bool { return false }
-func closeSSLWindowNow()                                        {}
+// SSL 代理窗口 / SSL 自动绕行窗口：非 Windows 平台同样是桩。
+func openSSLWindow(webview.WebView, uintptr, string, bool) bool           { return false }
+func closeSSLWindowNow()                                                  {}
+func openSSLAutoBypassWindow(webview.WebView, uintptr, string, bool) bool { return false }
+func closeSSLAutoBypassWindowNow()                                        {}
 
 // 重写详情窗口：非 Windows 平台同样是桩。
 func openRewriteEditWindow(webview.WebView, uintptr, string, string, string, bool) bool { return false }

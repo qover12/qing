@@ -6,4 +6,10 @@ package main
 // 其他平台沿用页面自带的 #bootMask。
 func installBootScreen(hwnd uintptr, effectiveTheme string) {}
 
+func bootScreenInstalled() (bool, string) { return false, "" }
+
+func revealBootWebView(hwnd uintptr) {}
+
+func fadeOutBootScreen(hwnd uintptr) {}
+
 func finishBootScreen(hwnd uintptr) {}

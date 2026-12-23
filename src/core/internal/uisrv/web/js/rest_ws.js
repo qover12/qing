@@ -17,6 +17,20 @@ function renderApiHistory(...a){ return _QR.renderApiHistory.apply(this, a); }
 function findCollectionNode(...a){ return _QR.findCollectionNode.apply(this, a); }
 
 const wsRuntimes = new Map();
+let _wsTabBarRaf = 0;
+
+// 高频 WS 推送下将顶栏角标/状态刷新合并到单帧，避免每条消息重复触发顶栏更新。
+function scheduleWsTabBarRefresh(){
+  if(_wsTabBarRaf) return;
+  if(typeof requestAnimationFrame !== 'function'){
+    if(app().renderListTabs) app().renderListTabs();
+    return;
+  }
+  _wsTabBarRaf = requestAnimationFrame(() => {
+    _wsTabBarRaf = 0;
+    if(app().renderListTabs) app().renderListTabs();
+  });
+}
 
 function ensureWsRuntime(tabKey){
   let rt = wsRuntimes.get(tabKey);
@@ -155,7 +169,7 @@ function ensureWsStream(tab){
       syncWsHeaderStatus(tab, rt);
       if(tab.responseTab === 'handshake') renderWsHandshakePane(tab, rt);
     }
-    if(app().renderListTabs) app().renderListTabs();
+    scheduleWsTabBarRefresh();
   };
 
   es.addEventListener('snapshot', (e) => {
@@ -180,7 +194,7 @@ function ensureWsStream(tab){
         if(tab.responseTab === 'messages') appendWsMessageDom(tab, rt, msg);
       } else if(msg.dir === 'down' && msg.kind !== 'ping' && msg.kind !== 'pong'){
         rt.unread = (rt.unread || 0) + 1;
-        if(app().renderListTabs) app().renderListTabs();
+        scheduleWsTabBarRefresh();
       }
     }catch(_){}
   });
@@ -574,8 +588,8 @@ function renderWsComposePane(body, tab, rt){
 
   body.innerHTML = `<div class="rws-compose">
     <div class="rws-comp-bar">
-      <div class="rws-seg">
-        ${[['text', QI18N.t('rws.mode_text')], ['json', QI18N.t('rws.mode_json')], ['binary', QI18N.t('rws.mode_binary')]].map(([md, lbl]) => `<button type="button" class="rws-seg-btn${rt.draftMode === md ? ' on' : ''}" data-wmode="${md}">${esc(lbl)}</button>`).join('')}
+      <div class="qseg rws-seg" id="rwsModeSeg">
+        ${[['text', QI18N.t('rws.mode_text')], ['json', QI18N.t('rws.mode_json')], ['binary', QI18N.t('rws.mode_binary')]].map(([md, lbl]) => `<button type="button" class="qseg-btn${rt.draftMode === md ? ' on' : ''}" data-wmode="${md}">${esc(lbl)}</button>`).join('')}
       </div>
       ${rt.draftMode === 'binary' ? `<select data-qsel class="finput rws-enc-sel" id="rwsBinEnc"><option value="hex"${rt.binEnc === 'hex' ? ' selected' : ''}>Hex</option><option value="base64"${rt.binEnc === 'base64' ? ' selected' : ''}>Base64</option></select>` : ''}
       ${rt.draftMode === 'json' ? `<button type="button" class="btn sm" id="rwsFmtJsonBtn">${esc(QI18N.t('rws.fmt_json'))}</button>` : ''}
@@ -615,6 +629,10 @@ function renderWsComposePane(body, tab, rt){
   </div>`;
 
   enhanceSelects(body);
+  const modeSeg = q('rwsModeSeg');
+  if(modeSeg && typeof syncTabIndicator === 'function'){
+    syncTabIndicator(modeSeg, { variant: 'seg', activeSel: '.qseg-btn.on', keyAttr: 'data-wmode', animate: false });
+  }
   body.querySelectorAll('[data-wmode]').forEach(b => {
     b.onclick = () => { rt.draftMode = b.dataset.wmode; renderWsComposePane(body, tab, rt); };
   });

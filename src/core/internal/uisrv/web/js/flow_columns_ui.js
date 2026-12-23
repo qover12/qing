@@ -1,9 +1,24 @@
 function fmtDur(ms){
+  if(window.QCore && typeof window.QCore.fmtDuration === 'function'){
+    return window.QCore.fmtDuration(ms, { empty: '—' });
+  }
   if(ms === null || ms === undefined || ms === '') return '—';
   const n = Number(ms);
   if(!isFinite(n) || n < 0) return '—';
-  if(n < 1000) return Math.round(n) + 'ms';
-  return (n / 1000).toFixed(1) + 's';
+  const msRounded = Math.round(n);
+  if(msRounded < 1000) return msRounded + 'ms';
+  const secTenths = Math.round(n / 100);
+  if(secTenths < 600) return (secTenths / 10).toFixed(1) + 's';
+  const totalSec = Math.round(n / 1000);
+  if(totalSec < 3600){
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return s > 0 ? (m + 'm ' + s + 's') : (m + 'm');
+  }
+  const totalMin = Math.round(n / 60000);
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return m > 0 ? (h + 'h ' + m + 'm') : (h + 'h');
 }
 function fmtSize(n){
   if(n==null) return '';
@@ -70,7 +85,7 @@ function renderHead(){
     const sortable = c.sort ? ' sortable' : '';
     const pinned = c.pinned ? ' pinned-col' : '';
     const resizer = c.pinned ? '' : `<span class="col-resizer" data-resize="${c.key}"></span>`;
-    return `<th class="${sortable}${pinned}" style="width:${w}px;min-width:${w}px;max-width:${w}px" data-key="${c.key}" data-sortable="${c.sort?1:0}"${c.pinned ? '' : ' draggable="true"'}>` + // ssot-allow: 动态列宽
+    return `<th class="${sortable}${pinned}" style="width:${w}px;min-width:${w}px;max-width:${w}px" data-key="${c.key}" data-sortable="${c.sort?1:0}">` + // ssot-allow: 动态列宽
              (c.label ? `<span class="th-label">${esc(c.label)}</span>` : '') +
              (arrow ? `<span class="sort-arrow">${arrow.trim()}</span>` : '') +
              resizer +
@@ -126,49 +141,53 @@ function watchFlowFiller(){
 }
 
 
-// R4-a/B1：拖拽调列序。
-// 固定列（pinned）不给 draggable；拖到 .col-resizer 上不算拖列。
+// Pointer Events 表头实时换列（与首页页签手感一致）：固定列锁定边界，表体可视行 td 同步实时换列。
 function bindColDrag(){
-  const head = $('#colHead'); if(!head) return;
-  let dragKey = null;
-  let dropAfter = false;
-  const clearDropCls = () => {
-    head.querySelectorAll('th').forEach(x => x.classList.remove('col-drop-left', 'col-drop-right'));
-  };
-  head.querySelectorAll('th[data-key][draggable="true"]').forEach(th => {
-    th.addEventListener('dragstart', (e) => {
-      if(e.target && e.target.classList && e.target.classList.contains('col-resizer')){ e.preventDefault(); return; }
-      dragKey = th.dataset.key;
-      th.classList.add('col-dragging');
-      try{ e.dataTransfer.setData('text/plain', dragKey); e.dataTransfer.effectAllowed = 'move'; }catch(err){}
-    });
-    th.addEventListener('dragend', () => {
-      th.classList.remove('col-dragging');
-      clearDropCls();
-      dragKey = null;
-    });
-    th.addEventListener('dragover', (e) => {
-      if(!dragKey || th.dataset.key === dragKey) return;
-      e.preventDefault();
-      try{ e.dataTransfer.dropEffect = 'move'; }catch(err){}
-      const r = th.getBoundingClientRect();
-      dropAfter = (e.clientX - r.left) >= (r.width / 2);
-      clearDropCls();
-      th.classList.add(dropAfter ? 'col-drop-right' : 'col-drop-left');
-    });
-    th.addEventListener('dragleave', () => {
-      th.classList.remove('col-drop-left', 'col-drop-right');
-    });
-    th.addEventListener('drop', (e) => {
-      e.preventDefault();
-      const src = dragKey, dst = th.dataset.key;
-      const r = th.getBoundingClientRect();
-      const after = (r.width > 0) ? ((e.clientX - r.left) >= (r.width / 2)) : dropAfter;
-      clearDropCls();
-      dragKey = null;
-      if(!src || !dst || src === dst) return;
-      reorderColumn(src, dst, after);
-    });
+  const head = $('#colHead');
+  if(!head || !window.QDRAGSORT || !QDRAGSORT.bindLinear) return;
+  QDRAGSORT.bindLinear({
+    container: head,
+    axis: 'x',
+    itemSelector: 'th[data-key]',
+    draggingClass: 'col-dragging',
+    containerClass: 'col-reordering',
+    ignoreSelector: '.col-resizer',
+    scrollEl: () => document.querySelector('.tablewrap'),
+    isPinned: (th) => th.classList.contains('pinned-col') || th.classList.contains('qlist-filler'),
+    onSwap: (itemEl, otherEl, dir) => {
+      // 表头相邻两列已完成 DOM 交换，同步交换 #flowBody 可视行对应下标的 td。
+      const leftEl = dir < 0 ? itemEl : otherEl;
+      const idx = Array.prototype.indexOf.call(head.children, leftEl);
+      if(idx < 0) return;
+      const body = $('#flowBody');
+      if(!body) return;
+      const trs = body.children;
+      for(let i = 0; i < trs.length; i++){
+        const tr = trs[i];
+        if(tr.classList && tr.classList.contains('vpad')) continue;
+        const cells = tr.children;
+        if(idx + 1 < cells.length){
+          tr.insertBefore(cells[idx + 1], cells[idx]);
+        }
+      }
+    },
+    onCancel: (ctx) => {
+      if(ctx.didMove){
+        renderHead();
+        renderList();
+      }
+    },
+    onCommit: (ctx) => {
+      if(!ctx.didMove) return;
+      const movable = Array.from(head.querySelectorAll('th[data-key]'))
+        .filter(th => !th.classList.contains('pinned-col'))
+        .map(th => th.dataset.key)
+        .filter(Boolean);
+      const pinnedKeys = COLUMNS.filter(c => c.pinned && colState.visible.has(c.key)).map(c => c.key);
+      const hiddenKeys = COLUMNS.filter(c => !colState.visible.has(c.key)).map(c => c.key);
+      colState.order = pinnedKeys.concat(movable).concat(hiddenKeys);
+      refreshColumns();
+    },
   });
 }
 // reorderColumn：把 src 列挪到 dst 列的左侧或右侧。固定列恒在最前（不参与排序），
@@ -363,6 +382,7 @@ function flowRowClass(f){
   if(f.highlight) cls.push('hl-' + f.highlight);
   // 已阅：整行变暗，表示「这条我看过了」；与高亮并存（高亮管色彩，已阅管看过没有）。
   if(f.read) cls.push('row-read');
+  if(typeof diffIsBaseFlow === 'function' && diffIsBaseFlow(f)) cls.push('diff-base-row');
   return cls.join(' ');
 }
 
@@ -376,8 +396,7 @@ function flowRowHTML(f, cols){
   const cl = cols || visibleColumns();
   const tds = cl.map(c2=>{
     const v = c2.val ? c2.val(f) : '';
-    const title = c2.title ? ` title="${esc(c2.title(f))}"` : '';
-    return `<td class="${c2.cls||''}"${title}>${v}</td>`;
+    return `<td class="${c2.cls||''}">${v}</td>`;
   }).join('');
   return `<tr data-id="${f.id}"${c}>${tds}<td class="qlist-filler" aria-hidden="true"></td></tr>`;
 }
@@ -404,10 +423,6 @@ function refreshFlowRow(row, f, cols){
     if(td._v === v) continue;
     if(td._v === undefined && td.innerHTML === v){ td._v = v; }
     else { td.innerHTML = v; td._v = v; }
-    if(c.title){
-      const t = String(c.title(f));
-      if(td.title !== t) td.title = t;
-    }
   }
   const cls = flowRowClass(f);
   if(row.className !== cls) row.className = cls;
@@ -834,10 +849,7 @@ function bindColMenu(){
     const th = e.target && e.target.closest ? e.target.closest('th[data-key]') : null;
     openColMenu(e.clientX, e.clientY, th ? (th.dataset.key || '') : '');
   });
-  // 点击其他区域关闭
-  document.addEventListener('click', (e)=>{
-    if(menuOpen && !e.target.closest('#colMenu') && !e.target.closest('#colSub')) closeColMenu();
-  });
+  // 点外关闭与 Esc 均已由 LAYER.reg('colMenu') 统一接管。
   // 菜单内hover离开分组时隐藏子菜单（避免残留）
   // ：删掉「菜单内 mouseleave 立即隐藏 #colSub」——#colSub 是 #colMenu 的兄弟节点，
   // 指针移进子菜单时浏览器必然给父菜单发 mouseleave（mouseleave 判 DOM 位置、不看视觉），

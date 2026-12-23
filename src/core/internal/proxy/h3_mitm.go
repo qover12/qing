@@ -51,8 +51,13 @@ func (s *Server) outboundDialControl() func(network, address string, c syscall.R
 }
 
 // SetOutboundResolver 注入可选的纯 Go 出站 DNS 解析器（Windows Wintun TUN 运行期防止系统解析器回流 TUN）。
+// 切换解析器时联动清空 DNS 缓存与上游闲置连接，避免跨网络出口复用陈旧结果。
 func (s *Server) SetOutboundResolver(r *net.Resolver) {
 	s.outboundRes.Store(r)
+	if s.dnsCache != nil {
+		s.dnsCache.Clear()
+	}
+	s.closeIdleUpstreams()
 }
 
 func (s *Server) outboundResolver() *net.Resolver {
@@ -170,12 +175,10 @@ func (s *Server) newH3UpstreamTransport() *http3.Transport {
 				}
 			}
 			var udpAddr *net.UDPAddr
-			if res := s.outboundResolver(); res != nil {
-				if h, p, splitErr := net.SplitHostPort(addr); splitErr == nil && net.ParseIP(strings.Trim(h, "[]")) == nil {
-					if portNum, perr := strconv.Atoi(p); perr == nil {
-						if ips, lerr := res.LookupIPAddr(ctx, h); lerr == nil && len(ips) > 0 {
-							udpAddr = &net.UDPAddr{IP: ips[0].IP, Port: portNum, Zone: ips[0].Zone}
-						}
+			if h, p, splitErr := net.SplitHostPort(addr); splitErr == nil && net.ParseIP(strings.Trim(h, "[]")) == nil {
+				if portNum, perr := strconv.Atoi(p); perr == nil {
+					if ips, lerr := s.ResolveIPAddr(ctx, h); lerr == nil && len(ips) > 0 {
+						udpAddr = &net.UDPAddr{IP: ips[0].IP, Port: portNum, Zone: ips[0].Zone}
 					}
 				}
 			}
@@ -196,7 +199,8 @@ func (s *Server) newH3UpstreamTransport() *http3.Transport {
 					bindAddr = "[::1]:0"
 				}
 			}
-			lc := net.ListenConfig{Control: s.outboundDialControl()}
+			ctl, _, _, _ := s.outboundDialerHooks(ctx)
+			lc := net.ListenConfig{Control: ctl}
 			pc, err := lc.ListenPacket(ctx, "udp", bindAddr)
 			if err != nil {
 				markDialFail()
@@ -226,8 +230,15 @@ func (s *Server) newH3UpstreamTransport() *http3.Transport {
 
 // roundTripH3 优先使用 HTTP/3 (QUIC) 发往上游；若上游不支持 H3（且请求体可重放）则自动回退 H2/H1。
 func (s *Server) roundTripH3(outReq *http.Request, f *Flow) (*http.Response, error) {
-	// 若配置了上游二级代理（HTTP/SOCKS5 不承载直连 H3）且未绕过二级代理，直接走 transportH2。
-	if s.transportH3 == nil || (strings.TrimSpace(s.UpstreamProxy()) != "" && !skipUpstreamFrom(outReq.Context())) {
+	targetHost := ""
+	if outReq != nil && outReq.URL != nil {
+		targetHost = outReq.URL.Host
+	}
+	if targetHost == "" && f != nil {
+		targetHost = f.Host
+	}
+	// 若已启用上游二级代理且命中其路由规则（HTTP/SOCKS5 不承载直连 H3），直接走 transportH2。
+	if s.transportH3 == nil || s.shouldBypassDirectProtoForUpstream(outReq.Context(), targetHost) {
 		return s.roundTrip(s.throttleTransportFor(s.transportH2, f, f.Host), outReq, f)
 	}
 	var bodyBackup []byte
@@ -249,8 +260,8 @@ func (s *Server) roundTripH3(outReq *http.Request, f *Flow) (*http.Response, err
 	h3Req := outReq.WithContext(withH3Attempt(outReq.Context(), att))
 	h3Tr := s.transportH3
 	isolatedH3 := false
-	// 设备 Hosts 或指定设备限速命中时使用一次性 H3 transport，避免跨设备串用 QUIC 连接池。
-	if s.hostsNeedsPoolIsolation(f, f.Host) || s.throttleNeedsPoolIsolation(f, f.Host) {
+	// 设备 Hosts、指定设备限速或第三方 TUN 绕过分池命中时使用一次性 H3 transport，避免跨设备串用 QUIC 连接池。
+	if s.hostsNeedsPoolIsolation(f, f.Host) || s.throttleNeedsPoolIsolation(f, f.Host) || s.tunBypassNeedsPoolIsolation(f) {
 		h3Tr = s.newH3UpstreamTransport()
 		isolatedH3 = true
 	}
@@ -439,6 +450,7 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 
 	rb, _, rberr := s.prepareReqBody(f, r, s.reqCaptureLimit(f))
 	if rberr != nil {
+		f.Error = "读取请求体失败：" + rberr.Error()
 		s.finish(f, w, 502, "Bad Request", nil, start)
 		return
 	}
@@ -468,6 +480,8 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 
 	outReq, err := http.NewRequestWithContext(r.Context(), r.Method, f.URL, rb.forwardReader(reqBody))
 	if err != nil {
+		f.Error = "构造出站请求失败：" + err.Error()
+		rb.drain()
 		s.finish(f, w, 502, "Bad Request", nil, start)
 		return
 	}
@@ -550,6 +564,7 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 	}
 	if err != nil {
 		ipt.apply(f)
+		noteUpstreamNetworkHint(f, err)
 		f.Error = err.Error()
 		s.finish(f, w, 502, "Bad Gateway", nil, start)
 		return

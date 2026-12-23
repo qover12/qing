@@ -4,9 +4,11 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 
 	"qing/core/internal/i18n"
+	"qing/core/internal/proxy"
 	"qing/core/internal/shellapi"
 	"qing/core/internal/uisrv"
 )
@@ -378,7 +380,7 @@ func buildFileMenuItems(locale string, st macMenuStateView, childFocused bool) [
 	return []macMenuItemModel{
 		menuJSItem(i18n.T(locale, i18n.KeyShellMenuFileNewHttp), "t", macModCommand, "file.newHttp", "", true),
 		menuJSItem(i18n.T(locale, i18n.KeyShellMenuFileNewRaw), "", 0, "file.newRaw", "", true),
-		menuDisabledItem(i18n.T(locale, i18n.KeyShellMenuFileNewWs), "", 0, i18n.T(locale, i18n.KeyShellMenuFileNewWsWhy)),
+		menuJSItem(i18n.T(locale, i18n.KeyShellMenuFileNewWs), "t", macModShift|macModCommand, "file.newWs", "", true),
 		menuSep(),
 		menuJSItem(i18n.T(locale, i18n.KeyShellMenuFileOpen), "o", macModCommand, "file.open", "", true),
 		{Title: i18n.T(locale, i18n.KeyShellMenuFileOpenRecent), Enabled: true, SubmenuSlot: slotRecentFiles, Submenu: buildRecentFilesMenuItems(locale, st.UI.RecentFiles)},
@@ -474,8 +476,8 @@ func buildToolsMenuItems(locale string) []macMenuItemModel {
 		menuWinItem("MCP", "", 0, "openMcpWindow"),
 		menuWinItem(i18n.T(locale, i18n.KeyShellMenuToolsCurlOpt), "", 0, "openCurlOptWindow"),
 		menuSep(),
-		menuDisabledItem("gRPC", "", 0, i18n.T(locale, i18n.KeyShellMenuToolsGrpcWhy)),
-		menuDisabledItem("Protobuf", "", 0, i18n.T(locale, i18n.KeyShellMenuToolsProtoWhy)),
+		menuWinItem("gRPC", "", 0, "openGrpcWindow"),
+		menuWinItem("Protobuf", "", 0, "openProtobufWindow"),
 		menuSep(),
 		menuJSItem(i18n.T(locale, i18n.KeyShellMenuToolsToken), "", 0, "tools.accessToken", "", true),
 		menuSep(),
@@ -543,10 +545,17 @@ func buildDebugMenuItems(locale string, st macMenuStateView, kernel uisrv.MenuKe
 		syncItem,
 		discItem,
 	}
+	dnsCacheEnable := menuJSItem(i18n.T(locale, i18n.KeyShellMenuDebugDnsCacheEnable), "", 0, "debug.dnsCache", "__toggle", false)
+	dnsCacheEnable.Checked = kernel.DNSCacheEnabled
+	dnsCacheSub := []macMenuItemModel{
+		dnsCacheEnable,
+		menuJSItem(i18n.T(locale, i18n.KeyShellMenuDebugDnsCacheClear), "", 0, "debug.dnsCache", "__clear", false),
+	}
 
 	return []macMenuItemModel{
 		runItem,
 		menuWinItem(i18n.T(locale, i18n.KeyShellMenuDebugSsl), "p", macModOption|macModCommand, "openSSLWindow"),
+		menuWinItem(i18n.T(locale, i18n.KeyShellMenuDebugSslAutobypass), "b", macModOption|macModCommand, "openSSLAutoBypassWindow"),
 		menuSep(),
 		engineSub("mirror"),
 		engineSub("gateway"),
@@ -561,7 +570,7 @@ func buildDebugMenuItems(locale string, st macMenuStateView, kernel uisrv.MenuKe
 		menuDisabledItem(i18n.T(locale, i18n.KeyShellMenuDebugReportServer), "", 0, i18n.T(locale, i18n.KeyShellMenuDebugReportServerWhy)),
 		menuSep(),
 		{Title: i18n.T(locale, i18n.KeyShellMenuDebugDevice), Enabled: true, Submenu: deviceSub},
-		menuDisabledItem(i18n.T(locale, i18n.KeyShellMenuDebugDnsCache), "", 0, i18n.T(locale, i18n.KeyShellMenuDebugDnsCacheWhy)),
+		{Title: i18n.T(locale, i18n.KeyShellMenuDebugDnsCache), Enabled: true, Submenu: dnsCacheSub},
 		turboItem,
 		incognitoItem,
 	}
@@ -590,46 +599,81 @@ func buildRuleSubmenuItems(locale string, meta macRuleEngineMeta, eng uisrv.Menu
 
 	n := 0
 	if eng.HasFolders {
-		folderSet := make(map[string]struct{}, len(eng.Folders))
-		for _, f := range eng.Folders {
-			folderSet[f] = struct{}{}
+		normFolders := proxy.EnsureFolderAncestors(eng.Folders)
+		type macFolderNode struct {
+			path     string
+			name     string
+			children []*macFolderNode
+			rules    []uisrv.MenuRuleItem
 		}
-		for _, f := range eng.Folders {
-			n++
-			var children []macMenuItemModel
-			ri := 0
-			for _, rl := range eng.Items {
-				if rl.Folder != f {
+		nodeMap := make(map[string]*macFolderNode, len(normFolders))
+		var roots []*macFolderNode
+		for _, f := range normFolders {
+			idxSlash := strings.LastIndex(f, "/")
+			name := f
+			parentPath := ""
+			if idxSlash >= 0 {
+				parentPath = f[:idxSlash]
+				name = f[idxSlash+1:]
+			}
+			nd := &macFolderNode{path: f, name: name}
+			nodeMap[f] = nd
+			if parentPath == "" {
+				roots = append(roots, nd)
+			} else if pNode, ok := nodeMap[parentPath]; ok {
+				pNode.children = append(pNode.children, nd)
+			} else {
+				roots = append(roots, nd)
+			}
+		}
+		var rootRules []uisrv.MenuRuleItem
+		for _, rl := range eng.Items {
+			fp := proxy.NormalizeFolderPath(rl.Folder)
+			if fp != "" {
+				if nd, ok := nodeMap[fp]; ok {
+					nd.rules = append(nd.rules, rl)
 					continue
 				}
+			}
+			rootRules = append(rootRules, rl)
+		}
+		var buildNode func(nd *macFolderNode, idxNum int, topLevel bool) macMenuItemModel
+		buildNode = func(nd *macFolderNode, idxNum int, topLevel bool) macMenuItemModel {
+			var sub []macMenuItemModel
+			for _, ch := range nd.children {
+				sub = append(sub, buildNode(ch, 0, false))
+			}
+			for ri, rl := range nd.rules {
 				item := menuJSItem(ruleItemDisplayTitle(locale, rl, ri), "", 0, "debug.rule", meta.kind+"|"+rl.ID, false)
 				item.Checked = rl.Enabled
 				if locked {
 					item.Enabled = false
 					item.ToolTip = lockedTip
 				}
-				children = append(children, item)
-				ri++
+				sub = append(sub, item)
 			}
-			if len(children) == 0 {
-				children = []macMenuItemModel{menuDisabledItem(i18n.T(locale, i18n.KeyShellMenuRuleFolderEmpty), "", 0, "")}
+			if len(sub) == 0 {
+				sub = []macMenuItemModel{menuDisabledItem(i18n.T(locale, i18n.KeyShellMenuRuleFolderEmpty), "", 0, "")}
+			}
+			title := nd.name
+			if topLevel {
+				title = i18n.T(locale, i18n.KeyShellMenuRuleItemNName, "n", idxNum, "name", nd.name)
 			}
 			row := macMenuItemModel{
-				Title:   i18n.T(locale, i18n.KeyShellMenuRuleItemNName, "n", n, "name", f),
+				Title:   title,
 				Enabled: !locked,
-				Submenu: children,
+				Submenu: sub,
 			}
 			if locked {
 				row.ToolTip = lockedTip
 			}
-			out = append(out, row)
+			return row
 		}
-		for i, rl := range eng.Items {
-			if rl.Folder != "" {
-				if _, inFolder := folderSet[rl.Folder]; inFolder {
-					continue
-				}
-			}
+		for _, nd := range roots {
+			n++
+			out = append(out, buildNode(nd, n, true))
+		}
+		for i, rl := range rootRules {
 			n++
 			item := menuJSItem(i18n.T(locale, i18n.KeyShellMenuRuleItemNName, "n", n, "name", ruleItemDisplayTitle(locale, rl, i)), "", 0, "debug.rule", meta.kind+"|"+rl.ID, false)
 			item.Checked = rl.Enabled
@@ -754,6 +798,7 @@ func buildCertMenuItems(locale string) []macMenuItemModel {
 		{Title: i18n.T(locale, i18n.KeyShellMenuCertExport), Enabled: true, Submenu: exportSub},
 		menuSep(),
 		menuWinItem(i18n.T(locale, i18n.KeyShellMenuCertSsl), "", 0, "openSSLWindow"),
+		menuWinItem(i18n.T(locale, i18n.KeyShellMenuCertSslAutobypass), "", 0, "openSSLAutoBypassWindow"),
 	}
 }
 

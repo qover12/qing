@@ -213,7 +213,7 @@ table.qlist-table.qlist-table th.c-mt,table.qlist-table.qlist-table td.c-mt{
 .qlist-chk input{accent-color:var(--accent);cursor:pointer;vertical-align:middle;margin:0}
 .qlist-resizer{
   position:absolute;top:0;right:0;width:6px;height:100%;
-  cursor:col-resize;z-index:3;background:transparent;-webkit-user-select:none;user-select:none;
+  cursor:col-resize;z-index:var(--z-local);background:transparent;-webkit-user-select:none;user-select:none;
 }
 .qlist-resizer:hover,.qlist-resizer.drag{background:transparent}
 .qlist-empty{display:none;padding:20px;text-align:center;color:var(--fg3);font-size:var(--fs-2)}
@@ -230,3 +230,32 @@ table.qlist-table.qlist-table th.c-mt,table.qlist-table.qlist-table td.c-mt{
 table.qlist-table tbody tr.sel .qlist-badge,table.qlist-table tbody tr.multi .qlist-badge{
   background:transparent;color:var(--tbl-sel-ink);box-shadow:inset 0 0 0 1px currentColor;
 }
+/* 列表行 Pointer 实时排序状态（对齐首页页签实体浮起跟手与文件夹中部放入高亮） */
+table.qlist-table tbody.qrf-reordering tr:hover{background:transparent}
+table.qlist-table tbody tr.qrf-dragging{
+  position:relative;z-index:var(--z-local);background:var(--bg2);
+  box-shadow:var(--sh-2);pointer-events:none;will-change:transform;
+}
+table.qlist-table tbody tr.qrf-dragging.sel{background:var(--list-sel)}
+table.qlist-table tbody tr.qrf-drag-hidden{display:none}
+table.qlist-table tbody tr.qrf-drop-into > td{background:var(--accent-a15);box-shadow:inset 0 1px 0 var(--accent),inset 0 -1px 0 var(--accent)}
+.qrf-drag-badge{
+  display:inline-flex;align-items:center;margin-left:8px;padding:0 7px;height:18px;line-height:18px;
+  border-radius:var(--r-pill);background:var(--accent);color:var(--accent-ink);
+  font-size:var(--fs-0);font-weight:600;flex:none;font-variant-numeric:tabular-nums;
+}
+.qlist-wrap.qrf-drop-root{box-shadow:inset 0 -2px 0 var(--accent)}
+.md-sub.qrf-sub{z-index:calc(var(--z-popover) + 102)}
+.qrf-d1{padding-left:16px}
+.qrf-d2{padding-left:32px}
+.qrf-d3{padding-left:48px}
+.qrf-d4{padding-left:64px}
+.qrf-d5{padding-left:80px}
+.qrf-d6{padding-left:96px}
+/* 脚本列表缩进挂在 td.nm 上，需高于 table.qlist-table td 的基础 12px 内边距 */
+table.qlist-table td.nm.qrf-d1{padding-left:28px}
+table.qlist-table td.nm.qrf-d2{padding-left:44px}
+table.qlist-table td.nm.qrf-d3{padding-left:60px}
+table.qlist-table td.nm.qrf-d4{padding-left:76px}
+table.qlist-table td.nm.qrf-d5{padding-left:92px}
+table.qlist-table td.nm.qrf-d6{padding-left:108px}

@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -20,6 +21,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"qing/core/internal/i18n"
+	"qing/core/internal/sysproc"
 )
 
 // WinINET 选项常量：直接改注册表后必须广播，否则已运行的浏览器/WebView2/
@@ -55,9 +57,46 @@ func notifyProxyChanged() {
 // 界面点下去像"没反应"。注册表 API 是微秒级，且不需要子进程。
 const inetSettingsKey = `Software\Microsoft\Windows\CurrentVersion\Internet Settings`
 
-// winhttpMu 串行化 netsh winhttp 调用：它们都在后台 goroutine 里跑，
-// 「暂停→重置」和「开启→设置」挨得很近时，并行执行可能反序（reset 落在 set 之后）。
-var winhttpMu sync.Mutex
+// winhttpMu 串行化 netsh winhttp 调用；winhttpStateMu/winhttpInFlight/winhttpIdleCh
+// 追踪所有在途后台 WinHTTP 操作（不用 sync.WaitGroup，避免 WaitWinHTTP 超时返回后
+// 新操作并发 Add 触发「WaitGroup is reused before previous Wait has returned」panic）；
+// winhttpSeq 为每次设置/重置分配单调序号，防止迟到的异步 set 覆盖后续 reset。
+var (
+	winhttpMu       sync.Mutex
+	winhttpStateMu  sync.Mutex
+	winhttpInFlight int
+	winhttpIdleCh   chan struct{}
+	winhttpSeq      atomic.Uint64
+)
+
+func winhttpTrackStart() {
+	winhttpStateMu.Lock()
+	if winhttpInFlight == 0 {
+		winhttpIdleCh = make(chan struct{})
+	}
+	winhttpInFlight++
+	winhttpStateMu.Unlock()
+}
+
+func winhttpTrackDone() {
+	winhttpStateMu.Lock()
+	winhttpInFlight--
+	if winhttpInFlight <= 0 {
+		winhttpInFlight = 0
+		if winhttpIdleCh != nil {
+			close(winhttpIdleCh)
+			winhttpIdleCh = nil
+		}
+	}
+	winhttpStateMu.Unlock()
+}
+
+// runNetshWinHTTP 执行 `netsh winhttp ...` 子进程，保留变量钩子以便单测隔离宿主机状态。
+var runNetshWinHTTP = func(args ...string) error {
+	cmd := exec.Command("netsh", append([]string{"winhttp"}, args...)...)
+	sysproc.HideWindow(cmd)
+	return cmd.Run()
+}
 
 func openInetSettings(write bool) (registry.Key, error) {
 	access := uint32(registry.QUERY_VALUE)
@@ -110,7 +149,7 @@ func regCmdSet(name, val, typ string) error {
 	cmd := exec.Command("reg", "add",
 		`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`,
 		"/v", name, "/t", typ, "/d", val, "/f")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	sysproc.HideWindow(cmd)
 	return cmd.Run()
 }
 
@@ -238,14 +277,14 @@ func certFingerprintPS(certPath string) (string, error) {
 func runPowerShell(script string) ([]byte, error) {
 	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive",
 		"-ExecutionPolicy", "Bypass", "-Command", script)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	sysproc.HideWindow(cmd)
 	return cmd.Output()
 }
 
 // runCertutil 执行 certutil 并返回错误（含输出，便于排查）。
 func runCertutil(args ...string) error {
 	cmd := exec.Command("certutil", args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	sysproc.HideWindow(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%s", i18n.TActive(i18n.KeyCoreSysopsCertutilFail, "args", args, "err", err, "out", string(out)))
@@ -258,7 +297,7 @@ func runCertutil(args ...string) error {
 func certInstalled(certPath string, user bool) bool {
 	// 先取文件指纹
 	hc := exec.Command("certutil", "-hashfile", certPath, "SHA1")
-	hc.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	sysproc.HideWindow(hc)
 	hout, err := hc.Output()
 	if err != nil {
 		return true // 拿不到指纹就不做二次校验，信任 addstore 的结果
@@ -274,7 +313,7 @@ func certInstalled(certPath string, user bool) bool {
 	}
 	args = append(args, "Root", hash)
 	vc := exec.Command("certutil", args...)
-	vc.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	sysproc.HideWindow(vc)
 	if err := vc.Run(); err != nil {
 		return false
 	}
@@ -333,7 +372,7 @@ func isHex(s string) bool {
 // UninstallCert 从当前用户的受信任根存储中移除证书。
 func UninstallCert(certPath string) error {
 	cmd := exec.Command("certutil", "-delstore", "-user", "Root", certPath)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	sysproc.HideWindow(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%s", i18n.TActive(i18n.KeyCoreSysopsCertutilUninstallFail, "err", err, "out", string(out)))
@@ -487,25 +526,48 @@ func SetSystemProxyEx(opts ProxyOptions) error {
 	// 广播代理变更：让已运行的浏览器/WebView2/各应用立即放弃缓存的旧代理
 	notifyProxyChanged()
 	// WinHTTP 仅支持单一 host:port；Socks 与按协议拆分规则不适用。
-	go setWinHTTPProxy(opts)
+	enqueueWinHTTPSet(opts)
 	return nil
 }
 
+// enqueueWinHTTPSet 在启动后台 goroutine 前同步推进序号并登记在途计数，
+// 确保紧随其后的 ClearSystemProxy / WaitWinHTTP 一定能感知到本次在途操作。
+func enqueueWinHTTPSet(opts ProxyOptions) {
+	seq := winhttpSeq.Add(1)
+	winhttpTrackStart()
+	go setWinHTTPProxy(opts, seq)
+}
+
+// enqueueWinHTTPReset 异步重置 WinHTTP 代理并纳入 WaitWinHTTP 追踪。
+func enqueueWinHTTPReset() {
+	seq := winhttpSeq.Add(1)
+	winhttpTrackStart()
+	go func(mySeq uint64) {
+		defer winhttpTrackDone()
+		winhttpMu.Lock()
+		defer winhttpMu.Unlock()
+		if winhttpSeq.Load() != mySeq {
+			return
+		}
+		_ = runNetshWinHTTP("reset", "proxy")
+	}(seq)
+}
+
 // setWinHTTPProxy 是开关路径上的 WinHTTP 那一层（异步、失败静默）。
-func setWinHTTPProxy(opts ProxyOptions) {
+func setWinHTTPProxy(opts ProxyOptions, seq uint64) {
+	defer winhttpTrackDone()
 	winhttpMu.Lock()
 	defer winhttpMu.Unlock()
-	var wh *exec.Cmd
-	if !opts.Socks && opts.Rule != 2 && opts.Rule != 3 {
-		wh = exec.Command("netsh", "winhttp", "set", "proxy", opts.Server)
-	} else {
-		// P1-2：当前写法 WinHTTP 表达不出来（socks= / 按协议拆分）。
-		// 必须**主动重置**：上一次用规则 1 设进去的值会一直留着，端口一变就会让
-		// 走 WinHTTP 的程序（系统更新等）连死端口。
-		wh = exec.Command("netsh", "winhttp", "reset", "proxy")
+	if winhttpSeq.Load() != seq {
+		return
 	}
-	wh.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	_ = wh.Run()
+	if !opts.Socks && opts.Rule != 2 && opts.Rule != 3 {
+		_ = runNetshWinHTTP("set", "proxy", opts.Server)
+		return
+	}
+	// 当前写法 WinHTTP 表达不出来（socks= / 按协议拆分），必须主动重置，
+	// 避免上一次设进去的规则残留导致系统服务连向死端口。
+	_ = runNetshWinHTTP("reset", "proxy")
 }
 
 // ClearSystemProxy 关闭系统代理。
@@ -515,14 +577,8 @@ func ClearSystemProxy() error {
 			return fmt.Errorf("%s: %w", i18n.TActive(i18n.KeyCoreSysopsProxyOffFail, "err", err), err)
 		}
 	}
-	// WinHTTP 层异步清理（需管理员；失败静默，与旧实现一致）
-	go func() {
-		winhttpMu.Lock()
-		defer winhttpMu.Unlock()
-		wh := exec.Command("netsh", "winhttp", "reset", "proxy")
-		wh.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-		_ = wh.Run()
-	}()
+	// WinHTTP 层异步清理（需管理员；失败静默）；退出路径会通过 WaitWinHTTP 等待其落盘。
+	enqueueWinHTTPReset()
 	// 广播代理变更：不通知的话，已运行的应用仍按缓存里的死端口代理发流量 → 全网断网
 	notifyProxyChanged()
 	return nil
@@ -546,11 +602,11 @@ func ResetLocalSystemProxy() error {
 	}
 	// 2) WinHTTP 可能被单独设置：指向本机且端口已死时同样重置
 	cmd := exec.Command("netsh", "winhttp", "show", "proxy")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	sysproc.HideWindow(cmd)
 	if out, err := cmd.Output(); err == nil && proxyOnLocalHost(string(out), 0) &&
 		!anyProxyEndpointAlive(proxyEndpoints(string(out))) {
 		wh := exec.Command("netsh", "winhttp", "reset", "proxy")
-		wh.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		sysproc.HideWindow(wh)
 		_ = wh.Run()
 	}
 	return nil
@@ -635,12 +691,12 @@ func ResetOwnedWinHTTPProxyFor(ownedHost string, port int) error {
 
 	// WinHTTP 若仍指向本机该死端口也要重置（ClearSystemProxy 已顺带处理则这里是幂等空跑）
 	cmd := exec.Command("netsh", "winhttp", "show", "proxy")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	sysproc.HideWindow(cmd)
 	if out, err := cmd.Output(); err == nil &&
 		proxyOnLocalHostWith(string(out), port, hosts) &&
 		!anyProxyEndpointAlive(proxyEndpoints(string(out))) {
 		wh := exec.Command("netsh", "winhttp", "reset", "proxy")
-		wh.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		sysproc.HideWindow(wh)
 		_ = wh.Run()
 	}
 	return nil
@@ -720,7 +776,7 @@ func queryProxyServer() (string, error) {
 	cmd := exec.Command("reg", "query",
 		`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`,
 		"/v", "ProxyServer")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	sysproc.HideWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return "", err
@@ -747,7 +803,7 @@ func SystemProxyEnabled() bool {
 	cmd := exec.Command("reg", "query",
 		`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`,
 		"/v", "ProxyEnable")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	sysproc.HideWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return false
@@ -757,14 +813,40 @@ func SystemProxyEnabled() bool {
 
 // ResetOwnedWinHTTPProxyAsync 把 WinHTTP 残留清理丢到后台。
 //
-// 暂停 / 退出路径上不该等它：`netsh winhttp show proxy` 冷启动可达 1.2s。
+// 暂停路径上不该等它：`netsh winhttp show proxy` 冷启动可达 1.2s；
+// 同时纳入在途计数，以便进程退出前由 WaitWinHTTP 等完避免截断。
 // 只清理「值指向本程序端口、且端口已死」的残留，失败静默（与 ResetOwnedSystemProxyFor 同口径）。
 func ResetOwnedWinHTTPProxyAsync(ownedHost string, port int) {
+	winhttpTrackStart()
 	go func() {
+		defer winhttpTrackDone()
 		winhttpMu.Lock()
 		defer winhttpMu.Unlock()
 		_ = ResetOwnedWinHTTPProxyFor(ownedHost, port)
 	}()
+}
+
+// WaitWinHTTP 等待所有已派发的后台 WinHTTP 代理操作完成（用于进程退出前，避免截断 reset 留下残留）。
+// 返回 true 表示全部完成，false 表示等待超时；timeout <= 0 时默认等待 5 秒。
+func WaitWinHTTP(timeout time.Duration) bool {
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		winhttpStateMu.Lock()
+		ch := winhttpIdleCh
+		winhttpStateMu.Unlock()
+		if ch == nil {
+			return true
+		}
+		select {
+		case <-ch:
+		case <-timer.C:
+			return false
+		}
+	}
 }
 
 func contains(s, sub string) bool {

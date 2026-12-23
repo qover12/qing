@@ -228,11 +228,14 @@
     await applyFlowMeta({ read: !allRead }, metaTarget);
   }
 
-  function openUrlViewDialog(){
-    const fs = (typeof selectedVisibleFlows === 'function')
-      ? selectedVisibleFlows()
-      : ((typeof curFlow === 'function' && curFlow()) ? [curFlow()] : []);
-    const f = fs[0];
+  function openUrlViewDialog(flowArg){
+    let f = flowArg || null;
+    if(!f){
+      const fs = (typeof selectedVisibleFlows === 'function')
+        ? selectedVisibleFlows()
+        : ((typeof curFlow === 'function' && curFlow()) ? [curFlow()] : []);
+      f = fs[0];
+    }
     if(!f){
       if(typeof toast === 'function') toast(QI18N.t('qsc.pick_one_flow'));
       return;
@@ -382,7 +385,7 @@
     { id:'tools.terminal',  cat:'general', get label(){ return QI18N.t('menu.tools.terminal'); },   get desc(){ return QI18N.t('qsc.e.tools_term_d'); },    def:A('t'), run:()=>openToolWindow('terminal') },
     { id:'tools.grpc',      cat:'general', get label(){ return QI18N.t('qsc.tools_grpc'); },        get desc(){ return QI18N.t('qb.grpc_desc'); },          def:EMPTY_BIND(), run:()=>openToolWindow('grpc') },
     { id:'tools.protobuf',  cat:'general', get label(){ return QI18N.t('qsc.tools_protobuf'); },    get desc(){ return QI18N.t('qb.pb_desc'); },            def:EMPTY_BIND(), run:()=>openToolWindow('protobuf') },
-    { id:'tools.scriptEnv', cat:'general', get label(){ return QI18N.t('menu.tools.script_env'); }, get desc(){ return QI18N.t('qsc.e.tools_scenv_d'); },   def:EMPTY_BIND(), run:()=>openScriptEnvDialog() },
+    { id:'tools.scriptEnv', cat:'general', get label(){ return QI18N.t('menu.tools.script_env'); }, get desc(){ return QI18N.t('qsc.e.tools_scenv_d'); },   def:EMPTY_BIND(), run:()=>qWhenDeferred(() => typeof openScriptEnvDialog === 'function', () => openScriptEnvDialog()) },
     { id:'tools.mcp',       cat:'general', get label(){ return QI18N.t('qsc.e.tools_mcp_l'); },     get desc(){ return QI18N.t('qsc.e.tools_mcp_d'); },     def:EMPTY_BIND(), run:()=>openMcpWin() },
     { id:'tools.curlOpt',   cat:'general', get label(){ return QI18N.t('menu.tools.curl_opt'); },   get desc(){ return QI18N.t('qsc.e.tools_curl_d'); },    def:EMPTY_BIND(), run:()=>openToolWindow('curlopt') },
     { id:'tools.tokens',    cat:'general', get label(){ return QI18N.t('menu.tools.token'); },      get desc(){ return QI18N.t('qsc.e.tools_tok_d'); },     def:EMPTY_BIND(), run:()=>{ if(typeof window.openAISettingsModal==='function') window.openAISettingsModal('mcp'); else toast(QI18N.t('qsc.no_token_settings')); } },
@@ -422,6 +425,7 @@
     { id:'proxy.upstream',        cat:'debug', get label(){ return QI18N.t('qsc.e.proxy_up_l'); },     get desc(){ return QI18N.t('qsc.e.proxy_up_d'); },     def:EMPTY_BIND(), run:()=>{ if(typeof toggleUpstreamEnabledQuick==='function') toggleUpstreamEnabledQuick(); } },
     { id:'proxy.upstreamWin',     cat:'debug', get label(){ return QI18N.t('qsc.e.proxy_upwin_l'); },  get desc(){ return QI18N.t('qsc.e.proxy_upwin_d'); },  def:EMPTY_BIND(), run:()=>{ if(typeof openUpstreamManager==='function') openUpstreamManager(false); else openToolWindow('upstream'); } },
     { id:'debug.sslWin',          cat:'debug', get label(){ return QI18N.t('qsc.e.dbg_sslwin_l'); },   get desc(){ return QI18N.t('qsc.e.dbg_sslwin_d'); },   def:CA('p'), run:()=>{ if(typeof openSSLWindowIfSupported==='function') openSSLWindowIfSupported(); } },
+    { id:'debug.sslAutoBypassWin',cat:'debug', get label(){ return QI18N.t('qsc.e.dbg_sslabwin_l'); }, get desc(){ return QI18N.t('qsc.e.dbg_sslabwin_d'); }, def:CA('b'), run:()=>{ if(typeof openSSLAutoBypassWindowIfSupported==='function') openSSLAutoBypassWindowIfSupported(); } },
     { id:'debug.sslToggle',       cat:'debug', get label(){ return QI18N.t('qsc.e.dbg_ssltgl_l'); },   get desc(){ return QI18N.t('qsc.e.dbg_ssltgl_d'); },   def:EMPTY_BIND(), run:()=>{ if(typeof sslQuickToggle==='function') sslQuickToggle(); } },
     { id:'debug.turbo',           cat:'debug', get label(){ return QI18N.t('menu.debug.turbo'); },     get desc(){ return QI18N.t('qsc.e.dbg_turbo_d'); },    def:F('F9'), allowInDlg:true, run:()=>toggleTurboMode() },
     { id:'debug.incognito',       cat:'debug', get label(){ return QI18N.t('menu.debug.incognito'); }, get desc(){ return QI18N.t('qsc.e.dbg_incog_d'); },    def:F('F10'), allowInDlg:true, run:()=>toggleIncognito() },
@@ -453,7 +457,7 @@
     { id:'flow.locate',     cat:'flow', get label(){ return QI18N.t('qsc.e.flow_loc_l'); },    get desc(){ return QI18N.t('qsc.e.flow_loc_d'); },    def:C('l'), run:()=>{ if(typeof state!=='undefined' && state.selectedId && typeof virtEnsureVisible==='function'){ if(virtEnsureVisible(state.selectedId)) paintSelection(); } } },
     { id:'flow.openWin',    cat:'flow', get label(){ return QI18N.t('qsc.e.flow_win_l'); },    get desc(){ return QI18N.t('qsc.e.flow_win_d'); },    def:C('n'), run:()=>{ if(typeof openDetailInWindow==='function') openDetailInWindow(); } },
     { id:'flow.replay',     cat:'flow', get label(){ return QI18N.t('qsc.e.flow_rep_l'); },    get desc(){ return QI18N.t('qsc.e.flow_rep_d'); },    def:C('Enter'), run:()=>runSelectedFlow(false, fs => { if(fs.length>1) replayFlowsN(fs, 1, 0, 0, false); else replayFlow(fs[0]); }) },
-    { id:'flow.editResend', cat:'flow', get label(){ return QI18N.t('qsc.e.flow_edit_l'); },   get desc(){ return QI18N.t('qsc.e.flow_edit_d'); },   def:CS('Enter'), run:()=>runSelectedFlow(true, fs => { const f = fs[0]; if(window.QRest && typeof window.QRest.composeFromFlow==='function') window.QRest.composeFromFlow(f); else if(typeof rpdOpen==='function') rpdOpen(f); }) },
+    { id:'flow.editResend', cat:'flow', get label(){ return QI18N.t('qsc.e.flow_edit_l'); },   get desc(){ return QI18N.t('qsc.e.flow_edit_d'); },   def:CS('Enter'), run:()=>runSelectedFlow(true, fs => { const f = fs[0]; qWhenDeferred(() => !!(window.QRest && typeof window.QRest.composeFromFlow==='function'), () => window.QRest.composeFromFlow(f), () => { if(typeof rpdOpen==='function') rpdOpen(f); }); }) },
     { id:'flow.copyCurl',   cat:'flow', get label(){ return QI18N.t('rs.copy_curl'); },        get desc(){ return QI18N.t('qsc.e.flow_curl_d'); },   def:CS('c'), run:()=>runSelectedFlow(false, fs => copyAsCurl(fs)) },
     { id:'flow.codegen',    cat:'flow', get label(){ return QI18N.t('qsc.e.flow_code_l'); },   get desc(){ return QI18N.t('qsc.e.flow_code_d'); },   def:A('s'), run:()=>runSelectedFlow(true, fs => codegenOpen(fs[0])) },
     { id:'flow.viewUrl',    cat:'flow', get label(){ return QI18N.t('qsc.e.flow_url_l'); },    get desc(){ return QI18N.t('qsc.e.flow_url_d'); },    def:C('u'), run:()=>openUrlViewDialog() },
@@ -616,6 +620,9 @@
     return { hlMod: _hlMod, bindings };
   }
 
+  let _hintsRev = 0;
+  let _lastHintsSig = '';
+
   function syncLegacyGlobals(){
     try{
       if(typeof scCurrent !== 'undefined'){
@@ -672,6 +679,7 @@
       }catch(e){}
     }
     syncLegacyGlobals();
+    _hintsRev++;
   }
 
   function applyDocObject(doc){
@@ -689,6 +697,7 @@
         }
       });
     }
+    _hintsRev++;
   }
 
   function applyFromServer(doc){
@@ -722,6 +731,7 @@
     }
     if(bindEquals(nb, it.def || EMPTY_BIND())) delete _overrides[id];
     else _overrides[id] = nb;
+    _hintsRev++;
     save();
     return true;
   }
@@ -730,6 +740,7 @@
     const it = ENTRY_BY_ID[id];
     if(!it || it.readonly) return;
     delete _overrides[id];
+    _hintsRev++;
     save();
   }
 
@@ -746,6 +757,7 @@
   function setHlMod(mod){
     _hlMod = (mod === 'ctrl') ? 'ctrl' : 'alt';
     applyHlModOverrides(_hlMod);
+    _hintsRev++;
     save();
   }
 
@@ -753,6 +765,7 @@
     _hlMod = 'alt';
     _overrides = Object.create(null);
     _recordingId = '';
+    _hintsRev++;
     save();
   }
 
@@ -790,11 +803,21 @@
   function setTipKey(el, text){
     if(!el) return;
     const t = String(text || '').trim();
-    if(t) el.setAttribute('data-tip-k', t);
-    else el.removeAttribute('data-tip-k');
+    if(t){
+      if(el.getAttribute('data-tip-k') !== t) el.setAttribute('data-tip-k', t);
+    }else if(el.hasAttribute('data-tip-k')){
+      el.removeAttribute('data-tip-k');
+    }
   }
 
-  function syncHints(){
+  function syncHints(force){
+    const clearTip = QI18N.t('tb.clear_flows');
+    const sig = _hintsRev + '|' + (document.documentElement ? document.documentElement.lang : '') + '|'
+      + clearTip + '|' + (isMacOS() ? '1' : '0') + '|'
+      + ((typeof RULE_META === 'object' && RULE_META) ? '1' : '0') + '|'
+      + (document.getElementById('tbRewrite') ? '1' : '0');
+    if(!force && sig === _lastHintsSig) return;
+    _lastHintsSig = sig;
     const pairText = (toggleId, manageId) => {
       const a = getTextPlain(toggleId);
       const b = getTextPlain(manageId);
@@ -818,7 +841,7 @@
     setTipKey(document.getElementById('btnSim'), getTextPlain('debug.capture'));
     const btnClear = document.getElementById('btnClear');
     if(btnClear){
-      btnClear.setAttribute('data-tip', QI18N.t('tb.clear_flows'));
+      if(btnClear.getAttribute('data-tip') !== clearTip) btnClear.setAttribute('data-tip', clearTip);
       setTipKey(btnClear, getTextPlain('flows.clear'));
     }
     // 同步 RULE_META 供调试菜单子项等处实时读取

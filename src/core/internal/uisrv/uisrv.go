@@ -2,6 +2,7 @@
 package uisrv
 
 import (
+	"encoding/json"
 	"io/fs"
 	"log"
 	"net"
@@ -37,6 +38,7 @@ type Server struct {
 	srv     *proxy.Server
 	certMgr *certmgr.Manager
 	socks   *socks5.Server
+	tunMu   sync.Mutex
 	tunCtrl *tun.Controller
 	mux     *http.ServeMux
 
@@ -120,11 +122,14 @@ type Server struct {
 	// 0 是合法值（=永远保留），不能靠零值判断缺省。
 	historyRetentionExplicit bool
 	// P1 协议与抓包增强字段的显式探测标记
-	skipLocalhostExplicit   bool
-	stripAltSvcExplicit     bool
-	allowLegacyTLSExplicit  bool
-	quicModeExplicit        bool
-	hostClientCertsExplicit bool
+	skipLocalhostExplicit     bool
+	stripAltSvcExplicit       bool
+	allowLegacyTLSExplicit    bool
+	quicModeExplicit          bool
+	outboundTunBypassExplicit bool
+	hostClientCertsExplicit   bool
+	dnsCacheExplicit          bool
+	dnsCacheTTLExplicit       bool
 
 	// sysProxyWasOn 记录"关闭抓包前系统代理是否开着"，用于重新开启抓包时恢复。
 	sysProxyWasOn atomic.Bool
@@ -153,6 +158,8 @@ type Server struct {
 	aiStore  *ai.Store
 	aiClient *ai.Client
 	aiConvs  map[string]*aiConv
+	// aiConvStore 管理绑定工作目录的项目分组与完整多轮对话持久化。
+	aiConvStore *aiConvStore
 	// aiWorkDirDefault 是「设置里没填工作目录」时的运行时回退（不落盘）。
 	aiWorkDirDefault string
 	// aiOutputs 是「大输出托管」目录的读写器（%APPDATA%\qing\ai-output）。
@@ -168,11 +175,8 @@ type Server struct {
 	// captureCtrlMu / captureCtrl 是平台级抓包启停钩子（Android 注入 VpnService 控制）。
 	captureCtrlMu sync.RWMutex
 	captureCtrl   func(action string) (string, error)
-	// mcpApproval 是「单卡队列」审批状态（SPEC §2 #14）。
-	mcpApproval mcpApprovalState
-	// mcpSubs 是主窗口订阅 MCP 审批事件的 SSE 通道集合。
-	// 不能复用 AI 聊天那条：那条是请求级的，MCP 审批没有对应的浏览器请求。
-	mcpSubs mcpSubsState
+	// mcpRunner 保存当前 MCP runner 的并发安全引用，供配置变更时热同步。
+	mcpRunner mcpRunnerRef
 	// apiAddrMu / apiAddr 记下 ListenAndServe / StartUIServer 实际用的本机地址，
 	// 让设置页能显示一个「可直接填进 MCP 客户端」的端点 URL；uiSrv 供 Shutdown 优雅关闭。
 	apiAddrMu           sync.Mutex
@@ -311,9 +315,8 @@ func New(httpSrv *proxy.Server, cm *certmgr.Manager, initial Config) *Server {
 	// 失败不阻断启动：MCP 是附加能力，原因见 StartupLog / 设置页。
 	a.initMCP()
 	bootMark("initMCP")
-	// 外置 UI：启动日志记一行「去哪找 ui 目录 / 每个资源的来源 / 磁盘⇄内嵌是否一致」
-	// （不一致只告警不阻断；常见成因是「改了源码但忘了 ui-sync」）。
-	a.ui.logStartup()
+	// 外置 UI 摘要需遍历磁盘上百个文件做字节比对（实测 130~320ms），移至后台避免阻塞启动关键路径。
+	go a.ui.logStartup()
 	bootMark("uiLog")
 	// 新前端产物摘要（工单 #22）：磁盘热重载目录 / 来源 / 文件数 / 界面指纹
 	// （指纹对 dist 清单求值，产物变则指纹变——排障时据此分辨跑的是哪一版新前端）。
@@ -325,8 +328,10 @@ func New(httpSrv *proxy.Server, cm *certmgr.Manager, initial Config) *Server {
 	a.cfg.DetailW = 40
 	a.cfg.DetailH = 40
 	a.cfg.H2Enabled = true                         // 出厂默认开启 HTTP/2（老配置里没这个字段也保持开启）
+	a.cfg.DNSCacheEnabled = true                   // 出厂默认开启应用层 DNS 缓存（老配置缺省同样保持开启）
 	a.cfg.SSLInsecure = true                       // 默认放行上游自签/测试证书并在详情告警，设置页可切回严格校验
 	a.cfg.QUICMode = proxy.QUICModeBlock           // 默认阻断 QUIC 强制回落 TCP（P5 后可切 mitm）
+	a.cfg.OutboundTunBypass = proxy.TUNBypassOff   // 默认跟随系统路由（不自动绕过本机第三方 TUN）
 	a.cfg.MaxFlows = defaultMaxFlows               // 会话保留上限出厂默认（配置里显式写过 maxFlows 时被覆盖）
 	a.cfg.HistoryRetentionDays = 3                 // 历史默认保留 3 天（显式写过 0 时=永远）
 	a.cfg.FlowBytesBudget = defaultFlowBytesBudget // 正文常驻字节预算默认 512MB（显式写 0 = 关闭）
@@ -434,6 +439,7 @@ func New(httpSrv *proxy.Server, cm *certmgr.Manager, initial Config) *Server {
 		// 即使地址校验失败，仍把回退与绕行默认策略同步到内核
 		httpSrv.SetUpstreamFallbackDirect(cfgUpstreamFallbackDirect(a.cfg))
 		httpSrv.SetUpstreamBypassLocal(cfgUpstreamBypassLocal(a.cfg))
+		httpSrv.SetUpstreamBypassRemote(cfgUpstreamBypassRemote(a.cfg))
 	}
 	// ：HTTP/2 支持开关（构造时同步给代理）
 	httpSrv.SetHTTP2(a.cfg.H2Enabled)
@@ -455,6 +461,7 @@ func New(httpSrv *proxy.Server, cm *certmgr.Manager, initial Config) *Server {
 	if err := a.applyPolicy(a.cfg); err != nil {
 		log.Printf("恢复抓包策略失败（已忽略该项，其余配置照常生效）: %v", err)
 	}
+	a.srv.SetOnNetChange(a.refreshTUNBypassOutbound)
 	// 保存路径 / 正文与历史落盘目录。
 	// 即使上面策略恢复失败也要设：否则正文不落盘，用户看到的是「大响应抓不到」。
 	a.applyBodySpool(a.cfg)
@@ -581,6 +588,12 @@ func (a *Server) routes() {
 	a.mux.HandleFunc("/api/ai/reset", a.handleAIReset)
 	a.mux.HandleFunc("/api/ai/history", a.handleAIHistory)
 	a.mux.HandleFunc("/api/ai/history/image", a.handleAIHistoryImage)
+	a.mux.HandleFunc("/api/ai/projects", a.handleAIProjects)
+	a.mux.HandleFunc("/api/ai/projects/", a.handleAIProjects)
+	a.mux.HandleFunc("/api/ai/conversations", a.handleAIConversations)
+	a.mux.HandleFunc("/api/ai/conversations/", a.handleAIConversations)
+	a.mux.HandleFunc("/api/ai/skills", a.handleAISkills)
+	a.mux.HandleFunc("/api/ai/mentions", a.handleAIMentions)
 	a.mux.HandleFunc("/api/ai/tasks/run", a.handleAITaskRun)
 	a.mux.HandleFunc("/api/flow/", jankTimed("flow-detail", a.handleFlowDetail)) // 按需取单条详情 /api/flow/{id}
 	// 重放 / 重发：单条 + 批量。同样必须各自单独注册。
@@ -649,6 +662,7 @@ func (a *Server) routes() {
 	a.registerCollabRoutes()                                     // 常驻 9001 协同配对/子 CA/规则同步端点
 	a.mux.HandleFunc("/api/network", a.handleNetwork)            // 网卡 IP 列表
 	a.mux.HandleFunc("/api/proxy/config", a.handleProxyConfig)
+	a.mux.HandleFunc("/api/proxy/dns-cache/clear", a.handleClearDNSCache)
 	// Phase 3 A4/A5：.proto Schema 管理与 gRPC / Protobuf 结构化解码
 	a.mux.HandleFunc("/api/proto/config", a.handleProtoConfig)
 	a.mux.HandleFunc("/api/proto/decode", a.handleProtoDecode)
@@ -748,8 +762,6 @@ func (a *Server) routes() {
 	// 端点默认关闭；开启与 token 管理走 /api/mcp（见 mcp_bridge.go）。
 	a.mux.HandleFunc("/mcp", a.handleMCP)
 	a.mux.HandleFunc("/api/mcp", a.handleMCPConfig)
-	a.mux.HandleFunc("/api/mcp/approval", a.handleMCPApproval)
-	a.mux.HandleFunc("/api/mcp/approval/stream", a.handleMCPApprovalStream)
 	a.mux.HandleFunc("/api/mcp/audit", a.handleMCPAudit)
 	a.mux.HandleFunc("/api/mcp/tokens", a.handleMCPTokens)
 	a.mux.HandleFunc("/api/mcp/tokens/reveal", a.handleMCPTokenReveal)
@@ -863,6 +875,17 @@ func (a *Server) handleConfigStream(w http.ResponseWriter, r *http.Request) {
 			writeSSE(fl, w, ev)
 		}
 	}
+}
+
+func writeSSE(fl http.Flusher, w http.ResponseWriter, v any) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	_, _ = w.Write([]byte("data: "))
+	_, _ = w.Write(data)
+	_, _ = w.Write([]byte("\n\n"))
+	fl.Flush()
 }
 
 func loopbackOnly(next http.HandlerFunc) http.HandlerFunc {

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -175,6 +176,8 @@ type bodyCaptureReader struct {
 	// seen 是已转发的总字节数（ ：ReqBodySize 记真实大小要用它，
 	// 不能拿 len(captured) 顶 —— 后者只到 max）。
 	seen int64
+	// hintLen 是请求声明的 Content-Length（仅用于首次捕获预分配容量，<=0 表示未知）。
+	hintLen int64
 	// spool 是请求体完整落盘。nil = 落盘不可用/不需要，
 	// 所有方法 nil 安全。每个读到的 chunk 原样旁路写盘，内存副本照旧只留前 max 字节。
 	spool *reqSpool
@@ -211,6 +214,18 @@ func (r *bodyCaptureReader) Read(p []byte) (int, error) {
 		r.seen += int64(n)
 		remaining := r.max - int64(len(r.captured))
 		if remaining > 0 {
+			if r.captured == nil && r.max > 0 {
+				initCap := r.max
+				if r.hintLen > 0 && r.hintLen < initCap {
+					initCap = r.hintLen
+				} else if r.hintLen <= 0 && initCap > 64*1024 {
+					initCap = 64 * 1024
+				}
+				if int64(n) > initCap && int64(n) <= r.max {
+					initCap = int64(n)
+				}
+				r.captured = make([]byte, 0, initCap)
+			}
 			if int64(n) <= remaining {
 				r.captured = append(r.captured, p[:n]...)
 			} else {
@@ -224,6 +239,38 @@ func (r *bodyCaptureReader) Read(p []byte) (int, error) {
 		r.spool.Write(p[:n])
 	}
 	return n, err
+}
+
+// allocCaptureBuf 按已知长度与捕获上限预分配展示副本缓冲，避免流式读取时多次翻倍扩容。
+func allocCaptureBuf(contentLength, maxCap int64, pre []byte) []byte {
+	initCap := int64(len(pre))
+	if contentLength > 0 && maxCap > 0 {
+		want := contentLength
+		if want > maxCap {
+			want = maxCap
+		}
+		if want > initCap {
+			initCap = want
+		}
+	}
+	if initCap <= 0 {
+		return nil
+	}
+	b := make([]byte, len(pre), initCap)
+	copy(b, pre)
+	return b
+}
+
+// appendCapped 将 src 按剩余空间追加进 dst，避免接近 maxCap 时按整块（如 256KB）触发翻倍扩容。
+func appendCapped(dst, src []byte, maxCap int64) []byte {
+	rem := maxCap - int64(len(dst))
+	if rem <= 0 || len(src) == 0 {
+		return dst
+	}
+	if int64(len(src)) > rem {
+		src = src[:rem]
+	}
+	return append(dst, src...)
 }
 
 // reqBodyCapture 一条请求的 body「转发 + 捕获」状态（完整性修复 #2）。
@@ -268,11 +315,11 @@ func (s *Server) prepareReqBody(f *Flow, r *http.Request, limit int64) (*reqBody
 			return &reqBodyCapture{full: b}, io.NopCloser(bytes.NewReader(b)), nil
 		}
 		// 超过上限：把已读的部分接回原流，退回「边转发边捕获」
-		c := &bodyCaptureReader{r: io.MultiReader(bytes.NewReader(b), r.Body), max: s.maxBodyCapture}
+		c := &bodyCaptureReader{r: io.MultiReader(bytes.NewReader(b), r.Body), max: s.maxBodyCapture, hintLen: r.ContentLength}
 		c.spool = newReqSpool(s, f, r.ContentLength, func() []byte { return c.captured })
 		return &reqBodyCapture{cap: c}, c, nil
 	}
-	c := &bodyCaptureReader{r: r.Body, max: s.maxBodyCapture}
+	c := &bodyCaptureReader{r: r.Body, max: s.maxBodyCapture, hintLen: r.ContentLength}
 	c.spool = newReqSpool(s, f, r.ContentLength, func() []byte { return c.captured })
 	return &reqBodyCapture{cap: c}, c, nil
 }
@@ -526,6 +573,16 @@ func DecodeBodyBytes(raw []byte, contentEncoding string, limit int64) ([]byte, e
 	return cur, nil
 }
 
+var (
+	gzipReaderPool   sync.Pool
+	brotliReaderPool = sync.Pool{
+		New: func() any { return brotli.NewReader(nil) },
+	}
+	zstdDecoderPool8M sync.Pool
+)
+
+const hexLowerDigits = "0123456789abcdef"
+
 func decodeSingleEncoding(raw []byte, tok string, limit int64) ([]byte, bool, error) {
 	read := func(r io.Reader) ([]byte, error) {
 		b, err := io.ReadAll(io.LimitReader(r, limit+1))
@@ -539,11 +596,25 @@ func decodeSingleEncoding(raw []byte, tok string, limit int64) ([]byte, bool, er
 	}
 	switch tok {
 	case "gzip", "x-gzip":
-		r, err := gzip.NewReader(bytes.NewReader(raw))
+		br := bytes.NewReader(raw)
+		var r *gzip.Reader
+		var err error
+		if v := gzipReaderPool.Get(); v != nil {
+			r = v.(*gzip.Reader)
+			err = r.Reset(br)
+		} else {
+			r, err = gzip.NewReader(br)
+		}
 		if err != nil {
+			if r != nil {
+				gzipReaderPool.Put(r)
+			}
 			return nil, true, err
 		}
-		defer r.Close()
+		defer func() {
+			_ = r.Close()
+			gzipReaderPool.Put(r)
+		}()
 		b, err := read(r)
 		return b, true, err
 	case "deflate":
@@ -562,7 +633,13 @@ func decodeSingleEncoding(raw []byte, tok string, limit int64) ([]byte, bool, er
 		b, err = read(flate.NewReader(bytes.NewReader(stripped)))
 		return b, true, err
 	case "br", "brotli":
-		b, err := read(brotli.NewReader(bytes.NewReader(raw)))
+		r := brotliReaderPool.Get().(*brotli.Reader)
+		_ = r.Reset(bytes.NewReader(raw))
+		defer func() {
+			_ = r.Reset(nil)
+			brotliReaderPool.Put(r)
+		}()
+		b, err := read(r)
 		return b, true, err
 	case "zstd", "x-zstd":
 		// Zstandard (RFC 8878)：Chrome 123+/Firefox/现代 CDN 默认启用。
@@ -570,6 +647,32 @@ func decodeSingleEncoding(raw []byte, tok string, limit int64) ([]byte, bool, er
 		maxMem := uint64(limit)
 		if maxMem < 1<<20 {
 			maxMem = 1 << 20
+		}
+		if maxMem == 8<<20 {
+			var zr *zstd.Decoder
+			var err error
+			if v := zstdDecoderPool8M.Get(); v != nil {
+				zr = v.(*zstd.Decoder)
+				err = zr.Reset(bytes.NewReader(raw))
+			} else {
+				zr, err = zstd.NewReader(bytes.NewReader(raw),
+					zstd.WithDecoderConcurrency(1),
+					zstd.WithDecoderMaxMemory(8<<20),
+				)
+			}
+			if err != nil {
+				if zr != nil {
+					_ = zr.Reset(nil)
+					zstdDecoderPool8M.Put(zr)
+				}
+				return nil, true, err
+			}
+			defer func() {
+				_ = zr.Reset(nil)
+				zstdDecoderPool8M.Put(zr)
+			}()
+			b, err := read(zr)
+			return b, true, err
 		}
 		zr, err := zstd.NewReader(bytes.NewReader(raw),
 			zstd.WithDecoderConcurrency(1),
@@ -596,10 +699,9 @@ func stripZlibHeader(b []byte) []byte {
 
 // printable 把字节转为可展示字符串：合法 UTF-8 直接用；否则用可见替代，避免乱码方块。
 func printable(b []byte) string {
-	s := string(b)
 	if isValidUTF8(b) {
-		// 正常 UTF-8（中文等）直接返回
-		return s
+		// 正常 UTF-8（中文等）直接返回；先校验再转换避免二进制内容白拷贝一次。
+		return string(b)
 	}
 	// 非文本内容：安全转义控制字符，保留可读部分
 	return escapeBinary(b)
@@ -612,11 +714,15 @@ func isValidUTF8(b []byte) bool {
 // escapeBinary 将二进制字节转义成可读形式（\xNN），避免渲染出乱码方块。
 func escapeBinary(b []byte) string {
 	var sb strings.Builder
+	sb.Grow(len(b))
 	for _, c := range b {
 		if c == '\n' || c == '\r' || c == '\t' || (c >= 0x20 && c < 0x7f) {
 			sb.WriteByte(c)
 		} else {
-			fmt.Fprintf(&sb, "\\x%02x", c)
+			sb.WriteByte('\\')
+			sb.WriteByte('x')
+			sb.WriteByte(hexLowerDigits[c>>4])
+			sb.WriteByte(hexLowerDigits[c&0x0f])
 		}
 	}
 	return sb.String()

@@ -1,13 +1,16 @@
 package uisrv
 
 import (
+	"context"
 	"encoding/base64"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"qing/core/internal/i18n"
 	"qing/core/internal/proxy"
@@ -76,6 +79,20 @@ func (b *uisrvRestBridge) ScriptEnv() proxy.ScriptEnv {
 		return proxy.ScriptEnv{}
 	}
 	return b.a.srv.ExtConfig().ScriptEnv
+}
+
+func (b *uisrvRestBridge) DialContextCached(ctx context.Context, timeout, keepAlive time.Duration, network, addr string) (net.Conn, error) {
+	if b.a.srv == nil {
+		return (&net.Dialer{Timeout: timeout, KeepAlive: keepAlive}).DialContext(ctx, network, addr)
+	}
+	return b.a.srv.DialContextCached(ctx, timeout, keepAlive, network, addr)
+}
+
+func (b *uisrvRestBridge) ResolveIPAddr(ctx context.Context, host string) ([]net.IPAddr, error) {
+	if b.a.srv == nil {
+		return net.DefaultResolver.LookupIPAddr(ctx, host)
+	}
+	return b.a.srv.ResolveIPAddr(ctx, host)
 }
 
 func strconvItoa(n int) string {

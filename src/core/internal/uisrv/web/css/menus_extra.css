@@ -23,7 +23,7 @@
    六个独立窗口共用：body.<kind>win 时只显示自己的面板。
    与既有 /ssl、/gateway 等窗口同一套约定（隐藏主界面，只留子页面）。
    ============================================================ */
-body.terminalwin,body.codecwin,body.devtoolswin,body.ipquerywin,body.curloptwin,body.reverseproxywin,body.shortcutswin,body.grpcwin,body.protobufwin{
+body.terminalwin,body.codecwin,body.devtoolswin,body.ipquerywin,body.curloptwin,body.reverseproxywin,body.shortcutswin,body.grpcwin,body.protobufwin,body.diffwin{
   overflow:hidden;
 }
 /* （用户验收 #4）：工具窗用自绘标题栏（#childTitleBar 由 Go 侧
@@ -51,7 +51,9 @@ body.shortcutswin .statusbar,body.shortcutswin #overlay,body.shortcutswin #setOv
 body.grpcwin .menubar,body.grpcwin .topbar,body.grpcwin .filterbar,body.grpcwin .main,
 body.grpcwin .statusbar,body.grpcwin #overlay,body.grpcwin #setOverlay,body.grpcwin .bodyrow,
 body.protobufwin .menubar,body.protobufwin .topbar,body.protobufwin .filterbar,body.protobufwin .main,
-body.protobufwin .statusbar,body.protobufwin #overlay,body.protobufwin #setOverlay,body.protobufwin .bodyrow{
+body.protobufwin .statusbar,body.protobufwin #overlay,body.protobufwin #setOverlay,body.protobufwin .bodyrow,
+body.diffwin .menubar,body.diffwin .topbar,body.diffwin .filterbar,body.diffwin .main,
+body.diffwin .statusbar,body.diffwin #overlay,body.diffwin #setOverlay,body.diffwin .bodyrow{
   display:none !important;
 }
 body.terminalwin #termPage,body.codecwin #codecPage,body.devtoolswin #dtPage,

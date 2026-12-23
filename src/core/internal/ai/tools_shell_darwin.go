@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -51,6 +52,8 @@ func ShellTools(workDir string) []Tool {
 		if dir != "" {
 			cmd.Dir = dir
 		}
+		cmd.Env = append(os.Environ(), "PYTHONUTF8=1", "PYTHONIOENCODING=utf-8", "TERM=dumb")
+		cmd.Stdin = strings.NewReader("")
 		var buf bytes.Buffer
 		cmd.Stdout = &buf
 		cmd.Stderr = &buf

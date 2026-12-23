@@ -182,6 +182,25 @@ def scan_all() -> tuple[dict[str, int], dict[str, list[str]]]:
             if rel not in CSS_BTN_SSOT_SKIP and re_btn_bg_use.search(s):
                 details["css_btn_outside_ssot"].append(f"{rel}:L{i} | {s[:90]}")
 
+            # transition: all prohibition
+            if re.search(r"\btransition\s*:\s*all\b", s):
+                details["css_transition_all"].append(f"{rel}:L{i} | {s[:90]}")
+
+            # magic z-index outside --z-* ladder (allow small local layer values -1..2 and keywords)
+            for m in re.finditer(r"\bz-index\s*:\s*([^;\}]+)", s):
+                zv = m.group(1).replace("!important", "").strip()
+                if "var(--z-" not in zv and zv not in ("auto", "0", "1", "2", "-1", "inherit", "initial"):
+                    details["css_magic_z_index"].append(f"{rel}:L{i} (z-index:{zv}) | {s[:80]}")
+
+            # hardcoded non-zero transition durations outside tokens.css (must use --m-* tokens)
+            if rel != "web/css/tokens.css" and "transition" in s and not s.startswith("@"):
+                for tm in re.finditer(r"\btransition(?:-duration)?\s*:\s*([^;\}]+)", s):
+                    tval = re.sub(r"var\([^)]*\)", "", tm.group(1))
+                    dur_m = re.search(r"(?<![a-zA-Z0-9_-])(\d+(?:\.\d+)?)(m?s)\b", tval)
+                    if dur_m and float(dur_m.group(1)) > 0:
+                        details["css_hardcoded_dur"].append(f"{rel}:L{i} ({dur_m.group(0)}) | {s[:85]}")
+                        break
+
             # cross-file duplicate selectors (ignore multi-line :is(...) closing tails)
             if "{" in s and not s.startswith("@"):
                 sel = s.split("{", 1)[0].strip()
@@ -244,6 +263,9 @@ def scan_all() -> tuple[dict[str, int], dict[str, list[str]]]:
         "css_bare_color_lines",
         "css_undef_vars",
         "css_btn_outside_ssot",
+        "css_transition_all",
+        "css_magic_z_index",
+        "css_hardcoded_dur",
         "js_style_tag_inject",
         "js_raw_clipboard",
         "js_manual_html_escape",
@@ -261,6 +283,9 @@ LABELS = {
     "css_bare_color_lines": "非令牌/非语法 CSS 裸色行",
     "css_undef_vars": "CSS 未定义 var(--*) 悬空引用",
     "css_btn_outside_ssot": "非 qbtn.css 另造按钮（直引 --btn-bg/pri-bg/glass-bg）",
+    "css_transition_all": "禁用 transition: all",
+    "css_magic_z_index": "CSS 魔数 z-index（未引用 --z-*）",
+    "css_hardcoded_dur": "CSS 硬编码过渡时长（未引用 --m-*）",
     "js_style_tag_inject": "JS 动态注入 <style>",
     "js_raw_clipboard": "业务直调剪贴板",
     "js_manual_html_escape": "业务手写 HTML 转义",

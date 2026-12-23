@@ -160,16 +160,26 @@ func (s *Server) GatewayEnabled() bool { return s.GatewayConfig().Enabled }
 // SetGatewayConfig 更新网关配置：内存态 + 落盘。
 // 与重写不同，这里**没有** rulesCache 要重建 —— 网关的判定不走规则快照，
 // 而是每次经 gatewaySnapshot 读只读快照，所以换配置不需要额外动作。
+func normalizeGatewayConfig(c *GatewayConfig) {
+	if c == nil {
+		return
+	}
+	c.Folders = EnsureFolderAncestors(c.Folders)
+	if c.Entries == nil {
+		c.Entries = []GatewayEntry{}
+	}
+	for i := range c.Entries {
+		if c.Entries[i].Folder != "" {
+			c.Entries[i].Folder = NormalizeFolderPath(c.Entries[i].Folder)
+		}
+	}
+}
+
 func (s *Server) SetGatewayConfig(c *GatewayConfig) {
 	if c == nil {
 		c = &GatewayConfig{}
 	}
-	if c.Folders == nil {
-		c.Folders = []string{}
-	}
-	if c.Entries == nil {
-		c.Entries = []GatewayEntry{}
-	}
+	normalizeGatewayConfig(c)
 	s.gwStore.Store(c)
 	s.persistGateway(c)
 }
@@ -188,12 +198,7 @@ func (s *Server) LoadGatewayConfig() *GatewayConfig {
 		log.Printf("网关配置解析失败(%s): %v（按「无规则 + 关闭」处理）", path, err)
 		c = GatewayConfig{Enabled: false}
 	}
-	if c.Folders == nil {
-		c.Folders = []string{}
-	}
-	if c.Entries == nil {
-		c.Entries = []GatewayEntry{}
-	}
+	normalizeGatewayConfig(&c)
 	s.gwStore.Store(&c)
 	n := 0
 	for _, e := range c.Entries {
@@ -817,9 +822,9 @@ func (s *Server) gatewayAppend(entries []GatewayEntry, folders []string, enableM
 		folderSeen[f] = true
 	}
 	addFolder := func(f string) {
-		if f = strings.TrimSpace(f); f != "" && !folderSeen[f] {
-			cp.Folders = append(cp.Folders, f)
-			folderSeen[f] = true
+		if norm := NormalizeFolderPath(f); norm != "" && !folderSeen[norm] {
+			cp.Folders = append(cp.Folders, norm)
+			folderSeen[norm] = true
 		}
 	}
 	for _, e := range entries {
@@ -828,6 +833,7 @@ func (s *Server) gatewayAppend(entries []GatewayEntry, folders []string, enableM
 	for _, f := range folders {
 		addFolder(f)
 	}
+	cp.Folders = EnsureFolderAncestors(cp.Folders)
 	seen := map[string]bool{}
 	for _, e := range cp.Entries {
 		seen[e.ID] = true

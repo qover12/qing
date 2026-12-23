@@ -15,6 +15,7 @@ import (
 
 	"qing/core/internal/i18n"
 	"qing/core/internal/proxy"
+	"qing/core/internal/sysproc"
 )
 
 // RunExtracts 执行可视化后置提取规则，返回提取到的变量值并写回环境存储。
@@ -312,6 +313,7 @@ func RunRestScript(ctx context.Context, env proxy.ScriptEnv, phase, code string,
 	}
 
 	cmd := exec.CommandContext(runCtx, py, runnerPath)
+	sysproc.HideWindow(cmd)
 	cmd.Env = append(os.Environ(), "QING_SCRIPT=1", "PYTHONIOENCODING=utf-8", "PYTHONUTF8=1")
 	cmd.Stdin = bytes.NewReader(bodyBytes)
 	var stdout, stderr bytes.Buffer

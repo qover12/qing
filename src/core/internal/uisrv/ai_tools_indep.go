@@ -19,12 +19,142 @@ import (
 	"qing/core/internal/proxy"
 )
 
-// aiSelectors 取「item」或「rule」两种键名（重写工具用 rule，其余用 item）。
+// extractRulePayload 按优先级从 JSON 参数中提取规则对象（兼容 item / rule / profile 别名）。
+func extractRulePayload(args json.RawMessage, keys ...string) json.RawMessage {
+	if len(args) == 0 {
+		return nil
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(args, &m); err != nil {
+		return nil
+	}
+	for _, k := range keys {
+		raw, ok := m[k]
+		if !ok {
+			continue
+		}
+		trimmed := strings.TrimSpace(string(raw))
+		if trimmed != "" && trimmed != "null" {
+			return raw
+		}
+	}
+	return nil
+}
+
+// aiRuleField 取「item」或「rule」两种键名（兼容别名回退：重写优先 rule，其余优先 item）。
 func aiRuleField(feature string, item, rule json.RawMessage) json.RawMessage {
+	nonEmpty := func(r json.RawMessage) bool {
+		s := strings.TrimSpace(string(r))
+		return s != "" && s != "null"
+	}
 	if feature == proxy.AIFeatureRewrite {
+		if nonEmpty(rule) {
+			return rule
+		}
+		if nonEmpty(item) {
+			return item
+		}
+		return nil
+	}
+	if nonEmpty(item) {
+		return item
+	}
+	if nonEmpty(rule) {
 		return rule
 	}
-	return item
+	return nil
+}
+
+// normalizeAndValidateBreakpoint 补齐断点规则缺省开关并校验必填条件，防止落盘成功却永不生效。
+func normalizeAndValidateBreakpoint(r *proxy.Breakpoint, raw json.RawMessage) error {
+	if r == nil {
+		return fmt.Errorf("断点规则为空")
+	}
+	r.URLPattern = strings.TrimSpace(r.URLPattern)
+	r.Filter = strings.TrimSpace(r.Filter)
+	if r.URLPattern == "" && r.Filter == "" {
+		return fmt.Errorf("断点规则缺少 urlPattern 或 filter 匹配条件")
+	}
+	if strings.ContainsAny(r.URLPattern, "*?") && r.WildcardEnabled == nil && !jsonHasKey(raw, "wildcardEnabled") {
+		on := true
+		r.WildcardEnabled = &on
+	}
+	if !r.OnRequest && !r.OnResponse {
+		if !jsonHasKey(raw, "onRequest") && !jsonHasKey(raw, "onResponse") {
+			r.OnRequest = true
+		} else {
+			return fmt.Errorf("断点规则至少需要开启 onRequest 或 onResponse 之一")
+		}
+	}
+	return nil
+}
+
+// validateThrottleProfile 校验限速方案的必填匹配字段。
+func validateThrottleProfile(it *proxy.ThrottleProfile) error {
+	if it == nil {
+		return fmt.Errorf("限速规则为空")
+	}
+	it.Match = strings.ToLower(strings.TrimSpace(it.Match))
+	if it.Match == "" {
+		it.Match = "host"
+	}
+	switch it.Match {
+	case "host":
+		if strings.TrimSpace(it.Host) == "" {
+			return fmt.Errorf("限速规则（match=host）缺少 host 域名匹配串")
+		}
+	case "path":
+		if strings.TrimSpace(it.Path) == "" {
+			return fmt.Errorf("限速规则（match=path）缺少 path 路径匹配串")
+		}
+	case "url":
+		if strings.TrimSpace(it.Host) == "" && strings.TrimSpace(it.Path) == "" {
+			return fmt.Errorf("限速规则（match=url）缺少 host 或 path 匹配串")
+		}
+	default:
+		return fmt.Errorf("限速规则 match 无效：%q（可选 host|path|url）", it.Match)
+	}
+	return nil
+}
+
+// normalizeAndValidateExtRule 补齐镜像/脚本规则默认值并校验必填字段，支持脚本 file 别名映射到 script。
+func normalizeAndValidateExtRule(kind string, r *proxy.ExtRule, raw json.RawMessage) error {
+	if r == nil {
+		return fmt.Errorf("扩展规则为空")
+	}
+	r.URL = strings.TrimSpace(r.URL)
+	r.Filter = strings.TrimSpace(r.Filter)
+	if r.URL == "" && r.Filter == "" {
+		return fmt.Errorf("%s规则缺少 url 或 filter 匹配条件", map[string]string{proxy.ExtKindMirror: "镜像", proxy.ExtKindScript: "脚本"}[kind])
+	}
+	if kind == proxy.ExtKindMirror {
+		r.Target = strings.TrimSpace(r.Target)
+		if r.Target == "" {
+			return fmt.Errorf("镜像规则缺少目标地址 target（如 http://127.0.0.1:8080）")
+		}
+		return nil
+	}
+	if kind == proxy.ExtKindScript {
+		if strings.TrimSpace(r.Script) == "" && len(raw) > 0 {
+			var alias struct {
+				File string `json:"file"`
+			}
+			if json.Unmarshal(raw, &alias) == nil && strings.TrimSpace(alias.File) != "" {
+				r.Script = strings.TrimSpace(alias.File)
+			}
+		}
+		r.Script = strings.TrimSpace(r.Script)
+		if r.Script == "" {
+			return fmt.Errorf("脚本规则缺少脚本文件路径 script（或 file）")
+		}
+		if strings.TrimSpace(r.Phase) == "" {
+			r.Phase = "both"
+		}
+		if strings.TrimSpace(r.Runtime) == "" {
+			r.Runtime = "auto"
+		}
+	}
+	return nil
 }
 
 // aiCRUD 处理独立模式下的增删改查。handled=false 表示「该功能没勾选，走原逻辑」。
@@ -93,8 +223,7 @@ func (a *Server) aiCRUD(feature string, args json.RawMessage) (string, bool, err
 		a.broadcastConfigChanged(feature)
 		return "已删除 AI 独立规则 " + in.ID, true, nil
 	case "setActive":
-		// 限速规则没有 enabled 字段（ThrottleProfile 只有 Mode/Up/Down），别让 AI 白改。
-		return "", true, fmt.Errorf("限速规则没有 enabled 字段：要停用请 delete，或让用户关掉「启用网络限制」总开关")
+		return "", true, fmt.Errorf("独立模式下限速规则按设备独立生效，不支持全局 setActive 切换；如需调整请使用 add / update / delete")
 	default:
 		return "", true, fmt.Errorf("未知 action: %s", in.Action)
 	}
@@ -267,10 +396,16 @@ func (a *Server) aiAddRule(feature, devID string, raw json.RawMessage) (string, 
 		if !jsonHasKey(raw, "enabled") {
 			r.Enabled = true
 		}
+		if err := normalizeAndValidateBreakpoint(&r, raw); err != nil {
+			return "", err
+		}
 		return a.srv.AddAIRule(feature, devID, &r), nil
 	case proxy.AIFeatureThrottle:
 		var r proxy.ThrottleProfile
 		if err := json.Unmarshal(raw, &r); err != nil {
+			return "", err
+		}
+		if err := validateThrottleProfile(&r); err != nil {
 			return "", err
 		}
 		return a.srv.AddAIRule(feature, devID, &r), nil
@@ -286,6 +421,9 @@ func (a *Server) aiAddRule(feature, devID string, raw json.RawMessage) (string, 
 			r.Kind = proxy.ExtKindScript
 		} else {
 			r.Kind = proxy.ExtKindMirror
+		}
+		if err := normalizeAndValidateExtRule(r.Kind, &r, raw); err != nil {
+			return "", err
 		}
 		return a.srv.AddAIRule(feature, devID, &r), nil
 	}
@@ -328,11 +466,17 @@ func (a *Server) aiUpdateRule(feature, id, devID string, raw json.RawMessage) er
 		if err := mergeJSON(old, raw, &r); err != nil {
 			return err
 		}
+		if err := normalizeAndValidateBreakpoint(&r, raw); err != nil {
+			return err
+		}
 		r.ID = id
 		apply = func() { a.srv.AddAIRule(feature, devID, &r) }
 	case proxy.AIFeatureThrottle:
 		var r proxy.ThrottleProfile
 		if err := mergeJSON(old, raw, &r); err != nil {
+			return err
+		}
+		if err := validateThrottleProfile(&r); err != nil {
 			return err
 		}
 		r.ID = id
@@ -348,6 +492,9 @@ func (a *Server) aiUpdateRule(feature, id, devID string, raw json.RawMessage) er
 		} else {
 			r.Kind = proxy.ExtKindMirror
 		}
+		if err := normalizeAndValidateExtRule(r.Kind, &r, raw); err != nil {
+			return err
+		}
 		apply = func() { a.srv.AddAIRule(feature, devID, &r) }
 	default:
 		return fmt.Errorf("未知功能 %s", feature)
@@ -359,23 +506,76 @@ func (a *Server) aiUpdateRule(feature, id, devID string, raw json.RawMessage) er
 
 // ---- 新增的三个配置型工具（限速 / 镜像 / 脚本）----
 
+func cloneThrottleConfig(cfg *proxy.ThrottleConfig) *proxy.ThrottleConfig {
+	if cfg == nil {
+		return &proxy.ThrottleConfig{Index: -1}
+	}
+	out := *cfg
+	out.Profiles = append([]proxy.ThrottleProfile{}, cfg.Profiles...)
+	if len(cfg.DeviceIDs) > 0 {
+		out.DeviceIDs = append([]string{}, cfg.DeviceIDs...)
+	}
+	return &out
+}
+
 func (a *Server) aiToolThrottle() ai.Tool {
 	return ai.Tool{
-		Name:        "throttle_rules_crud",
-		Description: "读取/新增/修改/删除 qing 的网速限制规则，或切换总开关。action=list|add|update|delete|setEnabled。独立模式（功能已勾选）下必须传 device。",
+		Name: "throttle_rules_crud",
+		Description: "读取/新增/修改/删除 qing 的网速限制规则，或切换总开关/当前生效方案。action=list|add|update|delete|setEnabled|setActive。" +
+			"独立模式（功能已勾选）下必须传 device。item（兼容别名 rule）最小示例：" +
+			"{\"name\":\"弱网3G\",\"host\":\"*.example.com\",\"mode\":\"3g\"}（mode 可选 2g|3g|4g|custom|delay|mindur；match=path 时填 path）。",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"action":  map[string]any{"type": "string", "enum": []string{"list", "add", "update", "delete", "setEnabled"}},
+				"action":  map[string]any{"type": "string", "enum": []string{"list", "add", "update", "delete", "setEnabled", "setActive"}},
 				"device":  map[string]any{"type": "string", "description": "设备（IP / MAC / 别名）；独立模式下必填"},
-				"item":    map[string]any{"type": "object", "description": "规则对象（add/update 时提供）"},
-				"id":      map[string]any{"type": "string", "description": "规则 id（update/delete 时提供）"},
+				"item":    map[string]any{"type": "object", "description": "规则对象（add/update 时提供，兼容别名 rule）"},
+				"rule":    map[string]any{"type": "object", "description": "item 的兼容别名"},
+				"id":      map[string]any{"type": "string", "description": "规则 id（update/delete/setActive 时提供）"},
+				"index":   map[string]any{"type": "integer", "description": "规则索引（setActive 可选替代 id）"},
 				"enabled": map[string]any{"type": "boolean", "description": "总开关（setEnabled 时提供）"},
 			},
 			"required": []string{"action"},
 		},
 		MutatingFromArgs: crudMutatingFromArgs,
 		Scope:            func(json.RawMessage) string { return "throttle_rules" },
+		Preview: func(args json.RawMessage) string {
+			var in struct {
+				Action  string `json:"action"`
+				ID      string `json:"id"`
+				Index   *int   `json:"index"`
+				Enabled *bool  `json:"enabled"`
+			}
+			_ = json.Unmarshal(args, &in)
+			payload := extractRulePayload(args, "item", "rule")
+			switch in.Action {
+			case "list":
+				return "读取限速规则（不修改）"
+			case "setEnabled":
+				if in.Enabled != nil {
+					return fmt.Sprintf("限速总开关 -> %v", *in.Enabled)
+				}
+			case "setActive":
+				if in.ID != "" {
+					return fmt.Sprintf("切换当前限速方案 id=%s", in.ID)
+				}
+				if in.Index != nil {
+					return fmt.Sprintf("切换当前限速方案 index=%d", *in.Index)
+				}
+			}
+			var meta struct {
+				Name string `json:"name"`
+				Host string `json:"host"`
+				Path string `json:"path"`
+				Mode string `json:"mode"`
+			}
+			_ = json.Unmarshal(payload, &meta)
+			if meta.Name != "" || meta.Host != "" || meta.Path != "" {
+				return fmt.Sprintf("限速规则 %s id=%s name=%s host=%s path=%s mode=%s",
+					in.Action, in.ID, meta.Name, meta.Host, meta.Path, meta.Mode)
+			}
+			return fmt.Sprintf("限速规则 %s id=%s\n%s", in.Action, in.ID, string(payload))
+		},
 		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 			if txt, handled, err := a.aiCRUD(proxy.AIFeatureThrottle, args); handled {
 				return txt, err
@@ -384,11 +584,13 @@ func (a *Server) aiToolThrottle() ai.Tool {
 				Action  string          `json:"action"`
 				Item    json.RawMessage `json:"item"`
 				ID      string          `json:"id"`
+				Index   *int            `json:"index"`
 				Enabled *bool           `json:"enabled"`
 			}
 			if err := json.Unmarshal(args, &in); err != nil {
 				return "", err
 			}
+			in.Item = extractRulePayload(args, "item", "rule")
 			cfg := a.srv.ThrottleConfig()
 			if cfg == nil {
 				cfg = &proxy.ThrottleConfig{Index: -1}
@@ -402,14 +604,49 @@ func (a *Server) aiToolThrottle() ai.Tool {
 					return "", fmt.Errorf("setEnabled 需要 enabled")
 				}
 				// 拷贝后再写：cfg 是内核里的共享快照（atomic.Value），原地改字段
-				// 会让并发读看到半新半旧的状态。
-				a.srv.SetThrottleConfig(&proxy.ThrottleConfig{
-					Enabled:  *in.Enabled,
-					Index:    cfg.Index,
-					Profiles: append([]proxy.ThrottleProfile{}, cfg.Profiles...),
-				})
+				// 会让并发读看到半新半旧的状态；必须保留 DeviceScope / DeviceIDs。
+				nextCfg := cloneThrottleConfig(cfg)
+				nextCfg.Enabled = *in.Enabled
+				a.srv.SetThrottleConfig(nextCfg)
 				a.broadcastConfigChanged("throttle")
 				return fmt.Sprintf("限速总开关已设为 %v", *in.Enabled), nil
+			case "setActive":
+				target := -1
+				if id := strings.TrimSpace(in.ID); id != "" {
+					for i, p := range cfg.Profiles {
+						if p.ID == id {
+							target = i
+							break
+						}
+					}
+					if target < 0 {
+						for i, p := range cfg.Profiles {
+							if p.Name == id {
+								target = i
+								break
+							}
+						}
+					}
+					if target < 0 {
+						return "", fmt.Errorf("未找到限速方案 %s", id)
+					}
+				} else if in.Index != nil {
+					if *in.Index < 0 || *in.Index >= len(cfg.Profiles) {
+						return "", fmt.Errorf("限速方案索引越界：%d（共 %d 条）", *in.Index, len(cfg.Profiles))
+					}
+					target = *in.Index
+				} else {
+					return "", fmt.Errorf("setActive 需要 id 或 index")
+				}
+				nextCfg := cloneThrottleConfig(cfg)
+				nextCfg.Index = target
+				a.srv.SetThrottleConfig(nextCfg)
+				a.broadcastConfigChanged("throttle")
+				msg := fmt.Sprintf("已切换当前限速方案为 #%d（%s）", target, cfg.Profiles[target].Name)
+				if !cfg.Enabled {
+					msg += "（注意：限速总开关当前是关闭的，开启后才生效）"
+				}
+				return msg, nil
 			case "add":
 				var it proxy.ThrottleProfile
 				if len(in.Item) == 0 {
@@ -418,17 +655,18 @@ func (a *Server) aiToolThrottle() ai.Tool {
 				if err := json.Unmarshal(in.Item, &it); err != nil {
 					return "", err
 				}
+				if err := validateThrottleProfile(&it); err != nil {
+					return "", err
+				}
 				if it.ID == "" {
 					it.ID = fmt.Sprintf("ai-%d", time.Now().UnixNano())
 				}
 				// 单选语义：新增即设为当前。否则 AI 回报「已新增」但规则永远不生效
 				// —— 列表同一时刻只有一条生效。
-				next := append(append([]proxy.ThrottleProfile{}, cfg.Profiles...), it)
-				a.srv.SetThrottleConfig(&proxy.ThrottleConfig{
-					Enabled:  cfg.Enabled,
-					Index:    len(next) - 1,
-					Profiles: next,
-				})
+				nextCfg := cloneThrottleConfig(cfg)
+				nextCfg.Profiles = append(nextCfg.Profiles, it)
+				nextCfg.Index = len(nextCfg.Profiles) - 1
+				a.srv.SetThrottleConfig(nextCfg)
 				a.srv.RecordAIChange(proxy.AIFeatureThrottle, it.ID, "add", nil)
 				a.broadcastConfigChanged("throttle")
 				if !cfg.Enabled {
@@ -460,13 +698,13 @@ func (a *Server) aiToolThrottle() ai.Tool {
 				if err := mergeJSON(next[idx], in.Item, &it); err != nil {
 					return "", err
 				}
+				if err := validateThrottleProfile(&it); err != nil {
+					return "", err
+				}
 				it.ID = in.ID
-				next[idx] = it
-				a.srv.SetThrottleConfig(&proxy.ThrottleConfig{
-					Enabled:  cfg.Enabled,
-					Index:    cfg.Index,
-					Profiles: next,
-				})
+				nextCfg := cloneThrottleConfig(cfg)
+				nextCfg.Profiles[idx] = it
+				a.srv.SetThrottleConfig(nextCfg)
 				a.srv.RecordAIChange(proxy.AIFeatureThrottle, in.ID, "update", before)
 				a.broadcastConfigChanged("throttle")
 				return "已更新限速规则 " + in.ID, nil
@@ -499,11 +737,11 @@ func (a *Server) aiToolThrottle() ai.Tool {
 				if !found {
 					return "", fmt.Errorf("未找到限速规则 %s", in.ID)
 				}
-				a.srv.SetThrottleConfig(&proxy.ThrottleConfig{
-					Enabled:  enabled,
-					Index:    idx,
-					Profiles: next,
-				})
+				nextCfg := cloneThrottleConfig(cfg)
+				nextCfg.Enabled = enabled
+				nextCfg.Index = idx
+				nextCfg.Profiles = next
+				a.srv.SetThrottleConfig(nextCfg)
 				a.srv.RecordAIChange(proxy.AIFeatureThrottle, in.ID, "delete", before)
 				a.broadcastConfigChanged("throttle")
 				return "已删除限速规则 " + in.ID, nil
@@ -516,10 +754,14 @@ func (a *Server) aiToolThrottle() ai.Tool {
 
 func (a *Server) aiToolExtRule(feature string) ai.Tool {
 	name := "mirror_rules_crud"
-	desc := "读取/新增/修改/删除 qing 的镜像规则，或切换镜像总开关。action=list|add|update|delete|setEnabled。独立模式（功能已勾选）下必须传 device。"
+	labelCN := "镜像"
+	desc := "读取/新增/修改/删除 qing 的镜像规则，或切换镜像总开关。action=list|add|update|delete|setEnabled。独立模式（功能已勾选）下必须传 device。" +
+		"item（兼容别名 rule）最小示例：{\"name\":\"转发测试服\",\"url\":\"https://api.example.com/*\",\"target\":\"http://127.0.0.1:8080\"}。"
 	if feature == proxy.AIFeatureScript {
 		name = "script_rules_crud"
-		desc = "读取/新增/修改/删除 qing 的脚本规则，或切换脚本总开关。action=list|add|update|delete|setEnabled。独立模式（功能已勾选）下必须传 device。"
+		labelCN = "脚本"
+		desc = "读取/新增/修改/删除 qing 的脚本规则，或切换脚本总开关。action=list|add|update|delete|setEnabled。独立模式（功能已勾选）下必须传 device。" +
+			"item（兼容别名 rule）最小示例：{\"name\":\"签名脚本\",\"url\":\"https://api.example.com/*\",\"script\":\"scripts/sign.py\",\"runtime\":\"python\",\"phase\":\"request\"}。"
 	}
 	return ai.Tool{
 		Name:        name,
@@ -529,7 +771,8 @@ func (a *Server) aiToolExtRule(feature string) ai.Tool {
 			"properties": map[string]any{
 				"action":  map[string]any{"type": "string", "enum": []string{"list", "add", "update", "delete", "setEnabled"}},
 				"device":  map[string]any{"type": "string", "description": "设备（IP / MAC / 别名）；独立模式下必填"},
-				"item":    map[string]any{"type": "object", "description": "规则对象（add/update 时提供）"},
+				"item":    map[string]any{"type": "object", "description": "规则对象（add/update 时提供，兼容别名 rule）"},
+				"rule":    map[string]any{"type": "object", "description": "item 的兼容别名"},
 				"id":      map[string]any{"type": "string", "description": "规则 id（update/delete 时提供）"},
 				"enabled": map[string]any{"type": "boolean", "description": "总开关（setEnabled 时提供）"},
 			},
@@ -537,6 +780,48 @@ func (a *Server) aiToolExtRule(feature string) ai.Tool {
 		},
 		MutatingFromArgs: crudMutatingFromArgs,
 		Scope:            func(json.RawMessage) string { return feature + "_rules" },
+		Preview: func(args json.RawMessage) string {
+			var in struct {
+				Action  string `json:"action"`
+				ID      string `json:"id"`
+				Enabled *bool  `json:"enabled"`
+			}
+			_ = json.Unmarshal(args, &in)
+			payload := extractRulePayload(args, "item", "rule")
+			switch in.Action {
+			case "list":
+				return fmt.Sprintf("读取%s规则（不修改）", labelCN)
+			case "setEnabled":
+				if in.Enabled != nil {
+					return fmt.Sprintf("%s总开关 -> %v", labelCN, *in.Enabled)
+				}
+			}
+			var meta struct {
+				Name   string `json:"name"`
+				URL    string `json:"url"`
+				Filter string `json:"filter"`
+				Target string `json:"target"`
+				Script string `json:"script"`
+				File   string `json:"file"`
+			}
+			_ = json.Unmarshal(payload, &meta)
+			matchStr := meta.URL
+			if matchStr == "" {
+				matchStr = meta.Filter
+			}
+			if feature == proxy.AIFeatureScript {
+				sc := meta.Script
+				if sc == "" {
+					sc = meta.File
+				}
+				if meta.Name != "" || matchStr != "" || sc != "" {
+					return fmt.Sprintf("脚本规则 %s id=%s name=%s match=%s script=%s", in.Action, in.ID, meta.Name, matchStr, sc)
+				}
+			} else if meta.Name != "" || matchStr != "" || meta.Target != "" {
+				return fmt.Sprintf("镜像规则 %s id=%s name=%s match=%s target=%s", in.Action, in.ID, meta.Name, matchStr, meta.Target)
+			}
+			return fmt.Sprintf("%s规则 %s id=%s\n%s", labelCN, in.Action, in.ID, string(payload))
+		},
 		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 			if txt, handled, err := a.aiCRUD(feature, args); handled {
 				return txt, err
@@ -550,6 +835,7 @@ func (a *Server) aiToolExtRule(feature string) ai.Tool {
 			if err := json.Unmarshal(args, &in); err != nil {
 				return "", err
 			}
+			in.Item = extractRulePayload(args, "item", "rule")
 			kind := proxy.ExtKindMirror
 			if feature == proxy.AIFeatureScript {
 				kind = proxy.ExtKindScript
@@ -595,6 +881,9 @@ func (a *Server) aiToolExtRule(feature string) ai.Tool {
 					it.Enabled = true
 				}
 				it.Kind = kind
+				if err := normalizeAndValidateExtRule(kind, &it, in.Item); err != nil {
+					return "", err
+				}
 				if it.ID == "" {
 					it.ID = fmt.Sprintf("ai-%d", time.Now().UnixNano())
 				}
@@ -630,6 +919,9 @@ func (a *Server) aiToolExtRule(feature string) ai.Tool {
 				}
 				it.ID = in.ID
 				it.Kind = kind
+				if err := normalizeAndValidateExtRule(kind, &it, in.Item); err != nil {
+					return "", err
+				}
 				next[idx] = &it
 				a.srv.SetExtRules(next)
 				a.srv.RecordAIChange(feature, in.ID, "update", before)

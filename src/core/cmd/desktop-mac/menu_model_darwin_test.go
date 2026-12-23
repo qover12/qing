@@ -516,4 +516,36 @@ func TestNativeMenuMultiLocaleAndV120Parity(t *testing.T) {
 	if !foundQB {
 		t.Errorf("expected enabled view.quickbar item in View menu")
 	}
+
+	// Verify File > New WebSocket & Tools > gRPC / Protobuf are enabled and wired
+	fileMenu := findTopMenu(t, zh, "文件")
+	wsItem := findMenuItem(t, fileMenu.Submenu, "新建 WebSocket")
+	if !wsItem.Enabled || wsItem.Action.Kind != "js" || wsItem.Action.ID != "file.newWs" || !wsItem.Action.RevealMain {
+		t.Errorf("file.newWs menu item unexpected: %+v", wsItem)
+	}
+	if wsItem.KeyEquivalent != "t" || wsItem.Modifiers != (macModShift|macModCommand) {
+		t.Errorf("file.newWs shortcut unexpected: key=%q mods=%#x", wsItem.KeyEquivalent, wsItem.Modifiers)
+	}
+	toolsMenu := findTopMenu(t, zh, "工具")
+	grpcItem := findMenuItem(t, toolsMenu.Submenu, "gRPC")
+	if !grpcItem.Enabled || grpcItem.Action.Kind != "open_window" || grpcItem.Action.ID != "openGrpcWindow" {
+		t.Errorf("tools gRPC menu item unexpected: %+v", grpcItem)
+	}
+	protoItem := findMenuItem(t, toolsMenu.Submenu, "Protobuf")
+	if !protoItem.Enabled || protoItem.Action.Kind != "open_window" || protoItem.Action.ID != "openProtobufWindow" {
+		t.Errorf("tools Protobuf menu item unexpected: %+v", protoItem)
+	}
+
+	// Verify Debug > DNS Cache submenu is enabled with toggle & clear actions
+	debugMenu := findTopMenu(t, buildTopLevelMacMenuModel("zh-CN", st, uisrv.MenuKernelSnapshot{DNSCacheEnabled: true}, false), "调试")
+	dnsMenu := findMenuItem(t, debugMenu.Submenu, "DNS缓存")
+	if !dnsMenu.Enabled || len(dnsMenu.Submenu) != 2 {
+		t.Fatalf("debug DNS cache submenu unexpected: %+v", dnsMenu)
+	}
+	if !dnsMenu.Submenu[0].Checked || dnsMenu.Submenu[0].Action.ID != "debug.dnsCache" || dnsMenu.Submenu[0].Action.Arg != "__toggle" {
+		t.Errorf("dnsCache toggle item unexpected: %+v", dnsMenu.Submenu[0])
+	}
+	if dnsMenu.Submenu[1].Action.ID != "debug.dnsCache" || dnsMenu.Submenu[1].Action.Arg != "__clear" {
+		t.Errorf("dnsCache clear item unexpected: %+v", dnsMenu.Submenu[1])
+	}
 }

@@ -3,23 +3,17 @@
 // （批二）：导出范围 = 选中（文件夹含组内条目 / 条目）或整表；文件名 .config。
 function bpExport(){
   const c0 = bpSelCtx();
-  const fset = new Set(c0.folders || []);
-  const idSet = new Set(c0.ids || []);
   const scoped = (c0.kind === 'rule' || c0.kind === 'folder' || c0.kind === 'mixed');
-  const items = scoped
-    ? state.bp.items.filter(b => idSet.has(b.id) || fset.has(bpFolderOf(b)))
-    : state.bp.items;
-  const usedFolders = new Set(fset);
-  if(scoped){ items.forEach(b => { const f = bpFolderOf(b); if(f) usedFolders.add(f); }); }
-  const folders = scoped ? state.bp.folders.filter(f => usedFolders.has(f)) : state.bp.folders;
-  const data = { _type:'qing-breakpoints', _version: 2, folders, items };
+  const picked = window.QRFOLDER
+    ? QRFOLDER.collectExport(state.bp.folders, state.bp.items, c0.folders, c0.ids, { scoped, getFolder: bpFolderOf })
+    : { folders: state.bp.folders, rules: state.bp.items };
+  const data = { _type:'qing-breakpoints', _version: 2, folders: picked.folders, items: picked.rules };
   const nm = (scoped && (c0.folders || []).length === 1 && !(c0.ids || []).length)
     ? (String(c0.folders[0]).replace(/[\\/:*?"<>|]/g, '_') + '.config')
     : 'qing-breakpoints.config';
   return qingConfigDownload(nm, data);
 }
 
-// （批二）：导入 = 全局导入；文件夹与条目重名一律加全角序号（首次从（1）开始）。
 function bpImport(){
   qingPickConfig(async (text) => {
     let d = null;
@@ -27,19 +21,24 @@ function bpImport(){
     const items = Array.isArray(d) ? d : (d && Array.isArray(d.items) ? d.items : null);
     if(!items){ toast(QI18N.t('bi.no_bp_data')); return; }
     const srcFolders = (d && Array.isArray(d.folders)) ? d.folders.filter(x => typeof x === 'string') : [];
-    const fmap = {};
-    srcFolders.forEach(f2 => {
-      const nm = qingUniqName(f2, x => state.bp.folders.indexOf(x) >= 0);
-      fmap[f2] = nm;
-      state.bp.folders.push(nm);
-      state.bpOpen.add(nm);
-    });
+    const plan = window.QRFOLDER
+      ? QRFOLDER.planImportFolders(state.bp.folders, srcFolders, qingUniqName)
+      : null;
+    if(plan){
+      plan.addedFolders.forEach(nm => {
+        if(state.bp.folders.indexOf(nm) < 0) state.bp.folders.push(nm);
+        state.bpOpen.add(nm);
+      });
+    }
     let n = 0;
     items.forEach(it => {
       if(!it || typeof it !== 'object') return;
       const fo = String(it.folder || '');
-      const folder = fo ? (fmap[fo] !== undefined ? fmap[fo] : fo) : '';
-      if(folder && state.bp.folders.indexOf(folder) < 0) state.bp.folders.push(folder);
+      const folder = plan ? plan.mapFolder(fo) : fo;
+      if(folder){
+        state.bp.folders = window.QRFOLDER ? QRFOLDER.ensureAncestors(state.bp.folders.concat([folder])) : state.bp.folders;
+        state.bpOpen.add(folder);
+      }
       const base = String(it.name || QI18N.t('rl.unnamed')).trim();
       state.bp.items.push({
         id: bpNewId(),
@@ -54,6 +53,7 @@ function bpImport(){
       });
       n++;
     });
+    if(window.QRFOLDER) state.bp.folders = QRFOLDER.ensureAncestors(state.bp.folders);
     bpRender();
     await bpSave();
     toast(n ? QI18N.t('bi.imported_n', { n: n }) : QI18N.t('bi.nothing_import'));
@@ -75,12 +75,9 @@ function bindBreakpointList(){
     // 展开/折叠仍由双击承担（对齐重写）。
     if(tr.classList.contains('folder')){
       if(e.target.getAttribute && e.target.getAttribute('data-grp')){
-        const gids = (tr.getAttribute('data-gids') || '').split(',').filter(Boolean);
-        const want = e.target.checked;
-        gids.forEach(id => { const b = bpFind(id); if(b) b.enabled = want; });
-        bpRender();
-        const ok = await bpSave(true);
-        if(!ok){ gids.forEach(id => { const b = bpFind(id); if(b) b.enabled = !want; }); bpRender(); return; }
+        const fp = tr.getAttribute('data-folder') || '';
+        if(fp) await bpSetFolderEnabled(fp, e.target.checked);
+        return;
       }
       // （问题3）：文件夹行（非勾选框）= 选中该夹
       ruleListClick(rows, e, state.bpSel, state.bpSelF);
@@ -267,12 +264,18 @@ function bindBreakpointKeys(){
     });
   }
   document.addEventListener('keydown', (e) => {
-    if(!BREAKPOINT_WIN) return;
-    const tag = (e.target.tagName || '').toLowerCase();
-    const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
-    if(typing) return;
+    if(!BREAKPOINT_WIN || e.defaultPrevented) return;
+    const bpDlgEl = document.getElementById('bpDlg');
+    const bpPromptEl = document.getElementById('bpPrompt');
+    const bpPartEl = document.getElementById('bpPartDlg');
+    const cfmEl = document.getElementById('cfmDlg');
+    if((bpDlgEl && bpDlgEl.classList.contains('show')) ||
+       (bpPromptEl && bpPromptEl.classList.contains('show')) ||
+       (bpPartEl && bpPartEl.classList.contains('show')) ||
+       (cfmEl && cfmEl.classList.contains('show'))) return;
+    if(isTypingEl(e.target) || isTypingEl(document.activeElement)) return;
 
-    const ctrl = e.ctrlKey || e.metaKey;
+    const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
     const kl = String(e.key || '').toLowerCase();
     if(ctrl && !e.shiftKey && kl === 'e'){ e.preventDefault(); bpMenuAction('edit'); return; }
     if(ctrl && !e.shiftKey && kl === 'r'){ e.preventDefault(); bpMenuAction('rename'); return; }
@@ -286,6 +289,8 @@ function bindBreakpointKeys(){
     if(ctrl && e.key === 'ArrowUp'){ e.preventDefault(); bpMenuAction('up'); return; }
     if(ctrl && e.key === 'ArrowDown'){ e.preventDefault(); bpMenuAction('down'); return; }
     if(e.key === ' '){
+      const aeTag = (document.activeElement && document.activeElement.tagName || '').toUpperCase();
+      if(aeTag === 'INPUT' || aeTag === 'BUTTON' || aeTag === 'A') return;
       const ctx = bpSelCtx();
       if(ctx.kind === 'bg') return;
       e.preventDefault();
@@ -342,12 +347,14 @@ function bindRewriteKeys(){
     });
   }
   document.addEventListener('keydown', (e) => {
-    if(!REWRITE_WIN) return;
-    const tag = (e.target.tagName || '').toLowerCase();
-    const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
-    if(typing) return;
+    if(!REWRITE_WIN || e.defaultPrevented) return;
+    const reDlgEl = document.getElementById('reDlg');
+    const cfmEl = document.getElementById('cfmDlg');
+    if((reDlgEl && reDlgEl.classList.contains('show')) ||
+       (cfmEl && cfmEl.classList.contains('show'))) return;
+    if(isTypingEl(e.target) || isTypingEl(document.activeElement)) return;
 
-    const ctrl = e.ctrlKey || e.metaKey;
+    const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
     const kl = String(e.key || '').toLowerCase();
     if(ctrl && !e.shiftKey && kl === 'e'){ e.preventDefault(); rwMenuAction('edit'); return; }
     if(ctrl && !e.shiftKey && kl === 'r'){ e.preventDefault(); rwMenuAction('rename'); return; }
@@ -361,6 +368,8 @@ function bindRewriteKeys(){
     if(ctrl && e.key === 'ArrowDown'){ e.preventDefault(); rwMenuAction('down'); return; }
     if(ctrl && !e.shiftKey && kl === 'a'){ e.preventDefault(); rwMenuAction('selectall'); return; }
     if(e.key === ' '){
+      const aeTag = (document.activeElement && document.activeElement.tagName || '').toUpperCase();
+      if(aeTag === 'INPUT' || aeTag === 'BUTTON' || aeTag === 'A') return;
       const ctx = rwSelCtx();
       if(ctx.kind === 'bg') return;
       e.preventDefault();
@@ -391,7 +400,7 @@ async function initBreakpointWindow(){
 
   // 主题：优先尊重 SSR，再由内核配置校正
   applyThemeFromLocalOrSSR();
-  try{ await syncThemeFromKernel(); }catch(e){}
+  try{ await syncThemeAfterSSR(); }catch(e){}
 
   await bpLoad();
   // 同步内核的「启用断点」状态，让开关一进来就是真实值
@@ -570,7 +579,7 @@ async function initBpEditWindow(){
   setBpEditTitle(QI18N.t('bi.detail_title'), false);
   // 主题：优先尊重 SSR，再由内核配置校正
   applyThemeFromLocalOrSSR();
-  try{ await syncThemeFromKernel(); }catch(e){}
+  try{ await syncThemeAfterSSR(); }catch(e){}
 
   bpEditCurrentId = BPEDIT_ID;
   await bpLoad();
@@ -809,17 +818,45 @@ function bpBuildForm(pairs){
 
 // ---------- 轮询 ----------
 
+let _bpPollLiteInFlight = null;
+let _bpPollFullInFlight = null;
+let _bpPollFullDirty = false;
+
 async function bpPollPending(lite){
-  try{
-    const r = await fetch(CORE + '/api/breakpoints/pending' + (lite ? '?lite=1' : ''));
-    if(!r.ok) return;
-    const d = await r.json();
-    if(lite) applyBpBadge(d); else applyBpPending(d);
-  }catch(e){}
+  if(lite){
+    // 主界面轻量轮询防重入：上一轮未返回时不叠加并发请求。
+    if(_bpPollLiteInFlight) return _bpPollLiteInFlight;
+    _bpPollLiteInFlight = (async () => {
+      try{
+        const r = await fetch(CORE + '/api/breakpoints/pending?lite=1');
+        if(!r.ok) return;
+        const d = await r.json();
+        applyBpBadge(d);
+      }catch(e){}
+    })().finally(() => { _bpPollLiteInFlight = null; });
+    return _bpPollLiteInFlight;
+  }
+  if(_bpPollFullInFlight){
+    _bpPollFullDirty = true;
+    return _bpPollFullInFlight;
+  }
+  _bpPollFullInFlight = (async () => {
+    do{
+      _bpPollFullDirty = false;
+      try{
+        const r = await fetch(CORE + '/api/breakpoints/pending');
+        if(!r.ok) continue;
+        const d = await r.json();
+        applyBpPending(d);
+      }catch(e){}
+    }while(_bpPollFullDirty);
+  })().finally(() => { _bpPollFullInFlight = null; });
+  return _bpPollFullInFlight;
 }
 
 // 主界面角标：只认「几条 / 各自阶段」，不再把整份 pending（含正文）搬回来。
-// ：以前主界面也在跑完整轮询，为更新一个数字，每 1200ms 白传几 MB。
+let _bpBadgeLastShow = null;
+let _bpBadgeLastText = null;
 function applyBpBadge(d){
   const list = Array.isArray(d.pending) ? d.pending : [];
   const count = (typeof d.count === 'number') ? d.count : list.length;
@@ -828,9 +865,17 @@ function applyBpBadge(d){
   state.bpExec.lite = list;
   const badge = document.getElementById('bpPause');
   if(badge){
-    badge.classList.toggle('show', count > 0);
-    const n = badge.querySelector('.n');
-    if(n) n.textContent = String(count);
+    const show = count > 0;
+    const txt = String(count);
+    if(_bpBadgeLastShow !== show){
+      _bpBadgeLastShow = show;
+      badge.classList.toggle('show', show);
+    }
+    if(_bpBadgeLastText !== txt){
+      _bpBadgeLastText = txt;
+      const n = badge.querySelector('.n');
+      if(n) n.textContent = txt;
+    }
   }
   if(count > 0 && before === 0){
     const hasResp = list.some(p => p.phase === 'response');

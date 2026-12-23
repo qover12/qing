@@ -81,7 +81,8 @@ func createDetailWindow(mainHwnd uintptr, uiURL string, dark bool) {
 		theme = "dark"
 	}
 
-	dw, hwnd, fromPool := acquireChildWebView(theme)
+	dw, hwnd, fromPool, prebound, missReason := acquireChildWebView(theme)
+	acquireMS := time.Since(tStart).Milliseconds()
 	if dw == nil {
 		log.Printf("打开详情窗口失败：webview 实例创建失败")
 		return
@@ -102,19 +103,25 @@ func createDetailWindow(mainHwnd uintptr, uiURL string, dark bool) {
 
 	dw.SetTitle(shellT(i18n.KeyShellTitleDetail))
 
-	if ex, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle); ex != 0 {
-		procSetWindowLongPtrW.Call(hwnd, gwlExStyle, ex|wsExAppWindow)
+	if !fromPool {
+		if ex, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle); ex != 0 {
+			procSetWindowLongPtrW.Call(hwnd, gwlExStyle, ex|wsExAppWindow)
+		}
+		applyWindowIconEx(hwnd, selfExePath(), false)
+		applyWindowTheme(hwnd, dark)
 	}
-	applyWindowIcon(hwnd, selfExePath())
-	applyWindowTheme(hwnd, dark)
 
-	dw.Bind("detailWinClose", func() {
-		procPostMessageW.Call(hwnd, wmClose, 0, 0)
-	})
+	if !prebound {
+		dw.Bind("detailWinClose", func() {
+			procPostMessageW.Call(hwnd, wmClose, 0, 0)
+		})
+	}
 	// 统一绑定全部子窗打开能力（含 SSL/重写/断点/AI/二维码等入口）。
-	bindAllWindowOpeners(dw, mainWebView, mainHwnd, uiURL, dark)
+	if !prebound {
+		bindAllWindowOpeners(dw, mainWebView, mainHwnd, uiURL, dark)
+	}
 	// 自绘标题栏
-	setupChildWindowControls(dw, hwnd)
+	setupChildWindowControlsEx(dw, hwnd, prebound)
 	atomic.StoreInt32(&detailWinShownFlag, 0)
 
 	detailWinMu.Lock()
@@ -130,7 +137,7 @@ func createDetailWindow(mainHwnd uintptr, uiURL string, dark bool) {
 		detailWinMu.Unlock()
 	})
 
-	startFallback := bindChildReadyShow(dw, hwnd, "/detail", tStart, fromPool, func() {
+	startFallback := bindChildReadyShow(dw, hwnd, "/detail", tStart, acquireMS, fromPool, prebound, missReason, func() {
 		showDetailWindow(hwnd)
 	})
 	dw.Navigate(uiURL + "/detail")

@@ -198,3 +198,59 @@ func TestStreamChatReasoningAndAlias(t *testing.T) {
 		t.Fatalf("Content 不符: res=%q deltas=%v", res.Content, texts)
 	}
 }
+
+func TestListModelsSupportsImagesResolution(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":[
+			{"id":"explicit-yes","supports_images":true},
+			{"id":"explicit-no","supports_images":false},
+			{"id":"openrouter-vis","architecture":{"input_modalities":["text","image"]}},
+			{"id":"openrouter-txt","architecture":{"input_modalities":["text"]}},
+			{"id":"cap-vis","capabilities":{"vision":true}},
+			{"id":"gpt-4o"},
+			{"id":"anthropic/claude-3.5-sonnet"},
+			{"id":"google/gemini-2.5-pro"},
+			{"id":"qwen2.5-vl-72b"},
+			{"id":"text-embedding-3-small"},
+			{"id":"custom-private-alias"}
+		]}`)
+	}))
+	defer srv.Close()
+
+	models, err := NewClientWith(srv.Client()).ListModels(context.Background(), Profile{BaseURL: srv.URL}, "")
+	if err != nil {
+		t.Fatalf("ListModels: %v", err)
+	}
+	byID := make(map[string]*bool, len(models))
+	for _, m := range models {
+		byID[m.ID] = m.SupportsImages
+	}
+	check := func(id string, want *bool) {
+		t.Helper()
+		got, ok := byID[id]
+		if !ok {
+			t.Fatalf("缺少模型 %q", id)
+		}
+		if want == nil {
+			if got != nil {
+				t.Fatalf("模型 %q supportsImages = %v, want nil(未知放行)", id, *got)
+			}
+			return
+		}
+		if got == nil || *got != *want {
+			t.Fatalf("模型 %q supportsImages = %v, want %v", id, got, *want)
+		}
+	}
+	check("explicit-yes", boolPtr(true))
+	check("explicit-no", boolPtr(false))
+	check("openrouter-vis", boolPtr(true))
+	check("openrouter-txt", boolPtr(false))
+	check("cap-vis", boolPtr(true))
+	check("gpt-4o", boolPtr(true))
+	check("anthropic/claude-3.5-sonnet", boolPtr(true))
+	check("google/gemini-2.5-pro", boolPtr(true))
+	check("qwen2.5-vl-72b", boolPtr(true))
+	check("text-embedding-3-small", boolPtr(false))
+	check("custom-private-alias", nil)
+}

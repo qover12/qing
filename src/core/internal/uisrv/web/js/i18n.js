@@ -26,6 +26,7 @@
 
   var catalogs = Object.create(null);
   var loading = Object.create(null);
+  var appliedNodeLocale = (typeof WeakMap === 'function') ? new WeakMap() : null;
   var listeners = [];
   var currentMode = 'system';
   var currentLocale = DEFAULT_LOCALE;
@@ -88,6 +89,23 @@
     }
   }
 
+  function catalogURL(target) {
+    var base = '/web/i18n/' + encodeURIComponent(target) + '.json';
+    try {
+      var ds = document.documentElement && document.documentElement.dataset;
+      if (ds) {
+        var ssrLoc = normalizeLocale(ds.ssrLocale);
+        if (target === ssrLoc && ds.ssrI18nV) {
+          return base + '?v=' + encodeURIComponent(ds.ssrI18nV);
+        }
+        if (target === DEFAULT_LOCALE && ds.ssrI18nDefV) {
+          return base + '?v=' + encodeURIComponent(ds.ssrI18nDefV);
+        }
+      }
+    } catch (_) {}
+    return base;
+  }
+
   function preloadCatalogSync(loc) {
     var target = normalizeLocale(loc) || DEFAULT_LOCALE;
     if (catalogs[target]) return true;
@@ -95,7 +113,7 @@
     if (location.protocol !== 'http:' && location.protocol !== 'https:') return false;
     try {
       var xhr = new XMLHttpRequest();
-      xhr.open('GET', '/web/i18n/' + encodeURIComponent(target) + '.json', false);
+      xhr.open('GET', catalogURL(target), false);
       xhr.send(null);
       if (xhr.status >= 200 && xhr.status < 300 && xhr.responseText) {
         var data = JSON.parse(xhr.responseText);
@@ -114,7 +132,7 @@
     var target = normalizeLocale(loc) || DEFAULT_LOCALE;
     if (catalogs[target]) return Promise.resolve(catalogs[target]);
     if (loading[target]) return loading[target];
-    var p = fetch('/web/i18n/' + encodeURIComponent(target) + '.json')
+    var p = fetch(catalogURL(target))
       .then(function (res) {
         if (!res.ok) throw new Error('HTTP ' + res.status);
         return res.json();
@@ -300,37 +318,52 @@
     return formatICU(currentLocale, msg, params);
   }
 
-  function applyDom(root) {
+  function applyDom(root, opts) {
     var scope = root || document;
     if (!scope || !scope.querySelectorAll) return;
+    var onlyPending = !!(opts && opts.onlyPending);
+    var touched = (appliedNodeLocale && typeof Set === 'function') ? new Set() : null;
+    var shouldApply = function (el) {
+      if (!onlyPending || !appliedNodeLocale) return true;
+      return appliedNodeLocale.get(el) !== currentLocale;
+    };
+    var mark = function (el) {
+      if (touched) touched.add(el);
+    };
 
     var nodes = scope.querySelectorAll('[data-i18n]');
     for (var i = 0; i < nodes.length; i++) {
+      if (!shouldApply(nodes[i])) continue;
       var k = nodes[i].getAttribute('data-i18n');
-      if (k) nodes[i].textContent = t(k);
+      if (k) { nodes[i].textContent = t(k); mark(nodes[i]); }
     }
     var phs = scope.querySelectorAll('[data-i18n-placeholder]');
     for (var j = 0; j < phs.length; j++) {
+      if (!shouldApply(phs[j])) continue;
       var pk = phs[j].getAttribute('data-i18n-placeholder');
-      if (pk) phs[j].setAttribute('placeholder', t(pk));
+      if (pk) { phs[j].setAttribute('placeholder', t(pk)); mark(phs[j]); }
     }
     var tips = scope.querySelectorAll('[data-i18n-tip]');
     for (var m = 0; m < tips.length; m++) {
+      if (!shouldApply(tips[m])) continue;
       var tk = tips[m].getAttribute('data-i18n-tip');
-      if (tk) tips[m].setAttribute('data-tip', t(tk));
+      if (tk) { tips[m].setAttribute('data-tip', t(tk)); mark(tips[m]); }
     }
     var arias = scope.querySelectorAll('[data-i18n-aria-label]');
     for (var n = 0; n < arias.length; n++) {
+      if (!shouldApply(arias[n])) continue;
       var ak = arias[n].getAttribute('data-i18n-aria-label');
-      if (ak) arias[n].setAttribute('aria-label', t(ak));
+      if (ak) { arias[n].setAttribute('aria-label', t(ak)); mark(arias[n]); }
     }
     var htmls = scope.querySelectorAll('[data-i18n-html]');
     for (var h = 0; h < htmls.length; h++) {
+      if (!shouldApply(htmls[h])) continue;
       var hk = htmls[h].getAttribute('data-i18n-html');
-      if (hk) htmls[h].innerHTML = t(hk);
+      if (hk) { htmls[h].innerHTML = t(hk); mark(htmls[h]); }
     }
     var titles = scope.querySelectorAll('[data-i18n-title]');
     for (var ti = 0; ti < titles.length; ti++) {
+      if (!shouldApply(titles[ti])) continue;
       var ttk = titles[ti].getAttribute('data-i18n-title');
       if (ttk) {
         var ttv = t(ttk);
@@ -339,24 +372,33 @@
         } else {
           titles[ti].setAttribute('title', ttv);
         }
+        mark(titles[ti]);
       }
     }
     var paneTitles = scope.querySelectorAll('[data-i18n-setpane-title]');
     for (var pt = 0; pt < paneTitles.length; pt++) {
+      if (!shouldApply(paneTitles[pt])) continue;
       var ptk = paneTitles[pt].getAttribute('data-i18n-setpane-title');
-      if (ptk) paneTitles[pt].setAttribute('data-setpane-title', t(ptk));
+      if (ptk) { paneTitles[pt].setAttribute('data-setpane-title', t(ptk)); mark(paneTitles[pt]); }
     }
     var setGrps = scope.querySelectorAll('[data-i18n-setgroup]');
     for (var sg = 0; sg < setGrps.length; sg++) {
+      if (!shouldApply(setGrps[sg])) continue;
       var sgk = setGrps[sg].getAttribute('data-i18n-setgroup');
-      if (sgk) setGrps[sg].setAttribute('data-setgroup', t(sgk));
+      if (sgk) { setGrps[sg].setAttribute('data-setgroup', t(sgk)); mark(setGrps[sg]); }
     }
     var npTitles = scope.querySelectorAll('[data-i18n-np-title]');
     for (var np = 0; np < npTitles.length; np++) {
+      if (!shouldApply(npTitles[np])) continue;
       var npk = npTitles[np].getAttribute('data-i18n-np-title');
-      if (npk) npTitles[np].setAttribute('data-np-title', t(npk));
+      if (npk) { npTitles[np].setAttribute('data-np-title', t(npk)); mark(npTitles[np]); }
     }
-    if (typeof window.qsSyncEl === 'function') {
+    if (touched && appliedNodeLocale) {
+      touched.forEach(function (el) {
+        appliedNodeLocale.set(el, currentLocale);
+      });
+    }
+    if (typeof window.qsSyncEl === 'function' && (!onlyPending || !touched || touched.size > 0)) {
       var sels = scope.querySelectorAll('select[data-qsel]');
       for (var s = 0; s < sels.length; s++) {
         try { window.qsSyncEl(sels[s]); } catch (_) {}
@@ -712,12 +754,30 @@
   function init() {
     if (initialized) return;
     initialized = true;
+    var ssrEff = '';
+    try {
+      if (document.documentElement && document.documentElement.dataset) {
+        ssrEff = normalizeLocale(document.documentElement.dataset.ssrLocale);
+      }
+    } catch (_) {}
     var savedMode = normalizeMode(readLS(LOCALE_KEY) || 'system');
-    var savedEff = normalizeLocale(readLS(EFFECTIVE_KEY)) || resolveLocale(savedMode);
+    var savedEff = ssrEff || normalizeLocale(readLS(EFFECTIVE_KEY)) || resolveLocale(savedMode);
     currentMode = savedMode;
     currentLocale = savedEff;
-    preloadCatalogSync(savedEff);
-    if (savedEff !== DEFAULT_LOCALE) preloadCatalogSync(DEFAULT_LOCALE);
+    // 优先消费服务端在首屏 JS Bundle 中预注入的语言词典，避免阻塞式同步 XHR。
+    var bootMap = (typeof window !== 'undefined' && window.__QING_I18N_BOOT__ && typeof window.__QING_I18N_BOOT__ === 'object')
+      ? window.__QING_I18N_BOOT__
+      : null;
+    if (bootMap) {
+      if (bootMap[savedEff] && typeof bootMap[savedEff] === 'object') {
+        catalogs[savedEff] = bootMap[savedEff];
+      }
+      if (bootMap[DEFAULT_LOCALE] && typeof bootMap[DEFAULT_LOCALE] === 'object') {
+        catalogs[DEFAULT_LOCALE] = bootMap[DEFAULT_LOCALE];
+      }
+    }
+    if (!catalogs[savedEff]) preloadCatalogSync(savedEff);
+    if (savedEff !== DEFAULT_LOCALE && !catalogs[DEFAULT_LOCALE]) preloadCatalogSync(DEFAULT_LOCALE);
     bindCrossWindow();
     applyResolved(savedMode, savedEff, false).then(function () {
       return syncFromServer();
@@ -727,7 +787,7 @@
     });
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', function () {
-        applyDom(document);
+        applyDom(document, { onlyPending: true });
         syncSelectControl();
       });
     } else {

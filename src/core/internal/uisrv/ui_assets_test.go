@@ -337,3 +337,83 @@ func TestResolveDefaultUIDir_DarwinBundlePrefersResources(t *testing.T) {
 		t.Fatalf("fallback = %q, want Contents/MacOS/ui", fallback)
 	}
 }
+
+func TestUIAssets_NewWebDiskAssetHotReload(t *testing.T) {
+	root := t.TempDir()
+	uiDir := filepath.Join(root, "ui")
+	t.Setenv(uiDirEnv, uiDir)
+	t.Setenv(uiDiskEnv, "1")
+	t.Setenv("QING_STARTUP_LOG", filepath.Join(root, "startup.log"))
+
+	newJSRel := "web/js/hot_added_probe.js"
+	newCSSRel := "web/css/hot_added_probe.css"
+	if uiAssetAllowedSet[newJSRel] || uiAssetAllowedSet[newCSSRel] {
+		t.Fatalf("测试文件名不应存在于内嵌白名单中")
+	}
+
+	writeUI(t, filepath.Join(uiDir, "web", "js"), "hot_added_probe.js", "window.__HOT_PROBE__=1;", time.Now())
+	writeUI(t, filepath.Join(uiDir, "web", "css"), "hot_added_probe.css", ".hot-probe{display:block}", time.Now())
+	writeUI(t, filepath.Join(uiDir, "web", "js"), "blocked.txt", "nope", time.Now())
+	writeUI(t, filepath.Join(uiDir, "web", "js"), ".hidden.js", "nope", time.Now())
+	writeUI(t, filepath.Join(uiDir, "web", "secret"), "leak.js", "nope", time.Now())
+
+	srv := newTestServerWithProxy(t)
+	get := func(p string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		req.RemoteAddr = "127.0.0.1:1234"
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec := get("/" + newJSRel)
+	if rec.Code != http.StatusOK || rec.Body.String() != "window.__HOT_PROBE__=1;" || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/javascript") {
+		t.Fatalf("磁盘新增 JS 应热加载成功，实得 code=%d ct=%q body=%q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+	rec = get("/" + newCSSRel)
+	if rec.Code != http.StatusOK || rec.Body.String() != ".hot-probe{display:block}" || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/css") {
+		t.Fatalf("磁盘新增 CSS 应热加载成功，实得 code=%d ct=%q body=%q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+
+	// 不存在的合法路径仍应返回 404，非法扩展名/隐藏文件/非白名单目录/穿越必须拒绝。
+	for _, bad := range []string{
+		"/web/js/nonexistent_probe.js",
+		"/web/js/blocked.txt",
+		"/web/js/.hidden.js",
+		"/web/secret/leak.js",
+		"/web/js/..%2F..%2Fuisrv.go",
+	} {
+		rec = get(bad)
+		if rec.Code == http.StatusTemporaryRedirect {
+			rec = get(rec.Header().Get("Location"))
+		}
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("非法或缺失路径 %s 应返回 404，实得 %d", bad, rec.Code)
+		}
+	}
+
+	// 验证 isSafeWebDiskAsset 直接拒绝反斜杠、空字节与异常字符。
+	for _, badName := range []string{
+		`web\js\a.js`,
+		"web/js/a\\b.js",
+		"web/js/../a.js",
+		"web/js/a.js?x=1",
+		"web/js/a b.js",
+		"web/a.js",
+	} {
+		if isSafeWebDiskAsset(badName) {
+			t.Fatalf("isSafeWebDiskAsset(%q) 应为 false", badName)
+		}
+	}
+
+	// QING_UI_DISK=0 时仅允许内嵌资产，磁盘独有文件必须 404。
+	t.Setenv(uiDiskEnv, "0")
+	srvEmbedOnly := newTestServerWithProxy(t)
+	req := httptest.NewRequest(http.MethodGet, "/"+newJSRel, nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	recEmbed := httptest.NewRecorder()
+	srvEmbedOnly.Handler().ServeHTTP(recEmbed, req)
+	if recEmbed.Code != http.StatusNotFound {
+		t.Fatalf("QING_UI_DISK=0 时磁盘独有文件应返回 404，实得 %d", recEmbed.Code)
+	}
+}

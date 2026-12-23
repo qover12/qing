@@ -330,6 +330,7 @@ function scheduleSaveWorkspace(){
 }
 
 function flushWorkspace(){
+  if(app().EDX && typeof app().EDX.flushAll === 'function') app().EDX.flushAll();
   if(!restState.loaded || !restState.saveTimer) return;
   clearTimeout(restState.saveTimer);
   restState.saveTimer = null;
@@ -611,14 +612,35 @@ async function closeTab(key, skipConfirm){
     try{ await disconnectWsTab(key, true); }catch(_){}
     try{ disposeWsRuntime(key); }catch(_){}
   }
+  const keysBefore = (app().listTabKeys && typeof app().listTabKeys === 'function') ? app().listTabKeys() : [];
+  const domIdx = keysBefore.indexOf(key);
   restState.tabs.splice(idx, 1);
   scheduleSaveWorkspace();
   if(app().state && app().state.listTab === key){
-    const next = restState.tabs[idx] || restState.tabs[idx - 1];
-    app().setActiveListTab(next ? next.key : 'live');
+    const remainKeys = keysBefore.filter(k => k !== key);
+    let nextKey = '';
+    if(domIdx >= 0 && remainKeys.length){
+      nextKey = remainKeys[domIdx] || remainKeys[domIdx - 1] || 'live';
+    } else {
+      const next = restState.tabs[idx] || restState.tabs[idx - 1];
+      nextKey = next ? next.key : 'live';
+    }
+    app().setActiveListTab(nextKey || 'live');
   } else if(app().renderListTabs){
     app().renderListTabs();
   }
+}
+
+function reorderTabs(orderedKeys){
+  if(!Array.isArray(orderedKeys)) return;
+  const orderMap = new Map();
+  orderedKeys.forEach((k, i) => orderMap.set(k, i));
+  restState.tabs.sort((a, b) => {
+    const ia = orderMap.has(a.key) ? orderMap.get(a.key) : 1e9;
+    const ib = orderMap.has(b.key) ? orderMap.get(b.key) : 1e9;
+    return ia - ib;
+  });
+  scheduleSaveWorkspace();
 }
 
 async function fetchFullFlowForRest(f){
@@ -766,7 +788,7 @@ function renderEnvSwitcher(){
   const act = envs.find(e => e.id === restState.envData.activatedId && e.id !== 'environment-global');
   const tag = act ? (ENV_TAGS.find(t => t.id === act.tag) || ENV_TAGS[0]) : ENV_TAGS[0];
   const envDotHtml = `<span class="rest-env-dot" style="background:${act ? tag.color : 'var(--fg3)'}"></span>`; // ssot-allow: 动态环境标签色
-  host.innerHTML = `<button class="rest-env-btn" id="restEnvBtn" type="button" data-tip="${esc(QI18N.t('rs.env_switch_tip'))}">
+  host.innerHTML = `<button class="btn sm rest-env-btn" id="restEnvBtn" type="button" data-tip="${esc(QI18N.t('rs.env_switch_tip'))}">
     ${envDotHtml}
     <span class="rest-env-name">${esc(act ? act.name : QI18N.t('rs.no_env'))}</span>
     <span class="u-op6">▾</span>
@@ -879,14 +901,16 @@ function isSettingsModified(s){
 // REST 内部页签的底部横条：请求/响应两侧同一套几何（左右内缩 8px）。
 function syncRestReqIndicator(animate){
   const box = q('restReqTabs');
-  if(box && typeof syncTabIndicator === 'function'){
-    syncTabIndicator(box, { variant:'bar', activeSel:'.rest-tab.active', keyAttr:'data-rtab', barH:2.5, insetX:8, animate:!!animate });
+  const fn = (!animate && typeof scheduleTabIndicator === 'function') ? scheduleTabIndicator : syncTabIndicator;
+  if(box && typeof fn === 'function'){
+    fn(box, { variant:'bar', activeSel:'.rest-tab.active', keyAttr:'data-rtab', barH:2.5, insetX:8, animate:!!animate });
   }
 }
 function syncRestRespIndicator(animate){
   const box = q('restRespTabs');
-  if(box && typeof syncTabIndicator === 'function'){
-    syncTabIndicator(box, { variant:'bar', activeSel:'.rest-tab.active', keyAttr:'data-stab', barH:2.5, insetX:8, animate:!!animate });
+  const fn = (!animate && typeof scheduleTabIndicator === 'function') ? scheduleTabIndicator : syncTabIndicator;
+  if(box && typeof fn === 'function'){
+    fn(box, { variant:'bar', activeSel:'.rest-tab.active', keyAttr:'data-stab', barH:2.5, insetX:8, animate:!!animate });
   }
 }
 
@@ -910,24 +934,38 @@ function syncReqTabBadges(tab){
     doc: (api.documentation && api.documentation.content) ? `<span class="dot"></span>` : '',
     settings: setMod ? `<span class="dot"></span>` : '',
   };
+  let changed = false;
   box.querySelectorAll('[data-rtab]').forEach(el => {
     const id = el.dataset.rtab;
     const badge = el.querySelector('.rest-tab-badge');
-    if(badge && id in map) badge.innerHTML = map[id];
+    if(badge && id in map && badge._qHtml !== map[id]){
+      badge._qHtml = map[id];
+      badge.innerHTML = map[id];
+      changed = true;
+    }
   });
-  syncRestReqIndicator(false);
+  if(changed) syncRestReqIndicator(false);
 }
 
 function markDirty(tab){
   if(!tab) return;
+  const wasDirty = !!tab.dirty;
+  const prevTitle = tab.title;
+  const prevBadge = tab._lastTabBadge;
   tab.dirty = true;
+  let curBadge = '';
   if(tab.kind === 'api' && tab.api){
     tab.title = !isDefaultApiName(tab.api.name) ? tab.api.name : (tab.api.url.base || DEFAULT_API_NAME);
+    curBadge = tab.api.method || '';
     syncReqTabBadges(tab);
   } else if(tab.kind === 'ws' && tab.ws){
     tab.title = !isDefaultWsName(tab.ws.name) ? tab.ws.name : (tab.ws.url.base || DEFAULT_WS_NAME);
+    curBadge = 'WS';
   }
-  if(app().renderListTabs) app().renderListTabs();
+  tab._lastTabBadge = curBadge;
+  if((!wasDirty || tab.title !== prevTitle || curBadge !== prevBadge) && app().renderListTabs){
+    app().renderListTabs();
+  }
   scheduleSaveWorkspace();
 }
 
@@ -991,41 +1029,44 @@ function resolveVarsInText(str){
 let _varPopAnchor = null;
 let _varPopDismissBound = false;
 
+let _restAcLayerReg = false;
+let _restAcAnchorEl = null;
+let _restAcOnClose = null;
+function clearRestAcOwner(){
+  const fn = _restAcOnClose;
+  _restAcOnClose = null;
+  if(typeof fn === 'function') fn();
+}
+function ensureRestAcLayer(){
+  if(_restAcLayerReg || !window.LAYER || typeof LAYER.reg !== 'function') return;
+  _restAcLayerReg = true;
+  LAYER.reg({
+    id: 'restAcMenu',
+    els: [() => q('restAcMenu')],
+    anchors: [() => _restAcAnchorEl],
+    soft: true,
+    closeOnBlur: false,
+    close: () => {
+      clearRestAcOwner();
+      const m = q('restAcMenu');
+      if(!m) return;
+      if(window.QMOTION) QMOTION.leaveStyle(m, 'menu', () => { m.style.display = 'none'; });
+      else m.style.display = 'none';
+    }
+  });
+}
+
 function bindVarPopDismiss(){
   if(_varPopDismissBound) return;
   _varPopDismissBound = true;
-  const isVarPopOpen = () => {
-    const pop = q('restVarPop');
-    return !!(pop && pop.style.display !== 'none');
-  };
-  document.addEventListener('pointerdown', (e) => {
-    const pop = q('restVarPop');
-    if(!pop || pop.style.display === 'none') return;
-    if(pop.contains(e.target) || (_varPopAnchor && _varPopAnchor.contains(e.target))) return;
-    hideVarPreview();
-  }, true);
-  if(window.LAYER && typeof LAYER.regEsc === 'function'){
-    LAYER.regEsc({
+  if(window.LAYER && typeof LAYER.reg === 'function'){
+    LAYER.reg({
       id: 'restVarPop',
-      priority: 94,
-      isOpen: isVarPopOpen,
-      onEscape: hideVarPreview
-    });
-  } else {
-    document.addEventListener('keydown', (e) => {
-      if(e.key !== 'Escape' || !isVarPopOpen()) return;
-      hideVarPreview();
-    }, true);
-  }
-  if(window.LAYER && typeof LAYER.bindTransientGuard === 'function'){
-    LAYER.bindTransientGuard({
-      isOpen: isVarPopOpen,
-      contains: (target, path) => {
-        const pop = q('restVarPop');
-        return !!(pop && ((path && path.indexOf(pop) >= 0) || (target && pop.contains(target))));
-      },
-      onDismiss: hideVarPreview,
-      closeOnBlur: false
+      els: [() => q('restVarPop')],
+      anchors: [() => _varPopAnchor],
+      soft: true,
+      closeOnBlur: false,
+      close: hideVarPreview
     });
   }
 }
@@ -1104,6 +1145,7 @@ function showVarPreviewAtCaret(inputEl){
   pop.style.left = Math.min(window.innerWidth - 360, Math.max(8, r.left)) + 'px';
   pop.style.top = Math.min(window.innerHeight - 140, r.bottom + 4) + 'px';
   pop.style.display = 'flex';
+  if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
 }
 
 function attachVarAutocomplete(inputEl, onChange){
@@ -1118,13 +1160,17 @@ function attachVarAutocomplete(inputEl, onChange){
     if(!m){ m = document.createElement('div'); m.id = 'restAcMenu'; m.className = 'rest-ac-menu'; document.body.appendChild(m); }
     return m;
   };
+  const resetState = () => {
+    items = []; tokenStart = -1; selIdx = 0;
+  };
   const close = () => {
+    if(_restAcOnClose === resetState) _restAcOnClose = null;
     const m = q('restAcMenu');
     if(m){
       if(window.QMOTION) QMOTION.leaveStyle(m, 'menu', () => { m.style.display = 'none'; });
       else m.style.display = 'none';
     }
-    items = []; tokenStart = -1;
+    resetState();
   };
 
   const applyPick = (idx) => {
@@ -1149,11 +1195,16 @@ function attachVarAutocomplete(inputEl, onChange){
   const renderMenu = () => {
     const m = getMenu();
     if(!items.length){ close(); return; }
+    ensureRestAcLayer();
+    if(_restAcOnClose && _restAcOnClose !== resetState) clearRestAcOwner();
+    _restAcOnClose = resetState;
+    _restAcAnchorEl = inputEl;
     const r = inputEl.getBoundingClientRect();
     if(window.QMOTION) QMOTION.cancelLeave(m);
     m.style.left = Math.min(window.innerWidth - 300, Math.max(8, r.left)) + 'px';
     m.style.top = Math.min(window.innerHeight - 250, r.bottom + 2) + 'px';
     m.style.display = 'block';
+    if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
     m.innerHTML = items.map((it, i) => `
       <div class="rest-ac-item${i === selIdx ? ' active' : ''}" data-aci="${i}">
         <span class="rest-ac-k">${it.isUrl ? esc(it.name) : `&lt;&lt;${esc(it.name)}&gt;&gt;`}</span>
@@ -1183,11 +1234,11 @@ function attachVarAutocomplete(inputEl, onChange){
   });
 
   inputEl.addEventListener('keydown', (e) => {
-    if(!items.length) return;
+    const m = q('restAcMenu');
+    if(!items.length || !m || m.style.display === 'none' || m.classList.contains('qm-leaving')) return;
     if(e.key === 'ArrowDown'){ e.preventDefault(); selIdx = (selIdx + 1) % items.length; renderMenu(); }
     else if(e.key === 'ArrowUp'){ e.preventDefault(); selIdx = (selIdx - 1 + items.length) % items.length; renderMenu(); }
     else if(e.key === 'Enter' || e.key === 'Tab'){ e.preventDefault(); applyPick(selIdx); }
-    else if(e.key === 'Escape'){ close(); }
   });
   inputEl.addEventListener('blur', () => setTimeout(() => { close(); hideVarPreview(); }, 180));
 }
@@ -1239,11 +1290,15 @@ function attachUrlAutocomplete(urlIn, tab){
     if(!list.length || document.activeElement !== urlIn) return;
     let m = q('restAcMenu');
     if(!m){ m = document.createElement('div'); m.id = 'restAcMenu'; m.className = 'rest-ac-menu'; document.body.appendChild(m); }
+    ensureRestAcLayer();
+    clearRestAcOwner();
+    _restAcAnchorEl = urlIn;
     const r = urlIn.getBoundingClientRect();
     m.style.left = Math.min(window.innerWidth - 340, Math.max(8, r.left)) + 'px';
     m.style.top = Math.min(window.innerHeight - 260, r.bottom + 2) + 'px';
     if(window.QMOTION && typeof QMOTION.cancelLeave === 'function') QMOTION.cancelLeave(m);
     m.style.display = 'block';
+    if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
     m.innerHTML = list.map((it, i) => `
       <div class="rest-ac-item" data-uac="${i}">
         <span class="rest-ac-k">${esc(it.name)}</span>
@@ -1297,7 +1352,7 @@ Object.assign(_QR, {
   uid, apiFetch, defaultSettings, blankAPI, normalizeApiItem, cloneObj, confirmAction,
   closeRestMenu, showRestMenu, scheduleSaveWorkspace, flushWorkspace, initRest,
   getTabs, findTab, newApiTab, newWsTab, parseRawHTTPText, openApiFromCollection, openWsFromCollection, openCollTab,
-  openEnvTab, closeTab, composeFromFlow, saveFlowToCollection, saveFlowsToCollection, importCurlText,
+  openEnvTab, closeTab, reorderTabs, composeFromFlow, saveFlowToCollection, saveFlowsToCollection, importCurlText,
   bindTabBarExtras, renderEnvSwitcher, splitUrlToSpec, buildUrlFromSpec, activeTab,
   syncRestReqIndicator, syncRestRespIndicator, syncReqTabBadges, markDirty, activateTab,
   onLayoutChange, resolveVarsInText, attachVarAutocomplete, attachUrlAutocomplete,

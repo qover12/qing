@@ -357,6 +357,7 @@ var QLIST = (function(){
       c._w = w;
       total += w;
       var col = document.createElement('col');
+      col.dataset.qcol = c.key;
       col.style.width = w + 'px';
       cg.appendChild(col);
     }
@@ -648,11 +649,6 @@ var QLIST = (function(){
     if(!thMap) return;
     var meta = getMeta(entry.id);
     var table = entry.table;
-    var clearDrop = function(){
-      table.querySelectorAll('thead th').forEach(function(x){
-        x.classList.remove('col-drop-left', 'col-drop-right');
-      });
-    };
 
     ord.forEach(function(c){
       var th = thMap[c.key];
@@ -697,50 +693,89 @@ var QLIST = (function(){
         toggleSort(entry, c);
       } : null;
 
-      // 4) 表头拖拽换列序（非固定列可拖，2px 落点插入线）
-      var movable = !isPinned(c);
-      if(movable){
-        th.setAttribute('draggable', 'true');
-        th.setAttribute('data-qdrag', 'col');
-        th.ondragstart = function(e){
-          if(e.target && e.target.classList && e.target.classList.contains('qlist-resizer')){ e.preventDefault(); return; }
-          entry._dragKey = c.key;
-          th.classList.add('col-dragging');
-          try{ e.dataTransfer.setData('text/plain', c.key); e.dataTransfer.effectAllowed = 'move'; }catch(err){}
-        };
-        th.ondragend = function(){
-          th.classList.remove('col-dragging');
-          clearDrop();
-          entry._dragKey = null;
-        };
-        th.ondragover = function(e){
-          if(!entry._dragKey || entry._dragKey === c.key) return;
-          e.preventDefault();
-          try{ e.dataTransfer.dropEffect = 'move'; }catch(err){}
-          var r = th.getBoundingClientRect();
-          entry._dropAfter = (e.clientX - r.left) >= (r.width / 2);
-          clearDrop();
-          th.classList.add(entry._dropAfter ? 'col-drop-right' : 'col-drop-left');
-        };
-        th.ondragleave = function(){
-          th.classList.remove('col-drop-left', 'col-drop-right');
-        };
-        th.ondrop = function(e){
-          e.preventDefault();
-          var src = entry._dragKey, dst = c.key;
-          var r = th.getBoundingClientRect();
-          var after = (r.width > 0) ? ((e.clientX - r.left) >= (r.width / 2)) : !!entry._dropAfter;
-          clearDrop();
-          entry._dragKey = null;
-          if(!src || !dst || src === dst) return;
-          reorderCol(entry, src, dst, after);
-        };
-      } else {
-        th.removeAttribute('draggable');
-        th.removeAttribute('data-qdrag');
-        th.ondragstart = th.ondragend = th.ondragover = th.ondragleave = th.ondrop = null;
-      }
+      // 4) 清理旧版 HTML5 拖拽属性，表头换序统一由下方 Pointer Events 绑定接管
+      th.removeAttribute('draggable');
+      th.removeAttribute('data-qdrag');
+      th.ondragstart = th.ondragend = th.ondragover = th.ondragleave = th.ondrop = null;
     });
+
+    var headRow = table.tHead && table.tHead.rows && table.tHead.rows[0];
+    if(headRow && window.QDRAGSORT && QDRAGSORT.bindLinear){
+      var swapQColChildren = function(parentEl, srcKey, dstKey, dir){
+        if(!parentEl || !srcKey || !dstKey) return;
+        var srcEl = null, dstEl = null;
+        for(var i = 0; i < parentEl.children.length; i++){
+          var ch = parentEl.children[i];
+          var k = ch.dataset && ch.dataset.qcol;
+          if(k === srcKey) srcEl = ch;
+          else if(k === dstKey) dstEl = ch;
+        }
+        if(!srcEl || !dstEl) return;
+        if(dir < 0) parentEl.insertBefore(srcEl, dstEl);
+        else parentEl.insertBefore(dstEl, srcEl);
+      };
+      QDRAGSORT.bindLinear({
+        container: headRow,
+        axis: 'x',
+        itemSelector: 'th[data-qcol]',
+        draggingClass: 'col-dragging',
+        containerClass: 'col-reordering',
+        ignoreSelector: '.qlist-resizer',
+        scrollEl: function(){ return getScrollWrap(entry); },
+        isPinned: function(th){
+          var k = th.dataset && th.dataset.qcol;
+          if(!k) return true;
+          var col = entry.cols.find(function(x){ return x.key === k; });
+          return !col || isPinned(col);
+        },
+        onSwap: function(itemEl, otherEl, dir){
+          var srcKey = itemEl.dataset && itemEl.dataset.qcol;
+          var dstKey = otherEl.dataset && otherEl.dataset.qcol;
+          if(!srcKey || !dstKey) return;
+          // 同步交换 colgroup 的 <col>（决定 table-layout:fixed 列宽）与 tbody 各行 <td>，
+          // 期间置 _syncing 避免 MutationObserver 按旧 entry.order 拉回。
+          entry._syncing = true;
+          try{
+            var cg = table.querySelector('colgroup');
+            swapQColChildren(cg, srcKey, dstKey, dir);
+            var tbody = table.tBodies && table.tBodies[0];
+            if(tbody){
+              for(var r = 0; r < tbody.children.length; r++){
+                var tr = tbody.children[r];
+                if(tr.tagName !== 'TR') continue;
+                var hasSpan = false;
+                for(var c = 0; c < tr.children.length; c++){
+                  if((tr.children[c].colSpan || 1) > 1){ hasSpan = true; break; }
+                }
+                if(!hasSpan) swapQColChildren(tr, srcKey, dstKey, dir);
+              }
+            }
+          }finally{
+            entry._syncing = false;
+          }
+        },
+        onCancel: function(ctx){
+          if(ctx.didMove) apply(entry);
+        },
+        onCommit: function(ctx){
+          if(!ctx.didMove) return;
+          var visMovable = [];
+          Array.prototype.slice.call(headRow.children).forEach(function(th){
+            if(th.style.display === 'none') return;
+            var k = th.dataset && th.dataset.qcol;
+            if(!k) return;
+            var col = entry.cols.find(function(x){ return x.key === k; });
+            if(col && !isPinned(col)) visMovable.push(k);
+          });
+          var visSet = new Set(visMovable);
+          var prevMid = orderedCols(entry).filter(function(c){ return !isPinned(c); }).map(function(c){ return c.key; });
+          var hiddenMid = prevMid.filter(function(k){ return !visSet.has(k); });
+          entry.order = visMovable.concat(hiddenMid);
+          apply(entry);
+          saveState(entry);
+        },
+      });
+    }
   }
 
   function reorderCol(entry, src, dst, placeAfter){
@@ -1001,12 +1036,12 @@ var QLIST = (function(){
     if(tag === 'TEXTAREA' || tag === 'SELECT') return true;
     if(tag === 'INPUT'){
       var t = String(ae.type || '').toLowerCase();
-      if(t !== 'checkbox' && t !== 'radio' && t !== 'button' && t !== 'submit') return true;
+      if(t !== 'checkbox' && t !== 'radio' && t !== 'button' && t !== 'submit' && t !== 'reset') return true;
     }
     return !!ae.isContentEditable;
   }
   function hasBlockingModalFor(table){
-    var masks = document.querySelectorAll('.bpdlgmask.show, .thdlgmask.show, .rpd.show, .overlay.show, .modal.show, .dlg-mask.show');
+    var masks = document.querySelectorAll('.bpdlgmask.show, .thdlgmask.show, .rpd.show, .overlay.show, .modal.show, .dlg-mask.show, #cfmDlg.show, .qd-mask.show');
     for(var i = 0; i < masks.length; i++){
       var m = masks[i];
       if(!isVisibleBox(m)) continue;
@@ -1019,6 +1054,7 @@ var QLIST = (function(){
     if(_kbBound) return;
     _kbBound = true;
     document.addEventListener('keydown', function(e){
+      if(e.defaultPrevented) return;
       if(isEditableFocused()) return;
       if(window.LAYER && LAYER.hasOpen && LAYER.hasOpen()) return;
       // 选出当前最上层可见的 QLIST 表（主窗口无弹窗时不抢 #flowTable 焦点）
@@ -1071,7 +1107,7 @@ var QLIST = (function(){
       if(!rows.length) return;
       var ids = rows.map(function(tr){ return ctrl.getId(tr); });
 
-      if((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'a' || e.key === 'A')){
+      if((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'a' || e.key === 'A')){
         if(!ctrl.multi) return;
         e.preventDefault();
         tbody.classList.remove('sel-dimmed');
@@ -1293,7 +1329,7 @@ var QLIST = (function(){
   });
   tipObserver.observe(document, { subtree:true, attributes:true, attributeFilter:['title'] });
   // 全站统一拖拽保护：禁止图片/图标/链接拖动；禁止内部或跨窗数据触发打开/导航/导入提醒；
-  // 结构化拖拽统一通过 QDRAG 令牌协议（data-qdrag + draggable="true"）放行，并保留表头与选中纯文本拖入输入框。
+  // 排序拖拽已全面迁移至 Pointer Events（QDRAGSORT），此处保留 QDRAG 令牌与纯文本拖入输入框放行。
   const QDRAG = Object.freeze({
     ATTR: 'data-qdrag',
     IGNORE: 'data-qdrag-ignore',
@@ -1361,9 +1397,7 @@ var QLIST = (function(){
   document.addEventListener('dragstart', function(e){
     const raw = e.target;
     const el = (raw && raw.nodeType === 3) ? raw.parentElement : raw;
-    const dragHost = (el && el.closest)
-      ? (el.closest(QDRAG.SELECTOR) || el.closest('th[draggable="true"]') || el.closest('.re-mod-row[draggable="true"]'))
-      : null;
+    const dragHost = (el && el.closest) ? el.closest(QDRAG.SELECTOR) : null;
     if(dragHost){
       if(el.closest && el.closest(QDRAG.IGNORE_SELECTOR)){
         e.preventDefault();

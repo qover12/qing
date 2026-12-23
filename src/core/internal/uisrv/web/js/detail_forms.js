@@ -605,40 +605,14 @@ window.QKVOverlay = (function(){
   function bindGlobal(){
     if(boundGlobal) return;
     boundGlobal = true;
-    document.addEventListener('mousedown', (ev) => {
-      if(!ov || !ov.classList.contains('open')) return;
-      if(ov.contains(ev.target)) return;
-      close(true);
-    }, true);
-    const isOvOpen = () => !!(ov && ov.classList.contains('open'));
-    if(window.LAYER && typeof LAYER.bindTransientGuard === 'function'){
-      LAYER.bindTransientGuard({
-        isOpen: isOvOpen,
-        contains: (target, path) => !!(ov && ((path && path.indexOf(ov) >= 0) || (target && ov.contains(target)))),
-        onDismiss: () => close(true),
-        closeOnBlur: false
-      });
-    } else {
-      window.addEventListener('resize', () => {
-        if(isOvOpen()) close(true);
-      });
-    }
-    if(window.LAYER && typeof LAYER.regEsc === 'function'){
-      LAYER.regEsc({
+    if(window.LAYER && typeof LAYER.reg === 'function'){
+      LAYER.reg({
         id: 'qkvOverlay',
-        priority: 96,
-        isOpen: isOvOpen,
-        onEscape: () => close(true)
+        els: [() => ov],
+        soft: true,
+        closeOnBlur: false,
+        close: () => close(true)
       });
-    } else {
-      document.addEventListener('keydown', (ev) => {
-        if(!isOvOpen()) return;
-        if(ev.key === 'Escape'){
-          ev.preventDefault();
-          ev.stopImmediatePropagation();
-          close(true);
-        }
-      }, true);
     }
   }
 
@@ -705,6 +679,7 @@ window.QKVOverlay = (function(){
       }
     }
     if(anchorTd){
+      anchorTd.removeAttribute('data-qkv-anchor');
       anchorTd.classList.remove('rh-sel', 'rh-edit');
       anchorTd = null;
     }
@@ -735,7 +710,8 @@ window.QKVOverlay = (function(){
     anchorTd = td;
     mode = 'ro';
     curOpts = opts || null;
-    td.classList.add('rh-sel');
+    // 浮层已自带单层强调边框，避免再给底层单元格挂 rh-sel 造成双框叠色
+    td.setAttribute('data-qkv-anchor', '1');
 
     const ro = document.createElement('div');
     ro.className = 'qkv-ro';
@@ -774,6 +750,7 @@ window.QKVOverlay = (function(){
     }
     el.classList.add('open');
     positionBox(td, ro, metaH);
+    if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
     ro.focus({ preventScroll: true });
     selectAllInside(ro);
 
@@ -813,7 +790,7 @@ window.QKVOverlay = (function(){
     mode = 'edit';
     curInput = inputEl;
     curOpts = opts || null;
-    td.classList.add('rh-sel');
+    td.setAttribute('data-qkv-anchor', '1');
 
     const ta = document.createElement('textarea');
     ta.className = 'qkv-ta';
@@ -854,6 +831,7 @@ window.QKVOverlay = (function(){
     }
     positionBox(td, ta, metaH);
     autoGrow();
+    if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
     ta.focus({ preventScroll: true });
     ta.select();
 
@@ -1272,7 +1250,7 @@ function renderMultipartField(p, i){
   if(!p.filename) return roField(partText(p), 'v');
   const img = isImagePart(p);
   const title = img ? (p.bytes ? QI18N.t('df.click_preview_img') : QI18N.t('df.no_bytes_preview')) : (p.contentType || QI18N.t('df.file_word'));
-  return `<div class="mp-file${img && p.bytes ? ' mp-img' : ''}" data-mp-idx="${i}" tabindex="0" role="button" title="${esc(title)}">
+  return `<div class="mp-file${img && p.bytes ? ' mp-img' : ''}" data-mp-idx="${i}" tabindex="0" role="button" data-tip="${esc(title)}">
       <span class="mp-fname">${esc(p.filename)}</span>
       <span class="mp-fsize">${fmtSize(p.size)}</span>
     </div>`;
@@ -1353,12 +1331,7 @@ function renderReqCookies(f){
 }
 
 // ---------- 请求区辅助函数 ----------
-function headerVal(hs, name){
-  if(!Array.isArray(hs)) return '';
-  const n = name.toLowerCase();
-  for(const h of hs){ if(String(h[0]).toLowerCase() === n) return h[1]; }
-  return '';
-}
+// headerVal 真源已上提至 core_icons_state.js，确保 /ai 等裁剪 detail_forms.js 的子窗可正常调用 flowIcon。
 function parseCookies(f){
   const c = headerVal(f.reqHeaders, 'cookie');
   if(!c) return [];
@@ -1554,6 +1527,11 @@ function renderRespRawText(f, opts){
     : ((srcFull.length > VIEW_MAX)
         ? (_cappedBig ? rawBodyLines.map(esc) : qhlLines(srcFull, _langResp))
         : renderLines(srcFull, _langResp, cKey).lines);
+  if(rawBodyLines.length > QHL_MOUNT_FIRST + 100 && typeof qhlRegisterChunkJob === 'function'){
+    const cid = qhlRegisterChunkJob({ kind: 'raw', rawLines: rawBodyLines, hlLines: _lines, startIdx: QHL_MOUNT_FIRST, lang: _langResp || 'plain', lineOffset: n - 1 });
+    const firstRows = buildRawRowsHTML(rawBodyLines, _lines, 0, QHL_MOUNT_FIRST, _langResp, n - 1);
+    return `<div class="det-scroll${wantWrap ? ' wrap' : ''}"><div class="raw-view">${rows.join('')}<div class="qhl-async-wrap" data-qhl-chunk="${cid}">${firstRows}</div></div></div>`;
+  }
   for(let i = 0; i < rawBodyLines.length; i++){
     const inner = qhlLineHtmlWithCap(rawBodyLines[i], _lines[i], _langResp);
     rows.push(`<div class="rawrow"><span class="rawln">${n + i}</span><span class="rawtext">${inner || ' '}</span></div>`);

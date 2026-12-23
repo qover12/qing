@@ -65,9 +65,7 @@ func (s *Server) SetRewriteConfig(c *RewriteConfig) {
 	if c == nil {
 		c = &RewriteConfig{Enabled: true}
 	}
-	if c.Folders == nil {
-		c.Folders = []string{}
-	}
+	c.Folders = EnsureFolderAncestors(c.Folders)
 	s.rwStore.Store(c)
 	s.persistRewrite(c)
 	s.rebuildRulesCache()
@@ -88,9 +86,7 @@ func (s *Server) LoadRewriteConfig() *RewriteConfig {
 		log.Printf("重写配置解析失败(%s): %v（按「启用」处理，避免规则失效）", path, err)
 		c = RewriteConfig{Enabled: true}
 	}
-	if c.Folders == nil {
-		c.Folders = []string{}
-	}
+	c.Folders = EnsureFolderAncestors(c.Folders)
 	s.rwStore.Store(&c)
 	// 载入后立即重建快照：否则配置里 enabled=false 的机器重启后，
 	// 快照仍是「全启用」状态，总开关形同失效。

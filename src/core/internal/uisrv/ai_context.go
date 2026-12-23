@@ -302,6 +302,10 @@ func (a *Server) aiRegistry(workDir string, prof ai.Profile, key string, cfg ai.
 	for _, t := range ai.ShellTools(workDir) {
 		reg.Add(t)
 	}
+	// 纯 Go 本地解码工具（只读、零外部进程）
+	for _, t := range ai.DecodeTools() {
+		reg.Add(t)
+	}
 	// 联网（P2；只读）
 	searchKey, _ := a.aiStore.ResolveSearchKey()
 	for _, t := range ai.WebTools(cfg.SearchURL, cfg.SearchProvider, searchKey) {
@@ -309,33 +313,46 @@ func (a *Server) aiRegistry(workDir string, prof ai.Profile, key string, cfg ai.
 	}
 	// qing 内部能力
 	reg.Add(a.aiToolReadOtherFlows(activeSources))
-	// 会话读取（与 MCP 共用同一份定义，避免两套 schema 漂移）
+	// 会话读取与检索（与 MCP 共用同一份定义，避免两套 schema 漂移）
+	reg.Add(a.aiToolListSources())
 	reg.Add(a.aiToolListFlows())
+	reg.Add(a.aiToolSearchFlows())
 	reg.Add(a.aiToolGetStats())
 	reg.Add(a.aiToolGetRaw())
 	reg.Add(a.aiToolGetFlow(a.mcpBodyStore()))
+	reg.Add(a.aiToolGetFlowStream())
+	reg.Add(a.aiToolDecodeProtobuf())
+	reg.Add(a.aiToolProtoSchema())
+	reg.Add(a.aiToolBreakpointPending())
 	reg.Add(a.aiToolGetAppConfig())
 	reg.Add(a.aiToolRewriteRules())
 	reg.Add(a.aiToolReplay())
 	reg.Add(a.aiToolBreakpoints())
 	reg.Add(a.aiToolGateway())
-	// ：AI 独立功能（限速 / 镜像 / 脚本 CRUD + SSL 代理 + 设备与调试会话）
+	// ：AI 独立功能（限速 / 镜像 / 脚本 CRUD + SSL 代理 + Hosts + 设备与调试会话）
 	reg.Add(a.aiToolThrottle())
 	reg.Add(a.aiToolExtRule(proxy.AIFeatureMirror))
 	reg.Add(a.aiToolExtRule(proxy.AIFeatureScript))
 	reg.Add(a.aiToolSSLProxying())
+	reg.Add(a.aiToolHosts())
 	reg.Add(a.aiToolListDevices())
 	reg.Add(a.aiToolBeginSession())
 	reg.Add(a.aiToolEndSession())
-	// P3：导出 / 抓包控制 / 计划模式 / 子智能体
+	// P3：导出 / 抓包控制 / 计划模式 / 子智能体 / 技能按需加载 / 交互式提问
 	reg.Add(a.aiToolExportHAR(workDir))
 	reg.Add(a.aiToolCapture())
 	reg.Add(a.aiToolPlan(emit))
 	reg.Add(a.aiToolSpawnAgent(a.aiClient, prof, key, workDir, cfg))
+	reg.Add(ai.ReadSkillTool(workDir, a.aiSkillConfigDir(), func() []string {
+		return a.aiStore.Snapshot().DisabledSkills
+	}))
+	if emit != nil {
+		reg.Add(a.aiToolAskUser(emit))
+	}
 	return reg
 }
 
-// aiToolReadOtherFlows 让模型检索选中之外的其它会话（只读）。
+// aiToolReadOtherFlows 让模型检索选中之外的其它会话（只读兼容入口，内部复用 listFlowsTextFrom）。
 //
 // sourceSets 是本轮选中的来源批次；未显式传 source 时优先在这些来源里检索，
 // 避免模型在历史批次场景下误读实时列表。
@@ -346,12 +363,12 @@ func (a *Server) aiToolReadOtherFlows(sourceSets ...[]string) ai.Tool {
 	}
 	return ai.Tool{
 		Name:        "read_other_flows",
-		Description: "检索当前抓包列表里的其它会话（不只用户选中的那几条）。参数 query 可选（按 URL/方法/状态码子串过滤），limit 默认 50，source 可选（批次 id / file:... / live；不填则优先本轮来源）。",
+		Description: "【兼容入口，推荐优先使用 list_flows / search_flows】检索抓包列表里的其它会话（自动带 flowId 与 Content-Type）。参数 query 可选（按 URL/方法/状态码过滤），limit 默认 50，source 可选（批次 id / file:... / live；不填则优先本轮来源）。",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"query":  map[string]any{"type": "string", "description": "过滤关键字（URL 子串，可选）"},
-				"limit":  map[string]any{"type": "integer", "description": "最多返回条数（默认 50）"},
+				"query":  map[string]any{"type": "string", "description": "过滤关键字（URL 子串 / 方法 / 状态码，可选）"},
+				"limit":  map[string]any{"type": "integer", "description": "最多返回条数（默认 50，上限 500）"},
 				"source": map[string]any{"type": "string", "description": "来源：批次 id / file:... / live（可选）"},
 			},
 		},
@@ -362,28 +379,11 @@ func (a *Server) aiToolReadOtherFlows(sourceSets ...[]string) ai.Tool {
 				Source string `json:"source"`
 			}
 			_ = json.Unmarshal(args, &in)
-			if in.Limit <= 0 {
-				in.Limit = 50
-			}
-			q := strings.ToLower(strings.TrimSpace(in.Query))
 			all := a.aiCollectSourceFlows(in.Source, activeSources)
-			var b strings.Builder
-			n := 0
-			for i := len(all) - 1; i >= 0 && n < in.Limit; i-- {
-				f := all[i]
-				if f == nil {
-					continue
-				}
-				if q != "" && !strings.Contains(strings.ToLower(f.URL), q) {
-					continue
-				}
-				fmt.Fprintf(&b, "%s %s -> %d (%s, %dms)\n", f.Method, f.URL, f.StatusCode, f.Protocol, f.DurationMs)
-				n++
-			}
-			if n == 0 {
+			if len(all) == 0 {
 				return "（没有匹配的会话）", nil
 			}
-			return fmt.Sprintf("共 %d 条（最多显示 %d）：\n%s", n, in.Limit, b.String()), nil
+			return listFlowsTextFrom(all, in.Query, in.Limit), nil
 		},
 	}
 }
@@ -439,7 +439,8 @@ func (a *Server) aiToolRewriteRules() ai.Tool {
 			"properties": map[string]any{
 				"action":  map[string]any{"type": "string", "description": "list | add | update | delete | setEnabled", "enum": []string{"list", "add", "update", "delete", "setEnabled"}},
 				"device":  map[string]any{"type": "string", "description": "设备（IP / MAC / 别名）；独立模式下必填"},
-				"rule":    map[string]any{"type": "object", "description": "规则对象（add/update 时提供）"},
+				"rule":    map[string]any{"type": "object", "description": "规则对象（add/update 时提供，兼容别名 item）"},
+				"item":    map[string]any{"type": "object", "description": "rule 的兼容别名"},
 				"id":      map[string]any{"type": "string", "description": "规则 id（update/delete 时提供）"},
 				"enabled": map[string]any{"type": "boolean", "description": "总开关（setEnabled 时提供）"},
 			},
@@ -449,12 +450,12 @@ func (a *Server) aiToolRewriteRules() ai.Tool {
 		Scope:            func(args json.RawMessage) string { return "rewrite_rules" },
 		Preview: func(args json.RawMessage) string {
 			var in struct {
-				Action  string          `json:"action"`
-				ID      string          `json:"id"`
-				Enabled *bool           `json:"enabled"`
-				Rule    json.RawMessage `json:"rule"`
+				Action  string `json:"action"`
+				ID      string `json:"id"`
+				Enabled *bool  `json:"enabled"`
 			}
 			_ = json.Unmarshal(args, &in)
+			payload := extractRulePayload(args, "rule", "item")
 			switch in.Action {
 			case "list":
 				return "读取重写规则（不修改）"
@@ -463,7 +464,7 @@ func (a *Server) aiToolRewriteRules() ai.Tool {
 					return fmt.Sprintf("重写总开关 -> %v", *in.Enabled)
 				}
 			}
-			return fmt.Sprintf("重写规则 %s id=%s\n%s", in.Action, in.ID, string(in.Rule))
+			return fmt.Sprintf("重写规则 %s id=%s\n%s", in.Action, in.ID, string(payload))
 		},
 		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 			if txt, handled, err := a.aiCRUD(proxy.AIFeatureRewrite, args); handled {
@@ -478,6 +479,7 @@ func (a *Server) aiToolRewriteRules() ai.Tool {
 			if err := json.Unmarshal(args, &in); err != nil {
 				return "", err
 			}
+			in.Rule = extractRulePayload(args, "rule", "item")
 			rules := a.srv.Rules()
 			if rules == nil {
 				rules = []*proxy.Rule{}

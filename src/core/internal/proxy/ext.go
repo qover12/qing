@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"qing/core/internal/atomicfile"
+	"qing/core/internal/sysproc"
 )
 
 // ExtRule 是一条扩展拦截器规则（镜像 / 脚本共用）。
@@ -141,12 +142,8 @@ func (s *Server) SetExtConfig(c *ExtConfig) {
 	if c == nil {
 		c = &ExtConfig{}
 	}
-	if c.MirrorFolders == nil {
-		c.MirrorFolders = []string{}
-	}
-	if c.ScriptFolders == nil {
-		c.ScriptFolders = []string{}
-	}
+	c.MirrorFolders = EnsureFolderAncestors(c.MirrorFolders)
+	c.ScriptFolders = EnsureFolderAncestors(c.ScriptFolders)
 	s.extStore.Store(c)
 	s.persistExtConfig(c)
 	s.rebuildExtCache()
@@ -166,12 +163,8 @@ func (s *Server) LoadExtConfig() *ExtConfig {
 		log.Printf("扩展拦截器配置解析失败(%s): %v（按全部关闭处理）", path, err)
 		c = ExtConfig{}
 	}
-	if c.MirrorFolders == nil {
-		c.MirrorFolders = []string{}
-	}
-	if c.ScriptFolders == nil {
-		c.ScriptFolders = []string{}
-	}
+	c.MirrorFolders = EnsureFolderAncestors(c.MirrorFolders)
+	c.ScriptFolders = EnsureFolderAncestors(c.ScriptFolders)
 	s.extStore.Store(&c)
 	s.rebuildExtCache()
 	log.Printf("扩展拦截器配置已载入：镜像=%v，脚本=%v", c.MirrorEnabled, c.ScriptEnabled)
@@ -665,6 +658,7 @@ func (s *Server) runScript(rule *ExtRule, in scriptWire) (*scriptWire, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), s.scriptTimeoutValue())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, interp, append(args, path)...)
+	sysproc.HideWindow(cmd)
 	cmd.Stdin = bytes.NewReader(payload)
 	var out, errb bytes.Buffer
 	cmd.Stdout = &limitedWriter{buf: &out, max: scriptOutLimit}

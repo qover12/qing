@@ -3,6 +3,7 @@ package uisrv
 import (
 	"bytes"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -19,8 +20,17 @@ func TestP1_ConfigRoundtripAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 分配临时空闲端口，避免与本机运行中的默认 9000 代理端口冲突。
+	probeLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("分配空闲端口失败: %v", err)
+	}
+	port := probeLn.Addr().(*net.TCPAddr).Port
+	_ = probeLn.Close()
+
 	srv := proxy.New("127.0.0.1:0", cm)
-	api := New(srv, cm, Config{ProxyType: "http", ListenIP: "127.0.0.1", Port: 9000, AutoDecrypt: true})
+	defer srv.Stop()
+	api := New(srv, cm, Config{ProxyType: "http", ListenIP: "127.0.0.1", Port: port, AutoDecrypt: true})
 
 	// 1. 合法 P1 字段保存
 	payload := `{
@@ -57,7 +67,8 @@ func TestP1_ConfigRoundtripAndValidation(t *testing.T) {
 
 	// 3. 模拟重启：新建 Server 从同一 QING_CONFIG_DIR 回读
 	srv2 := proxy.New("127.0.0.1:0", cm)
-	api2 := New(srv2, cm, Config{ProxyType: "http", ListenIP: "127.0.0.1", Port: 9000, AutoDecrypt: true})
+	defer srv2.Stop()
+	api2 := New(srv2, cm, Config{ProxyType: "http", ListenIP: "127.0.0.1", Port: port, AutoDecrypt: true})
 	wGet := httptest.NewRecorder()
 	getReq := httptest.NewRequest(http.MethodGet, "/api/proxy/config", nil)
 	getReq.RemoteAddr = "127.0.0.1:12345"

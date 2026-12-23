@@ -122,6 +122,7 @@ var Specs = []Spec{
 	{Name: "openHostsWindow", Path: "/hostswin", GeomKey: "hosts-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "Hosts 管理 — qing", TitleKey: i18n.KeyShellTitleHosts},
 	{Name: "openQRWindow", Path: "/qr", GeomKey: "qr-window", DefaultW: DefaultChildCompactW, DefaultH: DefaultChildCompactH, MinW: MinChildCompactW, MinH: MinChildCompactH, Title: "二维码 — qing", TitleKey: i18n.KeyShellTitleQr},
 	{Name: "openSSLWindow", Path: "/ssl", GeomKey: "ssl-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "SSL代理 — qing", TitleKey: i18n.KeyShellTitleSsl},
+	{Name: "openSSLAutoBypassWindow", Path: "/ssl-autobypass", GeomKey: "ssl-autobypass-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "SSL 自动绕行 — qing", TitleKey: i18n.KeyShellTitleSslAutobypass}, // i18n-ignore: fallback title
 	{Name: "openAIWindow", Path: "/ai", GeomKey: "ai-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "AI 助手 — qing", TitleKey: i18n.KeyShellTitleAi},
 	// 工具类窗口：与 cmd/desktop/toolwindows_windows.go 一一对应。
 	// 顺序也必须与 main.go 的 Bind 顺序一致（本表注释见文件头）。
@@ -133,8 +134,9 @@ var Specs = []Spec{
 	{Name: "openReverseProxyWindow", Path: "/reverseproxy", GeomKey: "reverseproxy-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "反向代理 — qing", TitleKey: i18n.KeyShellTitleReverseproxy},
 	{Name: "openUpstreamWindow", Path: "/upstream", GeomKey: "upstream-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "二级代理 — qing", TitleKey: i18n.KeyShellTitleUpstream},
 	{Name: "openShortcutsWindow", Path: "/shortcuts", GeomKey: "shortcuts-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "快捷键 — qing", TitleKey: i18n.KeyShellTitleShortcuts},
-	{Name: "openGrpcWindow", Path: "/grpc", GeomKey: "grpc-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "gRPC 客户端 — qing", TitleKey: i18n.KeyShellTitleGrpc},         // i18n-ignore: fallback title
+	{Name: "openGrpcWindow", Path: "/grpc", GeomKey: "grpc-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "gRPC 客户端 — qing", TitleKey: i18n.KeyShellTitleGrpc},                    // i18n-ignore: fallback title
 	{Name: "openProtobufWindow", Path: "/protobuf", GeomKey: "protobuf-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "Protobuf 工具 — qing", TitleKey: i18n.KeyShellTitleProtobuf}, // i18n-ignore: fallback title
+	{Name: "openDiffWindow", Path: "/diff", GeomKey: "diff-window", DefaultW: DefaultChildStandardW, DefaultH: DefaultChildStandardH, MinW: MinChildStandardW, MinH: MinChildStandardH, Title: "会话对比 — qing", TitleKey: i18n.KeyShellTitleDiff},                        // i18n-ignore: fallback title
 }
 
 // DefaultSize 返回指定子窗口的默认逻辑宽高（DIP）。未知窗口名回退到常规档默认尺寸。

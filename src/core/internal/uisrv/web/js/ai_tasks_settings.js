@@ -318,7 +318,7 @@ const SET_AI_OPEN_KEY = 'qing.settings.aiOpen';
 const SET_AI_LAST_KEY = 'qing.settings.aiLast';
 const SET_NAV_IDS = [
   'appearance', 'interface', 'network', 'security', 'storage',
-  'ai-models', 'ai-chat', 'ai-guard', 'ai-search', 'ai-tasks', 'ai-mcp',
+  'ai-models', 'ai-chat', 'ai-skills', 'ai-guard', 'ai-search', 'ai-tasks', 'ai-mcp',
   'about'
 ];
 const setNavS = { active: 'appearance', aiOpen: false, lastAi: 'ai-models', inited: false, searching: false };
@@ -643,6 +643,8 @@ async function setNavSwitch(id, opts){
     try{ renderAboutDialog(); }catch(e){}
   }else if(target === 'ai-mcp' && typeof tokRender === 'function'){
     try{ tokRender(); }catch(e){}
+  }else if(target === 'ai-skills' && typeof window !== 'undefined' && window.AIINPUT && AIINPUT.loadSkillsSettings){
+    try{ AIINPUT.loadSkillsSettings(true); }catch(e){}
   }else if(setIsAiNav(target) && typeof setAiLoad === 'function' && typeof setAiS !== 'undefined' && !setAiS.cfg){
     try{ setAiLoad(); }catch(e){}
   }
@@ -795,13 +797,7 @@ function setZoneInit(){
   else run();
 })();
 
-// 走 localStorage 跨窗传递设置页目标选择器（如代理认证输入框），支持未开窗与已开窗两种场景。
-const GOTO_PUSH_KEY = 'qing.settings.goto.push';
-function pushSettingsGoto(sel){
-  try{ localStorage.setItem('qing.settings.goto', sel); }catch(e){}
-  // 值必须每次不同，避免同毫秒连点不触发 storage 事件。
-  try{ localStorage.setItem(GOTO_PUSH_KEY, Date.now() + ':' + Math.random()); }catch(e){}
-}
+// GOTO_PUSH_KEY 与 pushSettingsGoto 已下沉至全路由必载的 core_icons_state.js。
 function watchSettingsGotoPush(){
   // 只有独立设置窗口才消费推送，避免主窗口抢先删除 goto key。
   if(!SETTINGS_WIN) return;

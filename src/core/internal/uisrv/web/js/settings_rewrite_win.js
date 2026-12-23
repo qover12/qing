@@ -28,68 +28,162 @@ async function openSettingsWindowIfSupported(){
 // 通过 storage 事件收到通知并刷新界面。
 // storage 事件不会在写入方本窗口触发 —— 正是需要的行为。
 function signalCrossWindowSync(){
-  try{ localStorage.setItem(SYNC_KEY, String(Date.now())); }catch(e){}
+  try{ localStorage.setItem(SYNC_KEY, Date.now() + ':' + Math.random().toString(36).slice(2, 8)); }catch(e){}
 }
 
-// refreshUIFromServer 重新拉取内核配置并刷新界面（供跨窗口同步使用）。
-async function refreshUIFromServer(){
-  try{
-    const cr = await fetch(CORE + '/api/proxy/config');
-    if(cr.ok){
-      const cfg = await cr.json();
-      const actual = typeof cfg.systemProxyActual === 'boolean' ? cfg.systemProxyActual : !!(cfg.config || cfg).systemProxy;
-      const c = cfg.config || cfg;
-      if(typeof _menuCfg !== 'undefined' && _menuCfg) _menuCfg = Object.assign({}, _menuCfg, c);
-      // 前端内存上限跟随配置 maxFlows（0 = 不限制；>0 = 上限；缺省保持兜底）
-      applyConfigLimits(c);
-      updateCaptureUI(c.capturing === true, c.listenIP + ':' + c.port);
-      // 不再回填设置面板的 checkbox（已移除），只更新模块变量 + 顶栏图标
-      sysProxyOn = !!actual;
-      if(typeof applyUpstreamFromCfg === 'function') applyUpstreamFromCfg(cfg);
-      if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
-      if(typeof loadLayoutFromServer === 'function') loadLayoutFromServer(c);
-      // （需求3）：重写总开关 / 单条规则的启用态可能在别的窗口被改过 —— 一并重载。
-      if(typeof rwReloadAll === 'function') await rwReloadAll();
+// refreshUIFromServer 重新拉取内核配置并刷新界面（供跨窗口同步与 SSE 配置事件使用）。
+// 合并并发触发（in-flight 去重）并支持按 domain 定向刷新，避免单域变更触发整套串行拉取与重复读 /api/rules。
+let _refreshUIInFlight = null;
+let _refreshUIPendingFull = false;
+let _refreshUIPendingDomains = new Set();
+
+async function _runRefreshUIPass(isFull, domains){
+  const fetchJson = (url, init) => fetch(CORE + url, init)
+    .then(r => (r && r.ok) ? r.json() : null)
+    .catch(() => null);
+
+  if(!isFull && domains && domains.size > 0){
+    const tasks = [];
+    let syncRwMenu = false;
+    let syncBpMenu = false;
+    if(domains.has('rewrite')){
+      syncRwMenu = true;
+      if(typeof rwReloadAll === 'function'){
+        tasks.push(rwReloadAll({ skipIcons: true }).catch(() => {}));
+      }
     }
-    try{
-      const adr = await fetch(CORE + '/api/autodecrypt', { cache:'no-store' });
-      if(adr.ok){
-        const aj = await adr.json();
+    if(domains.has('breakpoint')){
+      syncBpMenu = true;
+      if(typeof bpLoad === 'function'){
+        tasks.push(bpLoad({ skipIcons: true }).catch(() => {}));
+      }
+    }
+    if(domains.has('gateway')){
+      tasks.push(fetchJson('/api/gateway', { cache:'no-store' }).then(gj => {
+        if(gj) state.gwQuickOn = gj.enabled === true;
+      }));
+    }
+    if(domains.has('ssl')){
+      tasks.push(fetchJson('/api/autodecrypt', { cache:'no-store' }).then(aj => {
+        if(!aj) return;
         if(typeof sslEnabled !== 'undefined') sslEnabled = !!aj.autoDecrypt;
         if(typeof aj.certInstalled === 'boolean') certInstalled = aj.certInstalled;
         if(typeof aj.certVerified === 'boolean') certVerified = aj.certVerified;
         if(typeof aj.certStore === 'string') certStore = aj.certStore;
         const box = $('#setAutoDecrypt');
         if(box) box.checked = !!aj.autoDecrypt;
+      }));
+      if(typeof syncMainAutoBypassStatus === 'function'){
+        tasks.push(syncMainAutoBypassStatus({ notify: true }).catch(() => {}));
       }
-    }catch(e){}
-    const cap = await fetch(CORE + '/api/capturing');
-    if(cap.ok){
-      const cj = await cap.json();
+    }
+    if(domains.has('upstream')){
+      tasks.push(fetchJson('/api/upstream/status', { cache:'no-store' }).then(upj => {
+        if(upj && upj.ok !== false && typeof applyUpstreamFromCfg === 'function'){
+          applyUpstreamFromCfg(upj);
+        }
+      }));
+    }
+    await Promise.all(tasks);
+    if(syncRwMenu && typeof rwCtxSyncDOM === 'function') rwCtxSyncDOM();
+    if(syncBpMenu && typeof bpCtxSyncDOM === 'function') bpCtxSyncDOM();
+    if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
+    if(domains.has('upstream') && typeof scheduleMacMenuStateSync === 'function') scheduleMacMenuStateSync();
+    return;
+  }
+
+  try{
+    const [cfg, aj, cj, rd, rwCfg, bpData, gj] = await Promise.all([
+      fetchJson('/api/proxy/config', { cache:'no-store' }),
+      fetchJson('/api/autodecrypt', { cache:'no-store' }),
+      fetchJson('/api/capturing'),
+      fetchJson('/api/rules', { cache:'no-store' }),
+      fetchJson('/api/rewrite/config', { cache:'no-store' }),
+      fetchJson('/api/breakpoints'),
+      fetchJson('/api/gateway', { cache:'no-store' }),
+      (typeof syncMainAutoBypassStatus === 'function')
+        ? syncMainAutoBypassStatus({ notify: true }).catch(() => {})
+        : Promise.resolve(),
+    ]);
+
+    if(cfg){
+      const actual = typeof cfg.systemProxyActual === 'boolean' ? cfg.systemProxyActual : !!(cfg.config || cfg).systemProxy;
+      const c = cfg.config || cfg;
+      if(typeof _menuCfg !== 'undefined' && _menuCfg) _menuCfg = Object.assign({}, _menuCfg, c);
+      applyConfigLimits(c);
+      updateCaptureUI(c.capturing === true, c.listenIP + ':' + c.port);
+      sysProxyOn = !!actual;
+      if(typeof applyUpstreamFromCfg === 'function') applyUpstreamFromCfg(cfg);
+      if(typeof loadLayoutFromServer === 'function') loadLayoutFromServer(c);
+    }
+    if(aj){
+      if(typeof sslEnabled !== 'undefined') sslEnabled = !!aj.autoDecrypt;
+      if(typeof aj.certInstalled === 'boolean') certInstalled = aj.certInstalled;
+      if(typeof aj.certVerified === 'boolean') certVerified = aj.certVerified;
+      if(typeof aj.certStore === 'string') certStore = aj.certStore;
+      const box = $('#setAutoDecrypt');
+      if(box) box.checked = !!aj.autoDecrypt;
+    }
+    if(cj){
       updateCaptureUI(!!cj.capturing, $('#captureAddr') ? $('#captureAddr').textContent : '');
     }
-    // 独立重写窗口改动规则后同步本窗口的规则列表/计数/图标
-    try{
-      const rwr = await fetch(CORE + '/api/rules');
-      if(rwr.ok){
-        const rd = await rwr.json();
-        state.rules = Array.isArray(rd) ? rd : [];
-        state.rulesLoaded = true;
-        if(typeof renderRules === 'function') renderRules();
-        // 断点配置同样要跟着刷新 —— 否则主界面顶栏的断点图标会永远停在
-        // 打开界面那一刻的旧状态（用户在断点窗口开了总开关，首页仍写「已禁用」）。
-        if(typeof bpLoad === 'function') await bpLoad();
-      }
-    }catch(e){}
-    // ：网关总开关也要跟着同步 —— 用户在网关窗口里开/关，
-    // 主界面顶栏图标必须立刻变色（此前这里只刷重写与断点）。
-    try{
-      const gwr = await fetch(CORE + '/api/gateway', { cache:'no-store' });
-      if(gwr.ok){ const gj = await gwr.json(); state.gwQuickOn = gj.enabled === true; }
-    }catch(e){}
-    if(typeof syncMainAutoBypassStatus === 'function') await syncMainAutoBypassStatus({ notify: true });
+    if(rd !== null){
+      state.rules = Array.isArray(rd) ? rd : [];
+      state.rulesLoaded = true;
+    }
+    if(rwCfg){
+      if(typeof rwEnsureState === 'function') rwEnsureState();
+      if(typeof rwEnsureConfigSync === 'function') rwEnsureConfigSync();
+      state.rwEnabled = rwCfg.enabled !== false;
+      state.rwFolders = Array.isArray(rwCfg.folders) ? rwCfg.folders.slice() : [];
+      state.rwCfgLoaded = true;
+      const rwMenuEl = document.getElementById('rwMenu');
+      if(rwMenuEl) rwMenuEl._rwTree = null;
+    }
+    if(rd !== null || rwCfg){
+      if(typeof renderRules === 'function') renderRules({ skipIcons: true });
+      if(typeof rwCtxSyncDOM === 'function') rwCtxSyncDOM();
+    }
+    if(bpData && state.bp){
+      state.bp.enabled = !!bpData.enabled;
+      state.bp.folders = Array.isArray(bpData.folders) ? bpData.folders.slice() : [];
+      state.bp.items   = Array.isArray(bpData.items)   ? bpData.items.slice()   : [];
+      state.bpLoaded = true;
+      const bpCtxEl = document.getElementById('bpCtx');
+      if(bpCtxEl) bpCtxEl._bpTree = null;
+      if(typeof bpCtxSyncDOM === 'function') bpCtxSyncDOM();
+    }
+    if(gj){
+      state.gwQuickOn = gj.enabled === true;
+    }
     if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
   }catch(e){}
+}
+
+function refreshUIFromServer(opts){
+  const list = (opts && Array.isArray(opts.domains) && opts.domains.length) ? opts.domains : null;
+  if(list){
+    if(!_refreshUIPendingFull){
+      for(let i = 0; i < list.length; i++){
+        const d = String(list[i] || '').trim().toLowerCase();
+        if(d) _refreshUIPendingDomains.add(d);
+      }
+    }
+  }else{
+    _refreshUIPendingFull = true;
+    _refreshUIPendingDomains.clear();
+  }
+  if(_refreshUIInFlight) return _refreshUIInFlight;
+  _refreshUIInFlight = (async () => {
+    while(_refreshUIPendingFull || _refreshUIPendingDomains.size > 0){
+      const isFull = _refreshUIPendingFull;
+      const domains = isFull ? null : new Set(_refreshUIPendingDomains);
+      _refreshUIPendingFull = false;
+      _refreshUIPendingDomains.clear();
+      await _runRefreshUIPass(isFull, domains);
+    }
+  })().finally(() => { _refreshUIInFlight = null; });
+  return _refreshUIInFlight;
 }
 
 // bindCrossWindowSync 监听其它窗口写入的偏好，把主界面同步过来。
@@ -131,9 +225,16 @@ function bindCrossWindowSync(){
       }
     }catch(err){}
   });
-  // 窗口重新获得焦点时校准一次系统代理状态：用户可能在设置窗口里改过，
-  // 或系统代理被其它程序（Clash 等）改动过。带节流，不会频繁请求。
-  window.addEventListener('focus', ()=>{ syncSysProxyState(false); });
+  // 窗口重新获得焦点时校准一次系统代理与二级代理状态（带节流，避免频繁请求）。
+  let _lastUpstreamFocusSyncAt = 0;
+  window.addEventListener('focus', ()=>{
+    syncSysProxyState(false);
+    const now = Date.now();
+    if(now - _lastUpstreamFocusSyncAt >= 1500 && typeof refreshUpstreamStatus === 'function'){
+      _lastUpstreamFocusSyncAt = now;
+      refreshUpstreamStatus(true);
+    }
+  });
 }
 
 // hideBootMask 淡出启动遮罩（见页面顶部的 #bootMask 说明）。
@@ -150,6 +251,12 @@ function notifyChildWinReady(){
 }
 
 function hideBootMask(){
+  // 露窗前补翻文档后半段可能尚未经过初次 applyDom 的静态节点（onlyPending 绝不覆盖异步状态）
+  try{
+    if(window.QI18N && typeof window.QI18N.applyDom === 'function'){
+      window.QI18N.applyDom(document, { onlyPending: true });
+    }
+  }catch(e){}
   // 子窗口骨架屏的**唯一**结束点：
   // 9 个子窗口各自的 initXxxWindow 收尾都会走到这里，
   // 复用它做「这个窗口画完了」的信号，避免再引入第二套判据
@@ -161,18 +268,39 @@ function hideBootMask(){
     notifyChildWinReady();
     return;
   }
-  // 独立设置窗口在桌面壳下原本处于隐藏状态，等待 childWinReady() 才显示原生窗口：
-  // 露窗前直接撤掉遮罩并解除 booting，避免 180ms 遮罩淡出与窗口显示重叠造成「闪一下」。
-  const instantReveal = document.body.classList.contains('setwin') && typeof window.childWinReady === 'function';
+  const routePath = (location.pathname || '/').replace(/\/+$/, '');
+  const isMainNative = (routePath === '' || routePath === '/index.html') && typeof window.winClose === 'function';
+  if(isMainNative){
+    // 桌面主窗口由原生分层启动层接管单层平滑淡出：直接撤掉网页 #bootMask，
+    // 待 bootMaskHidden 唤醒 webview_widget 后经两帧 rAF 上报 mainReady 触发原生 180ms 淡出。
+    m.classList.add('hide');
+    m.style.display = 'none';
+    try{ document.body.classList.remove('booting'); }catch(e){}
+    try{
+      requestAnimationFrame(()=>{
+        try{ if(typeof window.__qingLoadDeferred === 'function') window.__qingLoadDeferred(); }catch(e){}
+        requestAnimationFrame(()=>{
+          try{ if(typeof bootMark === 'function') bootMark('mainReady'); }catch(e){}
+          try{ if(typeof bootFlush === 'function') bootFlush(); }catch(e){}
+        });
+      });
+    }catch(e){
+      try{ if(typeof window.__qingLoadDeferred === 'function') window.__qingLoadDeferred(); }catch(_e){}
+      try{ if(typeof bootMark === 'function') bootMark('mainReady'); }catch(_e){}
+      try{ if(typeof bootFlush === 'function') bootFlush(); }catch(_e){}
+    }
+    return;
+  }
+  // 所有等待 childWinReady() 才显窗的独立子窗口在桌面壳下此刻仍处于 SW_HIDE 隐藏态：
+  // 1) 露窗前直接撤掉遮罩并解除 booting，避免 240ms 遮罩淡出与窗口显示重叠造成「闪一下」；
+  // 2) 绝不能把 notifyChildWinReady() 塞进 requestAnimationFrame —— 隐藏 HWND 下 Chromium
+  //    会节流/暂停 rAF，导致每次都硬等满 350ms 兜底超时才显窗。
+  const instantReveal = typeof window.childWinReady === 'function';
   m.classList.add('hide');
   if(instantReveal){
     m.style.display = 'none';
     try{ document.body.classList.remove('booting'); }catch(e){}
-    try{
-      requestAnimationFrame(()=>{ notifyChildWinReady(); });
-    }catch(e){
-      notifyChildWinReady();
-    }
+    notifyChildWinReady();
     return;
   }
   // 过渡结束后彻底移出渲染树，避免透明层残留影响后续交互
@@ -202,6 +330,7 @@ const CBAR_MENUS = [
   { btn: 'rwMore',    menu: 'rwMoreMenu'    },
   { btn: 'hostsMore', menu: 'hostsMoreMenu' },
   { btn: 'sslMore',   menu: 'sslMoreMenu'   },
+  { btn: 'sslAbMore', menu: 'sslAbMoreMenu' },
 ];
 
 let _cbarMenuOpen = false;
@@ -242,6 +371,7 @@ function cbarToggleMenu(btnId, menuId){
   }
   menu.style.left = left + 'px';
   menu.style.top = top + 'px';
+  if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
 }
 
 function cbarInitMenus(){
@@ -256,16 +386,7 @@ function cbarInitMenus(){
   }
   if(!window._cbarGlobalBound){
     window._cbarGlobalBound = true;
-    // 点菜单外任何地方关闭（菜单项自己处理关闭）
-    document.addEventListener('click', function(e){
-      // 点菜单内部：不关（菜单项自己会关）
-      if(e.target.closest && e.target.closest('.cmenu')) return;
-      // 点触发按钮：不关（按钮自己的 handler 负责开关）
-      // ⚠ 用「事件源」判断，不要用时间窗：时间窗会误挡紧随其后的正常关闭
-      if(e.target.closest && e.target.closest('[id$="More"]')) return;
-      cbarCloseAllMenus();
-    });
-    // Esc / 滚动 / 失焦 / resize 均已由 LAYER.reg('cbarMenus') 统一接管，避免重复挂裸 scroll 绕过用户手势护栏
+    // 点外关闭 / Esc / 滚动 / 失焦 / resize 均由 LAYER.reg('cbarMenus') 统一接管
     if(!window.LAYER){
       window.addEventListener('resize', cbarCloseAllMenus);
     }
@@ -291,7 +412,8 @@ function cbarInitMenus(){
              || document.getElementById('itcMore')
              || document.getElementById('rwMore')
              || document.getElementById('hostsMore')
-             || document.getElementById('sslMore');
+             || document.getElementById('sslMore')
+             || document.getElementById('sslAbMore');
     if(btn){
       clearInterval(t);
       try{ cbarInitMenus(); }catch(e){}
@@ -341,6 +463,10 @@ function syncSettingsFromConfig(cfg){
   syncChk('setStripAltSvc', cfg.stripAltSvc);
   syncChk('setAntiCache', cfg.anticache);
   syncChk('setAntiComp', cfg.anticomp);
+  syncChk('setDnsCacheEnabled', cfg.dnsCacheEnabled === undefined ? true : cfg.dnsCacheEnabled);
+  const dnsTtlEl = document.getElementById('setDnsCacheTtl');
+  const dnsTtlVal = cfg.dnsCacheTtlSec ? String(cfg.dnsCacheTtlSec) : '';
+  if(dnsTtlEl && !busy(dnsTtlEl) && dnsTtlEl.value !== dnsTtlVal) dnsTtlEl.value = dnsTtlVal;
   syncChk('setH2', cfg.h2Enabled === undefined ? true : cfg.h2Enabled);
   const qm = document.getElementById('setQuicMode');
   if(qm && !busy(qm) && cfg.quicMode && qm.value !== cfg.quicMode){
@@ -497,22 +623,18 @@ async function initRewriteWindow(){
 
   // 主题：优先尊重 SSR，再用内核配置校正
   applyThemeFromLocalOrSSR();
-  try{ await syncThemeFromKernel(); }catch(e){}
+  try{ await syncThemeAfterSSR(); }catch(e){}
 
-  // 拉取规则
-  try{
-    const rr = await fetch(CORE + '/api/rules');
+  // 并行拉取重写规则与总开关/文件夹配置，减少子窗首帧前串行 RTT 等待。
+  const rulesReq = fetch(CORE + '/api/rules').then(async (rr) => {
     if(rr.ok){
       const rd = await rr.json();
       state.rules = Array.isArray(rd) ? rd : [];
       state.rulesLoaded = true; // 载入成功才允许 syncRules 写回（见 syncRules 注释）
       state.coreOnline = true;  // syncRules 依赖此标志
     }
-  }catch(e){}
-  // 重写总开关与文件夹：必须等 coreOnline=true 之后再拉。
-  // 上面 bindAddRule 里那次 rwLoadConfig 发生在 coreOnline=false 时会被整体跳过，
-  // 不补这一次的话本窗口的 rwFolders 恒为空，新建文件夹/移动规则都会把已有文件夹覆盖掉。
-  await rwLoadConfig();
+  }).catch(()=>{});
+  await Promise.all([rulesReq, rwLoadConfig({ skipRender: true, force: true })]);
   renderRules();
   bindRewriteKeys();      // 菜单里标的快捷键以前全是死的（全局键在 bindQuickBar，本窗口提前 return 走不到）
 
@@ -750,7 +872,7 @@ async function initRewriteEditWindow(){
 
   // 主题：优先尊重 SSR，再用内核配置校正
   applyThemeFromLocalOrSSR();
-  try{ await syncThemeFromKernel(); }catch(e){}
+  try{ await syncThemeAfterSSR(); }catch(e){}
 
   // 拉规则（与 /rewrite 窗口同一口径）
   try{

@@ -176,14 +176,13 @@
   }
   .qb-row:hover{background:var(--hover);border-color:var(--hb)}
   .qb-row.is-hidden{opacity:.56}
-  .qb-row.qb-dragging{opacity:.45;border-style:dashed;border-color:var(--qdrag-row-bd);background:var(--qdrag-row-bg);cursor:grabbing}
-  .qb-row.qb-drop-above::before,
-  .qb-row.qb-drop-below::after{
-    content:'';position:absolute;left:6px;right:6px;height:2px;border-radius:var(--r-pill);
-    background:var(--qdrag-drop-line);pointer-events:none;z-index:2;
+  .qb-list.qds-reordering .qb-row:hover{background:var(--surface-1);border-color:var(--hairline)}
+  .qb-row.qb-dragging{
+    position:relative;z-index:var(--z-local);
+    border-color:var(--accent);background:var(--bg2);
+    box-shadow:var(--sh-2);pointer-events:none;will-change:transform;
+    cursor:grabbing;
   }
-  .qb-row.qb-drop-above::before{top:-3px}
-  .qb-row.qb-drop-below::after{bottom:-3px}
   .qb-drag{
     display:inline-flex;align-items:center;justify-content:center;width:22px;height:24px;
     border-radius:var(--r-xs);color:var(--qdrag-grip-fg);background:transparent;cursor:grab;flex:0 0 auto;
@@ -285,7 +284,7 @@
   #scPage .sc-search-wrap .bpsearch:focus{border-color:transparent;box-shadow:none}
   #scPage .sc-search-wrap .qsearch-clear{
     width:20px;height:20px;padding:0;border-radius:var(--r-xs);
-    display:grid;place-items:center;font-size:13px;line-height:1;
+    display:grid;place-items:center;font-size:var(--fs-2);line-height:1;
     transition:background-color var(--m-micro) var(--ease-enter),color var(--m-micro) var(--ease-enter);
   }
   #scPage .sc-search-wrap .qsearch-clear:hover,
@@ -687,11 +686,18 @@
     display:flex;flex-direction:column;gap:6px;padding:6px 8px;
     border:1px solid var(--glass-div, var(--line));border-radius:var(--r-md);background:var(--glass-card-bg, var(--panel));
     transition:background-color var(--m-micro) var(--ease-enter),border-color var(--m-micro) var(--ease-enter),opacity var(--m-micro) var(--ease-enter);
+    cursor:grab;
   }
   .re-mod-row:hover{border-color:var(--hb)}
   .re-mod-row.off{opacity:.58}
-  .re-mod-row.dragging{opacity:.45}
-  .re-mod-row.drag-over{border-color:var(--accent);background:var(--accent-a10)}
+  .re-mods.is-filtered .re-mod-row{cursor:default}
+  .re-mods.qds-reordering .re-mod-row:hover{border-color:var(--glass-div, var(--line))}
+  .re-mod-row.dragging{
+    position:relative;z-index:var(--z-local);
+    border-color:var(--accent);background:var(--bg2);
+    box-shadow:var(--sh-2);pointer-events:none;will-change:transform;
+    cursor:grabbing;
+  }
   .re-mod-row.invalid{border-color:var(--red)}
   .re-mod-main{display:flex;align-items:center;gap:6px;min-width:0}
   .re-mod-card-hd{flex-wrap:wrap;row-gap:6px}
@@ -861,25 +867,29 @@
   .da-left.ma-left{flex:0 0 var(--ma-left-pct, 50%);min-width:220px;background:transparent;border-right:0}
   .da-right.ma-right{flex:1 1 0;min-width:240px}
   .ma-split-x{
-    flex:0 0 5px;cursor:col-resize;position:relative;
-    background:transparent;user-select:none;-webkit-user-select:none;
+    flex:0 0 1px;cursor:col-resize;position:relative;z-index:2;
+    background:var(--hairline);user-select:none;-webkit-user-select:none;
   }
-  .ma-split-x::after{
-    content:'';position:absolute;top:0;bottom:0;left:2px;width:1px;
-    background:var(--divider, var(--line));
-    transition:background-color var(--m-micro) var(--ease-enter),width var(--m-micro) var(--ease-enter),left var(--m-micro) var(--ease-enter);
+  .ma-split-x::after{content:'';position:absolute;top:0;bottom:0;left:-4px;right:-4px}
+  .ma-split-x::before{
+    content:'';position:absolute;top:0;bottom:0;left:50%;width:2px;
+    background:var(--accent);opacity:0;pointer-events:none;transform:translateX(-50%);
+    transition:opacity var(--m-micro) var(--ease-enter);
   }
-  .ma-split-x:hover::after,.ma-split-x.dragging::after{left:1px;width:3px;background:var(--accent)}
+  .ma-split-x:hover::before{opacity:.45}
+  .ma-split-x.dragging::before{opacity:1}
   .ma-split-y{
-    flex:0 0 5px;cursor:row-resize;position:relative;
-    background:transparent;user-select:none;-webkit-user-select:none;
+    flex:0 0 1px;cursor:row-resize;position:relative;z-index:2;
+    background:var(--hairline);user-select:none;-webkit-user-select:none;
   }
-  .ma-split-y::after{
-    content:'';position:absolute;left:0;right:0;top:2px;height:1px;
-    background:var(--divider, var(--line));
-    transition:background-color var(--m-micro) var(--ease-enter),height var(--m-micro) var(--ease-enter),top var(--m-micro) var(--ease-enter);
+  .ma-split-y::after{content:'';position:absolute;left:0;right:0;top:-4px;bottom:-4px}
+  .ma-split-y::before{
+    content:'';position:absolute;left:0;right:0;top:50%;height:2px;
+    background:var(--accent);opacity:0;pointer-events:none;transform:translateY(-50%);
+    transition:opacity var(--m-micro) var(--ease-enter);
   }
-  .ma-split-y:hover::after,.ma-split-y.dragging::after{top:1px;height:3px;background:var(--accent)}
+  .ma-split-y:hover::before{opacity:.45}
+  .ma-split-y.dragging::before{opacity:1}
   body.ma-resizing-x,body.ma-resizing-x *{cursor:col-resize !important;user-select:none !important;-webkit-user-select:none !important}
   body.ma-resizing-y,body.ma-resizing-y *{cursor:row-resize !important;user-select:none !important;-webkit-user-select:none !important}
   .ma-dlg .ma-det-head{
@@ -1291,7 +1301,7 @@
   .da-node.dis{opacity:.45;cursor:not-allowed}
   .da-caret{
     display:inline-flex;align-items:center;justify-content:center;
-    width:12px;height:12px;color:var(--fg3);flex:0 0 12px;font-size:12px;line-height:1;
+    width:12px;height:12px;color:var(--fg3);flex:0 0 12px;font-size:var(--fs-1);line-height:1;
     transform:rotate(90deg);
     transition:transform var(--m-fast) var(--ease-enter),color var(--m-micro) var(--ease-enter);
   }
@@ -1438,14 +1448,19 @@
   }
   .re-custom .re-custom-in:focus{border-color:var(--accent)}
 
-  /* SSL 代理窗口：分段 Tab 面板与自动绕行列表（复用 .qseg / .btn / QLIST 统一样式） */
-  #sslPage .ssl-pane{
-    flex:1;min-height:0;display:flex;flex-direction:column;
+  /* SSL 自动绕行独立窗口：全局 SSL 关闭提示条 + 进阶子开关栏 + 列表单元格 */
+  .ssl-ab-banner{
+    display:flex;align-items:center;gap:8px;padding:7px 14px;flex:0 0 auto;
+    border-bottom:1px solid var(--divider, var(--line));
+    background:color-mix(in srgb, var(--orange) 12%, var(--bg2));
+    color:var(--fg);font-size:var(--fs-1);
   }
-  #sslPage .ssl-pane[hidden]{display:none}
-  #sslPage .ssl-pane-fade{animation:qmFadeIn var(--m-fast) var(--ease-enter) both}
+  .ssl-ab-banner[hidden]{display:none}
+  .ssl-ab-banner .qi{color:var(--orange);flex:0 0 auto}
+  .ssl-ab-banner-txt{min-width:0;color:var(--fg)}
+  .ssl-ab-banner .sp{flex:1 1 0;min-width:0}
   .ssl-ab-head{
-    display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:8px 12px;flex:0 0 auto;
+    display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:8px 14px;flex:0 0 auto;
     border-bottom:1px solid var(--divider, var(--line));
     background:var(--surface-1, var(--bg2));
   }
@@ -1460,22 +1475,12 @@
     font-size:var(--fs-0);color:var(--fg3);min-width:0;
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   }
-  .ssl-ab-badge{
-    display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:16px;
-    padding:0 5px;margin-left:4px;border-radius:var(--r-pill);font-size:var(--fs-0);font-weight:500;
-    background:var(--chipbg);border:1px solid var(--chipbd);color:var(--chipfg);
-    font-variant-numeric:tabular-nums;
-  }
   .ssl-ab-head .sp{flex:1 1 0;min-width:0}
   .ssl-ab-host{font-family:var(--font-mono);color:var(--fg-row)}
   .ssl-ab-reason{color:var(--fg2)}
   .ssl-ab-count{color:var(--fg3);font-size:var(--fs-0);font-variant-numeric:tabular-nums}
   .ssl-ab-acts{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
   .ssl-ab-acts .btn{white-space:nowrap;flex:0 0 auto}
-  body.motion-reduced #sslPage .ssl-pane-fade{animation:none !important}
-  @media (prefers-reduced-motion: reduce){
-    body[data-motion="system"] #sslPage .ssl-pane-fade{animation:none !important}
-  }
   /* 窄窗/矮窗下收敛修改助手与变量助手的最小列宽及内部列表高度 */
   @media (max-width: 720px){
     .da-left.ma-left{min-width:170px}

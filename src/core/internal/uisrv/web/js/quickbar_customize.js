@@ -8,7 +8,7 @@
   const AI_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.2 18.5L7.9 5.5L12.6 18.5M4.9 14.3H10.9M17.1 5.5H20.7M18.9 5.5V18.5M17.1 18.5H20.7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
   const QUICKBAR_ITEMS = [
-    { id:'tbAI',         get label(){ return QI18N.t('qb.ai_lbl'); },       get desc(){ return QI18N.t('qb.ai_desc'); },       svg: AI_ICON_SVG },
+    { id:'tbAI',         get label(){ return QI18N.t('qb.ai_lbl'); },       get desc(){ return QI18N.t('qb.ai_desc'); },       icon:'ic_tool_ai' },
     { id:'tbThrottle',   get label(){ return QI18N.t('qb.throttle_lbl'); }, get desc(){ return QI18N.t('qb.throttle_desc'); }, icon:'ic_capture_network_throttling' },
     { id:'tbQr',         get label(){ return QI18N.t('qb.qr_lbl'); },       get desc(){ return QI18N.t('qb.qr_desc'); },       icon:'ic_capture_device_qrcode' },
     { id:'tbGateway',    get label(){ return QI18N.t('rule.label.gateway'); },    get desc(){ return QI18N.t('qb.gateway_desc'); },  icon:'ic_capture_gateway' },
@@ -28,9 +28,6 @@
   QUICKBAR_ITEMS.forEach(it => { ITEM_BY_ID[it.id] = it; });
 
   let qbState = { order: DEFAULT_ORDER.slice(), hidden: new Set() };
-  let qbDragId = '';
-  let qbDropId = '';
-  let qbDropAfter = false;
   let qbBound = false;
 
   function qbIsMain(){
@@ -178,9 +175,9 @@
       const disDown = idx === total - 1 ? ' disabled' : '';
       const scText = (window.QSC && typeof QSC.quickBarHint === 'function') ? QSC.quickBarHint(id) : '';
       const lbl = it.label;
-      return '<div class="qb-row' + (on ? '' : ' is-hidden') + '" data-qbid="' + esc(id) + '" data-qdrag="row" draggable="true">'
+      return '<div class="qb-row' + (on ? '' : ' is-hidden') + '" data-qbid="' + esc(id) + '">'
         + '<span class="qb-drag" data-tip="' + tipDrag + '" aria-hidden="true">'
-        +   '<svg viewBox="0 0 16 16" fill="currentColor" width="14" height="14"><circle cx="5.5" cy="3.5" r="1.2"/><circle cx="10.5" cy="3.5" r="1.2"/><circle cx="5.5" cy="8" r="1.2"/><circle cx="10.5" cy="8" r="1.2"/><circle cx="5.5" cy="12.5" r="1.2"/><circle cx="10.5" cy="12.5" r="1.2"/></svg>'
+        +   '<svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14"><use href="/web/icons/sprite.svg#ui_drag_handle"/></svg>'
         + '</span>'
         + '<span class="qb-ico">' + qbIconHTML(it) + '</span>'
         + '<div class="qb-info">'
@@ -189,10 +186,10 @@
         + '</div>'
         + '<div class="qb-moves" data-qdrag-ignore>'
         +   '<button type="button" class="qb-mv-btn" data-qbmv="up" data-tip="' + tipUp + '"' + disUp + ' aria-label="' + tipUp + '">'
-        +     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M6 15l6-6 6 6"/></svg>'
+        +     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><use href="/web/icons/sprite.svg#ui_arrow_up"/></svg>'
         +   '</button>'
         +   '<button type="button" class="qb-mv-btn" data-qbmv="down" data-tip="' + tipDown + '"' + disDown + ' aria-label="' + tipDown + '">'
-        +     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M6 9l6 6 6-6"/></svg>'
+        +     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><use href="/web/icons/sprite.svg#ui_arrow_down"/></svg>'
         +   '</button>'
         + '</div>'
         + '<label class="sw qb-sw" data-qdrag-ignore data-tip="' + (on ? tipHide : tipShow) + '">'
@@ -215,28 +212,6 @@
     qbApplyDOM();
     qbSave();
     qbRenderList();
-  }
-
-  function qbReorder(srcId, dstId, placeAfter){
-    if(!srcId || !dstId || srcId === dstId) return;
-    const arr = qbState.order.slice();
-    const si = arr.indexOf(srcId);
-    if(si < 0) return;
-    arr.splice(si, 1);
-    const di = arr.indexOf(dstId);
-    if(di < 0) return;
-    arr.splice(placeAfter ? di + 1 : di, 0, srcId);
-    qbState.order = arr;
-    qbApplyDOM();
-    qbSave();
-    qbRenderList();
-  }
-
-  function qbClearDropMarks(list){
-    if(!list) return;
-    list.querySelectorAll('.qb-row').forEach(r => {
-      r.classList.remove('qb-drop-above', 'qb-drop-below');
-    });
   }
 
   function qbBindDlg(){
@@ -291,79 +266,31 @@
         qbMove(row.getAttribute('data-qbid'), mv.getAttribute('data-qbmv') === 'up' ? -1 : 1);
       });
 
-      list.addEventListener('dragstart', (e) => {
-        const row = e.target.closest('.qb-row');
-        if(!row) return;
-        if(e.target.closest('[data-qdrag-ignore], button, input, label.sw')){ e.preventDefault(); return; }
-        qbDragId = row.getAttribute('data-qbid') || '';
-        qbDropId = '';
-        row.classList.add('qb-dragging');
-        const tip = document.getElementById('rcTip');
-        if(tip) tip.classList.remove('show');
-        try{ e.dataTransfer.setData('text/plain', qbDragId); e.dataTransfer.effectAllowed = 'move'; }catch(err){}
-      });
-
-      list.addEventListener('dragend', () => {
-        qbDragId = '';
-        qbDropId = '';
-        list.querySelectorAll('.qb-row.qb-dragging').forEach(r => r.classList.remove('qb-dragging'));
-        qbClearDropMarks(list);
-      });
-
-      list.addEventListener('dragover', (e) => {
-        if(!qbDragId) return;
-        // 统一接管 dragover，避免经过行间空隙或源行时闪现禁止光标
-        e.preventDefault();
-        try{ e.dataTransfer.dropEffect = 'move'; }catch(err){}
-        let row = e.target.closest('.qb-row');
-        if(!row){
-          let bestDist = Infinity;
-          list.querySelectorAll('.qb-row').forEach(cand => {
-            if(cand.getAttribute('data-qbid') === qbDragId) return;
-            const cr = cand.getBoundingClientRect();
-            const d = Math.abs(e.clientY - (cr.top + cr.height / 2));
-            if(d < bestDist){ bestDist = d; row = cand; }
-          });
-        }
-        if(!row || row.getAttribute('data-qbid') === qbDragId){
-          qbDropId = '';
-          qbClearDropMarks(list);
-          return;
-        }
-        const r = row.getBoundingClientRect();
-        qbDropAfter = (e.clientY - r.top) >= (r.height / 2);
-        qbDropId = row.getAttribute('data-qbid') || '';
-        qbClearDropMarks(list);
-        row.classList.add(qbDropAfter ? 'qb-drop-below' : 'qb-drop-above');
-      });
-
-      list.addEventListener('dragleave', (e) => {
-        if(!e.relatedTarget || !list.contains(e.relatedTarget)){
-          qbDropId = '';
-          qbClearDropMarks(list);
-        }
-      });
-
-      list.addEventListener('drop', (e) => {
-        if(!qbDragId) return;
-        e.preventDefault();
-        const src = qbDragId;
-        const row = e.target.closest('.qb-row');
-        let dst = '';
-        let after = qbDropAfter;
-        if(row){
-          dst = row.getAttribute('data-qbid') || '';
-          const r = row.getBoundingClientRect();
-          after = (r.height > 0) ? ((e.clientY - r.top) >= (r.height / 2)) : qbDropAfter;
-        }else if(qbDropId){
-          dst = qbDropId;
-        }
-        qbDragId = '';
-        qbDropId = '';
-        list.querySelectorAll('.qb-row.qb-dragging').forEach(r => r.classList.remove('qb-dragging'));
-        qbClearDropMarks(list);
-        if(dst && dst !== src) qbReorder(src, dst, after);
-      });
+      if(window.QDRAGSORT && QDRAGSORT.bindLinear){
+        QDRAGSORT.bindLinear({
+          container: list,
+          axis: 'y',
+          itemSelector: '.qb-row',
+          draggingClass: 'qb-dragging',
+          scrollEl: () => dlg.querySelector('.rpd-body') || list,
+          ignoreSelector: '[data-qdrag-ignore], button, input, label.sw',
+          onCommit: (ctx) => {
+            if(!ctx.didMove) return;
+            const body = dlg.querySelector('.rpd-body');
+            const savedScroll = body ? body.scrollTop : 0;
+            const nextOrder = Array.from(list.querySelectorAll('.qb-row'))
+              .map(r => r.getAttribute('data-qbid') || '')
+              .filter(id => VALID_IDS.has(id));
+            if(nextOrder.length === qbState.order.length){
+              qbState.order = nextOrder;
+              qbApplyDOM();
+              qbSave();
+              qbRenderList();
+              if(body) body.scrollTop = savedScroll;
+            }
+          },
+        });
+      }
     }
 
     if(window.LAYER && LAYER.regEsc){
@@ -438,11 +365,23 @@
     }
   }
 
+  function qbSetVisible(id, visible){
+    if(!VALID_IDS.has(id)) return false;
+    if(visible) qbState.hidden.delete(id);
+    else qbState.hidden.add(id);
+    qbApplyDOM();
+    qbSave();
+    const dlg = document.getElementById('quickBarDlg');
+    if(dlg && dlg.classList.contains('show')) qbRenderList();
+    return true;
+  }
+
   window.QUICKBAR_ITEMS = QUICKBAR_ITEMS;
   window.openQuickBarDlg = openQuickBarDlg;
   window.closeQuickBarDlg = closeQuickBarDlg;
   window.qbApplyDOM = qbApplyDOM;
   window.qbApplyFromServer = qbApplyFromServer;
   window.qbCloseMenu = qbCloseMenu;
+  window.qbSetVisible = qbSetVisible;
   window.qbInit = qbInit;
 })();

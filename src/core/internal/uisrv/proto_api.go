@@ -131,6 +131,7 @@ func (a *Server) handleProtoConfig(w http.ResponseWriter, r *http.Request) {
 type protoDecodeReq struct {
 	FlowID       string `json:"flowId"`
 	BatchID      string `json:"batchId"`
+	Source       string `json:"source"`
 	Side         string `json:"side"` // "req" | "resp"
 	Message      string `json:"message"`
 	RawB64       string `json:"rawB64"`
@@ -142,6 +143,66 @@ type protoDecodeReq struct {
 	Host         string `json:"host"`
 	Path         string `json:"path"`
 	OmitMessages bool   `json:"omitMessages"`
+}
+
+type protoDecodeResult struct {
+	Decoded           *proxy.GRPCDecoded
+	Trailers          [][2]string
+	GRPCStatus        string
+	GRPCStatusName    string
+	GRPCMessage       string
+	AvailableMessages []string
+	RawSize           int
+}
+
+// decodeProtoPayload 是 Protobuf / gRPC / gRPC-Web 解码的无 HTTP 依赖核心方法，
+// 供 HTTP /api/proto/decode 与 AI 工具 decode_protobuf 共用。
+func (a *Server) decodeProtoPayload(raw []byte, req protoDecodeReq, flowTrailers [][2]string, grpcStatus, grpcMessage string) (*protoDecodeResult, error) {
+	side := strings.ToLower(strings.TrimSpace(req.Side))
+	if side != "req" {
+		side = "resp"
+	}
+	ct := strings.TrimSpace(req.ContentType)
+	grpcEnc := strings.TrimSpace(req.GRPCEncoding)
+	host := strings.TrimSpace(req.Host)
+	path := strings.TrimSpace(req.Path)
+
+	reg := a.srv.ProtoRegistry()
+	var decoded *proxy.GRPCDecoded
+	var err error
+	fmtName := strings.ToLower(strings.TrimSpace(req.Format))
+	if fmtName != "" && fmtName != "auto" {
+		decoded, err = reg.DecodeWireWithFormat(raw, fmtName, grpcEnc, host, path, side, req.Message)
+	} else if fmtName == "auto" && ct == "" {
+		decoded, err = reg.DecodeWireWithFormat(raw, "auto", grpcEnc, host, path, side, req.Message)
+	} else {
+		decoded, err = reg.DecodePayload(raw, ct, grpcEnc, host, path, side, req.Message)
+	}
+	var availMsgs []string
+	if !req.OmitMessages {
+		availMsgs = reg.Status().Messages
+	}
+	res := &protoDecodeResult{
+		Trailers:          flowTrailers,
+		GRPCStatus:        grpcStatus,
+		GRPCStatusName:    proxy.GRPCStatusName(grpcStatus),
+		GRPCMessage:       grpcMessage,
+		AvailableMessages: availMsgs,
+		RawSize:           len(raw),
+	}
+	if err != nil {
+		return res, err
+	}
+	allTrailers := mergeProtoTrailers(decoded.Trailers, flowTrailers)
+	if grpcStatus == "" && len(allTrailers) > 0 {
+		grpcStatus, grpcMessage = proxy.ExtractGRPCStatus(allTrailers, nil)
+	}
+	res.Decoded = decoded
+	res.Trailers = allTrailers
+	res.GRPCStatus = grpcStatus
+	res.GRPCStatusName = proxy.GRPCStatusName(grpcStatus)
+	res.GRPCMessage = grpcMessage
+	return res, nil
 }
 
 func (a *Server) handleProtoDecode(w http.ResponseWriter, r *http.Request) {
@@ -162,10 +223,6 @@ func (a *Server) handleProtoDecode(w http.ResponseWriter, r *http.Request) {
 	var raw []byte
 	var flowTrailers [][2]string
 	var grpcStatus, grpcMessage string
-	ct := strings.TrimSpace(req.ContentType)
-	grpcEnc := strings.TrimSpace(req.GRPCEncoding)
-	host := strings.TrimSpace(req.Host)
-	path := strings.TrimSpace(req.Path)
 
 	if req.RawHex != "" {
 		cleaned := strings.Map(func(r rune) rune {
@@ -213,18 +270,18 @@ func (a *Server) handleProtoDecode(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 404, map[string]string{"error": a.tReq(r, i18n.KeyCoreProtoFlowNotFound)})
 			return
 		}
-		if host == "" {
-			host = f.Host
+		if strings.TrimSpace(req.Host) == "" {
+			req.Host = f.Host
 		}
-		if path == "" {
-			path = f.Path
+		if strings.TrimSpace(req.Path) == "" {
+			req.Path = f.Path
 		}
 		if side == "req" {
-			if ct == "" {
-				ct = headerValue(f.ReqHeaders, "Content-Type")
+			if strings.TrimSpace(req.ContentType) == "" {
+				req.ContentType = headerValue(f.ReqHeaders, "Content-Type")
 			}
-			if grpcEnc == "" {
-				grpcEnc = headerValue(f.ReqHeaders, "Grpc-Encoding")
+			if strings.TrimSpace(req.GRPCEncoding) == "" {
+				req.GRPCEncoding = headerValue(f.ReqHeaders, "Grpc-Encoding")
 			}
 			flowTrailers = f.ReqTrailers
 			if bid != "" && a.hist != nil {
@@ -233,14 +290,14 @@ func (a *Server) handleProtoDecode(w http.ResponseWriter, r *http.Request) {
 				raw = a.readFlowRawBytes(f, "req")
 			}
 		} else {
-			if ct == "" {
-				ct = f.RespContentType
-				if ct == "" {
-					ct = headerValue(f.RespHeaders, "Content-Type")
+			if strings.TrimSpace(req.ContentType) == "" {
+				req.ContentType = f.RespContentType
+				if req.ContentType == "" {
+					req.ContentType = headerValue(f.RespHeaders, "Content-Type")
 				}
 			}
-			if grpcEnc == "" {
-				grpcEnc = headerValue(f.RespHeaders, "Grpc-Encoding")
+			if strings.TrimSpace(req.GRPCEncoding) == "" {
+				req.GRPCEncoding = headerValue(f.RespHeaders, "Grpc-Encoding")
 			}
 			flowTrailers = f.RespTrailers
 			grpcStatus, grpcMessage = proxy.ExtractGRPCStatus(f.RespTrailers, f.RespHeaders)
@@ -252,50 +309,34 @@ func (a *Server) handleProtoDecode(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	reg := a.srv.ProtoRegistry()
-	var decoded *proxy.GRPCDecoded
-	var err error
-	if fmtName := strings.TrimSpace(req.Format); fmtName != "" {
-		decoded, err = reg.DecodeWireWithFormat(raw, fmtName, grpcEnc, host, path, side, req.Message)
-	} else {
-		decoded, err = reg.DecodePayload(raw, ct, grpcEnc, host, path, side, req.Message)
-	}
-	var availMsgs []string
-	if !req.OmitMessages {
-		availMsgs = reg.Status().Messages
-	}
+	res, err := a.decodeProtoPayload(raw, req, flowTrailers, grpcStatus, grpcMessage)
 	if err != nil {
 		resp := map[string]any{
 			"ok":    false,
 			"error": err.Error(),
 		}
-		if availMsgs != nil {
-			resp["availableMessages"] = availMsgs
+		if res != nil && res.AvailableMessages != nil {
+			resp["availableMessages"] = res.AvailableMessages
 		}
 		writeJSON(w, 200, resp)
 		return
 	}
-	// 合并 gRPC-Web Trailer 帧与 HTTP/2 Flow Trailers
-	allTrailers := mergeProtoTrailers(decoded.Trailers, flowTrailers)
-	if grpcStatus == "" && len(allTrailers) > 0 {
-		grpcStatus, grpcMessage = proxy.ExtractGRPCStatus(allTrailers, nil)
-	}
 	resp := map[string]any{
 		"ok":             true,
-		"isGrpc":         decoded.IsGRPC,
-		"isGrpcWeb":      decoded.IsGRPCWeb,
-		"isGrpcWebText":  decoded.IsGRPCWebText,
-		"grpcEncoding":   decoded.GRPCEncoding,
-		"grpcStatus":     grpcStatus,
-		"grpcStatusName": proxy.GRPCStatusName(grpcStatus),
-		"grpcMessage":    grpcMessage,
-		"frames":         decoded.Frames,
-		"trailers":       allTrailers,
-		"matchedBy":      decoded.MatchedBy,
-		"warning":        decoded.Warning,
+		"isGrpc":         res.Decoded.IsGRPC,
+		"isGrpcWeb":      res.Decoded.IsGRPCWeb,
+		"isGrpcWebText":  res.Decoded.IsGRPCWebText,
+		"grpcEncoding":   res.Decoded.GRPCEncoding,
+		"grpcStatus":     res.GRPCStatus,
+		"grpcStatusName": res.GRPCStatusName,
+		"grpcMessage":    res.GRPCMessage,
+		"frames":         res.Decoded.Frames,
+		"trailers":       res.Trailers,
+		"matchedBy":      res.Decoded.MatchedBy,
+		"warning":        res.Decoded.Warning,
 	}
 	if !req.OmitMessages {
-		resp["availableMessages"] = availMsgs
+		resp["availableMessages"] = res.AvailableMessages
 	}
 	writeJSON(w, 200, resp)
 }

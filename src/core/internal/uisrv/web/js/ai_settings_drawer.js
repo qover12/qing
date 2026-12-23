@@ -8,7 +8,7 @@
      profile 原样回传（带 hasKey 会整包 400），必须先过 setAiProfilePayload 过滤（见该函数注释）。 */
 const AI_CFG_SYNC_KEY = 'qing.ai.cfg.sync';
 function signalAiConfigSync(){ try{ localStorage.setItem(AI_CFG_SYNC_KEY, Date.now() + ':' + Math.random()); }catch(e){} }
-const setAiS = { cfg: null, presets: [], profiles: [], models: [], tasks: [], editingId: '', taskEditingId: '', bound: false };
+const setAiS = { cfg: null, presets: [], profiles: [], models: [], tasks: [], editingId: '', editorVisionOverrides: {}, editorHome: null, taskEditingId: '', bound: false };
 
 function setAiById(id){ return document.getElementById(id); }
 function setAiEl(tag, cls, txt){
@@ -42,6 +42,9 @@ function setAiProfilePayload(p){
   if(p.clearKey) o.clearKey = true;
   if(p.reasoning === true || p.reasoning === false) o.reasoning = p.reasoning;
   if(p.reasoningEffort) o.reasoningEffort = p.reasoningEffort;
+  if(p.modelVisionOverrides && typeof p.modelVisionOverrides === 'object'){
+    o.modelVisionOverrides = Object.assign({}, p.modelVisionOverrides);
+  }
   return o;
 }
 async function setAiPost(body){
@@ -148,9 +151,47 @@ function setAiRenderPresets(){
   sel.value = prev;
   if(typeof qsSyncEl === 'function') qsSyncEl(sel);
 }
-// 接入点卡片：一行摘要（名称 / 默认 / 模型 / Key），点整行展开编辑器。
+// 记住 #setAiEditor 默认落脚锚点，使列表重绘或收起时能安全归位而不被 innerHTML 销毁。
+function setAiEnsureEditorHome(){
+  if(setAiS.editorHome && setAiS.editorHome.parentNode) return setAiS.editorHome;
+  const ed = setAiById('setAiEditor');
+  if(!ed || !ed.parentNode) return null;
+  const anchor = document.createComment('setAiEditorHome');
+  ed.parentNode.insertBefore(anchor, ed);
+  setAiS.editorHome = anchor;
+  return anchor;
+}
+function setAiParkEditorHome(){
+  const ed = setAiById('setAiEditor');
+  const anchor = setAiEnsureEditorHome();
+  if(ed && anchor && anchor.parentNode && ed.parentNode !== anchor.parentNode){
+    anchor.parentNode.insertBefore(ed, anchor.nextSibling);
+  }
+}
+function setAiSyncProfileCardsState(){
+  const box = setAiById('setAiProfiles');
+  const ed = setAiById('setAiEditor');
+  const openId = (ed && !ed.hidden) ? (setAiS.editingId || '') : '';
+  if(!box) return;
+  Array.prototype.forEach.call(box.querySelectorAll('.ai-pf'), function(card){
+    const pid = card.dataset.profileId || '';
+    const isOpen = !!openId && pid === openId;
+    card.classList.toggle('is-open', isOpen);
+    const hd = card.querySelector('.ai-pf-hd');
+    if(hd) hd.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    if(isOpen && ed && ed.parentNode !== card){
+      card.appendChild(ed);
+    }
+  });
+  if(!openId){
+    setAiParkEditorHome();
+  }
+}
+// 接入点卡片：一行摘要（名称 / 默认 / 模型 / Key），点击就地展开/收起编辑器并同步箭头方向。
 function setAiRenderProfiles(){
   const box = setAiById('setAiProfiles'); if(!box) return;
+  // 先将编辑器移回默认锚点，避免清空列表时把挂载在卡片内的 #setAiEditor 一起销毁。
+  setAiParkEditorHome();
   box.innerHTML = '';
   const active = (setAiS.cfg && setAiS.cfg.activeProfile) || '';
   const list = setAiS.profiles || [];
@@ -163,31 +204,42 @@ function setAiRenderProfiles(){
   }
   list.forEach(function(p){
     const card = setAiEl('div', 'ai-pf');
+    card.dataset.profileId = p.id || '';
     const hd = setAiEl('div', 'ai-pf-hd');
+    hd.setAttribute('role', 'button');
+    hd.setAttribute('tabindex', '0');
+    hd.setAttribute('aria-expanded', 'false');
     const nm = setAiEl('div', 'ai-pf-nm', p.name || p.id || QI18N.t('ais.unnamed_paren'));
     if(p.id && p.id === active) nm.appendChild(setAiEl('span', 'ai-set-badge def', QI18N.t('ais.default_badge')));
     const meta = setAiEl('div', 'ai-pf-meta');
     const ms = (p.models && p.models.length) ? p.models : (p.model ? [p.model] : []);
     if(p.baseUrl){
       const host = setAiEl('span', 'ai-pf-host', String(p.baseUrl).replace(/^https?:\/\//, ''));
-      // GAP-5：.ai-pf-host 是内容值（max-width+ellipsis），截断时共享层会给全文，
-  // 挂 title 只造成「未截断也弹」，且截断场景会被共享层压过、根本没起作用。
-  // host.title = p.baseUrl;
       meta.appendChild(host);
     }
     meta.appendChild(setAiEl('span', '', p.model || (ms[0] || QI18N.t('ais.no_model'))));
     meta.appendChild(setAiEl('span', '', QI18N.t('ais.n_models', { n: ms.length })));
     meta.appendChild(setAiEl('span', 'ai-set-badge ' + (p.hasKey ? 'ok' : 'no'), QI18N.t(p.hasKey ? 'ais.has_key' : 'ais.no_key')));
-    meta.appendChild(setAiEl('span', 'ai-ctxcaret', '▾'));
+    const caret = setAiEl('span', 'ai-ctxcaret');
+    caret.innerHTML = (typeof qSvg === 'function') ? qSvg('ui_chevron_down', 'qi', 'aria-hidden="true"') : '▾';
+    meta.appendChild(caret);
     hd.appendChild(nm); hd.appendChild(meta);
-    hd.onclick = function(){ setAiOpenEditor(p.id); };
+    const toggleCard = function(){ setAiToggleEditor(p.id); };
+    hd.onclick = toggleCard;
+    hd.onkeydown = function(ev){
+      if(ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); toggleCard(); }
+    };
     card.appendChild(hd);
     box.appendChild(card);
   });
+  setAiSyncProfileCardsState();
 }
 function setAiEditorSnapshot(){
   const val = function(id){ const e = setAiById(id); return e ? String(e.value || '') : ''; };
   const chk = function(id){ return !!(setAiById(id) || {}).checked; };
+  const vis = {};
+  const srcVis = setAiS.editorVisionOverrides || {};
+  Object.keys(srcVis).sort().forEach(function(k){ vis[k] = !!srcVis[k]; });
   return JSON.stringify({
     name: val('setAiPfName').trim(),
     baseUrl: val('setAiPfBase').trim(),
@@ -196,6 +248,7 @@ function setAiEditorSnapshot(){
     toolMode: val('setAiPfToolMode'),
     models: (setAiS.editorModels || []).slice(),
     def: setAiS.editorDefault || '',
+    vision: vis,
     reasoning: chk('setAiPfReason'),
     effort: val('setAiPfEffort')
   });
@@ -213,7 +266,21 @@ async function setAiRequestCloseEditor(){
   setAiCloseEditor();
   return true;
 }
+async function setAiToggleEditor(id){
+  const target = id || '';
+  const ed = setAiById('setAiEditor');
+  if(ed && !ed.hidden && (setAiS.editingId || '') === target){
+    await setAiRequestCloseEditor();
+    return;
+  }
+  if(ed && !ed.hidden && setAiEditorDirty()){
+    const ok = await openConfirm({ text: QI18N.t('ais.ep_discard_cfm'), okText: QI18N.t('ais.discard_edits') });
+    if(!ok) return;
+  }
+  setAiOpenEditor(target);
+}
 function setAiOpenEditor(id){
+  setAiEnsureEditorHome();
   setAiS.editingId = id || '';
   const ed = setAiById('setAiEditor'); if(!ed) return;
   const p = id ? (setAiS.profiles || []).filter(function(x){ return x.id === id; })[0] : null;
@@ -229,20 +296,25 @@ function setAiOpenEditor(id){
   const ck = setAiById('setAiPfClearKey'); if(ck) ck.checked = false;
   const ckRow = setAiById('setAiPfClearKeyRow'); if(ckRow) ckRow.style.display = id ? 'flex' : 'none';
   const delRow = setAiById('setAiEditorDel'); if(delRow) delRow.hidden = !id;
-  // 模型清单（编辑器内本地状态；点「确定」才落盘）
+  // 模型清单与视觉能力覆盖（编辑器内本地状态；点「确定」才落盘）
   let ms = (p && p.models && p.models.length) ? p.models.slice() : ((p && p.model) ? [p.model] : []);
   let def = (p && p.model) || (ms[0] || '');
   if(def && ms.indexOf(def) < 0) ms.unshift(def);
   setAiS.editorModels = ms;
   setAiS.editorDefault = def;
+  setAiS.editorVisionOverrides = (p && p.modelVisionOverrides && typeof p.modelVisionOverrides === 'object')
+    ? Object.assign({}, p.modelVisionOverrides) : {};
   setAiS.models = [];
   setAiRenderUpstream([]);
   setAiRenderEditorModels();
   set('setAiPfModel', def);
   const addIn = setAiById('setAiPfModelAdd'); if(addIn) addIn.value = '';
   setAiSyncReasonUI(def, {enable: p ? (p.reasoning !== false) : true, effort: (p && p.reasoningEffort) || ''});
+  setAiPingSeq++;
+  const testBtn = setAiById('setAiEditorTest'); if(testBtn) testBtn.disabled = false;
   setAiEditorHint('', false);
   ed.hidden = false;
+  setAiSyncProfileCardsState();
   if(typeof qsEnhance === 'function') qsEnhance(ed);
   if(typeof qsSyncEl === 'function'){
     ['setAiPreset', 'setAiPfEffort', 'setAiPfToolMode'].forEach(function(x){
@@ -252,10 +324,17 @@ function setAiOpenEditor(id){
   setAiS.editorBaseline = setAiEditorSnapshot();
   try{ ed.scrollIntoView({block: 'nearest'}); }catch(e){}
 }
+function setAiAutoVisionCap(modelId){
+  const info = setAiModelInfoByModel(modelId);
+  if(info && typeof info.supportsImages === 'boolean') return info.supportsImages;
+  if(typeof aiInferModelSupportsImages === 'function') return aiInferModelSupportsImages(modelId);
+  return null;
+}
 function setAiRenderEditorModels(){
   const box = setAiById('setAiPfModels'); if(!box) return;
   box.innerHTML = '';
   const list = setAiS.editorModels || [];
+  const visMap = setAiS.editorVisionOverrides || {};
   const hint = setAiById('setAiPfModelsHint');
   if(hint) hint.textContent = list.length ? QI18N.t('ais.total_n', { n: list.length }) : '';
   if(!list.length){
@@ -268,6 +347,39 @@ function setAiRenderEditorModels(){
     row.dataset.model = m;
     row.appendChild(setAiEl('span', 'nm', m));
     if(m === setAiS.editorDefault) row.appendChild(setAiEl('span', 'def', QI18N.t('ais.default_badge')));
+    const hasOv = Object.prototype.hasOwnProperty.call(visMap, m);
+    const autoCap = setAiAutoVisionCap(m);
+    let visTxt = QI18N.t('ais.vision_auto');
+    let visCls = 'ai-mvis';
+    if(hasOv){
+      visTxt = QI18N.t(visMap[m] ? 'ais.vision_on' : 'ais.vision_off');
+      visCls += visMap[m] ? ' is-on' : ' is-off';
+    }else if(autoCap === true){
+      visTxt = QI18N.t('ais.vision_auto_yes');
+      visCls += ' is-auto-on';
+    }else if(autoCap === false){
+      visTxt = QI18N.t('ais.vision_auto_no');
+      visCls += ' is-auto-off';
+    }
+    const bVis = setAiEl('button', visCls, visTxt);
+    bVis.type = 'button';
+    bVis.dataset.tip = QI18N.t('ais.vision_toggle_tip');
+    bVis.onclick = function(){
+      setAiS.editorVisionOverrides = setAiS.editorVisionOverrides || {};
+      const curHas = Object.prototype.hasOwnProperty.call(setAiS.editorVisionOverrides, m);
+      if(!curHas){
+        setAiS.editorVisionOverrides[m] = true;
+      }else if(setAiS.editorVisionOverrides[m] === true){
+        setAiS.editorVisionOverrides[m] = false;
+      }else{
+        delete setAiS.editorVisionOverrides[m];
+      }
+      setAiRenderEditorModels();
+      if(m === setAiS.editorDefault){
+        setAiRenderCaps(setAiModelInfoByModel(m));
+      }
+    };
+    row.appendChild(bVis);
     const bDef = setAiEl('button', 'btn sm', QI18N.t('ais.set_default')); bDef.type = 'button';
     bDef.onclick = function(){ setAiSetEditorDefault(m); };
     row.appendChild(bDef);
@@ -275,6 +387,7 @@ function setAiRenderEditorModels(){
     bDel.onclick = function(){
       if(m === setAiS.editorDefault){ setAiEditorHint(QI18N.t('ais.err_del_default_model'), true); return; }
       setAiS.editorModels = (setAiS.editorModels || []).filter(function(x){ return x !== m; });
+      if(setAiS.editorVisionOverrides) delete setAiS.editorVisionOverrides[m];
       setAiRenderEditorModels();
     };
     row.appendChild(bDel);
@@ -319,9 +432,13 @@ function setAiRenderUpstream(models){
   });
 }
 function setAiCloseEditor(){
+  setAiPingSeq++;
+  const testBtn = setAiById('setAiEditorTest'); if(testBtn) testBtn.disabled = false;
   const ed = setAiById('setAiEditor'); if(ed) ed.hidden = true;
   setAiS.editingId = '';
   setAiS.editorBaseline = '';
+  setAiS.editorVisionOverrides = {};
+  setAiSyncProfileCardsState();
 }
 async function setAiSubmitEditor(opts){
   const keepOpen = !!(opts && opts.close === false);
@@ -348,8 +465,13 @@ async function setAiSubmitEditor(opts){
   }catch(e){ /* 取不到就用本地快照 */ }
   const prevIds = new Set(base.map(function(x){ return x && x.id; }));
   const list = base;
+  const visClean = {};
+  const rawVis = setAiS.editorVisionOverrides || {};
+  Object.keys(rawVis).forEach(function(k){
+    if(models.indexOf(k) >= 0) visClean[k] = !!rawVis[k];
+  });
   const rec = {id: setAiS.editingId || '', name: name, baseUrl: baseUrl, model: model, models: models,
-               toolMode: toolMode, hasKey: !!apiKey};
+               toolMode: toolMode, hasKey: !!apiKey, modelVisionOverrides: visClean};
   if(apiKey) rec.apiKey = apiKey;
   if(clearKey) rec.clearKey = true;
   rec.reasoning = reasoning;
@@ -358,7 +480,7 @@ async function setAiSubmitEditor(opts){
     let hit = -1;
     for(let i = 0; i < list.length; i++){ if(list[i].id === setAiS.editingId){ hit = i; break; } }
     if(hit >= 0){
-      const merged = Object.assign({}, list[hit], {name: name, baseUrl: baseUrl, model: model, models: models, toolMode: toolMode});
+      const merged = Object.assign({}, list[hit], {name: name, baseUrl: baseUrl, model: model, models: models, toolMode: toolMode, modelVisionOverrides: visClean});
       if(apiKey){ merged.apiKey = apiKey; merged.hasKey = true; }
       if(clearKey){ merged.clearKey = true; merged.hasKey = false; delete merged.apiKey; }
       merged.reasoning = reasoning;
@@ -385,6 +507,7 @@ async function setAiSubmitEditor(opts){
           const delRow = setAiById('setAiEditorDel'); if(delRow) delRow.hidden = false;
           const ckRow = setAiById('setAiPfClearKeyRow'); if(ckRow) ckRow.style.display = 'flex';
           const title = setAiById('setAiEditorTitle'); if(title) title.textContent = QI18N.t('ais.ep_edit_title');
+          setAiSyncProfileCardsState();
         }
       }
       const keyIn = setAiById('setAiPfKey'); if(keyIn) keyIn.value = '';
@@ -421,16 +544,25 @@ async function setAiDeleteProfile(id){
     setAiStatus(QI18N.t('ais.del_fail', { msg: (e && e.message) || e }), true);
   }
 }
-async function setAiPing(id, span, btn){
-  if(!id){ if(span) span.textContent = QI18N.t('ais.save_first'); return; }
+let setAiPingSeq = 0;
+async function setAiPing(idOrPayload, span, btn){
+  let payload;
+  if(idOrPayload && typeof idOrPayload === 'object'){
+    payload = idOrPayload;
+  }else{
+    if(!idOrPayload){ if(span) span.textContent = QI18N.t('ais.save_first'); return; }
+    payload = { profileId: idOrPayload };
+  }
+  const seq = ++setAiPingSeq;
   if(span){ span.textContent = QI18N.t('ais.testing'); span.style.color = 'var(--fg3)'; }
   if(btn) btn.disabled = true;
   try{
     const res = await fetch(CORE + '/api/ai/ping', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({profileId: id})
+      body: JSON.stringify(payload)
     });
+    if(seq !== setAiPingSeq) return;
     if(res.ok){
       if(span){ span.textContent = QI18N.t('ais.conn_ok'); span.style.color = 'var(--green)'; }
     }else{
@@ -438,10 +570,24 @@ async function setAiPing(id, span, btn){
       if(span){ span.textContent = '✗ ' + tx.slice(0, 120); span.style.color = 'var(--red)'; }
     }
   }catch(e){
+    if(seq !== setAiPingSeq) return;
     if(span){ span.textContent = '✗ ' + ((e && e.message) || e); span.style.color = 'var(--red)'; }
   }finally{
-    if(btn) btn.disabled = false;
+    if(btn && seq === setAiPingSeq) btn.disabled = false;
   }
+}
+function setAiTestEditor(){
+  const val = function(id){ const e = setAiById(id); return e ? String(e.value || '') : ''; };
+  const chk = function(id){ return !!(setAiById(id) || {}).checked; };
+  const payload = {
+    profileId: setAiS.editingId || '',
+    baseUrl: val('setAiPfBase').trim(),
+    model: setAiS.editorDefault || (setAiS.editorModels && setAiS.editorModels[0]) || val('setAiPfModel').trim()
+  };
+  const key = val('setAiPfKey');
+  if(key) payload.apiKey = key;
+  if(setAiS.editingId && chk('setAiPfClearKey')) payload.clearKey = true;
+  return setAiPing(payload, setAiById('setAiEditorHint'), setAiById('setAiEditorTest'));
 }
 // ：AI 设置即时生效（选择类立即、文本 500ms 防抖）；失败提示并回滚。
 const setAiDebounceT = {};
@@ -489,10 +635,11 @@ function setAiBindOnce(){
   const chk = function(id){ return !!(setAiById(id) || {}).checked; };
   const num = function(id){ const v = parseInt(val(id).trim(), 10); return isNaN(v) ? null : v; };
 
-  on('setAiProfileNew', 'click', function(){ setAiOpenEditor(''); });
+  on('setAiProfileNew', 'click', function(){ setAiToggleEditor(''); });
   on('setAiEditorOk', 'click', function(){ setAiSubmitEditor({ close: true }); });
   on('setAiEditorCancel', 'click', function(){ setAiRequestCloseEditor(); });
   on('setAiEditorDel', 'click', function(){ if(setAiS.editingId) setAiDeleteProfile(setAiS.editingId); });
+  on('setAiEditorTest', 'click', setAiTestEditor);
   on('setAiPfFetchModels', 'click', setAiFetchModels);
   if(typeof QSAVE !== 'undefined' && QSAVE && typeof QSAVE.register === 'function'){
     QSAVE.register('aiProfileEd', function(){
@@ -629,11 +776,22 @@ function setAiRenderCaps(info){
   if(!info){ el.textContent = QI18N.t('ais.model_info_none'); el.hidden = true; return; }
   el.hidden = false;
   const ef = info.reasoningSupportedEfforts || [];
+  const curModel = (info && info.id) || setAiS.editorDefault || '';
+  const visOv = setAiS.editorVisionOverrides || {};
+  let imgCap = null;
+  if(curModel && Object.prototype.hasOwnProperty.call(visOv, curModel)){
+    imgCap = !!visOv[curModel];
+  }else if(typeof info.supportsImages === 'boolean'){
+    imgCap = info.supportsImages;
+  }else if(curModel && typeof aiInferModelSupportsImages === 'function'){
+    imgCap = aiInferModelSupportsImages(curModel);
+  }
+  const imgVal = imgCap === true ? '✓' : (imgCap === false ? '✗' : QI18N.t('ais.mi_unknown_allow'));
   const parts = [
     QI18N.t('ais.mi_ctx', { val: info.contextLength || '—' }),
     QI18N.t('ais.mi_max_out', { val: info.maxOutputTokens || '—' }),
     QI18N.t('ais.mi_tools', { val: info.supportsToolCall ? '✓' : '✗' }),
-    QI18N.t('ais.mi_images', { val: info.supportsImages ? '✓' : '✗' }),
+    QI18N.t('ais.mi_images', { val: imgVal }),
     QI18N.t('ais.mi_reasoning', { val: info.supportsReasoning ? (ef.length ? (ef.join(',') + (info.reasoningDefaultEffort ? QI18N.t('ais.mi_default_eff', { eff: info.reasoningDefaultEffort }) : '')) : QI18N.t('ais.mi_no_levels')) : QI18N.t('ais.unsupported') })
   ];
   el.textContent = parts.join('  ·  ');
@@ -710,6 +868,8 @@ async function setAiFetchModels(){
     const models = (j && j.models) || [];
     setAiCacheModels(models);
     setAiRenderUpstream(models);
+    setAiRenderEditorModels();
+    setAiRenderCaps(setAiModelInfoByModel(setAiS.editorDefault));
     setAiEditorHint(QI18N.t('ais.fetched_n_models', { n: models.length }), false);
   }catch(e){
     setAiEditorHint(QI18N.t('ais.fetch_models_fail', { msg: (e && e.message) || e }), true);

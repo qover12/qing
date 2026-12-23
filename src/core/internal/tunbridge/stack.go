@@ -30,9 +30,12 @@ import (
 )
 
 const (
-	ModeStandalone    = "standalone"
-	ModeCollaborative = "collaborative"
-	defaultNICID      = tcpip.NICID(1)
+	ModeStandalone               = "standalone"
+	ModeCollaborative            = "collaborative"
+	defaultNICID                 = tcpip.NICID(1)
+	defaultResolvePackageTimeout = 120 * time.Millisecond
+	defaultResolvePackageSlots   = 16
+	diagLogMinInterval           = 2 * time.Second
 )
 
 // Config 描述 TUN 桥接引擎的运行配置。
@@ -48,6 +51,10 @@ type Config struct {
 
 	// ResolvePackage 反查连接归属的进程/应用包名（proto: 6=TCP, 17=UDP）。
 	ResolvePackage func(proto int, srcIP string, srcPort int, dstIP string, dstPort int) string
+	// ResolvePackageTimeout 限定单次包名反查的最长等待时长，防止系统 Binder/进程表卡顿拖死 TCP SYN-ACK 握手（<=0 取默认 120ms）。
+	ResolvePackageTimeout time.Duration
+	// Logf 仅在建链、TUN 写回或协同传输异常时限流回调，供移动端桥接至系统日志；为空时回退标准日志输出。
+	Logf func(format string, args ...any)
 	// BypassProcess 返回 true 时跳过 MITM 抓包直接放行（用于进程白/黑名单与桌面自环豁免）。
 	BypassProcess func(proc string) bool
 	// ProtectFD 保护出站 socket fd 不回流进 VPN（由 Android VpnService.protect 提供）。
@@ -104,6 +111,16 @@ type Bridge struct {
 	collabConsecFailures atomic.Int64
 	collabErrMu          sync.RWMutex
 	collabLastError      string
+
+	resolveTimeout time.Duration
+	resolveSem     chan struct{}
+	diagLogMu      sync.Mutex
+	diagLogState   map[string]*diagLogBucket
+}
+
+type diagLogBucket struct {
+	lastAt     time.Time
+	suppressed int64
 }
 
 func normalizeDNSList(primary string, extras []string) []string {
@@ -262,19 +279,25 @@ func New(rw io.ReadWriteCloser, cfg Config) (*Bridge, error) {
 	}
 	normCollab := normalizeHostPort(cfg.CollabAddr)
 	cHost, cPort, cCtrl := parseCollabTargetParts(normCollab)
+	resolveTimeout := cfg.ResolvePackageTimeout
+	if resolveTimeout <= 0 {
+		resolveTimeout = defaultResolvePackageTimeout
+	}
 	b := &Bridge{
-		cfg:          cfg,
-		dnsCache:     NewDNSCache(),
-		dialer:       dialer,
-		collabDialer: collabDialer,
-		mode:         cfg.Mode,
-		collabAddr:   normCollab,
-		collabHost:   cHost,
-		collabPort:   cPort,
-		collabCtrlPt: cCtrl,
-		dnsUpstreams: normalizeDNSList(cfg.DNSUpstream, cfg.DNSUpstreams),
-		bypassNets:   compileBypassCIDRs(cfg.BypassCIDRs),
-		rw:           rw,
+		cfg:            cfg,
+		dnsCache:       NewDNSCache(),
+		dialer:         dialer,
+		collabDialer:   collabDialer,
+		mode:           cfg.Mode,
+		collabAddr:     normCollab,
+		collabHost:     cHost,
+		collabPort:     cPort,
+		collabCtrlPt:   cCtrl,
+		dnsUpstreams:   normalizeDNSList(cfg.DNSUpstream, cfg.DNSUpstreams),
+		bypassNets:     compileBypassCIDRs(cfg.BypassCIDRs),
+		rw:             rw,
+		resolveTimeout: resolveTimeout,
+		resolveSem:     make(chan struct{}, defaultResolvePackageSlots),
 	}
 
 	if err := b.initStack(); err != nil {
@@ -531,20 +554,96 @@ func (b *Bridge) pumpOutbound(ctx context.Context) {
 		}
 		raw := view.AsSlice()
 		if len(raw) > 0 {
-			if _, err := b.rw.Write(raw); err != nil && b.closed.Load() {
-				view.Release()
-				return
+			if _, err := b.rw.Write(raw); err != nil {
+				if b.closed.Load() {
+					view.Release()
+					return
+				}
+				b.logRateLimited("tun-write", "TUN 写回失败(len=%d): %v", len(raw), err)
 			}
 		}
 		view.Release()
 	}
 }
 
-// handleTCPForward 立即将新连接投递到独立 goroutine，避免同步 JNI/Binder 包名查询阻塞 pumpInbound 主循环。
-// 由于在异步 goroutine 内才调用 r.Complete(false) 回发 SYN-ACK，客户端出站 socket 仍停留在内核 SYN_SENT
-// 存活态，可兼顾短连接包名准确反查与协议栈零阻塞。
+func (b *Bridge) logRateLimited(key, format string, args ...any) {
+	now := time.Now()
+	b.diagLogMu.Lock()
+	if b.diagLogState == nil {
+		b.diagLogState = make(map[string]*diagLogBucket, 4)
+	}
+	bucket := b.diagLogState[key]
+	if bucket == nil {
+		bucket = &diagLogBucket{}
+		b.diagLogState[key] = bucket
+	}
+	if !bucket.lastAt.IsZero() && now.Sub(bucket.lastAt) < diagLogMinInterval {
+		bucket.suppressed++
+		b.diagLogMu.Unlock()
+		return
+	}
+	suppressed := bucket.suppressed
+	bucket.suppressed = 0
+	bucket.lastAt = now
+	b.diagLogMu.Unlock()
+
+	msg := fmt.Sprintf(format, args...)
+	if suppressed > 0 {
+		msg = fmt.Sprintf("%s (之前 %d 条同类异常已折叠)", msg, suppressed)
+	}
+	if b.cfg.Logf != nil {
+		b.cfg.Logf("%s", msg)
+		return
+	}
+	log.Printf("[tunbridge] %s", msg)
+}
+
+// resolvePackageBounded 为包名反查提供并发上限与超时兜底，防止系统 Binder 或进程表瞬时阻塞拖死 TCP SYN-ACK 握手。
+func (b *Bridge) resolvePackageBounded(proto int, srcIP string, srcPort int, dstIP string, dstPort int) string {
+	if b.cfg.ResolvePackage == nil {
+		return ""
+	}
+	timeout := b.resolveTimeout
+	if timeout <= 0 {
+		timeout = defaultResolvePackageTimeout
+	}
+	sem := b.resolveSem
+	if sem != nil {
+		select {
+		case sem <- struct{}{}:
+		default:
+			b.logRateLimited("resolve-busy", "包名反查并发槽已满，放行握手 %s:%d->%s:%d", srcIP, srcPort, dstIP, dstPort)
+			return ""
+		}
+	}
+	ch := make(chan string, 1)
+	go func() {
+		if sem != nil {
+			defer func() { <-sem }()
+		}
+		ch <- b.cfg.ResolvePackage(proto, srcIP, srcPort, dstIP, dstPort)
+	}()
+
+	timer := time.NewTimer(timeout)
+	select {
+	case pkg := <-ch:
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		return pkg
+	case <-timer.C:
+		b.logRateLimited("resolve-timeout", "包名反查超时(%v)，放行握手 %s:%d->%s:%d", timeout, srcIP, srcPort, dstIP, dstPort)
+		return ""
+	}
+}
+
+// handleTCPForward 已由 gVisor tcp.Forwarder.HandlePacket 在独立 goroutine 中调用，直接执行避免重复派发 goroutine。
+// 在回发 SYN-ACK 之前对包名反查做有限超时兜底，兼顾短连接归属识别与高并发下零卡死。
 func (b *Bridge) handleTCPForward(r *tcp.ForwarderRequest) {
-	go b.acceptTCPForward(r)
+	b.acceptTCPForward(r)
 }
 
 func (b *Bridge) acceptTCPForward(r *tcp.ForwarderRequest) {
@@ -557,12 +656,13 @@ func (b *Bridge) acceptTCPForward(r *tcp.ForwarderRequest) {
 
 	var pkg string
 	if dstPort != 53 && dstPort != 853 && b.cfg.ResolvePackage != nil {
-		pkg = b.cfg.ResolvePackage(6, srcIP, srcPort, dstIP, dstPort)
+		pkg = b.resolvePackageBounded(6, srcIP, srcPort, dstIP, dstPort)
 	}
 
 	var wq waiter.Queue
 	ep, tcpErr := r.CreateEndpoint(&wq)
 	if tcpErr != nil {
+		b.logRateLimited("tcp-handshake", "TCP 握手失败 %s:%d->%s:%d(%s): %v", srcIP, srcPort, dstIP, dstPort, pkg, tcpErr)
 		r.Complete(true)
 		return
 	}
@@ -611,6 +711,7 @@ func (b *Bridge) acceptTCPForward(r *tcp.ForwarderRequest) {
 			// 仅传输层连不上桌面端时计入协同断流计数；桌面端正常返回的 403/502 不算断流。
 			if isCollabTransportError(err) {
 				b.recordCollabError(err)
+				b.logRateLimited("collab-dial", "协同转发异常 %s(%s): %v", targetHost, pkg, err)
 			}
 		}
 		return
@@ -659,38 +760,44 @@ func (b *Bridge) handleUDPForward(r *udp.ForwarderRequest) bool {
 	// - 若命中 BypassCIDRs 或进程豁免名单，直接跳过阻断/MITM，走下方普通 UDP 透传；
 	// - 协同模式下禁止误入手机本机单体 H3 MITM，开启屏蔽时直接丢弃促使客户端回落 TCP 经桌面端抓取；
 	// - 单体模式下按 ProxyServer.QUICMode 决定解密、屏蔽或透传。
+	// handleUDPForward 在 pumpInbound 中同步执行，仅当确实需要按进程豁免或 H3 MITM 归属时才查询包名，
+	// 避免移动端无条件拦截 QUIC 时对每个 UDP 443 包做无谓的跨 JNI/Binder 查询并阻塞 TUN 读循环。
 	if dstPort == 443 && !b.shouldBypassIP(dstIP) {
-		var proc string
-		if b.cfg.ResolvePackage != nil {
-			proc = b.cfg.ResolvePackage(17, srcIP, srcPort, dstIP, dstPort)
-		}
-		bypassProc := b.cfg.BypassProcess != nil && b.cfg.BypassProcess(proc)
-		if !bypassProc {
-			if mode != ModeCollaborative && b.cfg.ProxyServer != nil && b.cfg.ProxyServer.QUICMode() == proxy.QUICModeMITM {
-				var wq waiter.Queue
-				ep, err := r.CreateEndpoint(&wq)
-				if err != nil {
-					return false
-				}
-				clientConn := gonet.NewUDPConn(&wq, ep)
-				targetHost := dstIP
-				if host := b.dnsCache.Lookup(dstIP); host != "" {
-					targetHost = host
-				}
-				proxyPkg := proc
-				localApp := ""
-				if b.cfg.UseLocalApp {
-					proxyPkg = ""
-					localApp = proc
-				}
-				go func() {
-					defer clientConn.Close()
-					b.cfg.ProxyServer.ServeHTTP3ConnWithLocalApp(clientConn, targetHost, dstPort, proxyPkg, localApp, "tun-h3")
-				}()
-				return true
+		needMITM := mode != ModeCollaborative && b.cfg.ProxyServer != nil && b.cfg.ProxyServer.QUICMode() == proxy.QUICModeMITM
+		needBlock := b.cfg.BlockQUIC || (mode != ModeCollaborative && b.cfg.ProxyServer != nil && b.cfg.ProxyServer.QUICMode() == proxy.QUICModeBlock)
+		if needMITM || needBlock {
+			var proc string
+			if b.cfg.ResolvePackage != nil && (b.cfg.BypassProcess != nil || needMITM) {
+				proc = b.resolvePackageBounded(17, srcIP, srcPort, dstIP, dstPort)
 			}
-			if b.cfg.BlockQUIC || (mode != ModeCollaborative && b.cfg.ProxyServer != nil && b.cfg.ProxyServer.QUICMode() == proxy.QUICModeBlock) {
-				return true
+			bypassProc := b.cfg.BypassProcess != nil && b.cfg.BypassProcess(proc)
+			if !bypassProc {
+				if needMITM {
+					var wq waiter.Queue
+					ep, err := r.CreateEndpoint(&wq)
+					if err != nil {
+						return false
+					}
+					clientConn := gonet.NewUDPConn(&wq, ep)
+					targetHost := dstIP
+					if host := b.dnsCache.Lookup(dstIP); host != "" {
+						targetHost = host
+					}
+					proxyPkg := proc
+					localApp := ""
+					if b.cfg.UseLocalApp {
+						proxyPkg = ""
+						localApp = proc
+					}
+					go func() {
+						defer clientConn.Close()
+						b.cfg.ProxyServer.ServeHTTP3ConnWithLocalApp(clientConn, targetHost, dstPort, proxyPkg, localApp, "tun-h3")
+					}()
+					return true
+				}
+				if needBlock {
+					return true
+				}
 			}
 		}
 	}

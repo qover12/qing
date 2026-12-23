@@ -5,8 +5,10 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"qing/core/internal/ai"
+	"qing/core/internal/appver"
 	"qing/core/internal/proxy"
 )
 
@@ -20,24 +22,32 @@ func TestMCPExposedToolNames(t *testing.T) {
 	s := newAIServerIn(t, t.TempDir())
 	reg := s.aiRegistry(t.TempDir(), ai.Profile{}, "", ai.PublicConfig{MaxSteps: 5}, nil)
 
-	// 白名单必须全部存在，且正好是这 18 个
+	// 白名单必须全部存在，且正好是这 26 个
 	want := []string{
 		"begin_debug_session",
+		"breakpoint_pending",
 		"breakpoint_rules_crud",
 		"capture_control",
+		"decode_data",
+		"decode_protobuf",
 		"end_debug_session",
 		"gateway_rules_crud",
 		"get_app_config",
 		"get_flow",
+		"get_flow_stream",
 		"get_raw",
 		"get_stats",
+		"hosts_rules_crud",
 		"list_devices",
 		"list_flows",
+		"list_sources",
 		"mirror_rules_crud",
+		"proto_schema",
 		"read_other_flows",
 		"replay",
 		"rewrite_rules_crud",
 		"script_rules_crud",
+		"search_flows",
 		"ssl_proxying_crud",
 		"throttle_rules_crud",
 	}
@@ -52,6 +62,13 @@ func TestMCPExposedToolNames(t *testing.T) {
 		if _, ok := reg.Get(name); !ok {
 			t.Fatalf("白名单里的 %q 未在注册表中（现有: %v）", name, reg.Names())
 		}
+		if label := strings.TrimSpace(mcpToolLabels[name]); label == "" {
+			t.Fatalf("暴露工具 %q 缺少 mcpToolLabels 中文名", name)
+		}
+	}
+
+	if gotVer, wantVer := mcpServerVersion(), appver.Current(); gotVer != wantVer {
+		t.Fatalf("mcpServerVersion = %q, want %q", gotVer, wantVer)
 	}
 
 	// 负面清单：这些绝不能出现在白名单里
@@ -59,6 +76,7 @@ func TestMCPExposedToolNames(t *testing.T) {
 		"shell", "read_file", "list_dir", "search_files",
 		"write_file", "edit_file", "web_fetch", "web_search",
 		"update_plan", "spawn_agent", "export_har",
+		"read_skill", "ask_user",
 	}
 	for _, bad := range forbidden {
 		for _, name := range mcpExposedToolNames {
@@ -66,6 +84,31 @@ func TestMCPExposedToolNames(t *testing.T) {
 				t.Fatalf("特权/内部工具 %q 绝不能暴露给外部 MCP 客户端", bad)
 			}
 		}
+	}
+}
+
+// syncMCPRunnerFromConfig 热同步配置到 MCP runner。
+func TestSyncMCPRunnerFromConfig(t *testing.T) {
+	s := newAIServerIn(t, t.TempDir())
+	rn := ai.NewRunner(nil, ai.NewRegistry())
+	s.mcpRunner.set(rn)
+	lim := 123456
+	timeoutSec := 45
+	if _, err := s.aiStore.Update(ai.UpdateInput{
+		ToolOutputLimit:    &lim,
+		ApprovalTimeoutSec: &timeoutSec,
+	}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	s.syncMCPRunnerFromConfig()
+	if rn.ToolOutputLimit != lim {
+		t.Fatalf("ToolOutputLimit = %d, want %d", rn.ToolOutputLimit, lim)
+	}
+	if rn.ApprovalTimeout != 45*time.Second {
+		t.Fatalf("ApprovalTimeout = %v, want 45s", rn.ApprovalTimeout)
+	}
+	if rn.Permission != ai.PermFull {
+		t.Fatalf("Permission = %v, want PermFull", rn.Permission)
 	}
 }
 

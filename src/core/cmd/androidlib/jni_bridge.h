@@ -20,4 +20,7 @@ char* qing_jni_decrypt_secret(const char* cipher);
 // 5. 控制 Android VPN 抓包启停（action: "start" | "pause"；返回值需调用方 free，以 "err:" 开头表示失败）
 char* qing_jni_control_capture(const char* action);
 
+// 6. 将 Go TUN 桥接层的限流异常诊断直接写入 Android logcat（走原生 liblog，不经过 JVM）
+void qing_jni_log_warn(const char* msg);
+
 #endif // QING_JNI_BRIDGE_H

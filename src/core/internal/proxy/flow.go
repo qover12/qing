@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"strings"
 	"time"
 )
 
@@ -292,25 +293,81 @@ func truncateSummaryHeader(v string, maxBytes int) string {
 	return v[:maxBytes]
 }
 
-func fillGRPCSummaryFields(c *Flow, src *Flow) {
+// fillSummaryHeaderFields 单遍提取摘要派生字段（请求 Content-Type/Cookie、响应 Server/Content-Type 与 gRPC 状态），
+// 避免每条会话在 Summary / ArchiveSummary 期间重复遍历头切片。
+func fillSummaryHeaderFields(c *Flow, src *Flow) {
 	if c == nil || src == nil {
 		return
 	}
-	reqCT := c.ReqContentType
-	if reqCT == "" {
-		reqCT = headerValue(src.ReqHeaders, "Content-Type")
+	var reqCT, reqCookie string
+	var reqCTSeen, reqCookieSeen bool
+	for _, kv := range src.ReqHeaders {
+		if !reqCTSeen && strings.EqualFold(kv[0], "Content-Type") {
+			reqCT = kv[1]
+			reqCTSeen = true
+		} else if !reqCookieSeen && strings.EqualFold(kv[0], "Cookie") {
+			reqCookie = kv[1]
+			reqCookieSeen = true
+		}
+		if reqCTSeen && reqCookieSeen {
+			break
+		}
 	}
+	c.ReqContentType = reqCT
+	c.ReqCookie = truncateSummaryHeader(reqCookie, 512)
+
+	var grpcStatus, grpcMsg string
+	var tStatusSeen, tMsgSeen bool
+	for _, kv := range src.RespTrailers {
+		k := strings.TrimSpace(kv[0])
+		if !tStatusSeen && strings.EqualFold(k, "grpc-status") {
+			grpcStatus = strings.TrimSpace(kv[1])
+			tStatusSeen = true
+		} else if !tMsgSeen && strings.EqualFold(k, "grpc-message") {
+			grpcMsg = strings.TrimSpace(kv[1])
+			tMsgSeen = true
+		}
+		if tStatusSeen && tMsgSeen {
+			break
+		}
+	}
+
 	respCT := c.RespContentType
-	if respCT == "" {
-		respCT = headerValue(src.RespHeaders, "Content-Type")
+	respCTSeen := respCT != ""
+	var respServer string
+	var respServerSeen, hStatusSeen, hMsgSeen bool
+	for _, kv := range src.RespHeaders {
+		if !respServerSeen && strings.EqualFold(kv[0], "Server") {
+			respServer = kv[1]
+			respServerSeen = true
+		}
+		if !respCTSeen && strings.EqualFold(kv[0], "Content-Type") {
+			respCT = kv[1]
+			respCTSeen = true
+		}
+		if grpcStatus == "" && !hStatusSeen {
+			if strings.EqualFold(strings.TrimSpace(kv[0]), "grpc-status") {
+				grpcStatus = strings.TrimSpace(kv[1])
+				hStatusSeen = true
+			}
+		}
+		if grpcMsg == "" && !hMsgSeen {
+			if strings.EqualFold(strings.TrimSpace(kv[0]), "grpc-message") {
+				grpcMsg = strings.TrimSpace(kv[1])
+				hMsgSeen = true
+			}
+		}
+		if respServerSeen && respCTSeen && (grpcStatus != "" || hStatusSeen) && (grpcMsg != "" || hMsgSeen) {
+			break
+		}
 	}
+	c.RespServer = truncateSummaryHeader(respServer, 256)
 	c.IsGRPC = IsGRPCContentType(reqCT) || IsGRPCContentType(respCT)
-	st, msg := ExtractGRPCStatus(src.RespTrailers, src.RespHeaders)
-	if st != "" {
-		c.GRPCStatus = st
+	if grpcStatus != "" {
+		c.GRPCStatus = grpcStatus
 	}
-	if msg != "" {
-		c.GRPCMessage = truncateSummaryHeader(msg, 256)
+	if grpcMsg != "" {
+		c.GRPCMessage = truncateSummaryHeader(decodeGRPCMessage(grpcMsg), 256)
 	}
 }
 
@@ -318,10 +375,7 @@ func (f *Flow) Summary() *Flow {
 	c := *f
 	// 列表里不带头，但「请求体是不是图片/二进制」与自定义头列（Cookie / Server）
 	// 需要在清头前派生有界轻量字段。
-	c.ReqContentType = headerValue(f.ReqHeaders, "Content-Type")
-	c.ReqCookie = truncateSummaryHeader(headerValue(f.ReqHeaders, "Cookie"), 512)
-	c.RespServer = truncateSummaryHeader(headerValue(f.RespHeaders, "Server"), 256)
-	fillGRPCSummaryFields(&c, f)
+	fillSummaryHeaderFields(&c, f)
 	c.ReqHeaders = nil
 	c.RespHeaders = nil
 	c.ReqBody = ""
@@ -341,10 +395,7 @@ func (f *Flow) Summary() *Flow {
 // 这里与 RespBodyFile 一并清掉。
 func (f *Flow) ArchiveSummary() *Flow {
 	c := *f
-	c.ReqContentType = headerValue(f.ReqHeaders, "Content-Type")
-	c.ReqCookie = truncateSummaryHeader(headerValue(f.ReqHeaders, "Cookie"), 512)
-	c.RespServer = truncateSummaryHeader(headerValue(f.RespHeaders, "Server"), 256)
-	fillGRPCSummaryFields(&c, f)
+	fillSummaryHeaderFields(&c, f)
 	c.ReqBody = ""
 	c.ReqBodyRawB64 = ""
 	c.RespBody = ""
@@ -416,14 +467,27 @@ func (s *Server) publish(f *Flow) {
 		if f.Highlight == "" && old != nil && old.Pending {
 			s.applyAutoHL(f)
 		}
-		// 同会话后续更新多集中在表尾（刚创建的 Pending 请求），倒序扫描可在 O(1) 步内命中，
-		// 避免持有全局 s.mu 期间每次都从最旧记录正序扫满 5 万条。
 		prev = flowMemBytes(old)
 		s.flowIdx[f.ID] = f
-		for i := len(s.flows) - 1; i >= 0; i-- {
-			if s.flows[i].ID == f.ID {
-				s.flows[i] = f
-				break
+		replaced := false
+		if s.flowPos != nil {
+			if rawPos, ok := s.flowPos[f.ID]; ok {
+				idx := rawPos - s.flowBase
+				if idx >= 0 && idx < len(s.flows) && s.flows[idx] != nil && s.flows[idx].ID == f.ID {
+					s.flows[idx] = f
+					replaced = true
+				}
+			}
+		}
+		if !replaced {
+			for i := len(s.flows) - 1; i >= 0; i-- {
+				if s.flows[i].ID == f.ID {
+					s.flows[i] = f
+					if s.flowPos != nil {
+						s.flowPos[f.ID] = s.flowBase + i
+					}
+					break
+				}
 			}
 		}
 	} else {
@@ -432,12 +496,17 @@ func (s *Server) publish(f *Flow) {
 		s.applyAutoHL(f)
 		s.flows = append(s.flows, f)
 		s.flowIdx[f.ID] = f
+		if s.flowPos == nil {
+			s.flowPos = make(map[string]int, len(s.flows))
+		}
+		s.flowPos[f.ID] = s.flowBase + len(s.flows) - 1
 		// 仅在设置了上限（maxFlows > 0）时才淘汰；maxFlows == 0 表示不限制（永不淘汰）。
 		if s.maxFlows > 0 && len(s.flows) > s.maxFlows {
 			// 按块淘汰：一次丢弃超额部分 + 25% 冗余，避免每来一条就搬移整个切片
 			drop := len(s.flows) - s.maxFlows + s.maxFlows/4
 			for _, old := range s.flows[:drop] {
 				delete(s.flowIdx, old.ID)
+				delete(s.flowPos, old.ID)
 				s.dropSearchCacheLocked(old.ID)
 				spoolDrops = append(spoolDrops, old.ID)
 				if s.flowBytesBudget > 0 {
@@ -448,6 +517,7 @@ func (s *Server) publish(f *Flow) {
 			n := copy(s.flows, s.flows[drop:])
 			clear(s.flows[n:])
 			s.flows = s.flows[:n]
+			s.flowBase += drop
 			s.shrinkFlowsLocked()
 		}
 	}
@@ -494,6 +564,7 @@ func (s *Server) publish(f *Flow) {
 			old := s.flows[drop]
 			s.flowBytes -= flowMemBytes(old)
 			delete(s.flowIdx, old.ID)
+			delete(s.flowPos, old.ID)
 			s.dropSearchCacheLocked(old.ID)
 			spoolDrops = append(spoolDrops, old.ID)
 			drop++
@@ -502,6 +573,7 @@ func (s *Server) publish(f *Flow) {
 			n := copy(s.flows, s.flows[drop:])
 			clear(s.flows[n:])
 			s.flows = s.flows[:n]
+			s.flowBase += drop
 			s.shrinkFlowsLocked()
 		}
 	}
@@ -586,6 +658,17 @@ func (s *Server) DeleteByIDs(ids []string) int {
 	}
 	clear(s.flows[len(kept):])
 	s.flows = kept
+	s.flowBase = 0
+	if s.flowPos == nil {
+		s.flowPos = make(map[string]int, len(s.flows))
+	} else {
+		clear(s.flowPos)
+	}
+	for i, f := range s.flows {
+		if f != nil {
+			s.flowPos[f.ID] = i
+		}
+	}
 	s.shrinkFlowsLocked()
 	s.mu.Unlock()
 	// 正文文件与会话同生命周期：删会话必须删文件，否则 bodies 目录只会越长越大。

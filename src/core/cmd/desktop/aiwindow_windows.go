@@ -82,7 +82,8 @@ func createAIWindow(mainHwnd uintptr, uiURL string, dark bool) {
 		theme = "dark"
 	}
 
-	dw, hwnd, fromPool := acquireChildWebView(theme)
+	dw, hwnd, fromPool, prebound, missReason := acquireChildWebView(theme)
+	acquireMS := time.Since(tStart).Milliseconds()
 	if dw == nil {
 		log.Printf("打开 AI 窗口失败：webview 实例创建失败")
 		return
@@ -103,20 +104,26 @@ func createAIWindow(mainHwnd uintptr, uiURL string, dark bool) {
 
 	dw.SetTitle(shellT(i18n.KeyShellTitleAi))
 
-	if ex, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle); ex != 0 {
-		procSetWindowLongPtrW.Call(hwnd, gwlExStyle, ex|wsExAppWindow)
+	if !fromPool {
+		if ex, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle); ex != 0 {
+			procSetWindowLongPtrW.Call(hwnd, gwlExStyle, ex|wsExAppWindow)
+		}
+		applyWindowIconEx(hwnd, selfExePath(), false)
+		applyWindowTheme(hwnd, dark)
 	}
-	applyWindowIcon(hwnd, selfExePath())
-	applyWindowTheme(hwnd, dark)
 
-	dw.Bind("aiWinClose", func() {
-		procPostMessageW.Call(hwnd, wmClose, 0, 0)
-	})
+	if !prebound {
+		dw.Bind("aiWinClose", func() {
+			procPostMessageW.Call(hwnd, wmClose, 0, 0)
+		})
+	}
 	// 统一绑定全部子窗打开能力，避免 AI 窗口跳转设置或其他子窗时缺宿主函数。
-	bindAllWindowOpeners(dw, mainWebView, mainHwnd, uiURL, dark)
+	if !prebound {
+		bindAllWindowOpeners(dw, mainWebView, mainHwnd, uiURL, dark)
+	}
 	// 自绘标题栏：去掉系统标题栏，把窗口控制函数注入页面。
 	// 必须在 Navigate 之前，保证首屏脚本执行时 winMinimize 等已存在。
-	setupChildWindowControls(dw, hwnd)
+	setupChildWindowControlsEx(dw, hwnd, prebound)
 	atomic.StoreInt32(&aiWinShownFlag, 0)
 
 	aiWinMu.Lock()
@@ -132,7 +139,7 @@ func createAIWindow(mainHwnd uintptr, uiURL string, dark bool) {
 		aiWinMu.Unlock()
 	})
 
-	startFallback := bindChildReadyShow(dw, hwnd, "/ai", tStart, fromPool, func() {
+	startFallback := bindChildReadyShow(dw, hwnd, "/ai", tStart, acquireMS, fromPool, prebound, missReason, func() {
 		showAIWindow(hwnd)
 	})
 	dw.Navigate(uiURL + "/ai")

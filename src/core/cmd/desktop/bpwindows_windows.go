@@ -25,6 +25,7 @@ import (
 
 	"qing/core/internal/i18n"
 	"qing/core/internal/shellapi"
+	"qing/core/internal/uisrv"
 
 	webview "github.com/webview/webview_go"
 )
@@ -92,12 +93,12 @@ func (c *childWin) open(mainWin webview.WebView, mainHwnd uintptr, uiURL, path, 
 	view, hwnd := c.handle()
 	if view != nil && hwnd != 0 {
 		if mainWin == nil {
-			return focusChildWindowAndClearHover(view, hwnd)
+			return focusChildWindowAndClearHoverWithName(view, hwnd, c.posName)
 		}
 		// ⚠ 本函数通常跑在 WebView2 的 WebMessageReceived 回调栈上（页面脚本调
 		// window.openXxxWindow）。在这里同步 ShowWindow/置前/布局覆盖窗会在 COM
 		// 回调里重入窗口管理，偶发直接把消息泵卡死 ⇒ 一律 Dispatch 回 UI 线程。
-		dispatchChildFocus(mainWin, c, c.handle, func() {
+		dispatchChildFocusAt(mainWin, c, c.posName, c.handle, func() {
 			c.create(mainHwnd, uiURL, path, title, w, h, dark)
 		})
 		return true
@@ -125,23 +126,9 @@ func (c *childWin) createWithMode(mainHwnd uintptr, uiURL, path, title string, w
 		theme = "dark"
 	}
 
-	var (
-		v        webview.WebView
-		hwnd     uintptr
-		fromPool bool
-	)
-	if hiddenPrewarm {
-		setWebViewBackground(theme)
-		v = webview.New(false)
-		if v != nil {
-			hwnd = uintptr(v.Window())
-		}
-		if hwnd != 0 {
-			setWindowClassBackground(hwnd, webViewBgHex(theme))
-		}
-	} else {
-		v, hwnd, fromPool = acquireChildWebView(theme)
-	}
+	// 常规子窗与断点后台预热窗统一优先认领通用空壳池（复用已预绑定的 WebView2，避免卡顿主线程）。
+	v, hwnd, fromPool, prebound, missReason := acquireChildWebView(theme)
+	acquireMS := time.Since(tStart).Milliseconds()
 	if v == nil {
 		log.Printf("打开窗口 %s 失败：webview 实例创建失败", title)
 		return
@@ -196,36 +183,48 @@ func (c *childWin) createWithMode(mainHwnd uintptr, uiURL, path, title string, w
 
 	v.SetTitle(title)
 
-	// 无 owner 的独立窗口要显式加 WS_EX_APPWINDOW 才会出现在任务栏
-	if ex, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle); ex != 0 {
-		procSetWindowLongPtrW.Call(hwnd, gwlExStyle, ex|wsExAppWindow)
+	// 无 owner 的独立窗口要显式加 WS_EX_APPWINDOW 才会出现在任务栏；空壳池已按同主题预设则跳过重复设置。
+	if !fromPool {
+		if ex, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle); ex != 0 {
+			procSetWindowLongPtrW.Call(hwnd, gwlExStyle, ex|wsExAppWindow)
+		}
+		applyWindowIconEx(hwnd, selfExePath(), false)
+		applyWindowTheme(hwnd, dark)
 	}
-	applyWindowIcon(hwnd, selfExePath())
-	applyWindowTheme(hwnd, dark)
 
-	// 页面用 window.<field>WinClose 请求关闭（自定义标题栏上的 ✕）
-	v.Bind("childWinClose", func() {
-		procPostMessageW.Call(hwnd, wmClose, 0, 0)
-	})
-	// 自绘标题栏：去掉系统标题栏 + 注入窗口控制函数。
-	setupChildWindowControls(v, hwnd)
+	// 页面用 window.childWinClose 请求关闭（自定义标题栏上的 ✕；空壳已预注入时跳过重复 Bind）。
+	if !prebound {
+		v.Bind("childWinClose", func() {
+			procPostMessageW.Call(hwnd, wmClose, 0, 0)
+		})
+	}
+	// 自绘标题栏：去掉系统标题栏 + 注入窗口控制函数（空壳已预注入时跳过重复 Bind）。
+	setupChildWindowControlsEx(v, hwnd, prebound)
 	// 统一绑定全部子窗打开能力，保证任意 childWin 派生窗均可打开其他独立子窗。
-	bindAllWindowOpeners(v, mainWebView, mainHwnd, uiURL, dark)
+	if !prebound {
+		bindAllWindowOpeners(v, mainWebView, mainHwnd, uiURL, dark)
+	}
 
+	var prewarmReadyOnce sync.Once
 	if hiddenPrewarm {
+		phase := bpPhaseName(path)
 		v.Bind("bpPrewarmReady", func() {
-			if mainWebView == nil {
-				return
-			}
-			mainWebView.Dispatch(func() {
-				if !isPrewarmKeepAliveHwnd(hwnd) {
+			prewarmReadyOnce.Do(func() {
+				uisrv.StartupLog("bp-prewarm", "phase", phase, "ev", "ready", "ms", time.Since(tStart).Milliseconds())
+				scheduleChildShellWarmup(mainWebView, childShellRefillDelay)
+				if mainWebView == nil {
 					return
 				}
-				if vis, _, _ := procIsWindowVisible.Call(hwnd); vis != 0 {
-					return
-				}
-				postNotifyWinVisible(hwnd, false)
-				scheduleSuspendHiddenWebView(hwnd)
+				mainWebView.Dispatch(func() {
+					if !isPrewarmKeepAliveHwnd(hwnd) {
+						return
+					}
+					if vis, _, _ := procIsWindowVisible.Call(hwnd); vis != 0 {
+						return
+					}
+					// 后台预热完成：仅通知前端暂停轮询清缓存，不执行 TrySuspend，保证命中断点时毫秒级弹出。
+					postNotifyWinVisible(hwnd, false)
+				})
 			})
 		})
 	}
@@ -237,16 +236,47 @@ func (c *childWin) createWithMode(mainHwnd uintptr, uiURL, path, title string, w
 
 	var startFallback func()
 	if !hiddenPrewarm {
-		startFallback = bindChildReadyShow(v, hwnd, path, tStart, fromPool, func() {
+		startFallback = bindChildReadyShow(v, hwnd, path, tStart, acquireMS, fromPool, prebound, missReason, func() {
 			c.show()
 		})
 	}
 
+	setupMS := time.Since(tStart).Milliseconds() - acquireMS
+	if setupMS < 0 {
+		setupMS = 0
+	}
 	v.Navigate(uiURL + path)
 	if hiddenPrewarm {
-		// 后台预热窗保持隐藏，不显示、不抢焦点；加载完成后由 bpPrewarmReady 触发挂起，
-		// 同时设 4s 兜底定时器确保即使前端异常也能进入低内存挂起态。
-		time.AfterFunc(4*time.Second, func() { scheduleSuspendHiddenWebView(hwnd) })
+		phase := bpPhaseName(path)
+		miss := missReason
+		if miss == "" {
+			miss = "-"
+		}
+		uisrv.StartupLog("bp-prewarm",
+			"phase", phase,
+			"ev", "warmed",
+			"pool", fromPool,
+			"prebound", prebound,
+			"miss", miss,
+			"acqMs", acquireMS,
+			"setupMs", setupMS,
+			"ms", time.Since(tStart).Milliseconds())
+		// 后台预热窗保持隐藏，不显示、不抢焦点；2.5s 兜底确保即使前端异常也能暂停后台轮询并补回通用空壳。
+		time.AfterFunc(childShellRefillDelay, func() {
+			scheduleChildShellWarmup(mainWebView, childShellRefillDelay)
+			if mainWebView == nil {
+				return
+			}
+			mainWebView.Dispatch(func() {
+				if !isPrewarmKeepAliveHwnd(hwnd) {
+					return
+				}
+				if vis, _, _ := procIsWindowVisible.Call(hwnd); vis != 0 {
+					return
+				}
+				postNotifyWinVisible(hwnd, false)
+			})
+		})
 	} else if startFallback != nil {
 		startFallback()
 	} else {
@@ -302,6 +332,7 @@ func (c *childWin) show() {
 // 本函数同样跑在 Bind 回调栈上：IsWindow 这类只读查询可以同步做，真正的
 // ShowWindow/置前/覆盖窗布局必须 Dispatch 回 UI 线程（理由见 open）。
 func (c *childWin) bringToFront() bool {
+	t0 := time.Now()
 	view, hwnd := c.handle()
 	if view == nil || hwnd == 0 {
 		return false
@@ -309,12 +340,28 @@ func (c *childWin) bringToFront() bool {
 	if alive, _, _ := procIsWindow.Call(hwnd); alive == 0 {
 		return false
 	}
+	phase := bpPhaseNameForWin(c)
 	if mainWebView == nil {
-		return focusChildWindowAndClearHover(view, hwnd)
+		wasHidden := false
+		if vis, _, _ := procIsWindowVisible.Call(hwnd); vis == 0 {
+			wasHidden = true
+		}
+		ok := focusChildWindowAndClearHoverWithName(view, hwnd, c.posName)
+		if phase != "" {
+			uisrv.StartupLog("bp-activate", "phase", phase, "fromPrewarm", wasHidden, "ok", ok, "ms", time.Since(t0).Milliseconds())
+		}
+		return ok
 	}
 	mainWebView.Dispatch(func() {
 		if v, h := c.handle(); v != nil && h != 0 {
-			focusChildWindowAndClearHover(v, h)
+			wasHidden := false
+			if vis, _, _ := procIsWindowVisible.Call(h); vis == 0 {
+				wasHidden = true
+			}
+			ok := focusChildWindowAndClearHoverWithName(v, h, c.posName)
+			if phase != "" {
+				uisrv.StartupLog("bp-activate", "phase", phase, "fromPrewarm", wasHidden, "ok", ok, "ms", time.Since(t0).Milliseconds())
+			}
 		}
 	})
 	return true
@@ -369,6 +416,40 @@ var (
 	bpPrewarmWantResp    int32
 	bpStartupPrewarmOnce sync.Once
 )
+
+func bpPhaseName(path string) string {
+	switch path {
+	case "/bpexec":
+		return "request"
+	case "/bpresp":
+		return "response"
+	default:
+		return path
+	}
+}
+
+func bpPhaseNameForWin(c *childWin) string {
+	if c == &bpExecWin {
+		return "request"
+	}
+	if c == &bpRespWin {
+		return "response"
+	}
+	return ""
+}
+
+// breakpointPrewarmStatus 返回请求/响应两个断点执行器当前是否处于存活的预热保活态（供 /api/debug/memstats 使用）。
+func breakpointPrewarmStatus() (reqReady, respReady bool) {
+	check := func(c *childWin) bool {
+		v, h := c.handle()
+		if v == nil || h == 0 || !isPrewarmKeepAliveHwnd(h) {
+			return false
+		}
+		alive, _, _ := procIsWindow.Call(h)
+		return alive != 0
+	}
+	return check(&bpExecWin), check(&bpRespWin)
+}
 
 func isBreakpointPrewarmTarget(c *childWin) bool {
 	if c == &bpExecWin {
@@ -439,6 +520,9 @@ func syncBreakpointPrewarm(mainWin webview.WebView, mainHwnd uintptr, uiURL stri
 			if vis, _, _ := procIsWindowVisible.Call(cur); vis == 0 {
 				win.resetHandle(cur)
 				forceCloseChildWindow(cur)
+				if phase := bpPhaseNameForWin(win); phase != "" {
+					uisrv.StartupLog("bp-prewarm", "phase", phase, "ev", "released")
+				}
 			}
 		})
 	}

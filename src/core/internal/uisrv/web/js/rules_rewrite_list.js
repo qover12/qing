@@ -63,14 +63,13 @@ function RW_FOLDER_ICO_FOR(open){ return open ? RW_FOLDER_ICO_OPEN : RW_FOLDER_I
 // rwEnsureState 懒初始化：不改 state 定义处，避免与其它分支的字段新增互相踩。
 function rwEnsureState(){
   if(!Array.isArray(state.rwFolders)) state.rwFolders = [];
+  if(window.QRFOLDER) state.rwFolders = QRFOLDER.ensureAncestors(state.rwFolders);
   if(!(state.rwOpen instanceof Set)) state.rwOpen = new Set();
   if(typeof state.rwEnabled !== 'boolean') state.rwEnabled = true;
   if(typeof state.rwSearch !== 'string') state.rwSearch = '';
   if(typeof state.rwMenuId !== 'string') state.rwMenuId = '';
-  // 勾选框语义是「行选中」，选中集/连选锚点单独放（不等于规则的 enabled）
   if(!(state.rwSel instanceof Set)) state.rwSel = new Set();
   if(typeof state.rwAnchor !== 'string') state.rwAnchor = '';
-  // （问题3）：文件夹行也可选中（与规则选中集分开存）
   if(!(state.rwSelF instanceof Set)) state.rwSelF = new Set();
 }
 
@@ -78,7 +77,8 @@ function rwFind(id){ return (state.rules || []).find(r => r && r.id === id) || n
 
 // 归属判定：文件夹已被删掉时，规则自动落回根目录（不丢数据）
 function rwFolderOf(r){
-  return (r && r.folder && state.rwFolders.indexOf(r.folder) >= 0) ? r.folder : '';
+  const fp = (r && r.folder && window.QRFOLDER) ? QRFOLDER.norm(r.folder) : ((r && r.folder) || '');
+  return (fp && state.rwFolders.indexOf(fp) >= 0) ? fp : '';
 }
 
 function rwFiltered(){
@@ -97,22 +97,21 @@ const RW_BHV_NAME = {
 
 // 规则行：名称列内 = (缩进占位) + 勾选框(行选中) + 名字。
 // 注意规则行**没有图标**（图里就是这样），编辑走双击 / 右键菜单。
-function rwRowHTML(r, idx, inFolder){
+function rwRowHTML(r, idx, depth){
   const sm = ruleSummary(r);
   const on = r.enabled !== false;
   const sel = state.rwSel.has(r.id);
-  // 第二列显示「真正的匹配条件」：有表达式就显示表达式（它接管了匹配），否则显示旧的方法 + URL
   const pat = r.filter
     ? '<span class="u-purple">' + qSvg('ic_tool_regex') + '</span> ' + esc(r.filter)
     : (r.urlPattern ? esc(r.urlPattern) : '<span class="u-fg3">' + esc(QI18N.t('rw.any_url')) + '</span>');
-  // 方法只在「非任意」时才作前缀（图里任意方法时该列直接是 URL 模式）
   const mtPre = (!r.filter && r.method && r.method !== 'ANY') ? esc(r.method) + ' ' : '';
   const bhv = RW_BHV_NAME[r.type] || sm.name || '';
+  const dCls = window.QRFOLDER ? QRFOLDER.depthClass(depth) : '';
   return `<tr class="frow ${on ? '' : 'off'} ${sel ? 'sel' : ''}" data-id="${esc(r.id)}">
 
     <td class="c-chk qlist-chk"><input type="checkbox" class="rwchk" data-act="sel" ${on ? 'checked' : ''}></td>
-    <td><div class="nm">${inFolder ? '<span class="rw-ind"></span>' : ''}
-      ${inFolder ? '' : '<span class="rw-foldind"></span>'}<span class="rwname">${esc(r.name || QI18N.t('rw.rule_hash', { n: idx + 1 }))}</span></div></td>
+    <td><div class="nm${dCls ? ' ' + dCls : ''}">
+      <span class="rw-foldind"></span><span class="rwname">${esc(r.name || QI18N.t('rw.rule_hash', { n: idx + 1 }))}</span></div></td>
     <td class="pat">${mtPre}${pat}</td>
     <td class="bhv">${esc(bhv)}</td>
   </tr>`;
@@ -146,6 +145,22 @@ function ruleListPaint(tb, selRules, selFolders){
       : !!(selRules && selRules.has(tr.getAttribute('data-id') || ''));
     tr.classList.toggle('sel', on);
   });
+}
+// 统一全选当前列表可见项（可见文件夹行 + 已展开的可见规则行），就地刷新高亮不重建 DOM。
+function ruleListSelectAll(tb, selRules, selFolders){
+  if(!tb || !selRules || !selFolders) return false;
+  const keys = ruleListKeys(tb);
+  if(!keys.length) return false;
+  tb.classList.remove('sel-dimmed');
+  selRules.clear();
+  selFolders.clear();
+  keys.forEach(k => {
+    if(k.slice(0, 2) === 'f:') selFolders.add(k.slice(2));
+    else selRules.add(k.slice(2));
+  });
+  tb.dataset.selAnchor = keys[0];
+  ruleListPaint(tb, selRules, selFolders);
+  return true;
 }
 // 返回 true = 这次点击被选中逻辑消费（调用方别再重绘）
 function ruleListClick(tb, e, selRules, selFolders){
@@ -206,75 +221,90 @@ function bindBlankDeselect(tb, clear){
   });
 }
 
-function renderRules(){
+function renderRules(opts){
+  const skipIcons = !!(opts && opts.skipIcons);
+  const isRwListVisible = (typeof REWRITE_WIN !== 'undefined' && REWRITE_WIN) ||
+    (document.body && document.body.classList.contains('rewritewin'));
+  if(!isRwListVisible){
+    if(!skipIcons && typeof refreshQuickIcons === 'function') refreshQuickIcons();
+    return;
+  }
   const tb = $('#ruleRows');
   if(!tb) return;
   qlistAttach('ruleRows');
   if(!Array.isArray(state.rules)) state.rules = [];
   rwEnsureState();
-  const items = rwFiltered();
+  const q = (state.rwSearch || '').trim().toLowerCase();
+  const treeRows = window.QRFOLDER ? QRFOLDER.flattenTree({
+    folders: state.rwFolders,
+    rules: state.rules,
+    getFolder: rwFolderOf,
+    openSet: state.rwOpen,
+    query: q,
+    matchRule: (r, kw) =>
+      String(r.name || '').toLowerCase().indexOf(kw) >= 0 ||
+      String(r.urlPattern || '').toLowerCase().indexOf(kw) >= 0 ||
+      String(r.filter || '').toLowerCase().indexOf(kw) >= 0,
+  }) : [];
 
-  const groups = new Map();
-  groups.set('', []);
-  state.rwFolders.forEach(f => { if(!groups.has(f)) groups.set(f, []); });
-  items.forEach(r => {
-    const k = rwFolderOf(r);
-    if(!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(r);
-  });
-
-  // 渲染顺序：**先各文件夹（含组内规则），最后才是根目录规则** ——
   let html = '';
-  state.rwFolders.forEach(f => {
-    const list = groups.get(f) || [];
-    const open = state.rwOpen.has(f);
-    const ids = list.map(r => r.id);
-    // 文件夹勾选框 = 整组是否**全部启用**（对齐设置窗口/网关；不再是「选中」）
-    const allOn = ids.length > 0 && ids.every(id => { const r = rwFind(id); return !!(r && r.enabled !== false); });
-    // 文件夹行：勾选框（整组选中）+ 占位 + 图标 + 名字。
-    // 没有折叠箭头 —— 展开/折叠靠**双击整行**（工具提示里写明）。
-    html += `<tr class="folder${state.rwSelF.has(f) ? ' sel' : ''}" data-folder="${esc(f)}" data-gids="${esc(ids.join(','))}">
-      <td class="c-chk qlist-chk"><input type="checkbox" class="rwchk" data-grp="1" ${allOn ? 'checked' : ''}></td>
-      <td><div class="nm">
-        <span class="rw-foldind"></span>
-        <span class="rwico">${RW_FOLDER_ICO_FOR(open)}</span>
-        <span class="rwname">${esc(f)}</span>
-      </div></td><td></td><td></td></tr>`;
-    if(open){ list.forEach(r => { html += rwRowHTML(r, state.rules.indexOf(r), true); }); }
+  treeRows.forEach(item => {
+    if(item.kind === 'folder'){
+      const dCls = QRFOLDER.depthClass(item.depth);
+      const allOn = item.checkState === 'all';
+      html += `<tr class="folder${state.rwSelF.has(item.path) ? ' sel' : ''}" data-folder="${esc(item.path)}" data-chk="${item.checkState}">
+        <td class="c-chk qlist-chk"><input type="checkbox" class="rwchk" data-grp="1" ${allOn ? 'checked' : ''}></td>
+        <td><div class="nm${dCls ? ' ' + dCls : ''}">
+          <span class="rw-foldind"></span>
+          <span class="rwico">${RW_FOLDER_ICO_FOR(item.open)}</span>
+          <span class="rwname">${esc(item.name)}</span>
+        </div></td><td></td><td></td></tr>`;
+    } else {
+      html += rwRowHTML(item.rule, state.rules.indexOf(item.rule), item.depth);
+    }
   });
-  (groups.get('') || []).forEach(r => { html += rwRowHTML(r, state.rules.indexOf(r), false); });
 
   tb.innerHTML = html;
-  // 文件夹行「部分启用」用 indeterminate 表达（HTML 属性做不到，必须渲染后设）
   tb.querySelectorAll('tr.folder').forEach(tr => {
     const cb = tr.querySelector('input[data-grp]'); if(!cb) return;
-    const ids = (tr.getAttribute('data-gids') || '').split(',').filter(Boolean);
-    const on = ids.map(id => { const r = rwFind(id); return !!(r && r.enabled !== false); });
-    cb.indeterminate = on.some(Boolean) && !on.every(Boolean);
+    cb.indeterminate = (tr.getAttribute('data-chk') === 'some');
   });
 
   // 总开关关闭时：列表**视觉置灰但仍可勾选**。
   tb.classList.toggle('rwoff', !state.rwEnabled);
 
   const emp = $('#ruleEmpty');
-  if(emp) emp.style.display = state.rules.length ? 'none' : '';
+  if(emp) emp.hidden = state.rules.length > 0;
   const en = $('#rwEnabled');
   if(en) en.checked = !!state.rwEnabled;
 
   // ---- 事件 ----
-  // 文件夹勾选框 = 整组**启用/停用**
+  // 文件夹勾选框 = 整棵子树**启用/停用**
   tb.querySelectorAll('input[data-grp]').forEach(cb => {
     cb.onclick = (e) => e.stopPropagation();
     cb.onchange = async () => {
       const tr = cb.closest('tr');
-      const ids = (tr.getAttribute('data-gids') || '').split(',').filter(Boolean);
-      const want = cb.checked;
-      ids.forEach(id => { const r = rwFind(id); if(r) r.enabled = want; });
-      renderRules();
-      const ok = await syncRules();
-      if(!ok){ ids.forEach(id => { const r = rwFind(id); if(r) r.enabled = !want; }); renderRules(); }
+      const fp = tr ? (tr.getAttribute('data-folder') || '') : '';
+      if(!fp) return;
+      await rwSetFolderEnabled(fp, cb.checked);
     };
   });
+
+  if(window.QRFOLDER){
+    QRFOLDER.bindTableDrag(tb, tb.closest('.qlist-wrap'), {
+      isFiltered: () => !!(state.rwSearch || '').trim(),
+      getSelectedRuleIds: () => Array.from(state.rwSel || []),
+      getRowInfo: (tr) => tr.classList.contains('folder')
+        ? { kind: 'folder', folder: tr.getAttribute('data-folder') || '' }
+        : { kind: 'rule', id: tr.getAttribute('data-id') || '', folder: rwFolderOf(rwFind(tr.getAttribute('data-id') || '')) },
+      onDropRules: async (ids, destFolder, ref) => {
+        await rwMoveToFolder(ids, destFolder, ref);
+      },
+      onDropFolder: async (srcFolder, destParent, ref) => {
+        await rwMoveFolderToParent(srcFolder, destParent, ref);
+      },
+    });
+  }
   // 见 SPEC/ref §10
   // 原来这里是「行选中」，用户会误以为「勾掉 = 停用」而实际没生效 —— 当天 bug 的直接来源。
   // 失败时 rwToggleRule 内部会回滚 UI，保证界面与内核一致。
@@ -350,7 +380,7 @@ function renderRules(){
     rwMenuOpen(e.clientX, e.clientY);
   };
 
-  if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
+  if(!skipIcons && typeof refreshQuickIcons === 'function') refreshQuickIcons();
 }
 
 // 当前列表里可见（已渲染）的规则 id，按渲染顺序 —— Shift 连选用。
@@ -388,10 +418,11 @@ function rwEnsureConfigSync(){
   });
 }
 
-async function rwLoadConfig(){
+async function rwLoadConfig(opts){
+  const skipRender = !!(opts && opts.skipRender);
   rwEnsureState();
   rwEnsureConfigSync();
-  if(state.coreOnline){
+  if(state.coreOnline || (opts && opts.force)){
     try{
       const r = await fetch(CORE + '/api/rewrite/config', {cache:'no-store'});
       if(r.ok){
@@ -400,10 +431,12 @@ async function rwLoadConfig(){
         state.rwFolders = Array.isArray(d.folders) ? d.folders.slice() : [];
         state.rwCfgLoaded = true; // 载入成功才允许 rwSaveConfig 写回
         if(!_rwCfgSaving && !_rwCfgDirty) _rwCfgConfirmed = !!state.rwEnabled;
+        const m = document.getElementById('rwMenu');
+        if(m) m._rwTree = null;
       }
     }catch(e){}
   }
-  renderRules();
+  if(!skipRender) renderRules(opts);
 }
 
 async function rwSaveConfig(){
@@ -430,17 +463,34 @@ async function rwSaveConfig(){
 // rwReloadAll 重新拉「总开关 + 文件夹 + 规则列表」并重渲染。
 // 供跨窗口同步用：总开关与单条规则的启用态可能在别的窗口被改过。
 // ⚠ 正在编辑规则时**跳过重载**，否则会把用户没保存的草稿冲掉。
-async function rwReloadAll(){
+async function rwReloadAll(opts){
   if(typeof state === 'undefined' || !state.coreOnline) return false;
-  try{
-    const rr = await fetch(CORE + '/api/rules', {cache:'no-store'});
-    if(rr.ok){
+  const skipRender = !!(opts && opts.skipRender);
+  rwEnsureState();
+  rwEnsureConfigSync();
+  const [rr, cr] = await Promise.all([
+    fetch(CORE + '/api/rules', {cache:'no-store'}).catch(()=>null),
+    fetch(CORE + '/api/rewrite/config', {cache:'no-store'}).catch(()=>null),
+  ]);
+  if(rr && rr.ok){
+    try{
       const rd = await rr.json();
       state.rules = Array.isArray(rd) ? rd : [];
       state.rulesLoaded = true;
-    }
-  }catch(e){}
-  await rwLoadConfig();   // 内部会 renderRules（主窗口无 #ruleRows，已有守卫）
+    }catch(e){}
+  }
+  if(cr && cr.ok){
+    try{
+      const d = await cr.json();
+      state.rwEnabled = d.enabled !== false;
+      state.rwFolders = Array.isArray(d.folders) ? d.folders.slice() : [];
+      state.rwCfgLoaded = true;
+      if(!_rwCfgSaving && !_rwCfgDirty) _rwCfgConfirmed = !!state.rwEnabled;
+    }catch(e){}
+  }
+  const m = document.getElementById('rwMenu');
+  if(m) m._rwTree = null;
+  if(!skipRender) renderRules(opts);
   return true;
 }
 
@@ -455,6 +505,12 @@ function rwCtxSyncDOM(){
   if(!m || !m.classList.contains('show') || !m.classList.contains('rwctx')) return;
   const locked = !state.rwEnabled;
   const lockedWhy = QI18N.t('rw.master_off');
+  const ruleById = new Map();
+  const rules = Array.isArray(state.rules) ? state.rules : [];
+  for(let i = 0; i < rules.length; i++){
+    const it = rules[i];
+    if(it && it.id) ruleById.set(it.id, it);
+  }
   const tgl = m.querySelector('.mi[data-c="toggle"] > span:first-child');
   if(tgl) tgl.textContent = state.rwEnabled ? QI18N.t('rl.disable') : QI18N.t('rl.enable');
   if(locked) hideRwMenuSub();
@@ -471,7 +527,7 @@ function rwCtxSyncDOM(){
     el.setAttribute('aria-disabled', locked ? 'true' : 'false');
     if(locked) el.setAttribute('data-why', lockedWhy);
     else el.removeAttribute('data-why');
-    const r = rwFind(el.getAttribute('data-rtoggle'));
+    const r = ruleById.get(el.getAttribute('data-rtoggle'));
     const chkEl = el.querySelector('.ctxchk');
     if(chkEl && r) chkEl.textContent = (r.enabled !== false) ? '✓' : '';
   });
@@ -480,15 +536,25 @@ function rwCtxSyncDOM(){
     sub.querySelectorAll('.mi[data-rtoggle]').forEach(el => {
       el.classList.toggle('dis', locked);
       el.setAttribute('aria-disabled', locked ? 'true' : 'false');
-      const r = rwFind(el.getAttribute('data-rtoggle'));
+      const r = ruleById.get(el.getAttribute('data-rtoggle'));
       const chkEl = el.querySelector('.rwsub-chk');
       if(chkEl && r) chkEl.textContent = (r.enabled !== false) ? '✓' : '';
+    });
+  }
+  if(window.QRFOLDER && QRFOLDER.cascade){
+    QRFOLDER.cascade.syncRules({
+      locked,
+      lockedWhy,
+      isEnabledById: (id) => {
+        const r = ruleById.get(id);
+        return r ? (r.enabled !== false) : null;
+      },
     });
   }
 }
 
 function rwSyncAllUI(){
-  renderRules();
+  renderRules({ skipIcons: true });
   if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
   rwCtxSyncDOM();
 }
@@ -542,9 +608,22 @@ function rwSetEnabled(on){
   return rwFlushConfig();
 }
 
-function rwAddFolder(){
+function rwAddFolder(parentPath){
   rwEnsureState();
-  bpPrompt(QI18N.t('rl.new_folder'), '', async (name) => {
+  const rawPar = typeof parentPath === 'string' ? parentPath : '';
+  const par = window.QRFOLDER ? QRFOLDER.norm(rawPar) : '';
+  const title = par ? QI18N.t('rl.new_subfolder') : QI18N.t('rl.new_folder');
+  bpPrompt(title, '', async (name) => {
+    if(window.QRFOLDER){
+      const res = QRFOLDER.addFolder(state.rwFolders, par, name);
+      if(!res.ok){ toast(QI18N.t(res.errKey)); return; }
+      state.rwFolders = res.folders;
+      if(par) state.rwOpen.add(par);
+      state.rwOpen.add(res.path);
+      renderRules(); await rwSaveConfig();
+      toast(QI18N.t('rl.folder_created', { name: res.path }));
+      return;
+    }
     if(state.rwFolders.indexOf(name) >= 0){ toast(QI18N.t('rl.folder_exists')); return; }
     state.rwFolders.push(name);
     state.rwOpen.add(name);
@@ -554,35 +633,62 @@ function rwAddFolder(){
 }
 
 function rwRenameFolder(f){
-  bpPrompt(QI18N.t('rl.rename_folder'), f, async (name) => {
+  const curBase = window.QRFOLDER ? QRFOLDER.base(f) : f;
+  bpPrompt(QI18N.t('rl.rename_folder'), curBase, async (name) => {
+    if(window.QRFOLDER){
+      const res = QRFOLDER.renameFolder(state.rwFolders, state.rules, f, name, {
+        openSet: state.rwOpen,
+        selSet: state.rwSelF,
+      });
+      if(!res.ok){ toast(QI18N.t(res.errKey)); return; }
+      if(res.newPath === f) return;
+      state.rwFolders = res.folders;
+      renderRules(); await rwSaveConfig(); await syncRules();
+      toast(QI18N.t('rl.renamed_to', { name: res.newPath }));
+      return;
+    }
     if(name === f) return;
     if(state.rwFolders.indexOf(name) >= 0){ toast(QI18N.t('rl.folder_exists')); return; }
     const i = state.rwFolders.indexOf(f);
     if(i < 0) return;
     state.rwFolders[i] = name;
-    state.rules.forEach(r => { if(r && r.folder === f) r.folder = name; });   // 组内规则同步改名
+    state.rules.forEach(r => { if(r && r.folder === f) r.folder = name; });
     if(state.rwOpen.has(f)){ state.rwOpen.delete(f); state.rwOpen.add(name); }
     renderRules(); await rwSaveConfig(); await syncRules();
     toast(QI18N.t('rl.renamed_to', { name: name }));
   });
 }
 
-// （批二）：文件夹删除语义改为「删夹 + 删组内全部规则」（原来是「先移出去才能删」）。
 async function rwDeleteFolder(f){
-  const n = (state.rules || []).filter(r => r && rwFolderOf(r) === f).length;
-  const text = n > 0
-    ? QI18N.t('rl.del_folder_rules', { name: f, n: n })
-    : QI18N.t('rl.del_folder', { name: f });
+  const sum = window.QRFOLDER
+    ? QRFOLDER.deleteFolderSummary(state.rwFolders, state.rules, f, rwFolderOf)
+    : { subFolderCount: 0, ruleCount: (state.rules || []).filter(r => r && rwFolderOf(r) === f).length };
+  let text = QI18N.t('rl.del_folder', { name: f });
+  if(sum.subFolderCount > 0 && sum.ruleCount > 0){
+    text = QI18N.t('rl.del_folder_tree', { name: f, folders: sum.subFolderCount, rules: sum.ruleCount });
+  } else if(sum.subFolderCount > 0){
+    text = QI18N.t('rl.del_folder_subfolders', { name: f, folders: sum.subFolderCount });
+  } else if(sum.ruleCount > 0){
+    text = QI18N.t('rl.del_folder_rules', { name: f, n: sum.ruleCount });
+  }
   const _okF = await openConfirm({ text, okText: QI18N.t('common.delete') });
   if(!_okF) return;
-  state.rules = (state.rules || []).filter(r => rwFolderOf(r) !== f);
-  state.rwFolders = state.rwFolders.filter(x => x !== f);
-  state.rwOpen.delete(f);
-  if(state.rwSelF) state.rwSelF.delete(f);
+  if(window.QRFOLDER){
+    const res = QRFOLDER.deleteFolder(state.rwFolders, state.rules, f, {
+      getFolder: rwFolderOf, openSet: state.rwOpen, selSet: state.rwSelF,
+    });
+    state.rwFolders = res.folders;
+    state.rules = res.rules;
+  } else {
+    state.rules = (state.rules || []).filter(r => rwFolderOf(r) !== f);
+    state.rwFolders = state.rwFolders.filter(x => x !== f);
+    state.rwOpen.delete(f);
+    if(state.rwSelF) state.rwSelF.delete(f);
+  }
   renderRules(); await rwSaveConfig(); await syncRules();
   toast(QI18N.t('rl.folder_deleted', { name: f }));
 }
-// 混选（文件夹 + 规则）删除：文件夹连同组内规则一起删；提示里分开报夹数与条数。
+
 async function rwDeleteSel(ctx){
   const folders = (ctx.folders || []).slice();
   const ids = (ctx.ids || []).slice();
@@ -592,23 +698,39 @@ async function rwDeleteSel(ctx){
   if(ids.length) parts.push(QI18N.t('rl.n_rules', { n: ids.length }));
   const ok = await openConfirm({ text: QI18N.t('rl.del_selected_confirm', { items: parts.join(QI18N.t('rl.and_join')) }), okText: QI18N.t('common.delete') });
   if(!ok) return;
-  if(folders.length){
-    const fset = new Set(folders);
-    state.rules = (state.rules || []).filter(r => !fset.has(rwFolderOf(r)));
-    state.rwFolders = state.rwFolders.filter(f => !fset.has(f));
-    folders.forEach(f => state.rwOpen.delete(f));
+  if(window.QRFOLDER){
+    const res = QRFOLDER.deleteSelection(state.rwFolders, state.rules, folders, ids, {
+      getFolder: rwFolderOf, openSet: state.rwOpen, selSet: state.rwSelF,
+    });
+    state.rwFolders = res.folders;
+    state.rules = res.rules;
+    ids.forEach(i => state.rwSel.delete(i));
+  } else {
+    if(folders.length){
+      const fset = new Set(folders);
+      state.rules = (state.rules || []).filter(r => !fset.has(rwFolderOf(r)));
+      state.rwFolders = state.rwFolders.filter(f => !fset.has(f));
+      folders.forEach(f => state.rwOpen.delete(f));
+    }
+    if(ids.length){
+      const idSet = new Set(ids);
+      state.rules = (state.rules || []).filter(r => !idSet.has(r.id));
+    }
+    folders.forEach(f => state.rwSelF.delete(f));
+    ids.forEach(i => state.rwSel.delete(i));
   }
-  if(ids.length){
-    const idSet = new Set(ids);
-    state.rules = (state.rules || []).filter(r => !idSet.has(r.id));
-  }
-  folders.forEach(f => state.rwSelF.delete(f));
-  ids.forEach(i => state.rwSel.delete(i));
   renderRules(); await rwSaveConfig(); await syncRules();
   toast(QI18N.t('rl.deleted_items', { items: parts.join(QI18N.t('rl.and_join')) }));
 }
-// 文件夹排序（只在文件夹之间换位；规则顺序不受影响）
+
 async function rwMoveFolder(f, dir){
+  if(window.QRFOLDER){
+    const res = QRFOLDER.reorderSiblingFolder(state.rwFolders, f, dir);
+    if(!res.ok){ toast(QI18N.t(res.errKey)); return; }
+    state.rwFolders = res.folders;
+    renderRules(); await rwSaveConfig();
+    return;
+  }
   const arr = state.rwFolders || [];
   const i = arr.indexOf(f), j = i + dir;
   if(i < 0 || j < 0 || j >= arr.length) return;
@@ -616,7 +738,23 @@ async function rwMoveFolder(f, dir){
   renderRules(); await rwSaveConfig();
 }
 
-async function rwMoveToFolder(idsOrId, folder){
+async function rwMoveFolderToParent(srcFolder, destParent, ref){
+  if(!window.QRFOLDER) return;
+  const res = QRFOLDER.moveFolder(state.rwFolders, state.rules, srcFolder, destParent, {
+    ...(ref || {}),
+    openSet: state.rwOpen,
+    selSet: state.rwSelF,
+  });
+  if(!res.ok){ if(res.errKey) toast(QI18N.t(res.errKey)); return; }
+  state.rwFolders = res.folders;
+  renderRules(); await rwSaveConfig(); await syncRules();
+  if(res.newPath !== srcFolder){
+    const destName = destParent ? ('「' + destParent + '」') : QI18N.t('rl.root_dir');
+    toast(destParent ? QI18N.t('rl.moved_to', { dest: destName }) : QI18N.t('rl.moved_root'));
+  }
+}
+
+async function rwMoveToFolder(idsOrId, folder, ref){
   const raw = Array.isArray(idsOrId) ? idsOrId : (idsOrId ? [idsOrId] : []);
   const seen = new Set();
   const targets = [];
@@ -627,31 +765,51 @@ async function rwMoveToFolder(idsOrId, folder){
     if(r) targets.push(r);
   });
   if(!targets.length) return;
-  const dest = folder || '';
+  const dest = window.QRFOLDER ? QRFOLDER.norm(folder || '') : (folder || '');
   const destName = dest ? ('「' + dest + '」') : QI18N.t('rl.root_dir');
+  const hasReorder = !!(ref && ref.refId);
   const toMove = targets.filter(r => rwFolderOf(r) !== dest);
   const skipped = targets.length - toMove.length;
-  if(!toMove.length){
+  if(!toMove.length && !hasReorder){
     toast(targets.length > 1 ? QI18N.t('rl.already_in_dest_multi', { dest: destName }) : QI18N.t('rl.already_in_dest_one', { dest: destName }));
     return;
   }
-  toMove.forEach(r => { r.folder = dest; });
-  if(dest) state.rwOpen.add(dest);
+  if(window.QRFOLDER && hasReorder){
+    const rOpts = ref.pos === 'before' ? { insertBeforeId: ref.refId } : { insertAfterId: ref.refId };
+    const mRes = QRFOLDER.moveRules(state.rules, targets.map(r => r.id), dest, rOpts);
+    state.rules = mRes.rules;
+  } else {
+    toMove.forEach(r => { r.folder = dest; });
+  }
+  if(dest){
+    if(window.QRFOLDER) QRFOLDER.ancestors(dest).forEach(a => state.rwOpen.add(a));
+    state.rwOpen.add(dest);
+  }
   renderRules();
   await syncRules();
-  if(targets.length === 1){
-    toast(dest ? QI18N.t('rl.moved_to', { dest: destName }) : QI18N.t('rl.moved_root'));
-  } else {
-    toast(QI18N.t('rl.moved_n', { n: toMove.length, dest: destName, skip: skipped ? QI18N.t('rl.moved_skip', { n: skipped }) : '' }));
+  if(toMove.length){
+    if(targets.length === 1){
+      toast(dest ? QI18N.t('rl.moved_to', { dest: destName }) : QI18N.t('rl.moved_root'));
+    } else {
+      toast(QI18N.t('rl.moved_n', { n: toMove.length, dest: destName, skip: skipped ? QI18N.t('rl.moved_skip', { n: skipped }) : '' }));
+    }
   }
 }
 
 async function rwSetFolderEnabled(folder, on){
-  const targets = (state.rules || []).filter(r => rwFolderOf(r) === folder);
-  if(!targets.length){ toast(QI18N.t('rl.folder_no_rules')); return; }
+  let targets = [];
+  if(window.QRFOLDER){
+    targets = (state.rules || []).filter(r => r && QRFOLDER.isSameOrDescendant(rwFolderOf(r), folder));
+  } else {
+    targets = (state.rules || []).filter(r => rwFolderOf(r) === folder);
+  }
+  if(!targets.length){ toast(QI18N.t('rl.folder_no_rules')); renderRules(); return; }
+  const prev = targets.map(r => [r, r.enabled !== false]);
   targets.forEach(r => { r.enabled = on; });
-  renderRules(); await syncRules();
-  toast(QI18N.t('rl.toggle_folder_rules', { act: on ? QI18N.t('rl.enable') : QI18N.t('rl.stop'), folder: folder, n: targets.length }));
+  renderRules();
+  const ok = await syncRules();
+  if(!ok){ prev.forEach(p => { p[0].enabled = p[1]; }); renderRules(); return; }
+  toast(QI18N.t(on ? 'rl.enabled_folder_n' : 'rl.disabled_folder_n', { name: folder, n: targets.length }));
 }
 
 // ---------- 重写右键菜单（行级 + 顶栏快捷菜单共用容器 #rwMenu） ----------
@@ -672,9 +830,14 @@ function rwCtxRuleTargets(ctx){
   const seen = new Set();
   const push = (r) => { if(r && r.id && !seen.has(r.id)){ seen.add(r.id); out.push(r); } };
   (ctx.ids || []).forEach(id => push(rwFind(id)));
-  const fset = new Set(ctx.folders || []);
-  if(fset.size){
-    (state.rules || []).forEach(r => { if(fset.has(rwFolderOf(r))) push(r); });
+  const flist = ctx.folders || [];
+  if(flist.length){
+    (state.rules || []).forEach(r => {
+      const rf = rwFolderOf(r);
+      if(window.QRFOLDER ? flist.some(f => QRFOLDER.isSameOrDescendant(rf, f)) : flist.indexOf(rf) >= 0){
+        push(r);
+      }
+    });
   }
   return out;
 }
@@ -732,16 +895,19 @@ function rwMenuSpec(){
   }
   if(isFolder){
     const f = c.folders[0] || '';
-    const open = state.rwOpen.has(f);
-    const fi = state.rwFolders.indexOf(f);
+    const par = window.QRFOLDER ? QRFOLDER.parent(f) : '';
+    const sibs = (state.rwFolders || []).filter(x => (window.QRFOLDER ? QRFOLDER.parent(x) : '') === par);
+    const si = sibs.indexOf(f);
     return [
       I('newrule', QI18N.t('rl.new_rule'), 'Ctrl+N', { disabled: multi, why: QI18N.t('rl.no_multi_new_rule') }),
+      I('newsubfolder', QI18N.t('rl.new_subfolder'), '', { disabled: multi, why: QI18N.t('rl.no_multi_new_rule') }),
       { sep:true },
       toggle,
-      I('renamefolder', QI18N.t('wp.rename'), 'Ctrl+R', { disabled: multi || open, why: multi ? QI18N.t('rl.no_multi_rename') : QI18N.t('rl.no_rename_open_folder') }),
+      I('renamefolder', QI18N.t('wp.rename'), 'Ctrl+R', { disabled: multi, why: QI18N.t('rl.no_multi_rename') }),
+      I('move', QI18N.t('rl.move_to'), 'Ctrl+M', { sub:true, disabled: multi, why: QI18N.t('rl.no_multi_move') }),
       { sep:true },
-      I('fup', QI18N.t('rl.move_up'), 'Ctrl+↑', { disabled: multi || fi <= 0, why: multi ? QI18N.t('rl.no_multi_up') : QI18N.t('rl.already_first_folder') }),
-      I('fdown', QI18N.t('rl.move_down'), 'Ctrl+↓', { disabled: multi || fi >= state.rwFolders.length - 1, why: multi ? QI18N.t('rl.no_multi_down') : QI18N.t('rl.already_last_folder') }),
+      I('fup', QI18N.t('rl.move_up'), 'Ctrl+↑', { disabled: multi || si <= 0, why: multi ? QI18N.t('rl.no_multi_up') : QI18N.t('rl.already_first_folder') }),
+      I('fdown', QI18N.t('rl.move_down'), 'Ctrl+↓', { disabled: multi || si < 0 || si >= sibs.length - 1, why: multi ? QI18N.t('rl.no_multi_down') : QI18N.t('rl.already_last_folder') }),
       { sep:true },
       I('selectall', QI18N.t('rl.select_all_menu'), 'Ctrl+A'),
       I('clearsel', QI18N.t('rl.clear_sel'), 'Esc'),
@@ -787,6 +953,7 @@ function rwMenuOpen(x, y){
 function rwMenuClose(){
   const m = $('#rwMenu'); if(m) m.classList.remove('show');
   hideRwMenuSub();
+  if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
 }
 
 function hideRwMenuSub(){
@@ -794,34 +961,66 @@ function hideRwMenuSub(){
   if(m) m.querySelectorAll('.mi.sub-open').forEach(el => el.classList.remove('sub-open'));
   const old = document.getElementById('rwMenuSub');
   if(old){ if(window.QMOTION) QMOTION.leaveAndRemove(old, 'menu'); else old.remove(); }
+  if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
 }
 
 function rwMoveMenu(anchorEl){
   const m = $('#rwMenu'); if(!m) return;
   hideRwMenuSub();
   const ctx = rwSelCtx();
-  const ids = (ctx.kind === 'rule' && ctx.ids.length) ? ctx.ids : (state.rwMenuId ? [state.rwMenuId] : []);
-  const rules = ids.map(id => rwFind(id)).filter(Boolean);
-  const isMulti = rules.length > 1;
-  const inDest = (dest) => rules.length > 0 && rules.every(r => rwFolderOf(r) === dest);
-  const sub = document.createElement('div');
-  sub.className = 'bpmenu show';
-  sub.id = 'rwMenuSub';
-  const items = [
-    { label:QI18N.t('rl.root_dir'), attr:{'data-mv':''}, always:true, disabled:inDest(''),
-      why: isMulti ? QI18N.t('rl.already_in_dest_multi', { dest: QI18N.t('rl.root_dir') }) : QI18N.t('rl.already_in_dest_one', { dest: QI18N.t('rl.root_dir') }) }
-  ];
-  if(state.rwFolders.length){
-    state.rwFolders.forEach(f => {
-      items.push({ label:f, attr:{'data-mv':f}, always:true, disabled:inDest(f),
-        why: isMulti ? QI18N.t('rl.already_in_dest_multi', { dest: '「' + f + '」' }) : QI18N.t('rl.already_in_dest_one', { dest: '「' + f + '」' }) });
+  const anchor = anchorEl || m.querySelector('.mi[data-m="move"]') || m;
+  const whyDest = (dest, isMulti) => {
+    const destName = dest ? ('「' + dest + '」') : QI18N.t('rl.root_dir');
+    return isMulti ? QI18N.t('rl.already_in_dest_multi', { dest: destName }) : QI18N.t('rl.already_in_dest_one', { dest: destName });
+  };
+  if(ctx.kind === 'folder' && ctx.folders.length === 1 && window.QRFOLDER){
+    const srcFolder = ctx.folders[0];
+    const items = QRFOLDER.buildMoveTargetMenu(state.rwFolders, [srcFolder], {
+      currentFolder: QRFOLDER.parent(srcFolder),
+      whyInDest: (dest) => whyDest(dest, false),
+      rootLabel: QI18N.t('rl.root_dir'),
+      emptyFoldersLabel: QI18N.t('rl.no_folders_yet'),
+      emptyFoldersWhy: QI18N.t('rl.create_folder_first'),
     });
-  } else {
-    items.push({ label:QI18N.t('rl.no_folders_yet'), always:true, disabled:true, why:QI18N.t('rl.create_folder_first') });
+    QRFOLDER.cascade.open(anchor, items, 0, {
+      mode: 'move',
+      menuClass: 'bpmenu',
+      onAction: async (nd) => {
+        rwMenuClose();
+        await rwMoveFolderToParent(srcFolder, nd.path || '');
+      },
+      onMoveToFolder: async (destPath) => {
+        rwMenuClose();
+        await rwMoveFolderToParent(srcFolder, destPath);
+      },
+    });
+    return;
   }
-  sub.innerHTML = menuRender(items, {}, { cls:'mi', noTick:true, scClass:'sc', disClass:'dis' }).html;
-  document.body.appendChild(sub);
-  ctxSubPlace(sub, anchorEl || m.querySelector('.mi[data-m="move"]') || m, -2);
+  const ids = (ctx.kind === 'rule' && ctx.ids.length) ? ctx.ids : (state.rwMenuId ? [state.rwMenuId] : []);
+  if(window.QRFOLDER){
+    const rules = ids.map(id => rwFind(id)).filter(Boolean);
+    const isMulti = rules.length > 1;
+    const items = QRFOLDER.buildMoveTargetMenu(state.rwFolders, [], {
+      isInDest: (dest) => rules.length > 0 && rules.every(r => rwFolderOf(r) === dest),
+      whyInDest: (dest) => whyDest(dest, isMulti),
+      rootLabel: QI18N.t('rl.root_dir'),
+      emptyFoldersLabel: QI18N.t('rl.no_folders_yet'),
+      emptyFoldersWhy: QI18N.t('rl.create_folder_first'),
+    });
+    QRFOLDER.cascade.open(anchor, items, 0, {
+      mode: 'move',
+      menuClass: 'bpmenu',
+      onAction: async (nd) => {
+        rwMenuClose();
+        await rwMoveToFolder(ids, nd.path || '');
+      },
+      onMoveToFolder: async (destPath) => {
+        rwMenuClose();
+        await rwMoveToFolder(ids, destPath);
+      },
+    });
+    return;
+  }
 }
 
 async function rwMenuAction(act){
@@ -841,7 +1040,6 @@ async function rwMenuAction(act){
     case 'rename':
       if(ctx.kind === 'folder'){
         if(ctx.folders.length !== 1){ toast(QI18N.t('rl.no_multi_rename')); break; }
-        if(state.rwOpen.has(ctx.folders[0])){ toast(QI18N.t('rl.no_rename_open_folder')); break; }
         rwRenameFolder(ctx.folders[0]);
         break;
       }
@@ -880,12 +1078,14 @@ async function rwMenuAction(act){
     }
     case 'move': {
       if(ctx.kind === 'mixed'){ toast(QI18N.t('rl.no_mixed_move')); break; }
-      if(ctx.kind === 'folder'){ toast(QI18N.t('rl.no_move_folder')); break; }
-      if(ctx.kind !== 'rule' || !ctx.ids.length) break;
+      if(ctx.kind === 'folder' && ctx.folders.length !== 1){ toast(QI18N.t('rl.no_multi_move')); break; }
+      if(ctx.kind === 'rule' && !ctx.ids.length) break;
       const _m = $('#rwMenu');
       if(_m && !_m.classList.contains('show')){
-        const _row = document.querySelector('#ruleRows tr[data-id="' + ctx.ids[0] + '"]');
-        const _r = _row ? _row.getBoundingClientRect() : null;
+        const selRow = ctx.kind === 'folder'
+          ? document.querySelector('#ruleRows tr.folder[data-folder="' + CSS.escape(ctx.folders[0]) + '"]')
+          : document.querySelector('#ruleRows tr[data-id="' + ctx.ids[0] + '"]');
+        const _r = selRow ? selRow.getBoundingClientRect() : null;
         rwMenuOpen(_r ? Math.round(_r.left + 20) : 300, _r ? Math.round(_r.top + 10) : 300);
       }
       const _mi = _m && _m.querySelector('.mi[data-m="move"]');
@@ -893,7 +1093,8 @@ async function rwMenuAction(act){
       else rwMoveMenu(_mi);
       break;
     }
-    case 'newfolder': rwAddFolder(); break;
+    case 'newfolder': rwAddFolder(''); break;
+    case 'newsubfolder': rwAddFolder((ctx.folders || [])[0] || ''); break;
     case 'newrule':
       if(ctx.kind === 'mixed'){ toast(QI18N.t('rl.no_mixed_new_rule')); break; }
       if(ctx.kind === 'folder' && ctx.folders.length > 1){ toast(QI18N.t('rl.no_multi_new_rule')); break; }
@@ -903,7 +1104,6 @@ async function rwMenuAction(act){
     case 'renamefolder':
       if(ctx.kind === 'mixed'){ toast(QI18N.t('rl.no_mixed_rename')); break; }
       if(ctx.folders.length !== 1){ toast(QI18N.t('rl.no_multi_rename')); break; }
-      if(state.rwOpen.has(ctx.folders[0])){ toast(QI18N.t('rl.no_rename_open_folder')); break; }
       rwRenameFolder(ctx.folders[0]);
       break;
     case 'fup':
@@ -943,7 +1143,7 @@ async function rwMenuAction(act){
       }
       break;
     }
-    case 'selectall': state.rwSel = new Set(rwVisibleIds()); state.rwSelF = new Set(state.rwFolders); renderRules(); break;
+    case 'selectall': ruleListSelectAll($('#ruleRows'), state.rwSel, state.rwSelF); break;
     case 'clearsel':  state.rwSel.clear(); state.rwSelF.clear(); renderRules(); break;
     case 'import':    rwImport(); break;
     case 'export':    rwExport(); break;
@@ -990,21 +1190,16 @@ function qingPickConfig(cb){
 function rwExport(){
   rwEnsureState();
   const ctx = rwSelCtx();
-  const fset = new Set(ctx.folders || []);
-  const idSet = new Set(ctx.ids || []);
   const scoped = (ctx.kind === 'rule' || ctx.kind === 'folder' || ctx.kind === 'mixed');
-  const items = scoped
-    ? state.rules.filter(r => idSet.has(r.id) || fset.has(rwFolderOf(r)))
-    : state.rules;
-  const usedFolders = new Set(fset);
-  if(scoped){ items.forEach(r => { const f = rwFolderOf(r); if(f) usedFolders.add(f); }); }
-  const folders = scoped ? state.rwFolders.filter(f => usedFolders.has(f)) : state.rwFolders;
+  const picked = window.QRFOLDER
+    ? QRFOLDER.collectExport(state.rwFolders, state.rules, ctx.folders, ctx.ids, { scoped, getFolder: rwFolderOf })
+    : { folders: state.rwFolders, rules: state.rules };
   const data = {
     _type: 'qing-rewrite',
     _version: 2,
     enabled: !!state.rwEnabled,
-    folders,
-    items,
+    folders: picked.folders,
+    items: picked.rules,
   };
   const nm = (scoped && ctx.folders && ctx.folders.length === 1 && !(ctx.ids || []).length)
     ? (String(ctx.folders[0]).replace(/[\\/:*?"<>|]/g, '_') + '.config')
@@ -1012,8 +1207,6 @@ function rwExport(){
   return qingConfigDownload(nm, data);
 }
 
-// （批二）：导入 = **全局导入**（文件夹与规则直接进列表，不落指定文件夹）；
-// 重名一律加全角序号（文件夹与规则同一套，首次从（1）开始）。
 function rwImport(){
   rwEnsureState();
   qingPickConfig((text) => {
@@ -1022,13 +1215,15 @@ function rwImport(){
     const items = Array.isArray(d) ? d : (d && Array.isArray(d.items) ? d.items : null);
     if(!items){ toast(QI18N.t('rw.no_rules_in_file')); return; }
     const srcFolders = (d && Array.isArray(d.folders)) ? d.folders.filter(x => typeof x === 'string') : [];
-    const fmap = {};
-    srcFolders.forEach(f => {
-      const nm = qingUniqName(f, x => state.rwFolders.indexOf(x) >= 0);
-      fmap[f] = nm;
-      state.rwFolders.push(nm);
-      state.rwOpen.add(nm);
-    });
+    const plan = window.QRFOLDER
+      ? QRFOLDER.planImportFolders(state.rwFolders, srcFolders, qingUniqName)
+      : null;
+    if(plan){
+      plan.addedFolders.forEach(nm => {
+        if(state.rwFolders.indexOf(nm) < 0) state.rwFolders.push(nm);
+        state.rwOpen.add(nm);
+      });
+    }
     let n = 0;
     items.forEach(it => {
       if(!it || typeof it !== 'object') return;
@@ -1036,12 +1231,16 @@ function rwImport(){
       if(!cp.id || state.rules.some(r => r.id === cp.id)) cp.id = 'r' + Date.now() + Math.floor(Math.random() * 10000);
       cp.enabled = cp.enabled !== false;
       const fo = String(cp.folder || '');
-      cp.folder = fo ? (fmap[fo] !== undefined ? fmap[fo] : fo) : '';
-      if(cp.folder && state.rwFolders.indexOf(cp.folder) < 0) state.rwFolders.push(cp.folder);
+      cp.folder = plan ? plan.mapFolder(fo) : fo;
+      if(cp.folder){
+        state.rwFolders = window.QRFOLDER ? QRFOLDER.ensureAncestors(state.rwFolders.concat([cp.folder])) : state.rwFolders;
+        state.rwOpen.add(cp.folder);
+      }
       const base = String(cp.name || '').trim();
       if(base) cp.name = qingUniqName(base, x => state.rules.some(r => String(r.name || '') === x));
       state.rules.push(cp); n++;
     });
+    if(window.QRFOLDER) state.rwFolders = QRFOLDER.ensureAncestors(state.rwFolders);
     renderRules(); syncRules(); rwSaveConfig();
     toast(QI18N.t('rl.imported_n_rules', { n: n }));
   });
@@ -1078,15 +1277,22 @@ function rwCtxHTML(){
   // 按**重写列表的显示顺序**列出：先各文件夹（带 › 子菜单），再根目录下的单条重写（无子菜单）。
   // 文件夹本身不带 ✓（它的勾选状态看子菜单里每条的 ✓）；根目录的单条重写带 ✓。
   let n = 0;
-  state.rwFolders.forEach(f => {
+  const folderSet = new Set(state.rwFolders);
+  const rootFolders = window.QRFOLDER
+    ? state.rwFolders.filter(f => !QRFOLDER.parent(f))
+    : state.rwFolders;
+  const ruleWord = esc(QI18N.t('rl.rule_word'));
+  const unnamedText = QI18N.t('rl.unnamed');
+  rootFolders.forEach(f => {
     n++;
-    // 文件夹项整体置灰（locked 时）：其子菜单里有大量动作，置灰整体比逐项 dis 更清晰
-    h += '<div class="mi' + (locked ? ' dis' : '') + '" data-gsub="' + esc(f) + '"' + lockedWhy + '><span>' + esc(QI18N.t('rl.rule_word')) + n + ': ' + esc(f) + '</span><span class="chev">' + (locked ? '' : '›') + '</span></div>';
+    h += '<div class="mi' + (locked ? ' dis' : '') + '" data-gsub="' + esc(f) + '"' + lockedWhy + '><span>' + ruleWord + n + ': ' + esc(f) + '</span><span class="chev">' + (locked ? '' : '›') + '</span></div>';
   });
-  (state.rules || []).filter(r => rwFolderOf(r) === '').forEach(r => {
+  (state.rules || []).forEach(r => {
+    const fp = (r && r.folder && window.QRFOLDER) ? QRFOLDER.norm(r.folder) : ((r && r.folder) || '');
+    if(fp && folderSet.has(fp)) return;
     n++;
     h += '<div class="mi' + (locked ? ' dis' : '') + '" data-rtoggle="' + esc(r.id) + '"' + lockedWhy + '>' + chk(r.enabled !== false) +
-         '<span>' + esc(QI18N.t('rl.rule_word')) + n + ': ' + esc(r.name || QI18N.t('rl.unnamed')) + '</span><span class="sc"></span></div>';
+         '<span>' + ruleWord + n + ': ' + esc(r.name || unnamedText) + '</span><span class="sc"></span></div>';
   });
   if(!n) h += '<div class="mi dis"><span>' + esc(QI18N.t('rl.no_rules_paren')) + '</span><span class="sc"></span></div>';
 
@@ -1105,6 +1311,7 @@ function rwCtxOpen(x, y){
   if(!m) return;
   rwEnsureState();
   state.rwMenuId = '';
+  m._rwTree = null;
   m.innerHTML = rwCtxHTML();
   m.classList.add('rwctx');      // 顶栏菜单：左侧留勾选槽（✓ 在留白里，不挤动文字）
   m.classList.add('show');
@@ -1170,34 +1377,50 @@ function rwToggleRule(id){
 
 // 每行一条规则名，已启用的前面带 ✓；点一下即开/关该条规则。
 // 悬停文件夹项就会展开它（见 rwCtxOpen 里的 mouseover 委托）。
+function rwSyncTreeEnabled(nodes){
+  for(let i = 0; i < nodes.length; i++){
+    const nd = nodes[i];
+    if(!nd) continue;
+    if(nd.kind === 'rule' && nd.rule) nd.enabled = nd.rule.enabled !== false;
+    else if(nd.kind === 'folder' && Array.isArray(nd.children)) rwSyncTreeEnabled(nd.children);
+  }
+}
 function rwFolderSubMenu(folder, anchorEl){
   const m = $('#rwMenu'); if(!m) return;
   hideRwMenuSub();
-  const list = (state.rules || []).filter(r => rwFolderOf(r) === folder);
-  const sub = document.createElement('div');
-  sub.className = 'bpmenu show rwsubmenu';
-  sub.id = 'rwMenuSub';
-  // 需求1：总开关关闭时，主菜单的文件夹项已经 dis、不会触发 mouseover 展开子菜单；
-  // 这里是兜底——万一展开时正好状态变了（菜单打开期间用户按了 Ctrl+Shift+K 关掉总开关），
-  // 子菜单里的规则项也整体置灰，保持视觉/交互一致。
-  const locked = !state.rwEnabled;
-  if(!list.length){
-    sub.innerHTML = '<div class="mi dis"><span>(' + esc(QI18N.t('rl.folder_no_rules')) + ')</span><span class="sc"></span></div>';
-  }else{
-    sub.innerHTML = list.map(r =>
-      '<div class="mi' + (locked ? ' dis' : '') + '" data-rtoggle="' + esc(r.id) + '">' +
-        '<span class="rwsub-chk">' + (r.enabled !== false ? '✓' : '') + '</span>' +
-        '<span class="rwsub-name">' + esc(r.name || QI18N.t('rl.unnamed')) + '</span>' +
-      '</div>'
-    ).join('');
+  if(!window.QRFOLDER) return;
+  let tree = m._rwTree;
+  if(!tree){
+    const folderSet = new Set(state.rwFolders || []);
+    const unnamedText = QI18N.t('rl.unnamed');
+    tree = QRFOLDER.buildRuleTreeMenu(state.rwFolders, state.rules, {
+      getFolder: r => {
+        const fp = (r && r.folder) ? QRFOLDER.norm(r.folder) : '';
+        return (fp && folderSet.has(fp)) ? fp : '';
+      },
+      getId: r => r.id,
+      getName: r => r.name || unnamedText,
+      isEnabled: r => r && r.enabled !== false,
+    });
+    m._rwTree = tree;
+  } else {
+    rwSyncTreeEnabled(tree);
   }
-  const mr = m.getBoundingClientRect();
-  document.body.appendChild(sub);
-  const sr = sub.getBoundingClientRect();
+  const node = tree.find(nd => nd.kind === 'folder' && nd.path === folder);
+  const children = node ? node.children : [];
+  const locked = !state.rwEnabled;
   const anchor = anchorEl || m.querySelector('.mi[data-gsub]') || m;
-  if(anchor && anchor.classList && anchor.classList.contains('mi')) anchor.classList.add('sub-open');
-  sub.setAttribute('data-folder', folder);
-  ctxSubPlace(sub, anchor, -2);
+  QRFOLDER.cascade.open(anchor, children, 0, {
+    menuClass: 'bpmenu',
+    locked,
+    lockedWhy: QI18N.t('rw.master_off'),
+    emptyLabel: '(' + QI18N.t('rl.folder_no_rules') + ')',
+    onToggleRule: (nd) => {
+      rwToggleRule(nd.id);
+      const r = rwFind(nd.id);
+      return r ? (r.enabled !== false) : !nd.enabled;
+    },
+  });
 }
 
 function rwCtxAction(act){
@@ -1220,7 +1443,6 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if(mi.hasAttribute('data-gsub')){
-    // 点击父项 = 保持展开（展开/收起统一交给 SUBHOVER，不再原地 toggle）
     if(window.SUBHOVER && SUBHOVER.press) SUBHOVER.press(mi);
     return;
   }

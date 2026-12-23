@@ -1097,6 +1097,14 @@ func (m *WSManager) dialAndHandshake(ctx context.Context, rawCfg WSConfig) (net.
 	targetAddr := net.JoinHostPort(targetHost, targetPort)
 
 	dialer := &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}
+	dialCtxFn := dialer.DialContext
+	var dialBridge cachedDialBridge
+	if db, ok := m.bridge.(cachedDialBridge); ok && db != nil {
+		dialBridge = db
+		dialCtxFn = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return db.DialContextCached(ctx, timeout, 30*time.Second, network, addr)
+		}
+	}
 	var rawConn net.Conn
 	useAbsoluteURI := false
 
@@ -1112,7 +1120,7 @@ func (m *WSManager) dialAndHandshake(ctx context.Context, rawCfg WSConfig) (net.
 		}
 		pAddr := net.JoinHostPort(pHost, pPort)
 		cStart := time.Now()
-		pConn, derr := dialer.DialContext(dialCtx, "tcp", pAddr)
+		pConn, derr := dialCtxFn(dialCtx, "tcp", pAddr)
 		hs.Metrics.ConnectMs = float64(time.Since(cStart).Microseconds()) / 1000.0
 		if derr != nil {
 			hs.Error = derr.Error()
@@ -1168,14 +1176,22 @@ func (m *WSManager) dialAndHandshake(ctx context.Context, rawCfg WSConfig) (net.
 		dialAddr := targetAddr
 		if net.ParseIP(targetHost) == nil {
 			dStart := time.Now()
-			ips, lerr := net.DefaultResolver.LookupIPAddr(dialCtx, targetHost)
+			var (
+				ips  []net.IPAddr
+				lerr error
+			)
+			if dialBridge != nil {
+				ips, lerr = dialBridge.ResolveIPAddr(dialCtx, targetHost)
+			} else {
+				ips, lerr = net.DefaultResolver.LookupIPAddr(dialCtx, targetHost)
+			}
 			hs.Metrics.DNSMs = float64(time.Since(dStart).Microseconds()) / 1000.0
 			if lerr == nil && len(ips) > 0 {
 				dialAddr = net.JoinHostPort(ips[0].IP.String(), targetPort)
 			}
 		}
 		cStart := time.Now()
-		conn, derr := dialer.DialContext(dialCtx, "tcp", dialAddr)
+		conn, derr := dialCtxFn(dialCtx, "tcp", dialAddr)
 		hs.Metrics.ConnectMs = float64(time.Since(cStart).Microseconds()) / 1000.0
 		if derr != nil {
 			hs.Error = derr.Error()

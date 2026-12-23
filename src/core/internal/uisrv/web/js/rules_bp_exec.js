@@ -722,14 +722,12 @@ async function bpExtend(){
 // ⇒ 选中整个文档（用户看到的就是「页面所有文字都变蓝了」）。
 //
 // 规则（与主窗口那条保持一致，不打架）：
-// ① 焦点在 input/textarea/select/contenteditable ⇒ **不碰**，交回浏览器做原生框内全选
-// ② 其余位置 ⇒ **吞掉**（preventDefault），绝不选中整页
-// 注：主窗口 bindListKeyboard 里的「详情预览区只选该区」在 capture 阶段先跑完，
-// 随后这里只在 defaultPrevented 为 false 时才补吞，两者不冲突。
+// ① 焦点在文本输入类控件（input[type!=checkbox/radio/button/submit/reset]/textarea/select/contenteditable）⇒ **不碰**，交回浏览器做原生框内全选
+// ② 其余位置 ⇒ 挂在 **window 冒泡阶段**兜底吞掉（preventDefault），绝不抢占 document 上的列表/详情 Ctrl+A 处理器，同时防止落到浏览器默认整页全选
 function bindCtrlAGuard(){
   if(window.__ctrlAGuardBound) return;
   window.__ctrlAGuardBound = true;
-  document.addEventListener('keydown', (e) => {
+  window.addEventListener('keydown', (e) => {
     if(!(e.ctrlKey || e.metaKey)) return;
     if(e.altKey) return;
     const k = String(e.key || '').toLowerCase();
@@ -739,7 +737,7 @@ function bindCtrlAGuard(){
     if(isTypingEl(el)) return;
     // ② 只读字段（.ro-field）是可复制字段，按已选内容处理，同样交回浏览器
     if(el && el.classList && el.classList.contains('ro-field')) return;
-    // ③ 其它位置：一律吞掉，浏览器不会再「选中整个页面」
+    // ③ 其它未被列表/详情处理器消费的位置：一律吞掉，浏览器不会再「选中整个页面」
     if(!e.defaultPrevented) e.preventDefault();
   }, false);
 }
@@ -756,7 +754,7 @@ async function initBpexecWindow(){
   document.title = isResp ? QI18N.t('be.win_title_resp') : QI18N.t('be.win_title_req');
 
   applyThemeFromLocalOrSSR();
-  try{ await syncThemeFromKernel(); }catch(e){}
+  try{ await syncThemeAfterSSR(); }catch(e){}
 
   bindBpExec();
   await bpPollPending();

@@ -486,8 +486,19 @@ function toggleFind(which){
 // 作用域判定复用 bindListKeyboard 中维护的 state.lastArea / lastDetailPane。
 // ============================================================
 
-// Ctrl+F 主入口：按区域分发
+// Ctrl+F 主入口：按统一交互区域真源分发
 function onFindShortcut(){
+  if(typeof resolveMainInteractionArea === 'function'){
+    const resolved = resolveMainInteractionArea();
+    if(resolved.area === 'detail'){
+      toggleFind(resolved.side === 'req' ? 'req' : 'resp');
+      return;
+    }
+    if(resolved.area === 'list'){
+      toggleListFind();
+    }
+    return;
+  }
   if(state.lastArea === 'list'){
     toggleListFind();
   } else {
@@ -1505,6 +1516,7 @@ function applySrvRescanDelta(addedIds, removedIds){
       virtClampListScroll();
     }
   }
+  if(typeof virtMarkRowsSynced === 'function') virtMarkRowsSynced();
   updateListStats(_virt.rows.length);
   if(typeof updateSelCount === 'function') updateSelCount();
   updateFindStats();
@@ -1713,7 +1725,7 @@ function updateFindStats(){
   const hasSrv = (state.findRules || []).some(r => findRuleActive(r) && findRuleIsServer(r))
     && (!isBatchTab() || (!!activeBatch() && !isFavTabId(activeBatch().id)));
   const show = hasSrv && (sf.pending || sf.ids !== null || !!sf.err);
-  if(!show){ el.style.display = 'none'; return; }
+  if(!show){ el.hidden = true; return; }
   let txt;
   if(sf.err) txt = QI18N.t('ms.server_search_err', { err: sf.err });
   else if(sf.ids === null) txt = QI18N.t('fl.searching');
@@ -1732,7 +1744,7 @@ function updateFindStats(){
       if(sf.pending) txt += ' ' + QI18N.t('fl.searching');
     }
   }
-  el.textContent = txt; el.style.display = '';
+  el.textContent = txt; el.hidden = false;
 }
 function bindFindRowEvents(){
   const box = $('#findRows');

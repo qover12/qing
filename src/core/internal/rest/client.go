@@ -46,6 +46,12 @@ type ProxyBridge interface {
 	ScriptEnv() proxy.ScriptEnv
 }
 
+// cachedDialBridge 是 ProxyBridge 的可选扩展接口，用于复用代理内核的 DNS 缓存与出站防环配置。
+type cachedDialBridge interface {
+	DialContextCached(ctx context.Context, timeout, keepAlive time.Duration, network, addr string) (net.Conn, error)
+	ResolveIPAddr(ctx context.Context, host string) ([]net.IPAddr, error)
+}
+
 // Client 执行独立 REST API 请求并支持取消在途请求。
 type Client struct {
 	store  *Store
@@ -696,12 +702,19 @@ func (c *Client) buildTransport(s RequestSettings) (*http.Transport, string) {
 		}
 	}
 
+	dialCtxFn := (&net.Dialer{
+		Timeout:   30 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}).DialContext
+	if db, ok := c.bridge.(cachedDialBridge); ok && db != nil {
+		dialCtxFn = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return db.DialContextCached(ctx, 30*time.Second, 30*time.Second, network, addr)
+		}
+	}
+
 	tr := &http.Transport{
-		Proxy: proxyFn,
-		DialContext: (&net.Dialer{
-			Timeout:   30 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
+		Proxy:                 proxyFn,
+		DialContext:           dialCtxFn,
 		TLSClientConfig:       tlsCfg,
 		ForceAttemptHTTP2:     true,
 		DisableCompression:    true, // 我们自行解压以统计原始压缩大小与解压后大小

@@ -20,7 +20,7 @@
   contain:paint;
 }
 /* 详情信息浮层、编辑器浮动查找条、Toast 与轻浮层统一液态玻璃外壳（内部代码区/输入框保留高对比实底） */
-#qdDecodePopover, #qdIpPopover, #qkvOverlay, .edx-find.qfind-float, .toast, #aiIndepStrip, .multipart-lightbox .mp-copy{
+#qdDecodePopover, #qdIpPopover, #qdStatusPopover, .edx-find.qfind-float, .toast, #aiIndepStrip, .multipart-lightbox .mp-copy, .dw-picker-pop, .dw-noise-pop, .dw-find-float{
   background-color:var(--glass-bg);
   background-image:var(--glass-sheen);
   -webkit-backdrop-filter:var(--glass-blur);
@@ -37,7 +37,7 @@
   border-bottom:0;
 }
 /* 液态玻璃 ⇄ 简约实体切换过渡：仅在切换短时窗内开启滤镜与壳体插值，兼顾丝滑变形与静态性能 */
-body.surface-transitioning :is(.rpd, .redlg, .namedlg, .cgdlg, .bpdlg, .thdlg, #gwDlg, .qr-dialog, .cp-box, #qsMask .box, .qs-env-mask .box, #qdDecodePopover, #qdIpPopover, #qkvOverlay, .edx-find.qfind-float, .toast, #aiIndepStrip),
+body.surface-transitioning :is(.rpd, .redlg, .namedlg, .cgdlg, .bpdlg, .thdlg, #gwDlg, .qr-dialog, .cp-box, #qsMask .box, .qs-env-mask .box, #qdDecodePopover, #qdIpPopover, #qdStatusPopover, #qkvOverlay, .edx-find.qfind-float, .toast, #aiIndepStrip, .dw-picker-pop, .dw-noise-pop, .dw-find-float, .ai-trigpop, .ai-plan-menu, .grpc-method-pop),
 body.surface-transitioning.aiwin .ai-hist{
   transition:background-color var(--m-base) var(--ease-enter),
              border-color var(--m-base) var(--ease-enter),
@@ -82,7 +82,7 @@ body.dragging-file::after{
   isolation:isolate;
 }
 /* 玻璃弹窗/浮层内通用分段控件与独立弹窗表格统一透出玻璃底 */
-:is(.rpd, .bpdlg, .thdlg, .thdev-pop) .qseg{
+:is(.rpd, .bpdlg, .thdlg, .thdev-pop, .ai-trigpop) .qseg{
   background:var(--glass-sub-bg, var(--bg2));
   border-color:var(--glass-div, var(--line));
 }
@@ -93,15 +93,23 @@ body.dragging-file::after{
 .bpdlg-h .x:hover{
   background:var(--qm-hover);
 }
+/* 键值展开框使用实底单层边框，避免半透明玻璃与底层单元格选中态叠色 */
 #qkvOverlay{
-  border-color:var(--accent);
+  background-color:var(--bg);
+  background-image:none;
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+  border:1px solid var(--accent);
+  border-radius:var(--r-sm);
+  box-shadow:var(--sh-2);
+  isolation:isolate;
 }
 #qkvOverlay .qkv-ro, #qkvOverlay .qkv-ta{
-  background:color-mix(in srgb, var(--bg) 88%, transparent);
+  background:transparent;
 }
 #qkvOverlay .qkv-meta{
-  background:transparent;
-  border-top:1px solid var(--glass-div, var(--line));
+  background:var(--bg2);
+  border-top:1px solid var(--line);
 }
 body.rewriteeditwin .redlg,
 body.rewriteeditwin #rtDlg,

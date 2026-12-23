@@ -196,10 +196,23 @@ func (s *Server) breakpointsFilePath() string {
 }
 
 // SetBreakpointsE 先将断点配置原子落盘，落盘成功后再更新内存快照。
+func normalizeBreakpointStore(st *BreakpointStore) {
+	if st == nil {
+		return
+	}
+	st.Folders = EnsureFolderAncestors(st.Folders)
+	for _, b := range st.Items {
+		if b != nil && b.Folder != "" {
+			b.Folder = NormalizeFolderPath(b.Folder)
+		}
+	}
+}
+
 func (s *Server) SetBreakpointsE(st *BreakpointStore) error {
 	if st == nil {
 		st = &BreakpointStore{}
 	}
+	normalizeBreakpointStore(st)
 	if err := s.persistBreakpointsE(st); err != nil {
 		return err
 	}
@@ -212,6 +225,7 @@ func (s *Server) SetBreakpoints(st *BreakpointStore) {
 	if st == nil {
 		st = &BreakpointStore{}
 	}
+	normalizeBreakpointStore(st)
 	s.bpStore.Store(st)
 	_ = s.persistBreakpointsE(st)
 }
@@ -238,6 +252,7 @@ func (s *Server) LoadBreakpoints() *BreakpointStore {
 		s.bpStore.Store(&BreakpointStore{})
 		return &BreakpointStore{}
 	}
+	normalizeBreakpointStore(&st)
 	s.bpStore.Store(&st)
 	n := 0
 	for _, b := range st.Items {

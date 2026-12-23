@@ -2,78 +2,82 @@
 
 package main
 
-// 启动画面：WebView2 就绪之前，直接在**主窗口客户区**自绘占位。
+// 启动画面：WebView2 就绪并完成主界面首帧绘制之前，在主窗口正上方叠一层独立的
+// WS_POPUP|WS_EX_LAYERED|WS_EX_NOACTIVATE|WS_EX_TRANSPARENT 所属分层覆盖窗，
+// 由独立后台线程以 60fps 直接向 DWM 提交离屏 32bpp DIB（UpdateLayeredWindowIndirect）。
 //
-// 为什么不再用独立 splash 小窗：用户看到的是「小深色卡片 → 大窗口出现 → 卡片消失」，
-// 小窗主题色与主窗对不上，还多一次窗口切换。这里改成把主窗口本身提前显示、
-// 客户区先画成页面 bootMask 的同款（主题底色 + 28px 细圆环 + 一行灰字），
-// 等页面报出首帧再撤掉，视觉上就是「一打开就是大屏」。
-//
-// 时序：webview_create → CreateWindowW → **本文件的 installBootScreen**（C 回调）→
-// 显示主窗 + 起 33ms 定时器 → embed 同步泵消息（自绘与定时器照常跑）→
-// 页面 firstPaint → 主窗收到 wmBootScreenDone → 停止绘制。
-//
-// 绘制：直接在 titlebarWndProc 里处理 WM_PAINT / WM_ERASEBKGND。
-// WebView2 子控件可见后会把客户区盖满，父窗的绘制自然不可见 —— 正好完成交接，
-// 不需要额外的层级技巧，也不需要第二个 HWND。
+// 为什么不用主窗口 WM_TIMER + WM_PAINT：
+// 1. webview.New 初始化 WebView2 期间主 UI 线程会间歇阻塞在 COM 调用里，WM_TIMER 被饥饿导致掉帧；
+// 2. 直接在屏幕 DC 上 FillRect + BitBlt + DrawTextW 缺少整窗双缓冲，高频刷新肉眼频闪；
+// 3. 分层覆盖窗可让 WebView2 子控件在其背后先显示并完成真实首帧合成，再以硬件加速 alpha 255→0 平滑淡出。
 
 import (
-	"qing/core/internal/i18n"
 	"math"
+	"runtime"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
+	"qing/core/internal/i18n"
 	"qing/core/internal/uisrv"
 )
 
 const (
-	wmBootScreenDone = 0x0400 + 0x74 // WM_APP + 0x74：启动画面收尾（UI 线程）
-	timerBootTick    = 0x62          // 动画定时器 ID（与 timerOverlay=991 错开）
+	wmBootScreenDone   = 0x0400 + 0x74 // WM_APP + 0x74：启动画面淡出结束，销毁分层窗（UI 线程）
+	wmBootWidgetReveal = 0x0400 + 0x79 // WM_APP + 0x79：在遮罩背后显示 WebView2 子控件（UI 线程）
 
-	// 与 index.html 的 #bootMask 对齐（DIP）。
+	bootIconDIP       = 48.0
+	bootIconGapDIP    = 18.0
 	bootRingDIP       = 28.0
 	bootRingStrokeDIP = 2.0
-	bootGapDIP        = 16.0
+	bootGapDIP        = 14.0
 	bootTextDIP       = 13.5
 	bootSpinMS        = 850
-	bootTickMS        = 33
+	bootTickMS        = 16
+	bootFadeMS        = 180
 
-	dibRGBColors  = 0          // DIB_RGB_COLORS
-	biRGB         = 0          // BI_RGB
-	srcCopyRaster = 0x00CC0020 // SRCCOPY
-	wmPaint       = 0x000F     // WM_PAINT
-	transparentBk = 1          // SetBkMode(TRANSPARENT)
+	dibRGBColors  = 0      // DIB_RGB_COLORS
+	biRGB         = 0      // BI_RGB
+	wmPaint       = 0x000F // WM_PAINT
+	transparentBk = 1      // SetBkMode(TRANSPARENT)
 	fwNormal      = 400
 	charsetCN     = 1 // DEFAULT_CHARSET
 
 	dtCenter     = 0x0001
 	dtVCenter    = 0x0004
 	dtSingleLine = 0x0020
+
+	wsExTransparent = 0x00000020
+	ulwAlpha        = 0x00000002
+	acSrcOver       = 0x00
+	diNormal        = 0x0003
 )
 
 var (
-	procBeginPaint         = user32.NewProc("BeginPaint")
-	procEndPaint           = user32.NewProc("EndPaint")
-	procDrawTextW          = user32.NewProc("DrawTextW")
-	procUpdateWindow       = user32.NewProc("UpdateWindow")
-	procFindWindowExW      = user32.NewProc("FindWindowExW")
-	procInvalidateRect     = user32.NewProc("InvalidateRect")
-	procSetBkMode          = gdi32Ext.NewProc("SetBkMode")
-	procSetTextColor       = gdi32Ext.NewProc("SetTextColor")
-	procSelectObject       = gdi32Ext.NewProc("SelectObject")
-	procCreateCompatibleDC = gdi32Ext.NewProc("CreateCompatibleDC")
-	procDeleteDC           = gdi32Ext.NewProc("DeleteDC")
-	procDeleteObject       = gdi32Ext.NewProc("DeleteObject")
-	procCreateDIBSection   = gdi32Ext.NewProc("CreateDIBSection")
-	procBitBlt             = gdi32Ext.NewProc("BitBlt")
-	procCreateFontW        = gdi32Ext.NewProc("CreateFontW")
-	procGetTickCount64     = kernel32.NewProc("GetTickCount64")
-	procDestroyWindow      = user32.NewProc("DestroyWindow")
-	procSetWindowTextW     = user32.NewProc("SetWindowTextW")
+	procBeginPaint               = user32.NewProc("BeginPaint")
+	procEndPaint                 = user32.NewProc("EndPaint")
+	procDrawTextW                = user32.NewProc("DrawTextW")
+	procDrawIconEx               = user32.NewProc("DrawIconEx")
+	procUpdateWindow             = user32.NewProc("UpdateWindow")
+	procFindWindowExW            = user32.NewProc("FindWindowExW")
+	procInvalidateRect           = user32.NewProc("InvalidateRect")
+	procUpdateLayeredWindow      = user32.NewProc("UpdateLayeredWindow")
+	procUpdateLayeredWindowIndir = user32.NewProc("UpdateLayeredWindowIndirect")
+	procClientToScreenBoot       = user32.NewProc("ClientToScreen")
+	procSetBkMode                = gdi32Ext.NewProc("SetBkMode")
+	procSetTextColor             = gdi32Ext.NewProc("SetTextColor")
+	procSelectObject             = gdi32Ext.NewProc("SelectObject")
+	procCreateCompatibleDC       = gdi32Ext.NewProc("CreateCompatibleDC")
+	procDeleteDC                 = gdi32Ext.NewProc("DeleteDC")
+	procDeleteObject             = gdi32Ext.NewProc("DeleteObject")
+	procCreateDIBSection         = gdi32Ext.NewProc("CreateDIBSection")
+	procCreateFontW              = gdi32Ext.NewProc("CreateFontW")
+	procGetTickCount64           = kernel32.NewProc("GetTickCount64")
+	procDestroyWindow            = user32.NewProc("DestroyWindow")
+	procSetWindowTextW           = user32.NewProc("SetWindowTextW")
 )
 
-// paintStruct 等价于 Win32 PAINTSTRUCT。
 type paintStruct struct {
 	Hdc         uintptr
 	FErase      int32
@@ -83,7 +87,6 @@ type paintStruct struct {
 	RgbReserved [32]byte
 }
 
-// bitmapInfoHeader 等价于 Win32 BITMAPINFOHEADER（自底向上 32bpp DIB）。
 type bitmapInfoHeader struct {
 	Size          uint32
 	Width         int32
@@ -98,27 +101,334 @@ type bitmapInfoHeader struct {
 	ClrImportant  uint32
 }
 
-var (
-	bootMu     sync.Mutex
-	bootActive bool
-	bootHwnd   uintptr // 启动画面所属的**主**窗口（只服务它）
-	bootBG     [3]byte
-	bootTrack  [3]byte
-	bootAccent [3]byte
-	bootText   [3]byte
-	bootStart  uint64
-	bootBrush  uintptr
-	bootFont   uintptr
-	bootScale  float64
+type winSize struct {
+	CX int32
+	CY int32
+}
 
-	// 圆环离屏位图（尺寸固定，随窗口 DPI 决定；只建一次）
-	bootMemDC uintptr
-	bootDIB   uintptr
-	bootBits  unsafe.Pointer
-	bootSize  int
+type blendFunction struct {
+	BlendOp             byte
+	BlendFlags          byte
+	SourceConstantAlpha byte
+	AlphaFormat         byte
+}
+
+type updateLayeredWindowInfo struct {
+	CbSize   uint32
+	_pad0    uint32
+	HdcDst   uintptr
+	PptDst   *winPoint
+	Psize    *winSize
+	HdcSrc   uintptr
+	PptSrc   *winPoint
+	CrKey    uint32
+	_pad1    uint32
+	Pblend   *blendFunction
+	DwFlags  uint32
+	_pad2    uint32
+	PrcDirty *winRect
+}
+
+var (
+	bootMu             sync.Mutex
+	bootActive         bool
+	bootInstalledFlag  bool
+	bootInstalledTheme string
+	bootHwnd           uintptr
+	bootCoverHwnd      uintptr
+	bootBG             [3]byte
+	bootTrack          [3]byte
+	bootAccent         [3]byte
+	bootText           [3]byte
+	bootBrush          uintptr
+	bootTargetX        int32
+	bootTargetY        int32
+	bootTargetW        int32
+	bootTargetH        int32
+	bootScale          float64
+	bootStopCh         chan struct{}
+	bootFadeCh         chan struct{}
+	bootFadeOnce       sync.Once
+	bootStopOnce       sync.Once
+	bootClassOnce      sync.Once
 )
 
+// bootCanvas 持有仅由后台渲染线程独占访问的离屏 DIB 与 GDI 对象，
+// 零锁竞争且彻底避免跨线程争抢 DC。
+type bootCanvas struct {
+	memDC    uintptr
+	dib      uintptr
+	bits     unsafe.Pointer
+	w, h     int
+	scale    float64
+	bg       [3]byte
+	track    [3]byte
+	accent   [3]byte
+	text     [3]byte
+	label    string
+	font     uintptr
+	icon     uintptr
+	ringCX   int
+	ringCY   int
+	ringIn   float64
+	ringOut  float64
+	ringRect winRect
+}
+
+func (c *bootCanvas) destroy() {
+	if c.font != 0 {
+		procDeleteObject.Call(c.font)
+		c.font = 0
+	}
+	if c.memDC != 0 {
+		procDeleteDC.Call(c.memDC)
+		c.memDC = 0
+	}
+	if c.dib != 0 {
+		procDeleteObject.Call(c.dib)
+		c.dib = 0
+	}
+	c.bits = nil
+	c.w, c.h = 0, 0
+}
+
+func (c *bootCanvas) rebuild(w, h int, scale float64) bool {
+	if w <= 0 || h <= 0 {
+		return false
+	}
+	if scale <= 0 {
+		scale = 1
+	}
+	if c.memDC != 0 && c.w == w && c.h == h && math.Abs(c.scale-scale) < 0.01 {
+		return true
+	}
+	if c.memDC != 0 {
+		procDeleteDC.Call(c.memDC)
+		c.memDC = 0
+	}
+	if c.dib != 0 {
+		procDeleteObject.Call(c.dib)
+		c.dib = 0
+	}
+	c.bits = nil
+
+	memDC, _, _ := procCreateCompatibleDC.Call(0)
+	if memDC == 0 {
+		return false
+	}
+	bmi := bitmapInfoHeader{
+		Size:        uint32(unsafe.Sizeof(bitmapInfoHeader{})),
+		Width:       int32(w),
+		Height:      int32(h), // 正值 = 自底向上 32bpp BGRA
+		Planes:      1,
+		BitCount:    32,
+		Compression: biRGB,
+	}
+	var bits unsafe.Pointer
+	dib, _, _ := procCreateDIBSection.Call(memDC, uintptr(unsafe.Pointer(&bmi)),
+		dibRGBColors, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if dib == 0 || bits == nil {
+		procDeleteDC.Call(memDC)
+		return false
+	}
+	procSelectObject.Call(memDC, dib)
+	c.memDC, c.dib, c.bits = memDC, dib, bits
+	c.w, c.h, c.scale = w, h, scale
+
+	// 铺满实色主题底（AlphaFormat=0 仅使用 SourceConstantAlpha，故 GDI 绘制绝不产生透明洞）。
+	buf := unsafe.Slice((*byte)(bits), w*h*4)
+	b0, g0, r0 := c.bg[2], c.bg[1], c.bg[0]
+	for i := 0; i < w*h; i++ {
+		o := i * 4
+		buf[o+0] = b0
+		buf[o+1] = g0
+		buf[o+2] = r0
+		buf[o+3] = 255
+	}
+
+	// 居中垂直排布：应用图标 + 间距 + 旋转圆环 + 间距 + 文案。
+	iconSz := int(math.Round(bootIconDIP * scale))
+	if iconSz < 24 {
+		iconSz = 24
+	}
+	ringD := bootRingDIP * scale
+	outer := ringD / 2
+	inner := outer - bootRingStrokeDIP*scale
+	textH := bootTextDIP * scale * 1.45
+
+	hasIcon := c.ensureIcon(iconSz)
+	totalH := ringD + bootGapDIP*scale + textH
+	if hasIcon {
+		totalH += float64(iconSz) + bootIconGapDIP*scale
+	}
+	top := (float64(h) - totalH) / 2
+	cx := float64(w) / 2
+
+	curY := top
+	if hasIcon {
+		ix := int(math.Round(cx)) - iconSz/2
+		iy := int(math.Round(curY))
+		procDrawIconEx.Call(memDC, uintptr(ix), uintptr(iy), c.icon,
+			uintptr(iconSz), uintptr(iconSz), 0, 0, diNormal)
+		curY += float64(iconSz) + bootIconGapDIP*scale
+	}
+
+	cy := curY + outer
+	c.ringCX = int(math.Round(cx))
+	c.ringCY = int(math.Round(cy))
+	c.ringIn = inner
+	c.ringOut = outer
+	pad := int(math.Ceil(outer)) + 3
+	x0 := clampInt(c.ringCX-pad, 0, w)
+	y0 := clampInt(c.ringCY-pad, 0, h)
+	x1 := clampInt(c.ringCX+pad, 0, w)
+	y1 := clampInt(c.ringCY+pad, 0, h)
+	c.ringRect = winRect{Left: int32(x0), Top: int32(y0), Right: int32(x1), Bottom: int32(y1)}
+
+	// 绘制底部文案（只画一次，后续每帧仅更新 ringRect）。
+	if c.font != 0 {
+		procDeleteObject.Call(c.font)
+		c.font = 0
+	}
+	if face, err := syscall.UTF16PtrFromString("Microsoft YaHei UI"); err == nil {
+		fontH := -int32(math.Round(bootTextDIP * scale))
+		f, _, _ := procCreateFontW.Call(
+			uintptr(uint32(fontH)), 0, 0, 0, fwNormal, 0, 0, 0,
+			charsetCN, 0, 0, 0, 0,
+			uintptr(unsafe.Pointer(face)))
+		c.font = f
+	}
+	var oldFont uintptr
+	if c.font != 0 {
+		oldFont, _, _ = procSelectObject.Call(memDC, c.font)
+	}
+	procSetBkMode.Call(memDC, transparentBk)
+	procSetTextColor.Call(memDC, colorRef(c.text))
+	tt := int32(math.Round(curY + ringD + bootGapDIP*scale))
+	span := int32(math.Ceil(textH))
+	if lbl, err := syscall.UTF16PtrFromString(c.label); err == nil {
+		lr := winRect{Left: 0, Top: tt, Right: int32(w), Bottom: tt + span}
+		procDrawTextW.Call(memDC, uintptr(unsafe.Pointer(lbl)), ^uintptr(0),
+			uintptr(unsafe.Pointer(&lr)), dtCenter|dtVCenter|dtSingleLine)
+	}
+	if oldFont != 0 {
+		procSelectObject.Call(memDC, oldFont)
+	}
+	return true
+}
+
+func (c *bootCanvas) ensureIcon(size int) bool {
+	if c.icon != 0 {
+		return true
+	}
+	hInst, _, _ := procGetModuleHandle.Call(0)
+	if hInst == 0 {
+		return false
+	}
+	const appIconResID = 1
+	h, _, _ := procLoadImage.Call(hInst, appIconResID, imageIcon, uintptr(size), uintptr(size), lrShared)
+	c.icon = h
+	return h != 0
+}
+
+func (c *bootCanvas) paintRing(start uint64) {
+	if c.bits == nil || c.w <= 0 || c.h <= 0 {
+		return
+	}
+	buf := unsafe.Slice((*byte)(c.bits), c.w*c.h*4)
+	x0, y0 := int(c.ringRect.Left), int(c.ringRect.Top)
+	x1, y1 := int(c.ringRect.Right), int(c.ringRect.Bottom)
+	b0, g0, r0 := c.bg[2], c.bg[1], c.bg[0]
+	for py := y0; py < y1; py++ {
+		row := (c.h - 1 - py) * c.w * 4
+		for px := x0; px < x1; px++ {
+			o := row + px*4
+			buf[o+0] = b0
+			buf[o+1] = g0
+			buf[o+2] = r0
+			buf[o+3] = 255
+		}
+	}
+	angle := -0.75 * math.Pi
+	if progress := float64((startNow()-start)%bootSpinMS) / float64(bootSpinMS); progress > 0 {
+		angle += progress * 2 * math.Pi
+	}
+	drawSpinnerRing(buf, c.w, c.h, float64(c.ringCX), float64(c.ringCY),
+		c.ringIn, c.ringOut, angle, math.Pi/2, c.track, c.accent)
+}
+
+func (c *bootCanvas) present(cover uintptr, dstX, dstY int32, alpha byte, dirty *winRect) {
+	if cover == 0 || c.memDC == 0 || c.w <= 0 || c.h <= 0 {
+		return
+	}
+	ptDst := winPoint{X: dstX, Y: dstY}
+	ptSrc := winPoint{X: 0, Y: 0}
+	sz := winSize{CX: int32(c.w), CY: int32(c.h)}
+	// AlphaFormat=0：整帧不透明 RGB + 全局 SourceConstantAlpha 硬件淡出，完全免疫 GDI alpha 归零问题。
+	bf := blendFunction{
+		BlendOp:             acSrcOver,
+		BlendFlags:          0,
+		SourceConstantAlpha: alpha,
+		AlphaFormat:         0,
+	}
+	if dirty != nil && procUpdateLayeredWindowIndir.Find() == nil {
+		info := updateLayeredWindowInfo{
+			CbSize:   uint32(unsafe.Sizeof(updateLayeredWindowInfo{})),
+			HdcDst:   0,
+			PptDst:   &ptDst,
+			Psize:    &sz,
+			HdcSrc:   c.memDC,
+			PptSrc:   &ptSrc,
+			CrKey:    0,
+			Pblend:   &bf,
+			DwFlags:  ulwAlpha,
+			PrcDirty: dirty,
+		}
+		if r, _, _ := procUpdateLayeredWindowIndir.Call(cover, uintptr(unsafe.Pointer(&info))); r != 0 {
+			return
+		}
+	}
+	procUpdateLayeredWindow.Call(
+		cover, 0,
+		uintptr(unsafe.Pointer(&ptDst)),
+		uintptr(unsafe.Pointer(&sz)),
+		c.memDC,
+		uintptr(unsafe.Pointer(&ptSrc)),
+		0,
+		uintptr(unsafe.Pointer(&bf)),
+		ulwAlpha,
+	)
+}
+
+func registerBootCoverClass() uintptr {
+	hInst, _, _ := procGetModuleHandle.Call(0)
+	bootClassOnce.Do(func() {
+		cn, err := syscall.UTF16PtrFromString("QingBootCover")
+		if err != nil {
+			return
+		}
+		wc := wndClassExW{
+			CbSize:    uint32(unsafe.Sizeof(wndClassExW{})),
+			WndProc:   procDefWindowProcW.Addr(),
+			Instance:  hInst,
+			ClassName: cn,
+		}
+		procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
+	})
+	return hInst
+}
+
+func clientScreenRect(hwnd uintptr) (x, y, w, h int32) {
+	var rc winRect
+	procGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
+	pt := winPoint{X: rc.Left, Y: rc.Top}
+	procClientToScreenBoot.Call(hwnd, uintptr(unsafe.Pointer(&pt)))
+	return pt.X, pt.Y, rc.Right - rc.Left, rc.Bottom - rc.Top
+}
+
 // installBootScreen 在原生窗口刚创建、WebView2 尚未初始化时调用（C 回调，UI 线程）。
+// 显示前一步到位完成几何、背景刷、DWM 边框主题、窗口图标、标题与自绘标题栏子类化，
+// 避免 webview.New 返回后再触发多次框架重绘闪烁。
 func installBootScreen(hwnd uintptr, effectiveTheme string) {
 	if hwnd == 0 {
 		return
@@ -130,54 +440,194 @@ func installBootScreen(hwnd uintptr, effectiveTheme string) {
 
 	bootMu.Lock()
 	if bootHwnd != 0 && bootHwnd != hwnd {
-		// 只服务主窗口：C 侧钩子虽是一次性的，这里再兜一层，避免任何未来的
-		// 复用路径把子窗口画成「正在启动…」。
 		bootMu.Unlock()
 		return
 	}
 	bootHwnd = hwnd
 	bootBG, bootTrack, bootAccent, bootText = bg, track, accent, text
-	ms, _, _ := procGetTickCount64.Call()
-	bootStart = uint64(ms)
 	if bootBrush != 0 {
 		procDeleteObject.Call(bootBrush)
 	}
 	bootBrush, _, _ = procCreateSolidBrush.Call(colorRef(bg))
 	bootActive = true
+	bootInstalledFlag = true
+	bootInstalledTheme = effectiveTheme
+	bootStopCh = make(chan struct{})
+	bootFadeCh = make(chan struct{})
+	bootFadeOnce = sync.Once{}
+	bootStopOnce = sync.Once{}
 	bootMu.Unlock()
 
-	// 先把几何摆好再显示：用户看到的第一帧就是记忆里的位置/大小。
 	applyMainWindowGeom(hwnd)
+	setWindowClassBackground(hwnd, webViewBgHex(effectiveTheme))
+	applyWindowTheme(hwnd, effectiveTheme != "light")
+	applyWindowIconEx(hwnd, selfExePath(), false)
 	extendClientArea(hwnd)
 
-	// 启动期窗口已经可见，但 setupWindowControls 要等 webview.New 返回后才跑。
-	// 提前登记主窗：否则这 1–3 秒里点 X / Alt+F4 会被当成「子窗口」隐藏，
-	// 进程还活着却没有入口再唤回来。
 	mainWinHwnd = hwnd
 	sw := uintptr(swShow)
 	if pendingMaximize {
 		sw = swMaximize
 	}
-	// 窗口刚创建时标题是空的（webview 的 SetTitle 要等 New 返回后才调），
-	// 这里提前写一次，免得任务栏 / Alt+Tab 在启动期间显示无名窗口。
 	if title, err := syscall.UTF16PtrFromString("qing"); err == nil {
 		procSetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(title)))
 	}
 	procShowWindow.Call(hwnd, sw)
 	procUpdateWindow.Call(hwnd)
-	procSetTimer.Call(hwnd, timerBootTick, bootTickMS, 0)
 
-	uisrv.StartupLog("boot", "bootScreen", "native", "maximize", pendingMaximize)
+	// 创建所属分层覆盖窗（不加 WS_EX_TOOLWINDOW，避免触发关闭子窗连带退出 WebView2 的系统坑）。
+	x, y, w, h := clientScreenRect(hwnd)
+	scale := dpiScale(hwnd)
+	hInst := registerBootCoverClass()
+	var cover uintptr
+	if cn, err := syscall.UTF16PtrFromString("QingBootCover"); err == nil {
+		cover, _, _ = procCreateWindowExW.Call(
+			wsExLayered|wsExNoActivate|wsExTransparent,
+			uintptr(unsafe.Pointer(cn)),
+			0,
+			wsPopup,
+			uintptr(x), uintptr(y), uintptr(w), uintptr(h),
+			hwnd, 0, hInst, 0,
+		)
+	}
+
+	bootMu.Lock()
+	bootCoverHwnd = cover
+	bootTargetX, bootTargetY, bootTargetW, bootTargetH = x, y, w, h
+	bootScale = scale
+	stopCh := bootStopCh
+	fadeCh := bootFadeCh
+	bootMu.Unlock()
+
+	if cover != 0 {
+		start := startNow()
+		canvas := &bootCanvas{
+			bg:     bg,
+			track:  track,
+			accent: accent,
+			text:   text,
+			label:  shellT(i18n.KeyShellBootStarting),
+		}
+		if canvas.rebuild(int(w), int(h), scale) {
+			canvas.paintRing(start)
+			canvas.present(cover, x, y, 255, nil)
+		}
+		procShowWindow.Call(cover, swShowNoActivate)
+		go runBootAnimLoop(hwnd, cover, canvas, start, stopCh, fadeCh)
+	}
+
+	uisrv.StartupLog("boot", "bootScreen", "native-layered", "maximize", pendingMaximize)
 }
 
-// finishBootScreen 请求结束启动画面（可从任意 goroutine 调用）。
+// runBootAnimLoop 在独立 OS 线程上以 60fps 驱动旋转与 180ms 淡出，
+// 不受主 UI 线程初始化 WebView2 阻塞影响，彻底消灭掉帧与屏闪。
+func runBootAnimLoop(hwnd, cover uintptr, canvas *bootCanvas, start uint64, stopCh, fadeCh <-chan struct{}) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer canvas.destroy()
+
+	ticker := time.NewTicker(bootTickMS * time.Millisecond)
+	defer ticker.Stop()
+
+	var (
+		fading    bool
+		fadeStart uint64
+		lastX     int32 = math.MinInt32
+		lastY     int32 = math.MinInt32
+	)
+
+	for {
+		select {
+		case <-stopCh:
+			return
+		case <-fadeCh:
+			if !fading {
+				fading = true
+				fadeStart = startNow()
+			}
+		case <-ticker.C:
+		}
+
+		// 检查是否刚进入淡出阶段（非阻塞）。
+		if !fading {
+			select {
+			case <-fadeCh:
+				fading = true
+				fadeStart = startNow()
+			default:
+			}
+		}
+		select {
+		case <-stopCh:
+			return
+		default:
+		}
+
+		bootMu.Lock()
+		active := bootActive && bootCoverHwnd == cover
+		tx, ty, tw, th := bootTargetX, bootTargetY, bootTargetW, bootTargetH
+		sc := bootScale
+		bootMu.Unlock()
+		if !active {
+			return
+		}
+
+		alpha := byte(255)
+		if fading {
+			elapsed := startNow() - fadeStart
+			if elapsed >= bootFadeMS {
+				canvas.present(cover, tx, ty, 0, nil)
+				procPostMessageW.Call(hwnd, wmBootScreenDone, 0, 0)
+				return
+			}
+			t := float64(elapsed) / float64(bootFadeMS)
+			rem := 1.0 - t
+			alpha = byte(math.Round(255.0 * rem * rem))
+		}
+
+		resized := canvas.w != int(tw) || canvas.h != int(th) || math.Abs(canvas.scale-sc) >= 0.01
+		moved := tx != lastX || ty != lastY
+		if resized {
+			if !canvas.rebuild(int(tw), int(th), sc) {
+				continue
+			}
+		}
+		canvas.paintRing(start)
+
+		var dirty *winRect
+		if !resized && !moved && !fading {
+			dirty = &canvas.ringRect
+		}
+		canvas.present(cover, tx, ty, alpha, dirty)
+		lastX, lastY = tx, ty
+	}
+}
+
+// bootScreenInstalled 报告主窗是否已由 installBootScreen 完成前置几何/外观/显示初始化。
+func bootScreenInstalled() (bool, string) {
+	bootMu.Lock()
+	defer bootMu.Unlock()
+	return bootInstalledFlag, bootInstalledTheme
+}
+
+// syncBootCoverBounds 在主窗移动/缩放时同步分层覆盖窗的目标屏幕矩形。
+func syncBootCoverBounds(hwnd uintptr) {
+	bootMu.Lock()
+	if !bootActive || bootHwnd != hwnd || bootCoverHwnd == 0 {
+		bootMu.Unlock()
+		return
+	}
+	bootMu.Unlock()
+
+	x, y, w, h := clientScreenRect(hwnd)
+	sc := dpiScale(hwnd)
+	bootMu.Lock()
+	bootTargetX, bootTargetY, bootTargetW, bootTargetH = x, y, w, h
+	bootScale = sc
+	bootMu.Unlock()
+}
+
 // showWebViewWidget 显示主窗口里的 WebView2 子控件（窗口类名 webview_widget）。
-//
-// 启动期该控件被 QING_WEBVIEW_DEFER_WIDGET=1 压着不显示：主窗口先自绘圆环，
-// 等页面首帧（页面自带同款 #bootMask）画上来后再显示控件。两次画面一致，
-// 用户看不到「圆环消失 → 只剩底色 → 圆环又出现」的空档。
-// 控件没找到就什么也不做：2500ms 兜底同样走这里，找不到也不会把窗口卡成空白
-// （主窗口仍会停止自绘，只是露出控件自己的底色）。
 func showWebViewWidget(hwnd uintptr) {
 	cls, err := syscall.UTF16PtrFromString("webview_widget")
 	if err != nil {
@@ -191,6 +641,35 @@ func showWebViewWidget(hwnd uintptr) {
 	procUpdateWindow.Call(child)
 }
 
+// revealBootWebView 请求 UI 线程在分层启动层背后显示 WebView2 子控件（可从任意 goroutine 调用）。
+func revealBootWebView(hwnd uintptr) {
+	if hwnd == 0 {
+		return
+	}
+	procPostMessageW.Call(hwnd, wmBootWidgetReveal, 0, 0)
+}
+
+// fadeOutBootScreen 触发原生分层启动层的 180ms 平滑淡出（幂等，可从任意 goroutine 调用）。
+func fadeOutBootScreen(hwnd uintptr) {
+	if hwnd == 0 {
+		return
+	}
+	bootMu.Lock()
+	active := bootActive
+	cover := bootCoverHwnd
+	fadeCh := bootFadeCh
+	bootMu.Unlock()
+	if !active {
+		return
+	}
+	if cover == 0 || fadeCh == nil {
+		procPostMessageW.Call(hwnd, wmBootScreenDone, 0, 0)
+		return
+	}
+	bootFadeOnce.Do(func() { close(fadeCh) })
+}
+
+// finishBootScreen 立即结束启动画面（异常/退出快路径，可从任意 goroutine 调用）。
 func finishBootScreen(hwnd uintptr) {
 	if hwnd == 0 {
 		return
@@ -198,186 +677,59 @@ func finishBootScreen(hwnd uintptr) {
 	procPostMessageW.Call(hwnd, wmBootScreenDone, 0, 0)
 }
 
-// stopBootScreen 在 UI 线程收尾：停定时器、释放缓存、擦掉残影。
+// stopBootScreen 在 UI 线程收尾：停止后台渲染线程、销毁分层窗、释放画刷。
 func stopBootScreen(hwnd uintptr) {
-	procKillTimer.Call(hwnd, timerBootTick)
-
 	bootMu.Lock()
-	wasActive := bootActive
+	active := bootActive
 	bootActive = false
 	bootHwnd = 0
-	brush, font := bootBrush, bootFont
-	bootBrush, bootFont = 0, 0
-	memDC, dib := bootMemDC, bootDIB
-	bootMemDC, bootDIB, bootBits, bootSize = 0, 0, nil, 0
+	cover := bootCoverHwnd
+	bootCoverHwnd = 0
+	brush := bootBrush
+	bootBrush = 0
+	stopCh := bootStopCh
+	bootStopCh = nil
+	bootFadeCh = nil
 	bootMu.Unlock()
 
+	if stopCh != nil {
+		bootStopOnce.Do(func() { close(stopCh) })
+	}
+	if cover != 0 {
+		procDestroyWindow.Call(cover)
+	}
 	if brush != 0 {
 		procDeleteObject.Call(brush)
 	}
-	if font != 0 {
-		procDeleteObject.Call(font)
-	}
-	// 先删 DC 再删位图：位图被 DC 选中时 DeleteObject 会失败（泄漏）。
-	if memDC != 0 {
-		procDeleteDC.Call(memDC)
-	}
-	if dib != 0 {
-		procDeleteObject.Call(dib)
-	}
-	if wasActive {
-		procInvalidateRect.Call(hwnd, 0, 1)
+	if active {
+		procInvalidateRect.Call(hwnd, 0, 0)
 	}
 }
 
-// paintBootScreen 在客户区画启动画面（调用方已 BeginPaint）。
+// paintBootScreen 仅为主窗底层填充与启动画面一致的主题纯色底（防止分层窗销毁或拖动间隙露底）。
 func paintBootScreen(hwnd, hdc uintptr) {
 	bootMu.Lock()
 	active := bootActive
-	_, track, accent, txt := bootBG, bootTrack, bootAccent, bootText
-	brush, font, scale, start := bootBrush, bootFont, bootScale, bootStart
+	brush := bootBrush
 	bootMu.Unlock()
 	if !active || brush == 0 {
 		return
 	}
-	if scale <= 0 {
-		scale = dpiScale(hwnd)
-		bootMu.Lock()
-		bootScale = scale
-		bootMu.Unlock()
-	}
-
 	var rc winRect
 	procGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
-	w := int(rc.Right - rc.Left)
-	h := int(rc.Bottom - rc.Top)
-	if w <= 0 || h <= 0 {
-		return
-	}
 	procFillRect.Call(hdc, uintptr(unsafe.Pointer(&rc)), brush)
-
-	// 布局与 index.html 的 flex 一致：圆环、16px 间距、文案，整体垂直居中。
-	ringD := bootRingDIP * scale
-	outer := ringD / 2
-	inner := outer - bootRingStrokeDIP*scale
-	textH := bootTextDIP * scale * 1.45
-	total := ringD + bootGapDIP*scale + textH
-	top := (float64(h) - total) / 2
-	cx := float64(w) / 2
-	cy := top + outer
-
-	// 圆环走像素级抗锯齿（与旧退出覆盖窗同一套算法），先画进小 DIB 再整块贴。
-	drawRingDIB(hdc, int(math.Round(cx)), int(math.Round(cy)), inner, outer, start, track, accent)
-
-	if font == 0 {
-		face, _ := syscall.UTF16PtrFromString("Microsoft YaHei UI")
-		fontH := -int32(math.Round(bootTextDIP * scale))
-		f, _, _ := procCreateFontW.Call(
-			uintptr(uint32(fontH)), 0, 0, 0, fwNormal, 0, 0, 0,
-			charsetCN, 0, 0, 0, 0,
-			uintptr(unsafe.Pointer(face)))
-		if f != 0 {
-			bootMu.Lock()
-			bootFont = f
-			bootMu.Unlock()
-			font = f
-		}
-	}
-	var oldFont uintptr
-	if font != 0 {
-		oldFont, _, _ = procSelectObject.Call(hdc, font)
-	}
-	procSetBkMode.Call(hdc, transparentBk)
-	procSetTextColor.Call(hdc, colorRef(txt))
-
-	span := int32(textH)
-	tl := int32(0)
-	tt := int32(top + ringD + bootGapDIP*scale)
-	label, _ := syscall.UTF16PtrFromString(shellT(i18n.KeyShellBootStarting))
-	lr := winRect{Left: tl, Top: tt, Right: int32(w), Bottom: tt + span}
-	procDrawTextW.Call(hdc, uintptr(unsafe.Pointer(label)), ^uintptr(0),
-		uintptr(unsafe.Pointer(&lr)), dtCenter|dtVCenter|dtSingleLine)
-	if oldFont != 0 {
-		procSelectObject.Call(hdc, oldFont)
-	}
 }
 
-// bootScreenOwns 报告 hwnd 是否就是启动画面所属的主窗口。
 func bootScreenOwns(hwnd uintptr) bool {
 	bootMu.Lock()
 	defer bootMu.Unlock()
 	return bootHwnd != 0 && hwnd == bootHwnd
 }
 
-// bootScreenActive 报告启动画面是否仍在显示。
 func bootScreenActive() bool {
 	bootMu.Lock()
 	defer bootMu.Unlock()
 	return bootActive
-}
-
-// drawRingDIB 把圆环画进缓存 DIB，再 BitBlt 到目标 DC。
-func drawRingDIB(hdc uintptr, cx, cy int, inner, outer float64, start uint64, track, accent [3]byte) {
-	size := int(math.Ceil(2*outer)) + 2
-	if size < 4 {
-		return
-	}
-
-	bootMu.Lock()
-	if bootSize != size || bootMemDC == 0 {
-		if bootMemDC != 0 {
-			procDeleteDC.Call(bootMemDC)
-		}
-		if bootDIB != 0 {
-			procDeleteObject.Call(bootDIB)
-		}
-		bootDIB, bootMemDC, bootBits, bootSize = 0, 0, nil, 0
-
-		memDC, _, _ := procCreateCompatibleDC.Call(hdc)
-		if memDC == 0 {
-			bootMu.Unlock()
-			return
-		}
-		bmi := bitmapInfoHeader{
-			Size:        uint32(unsafe.Sizeof(bitmapInfoHeader{})),
-			Width:       int32(size),
-			Height:      int32(size), // 正值 = 自底向上
-			Planes:      1,
-			BitCount:    32,
-			Compression: biRGB,
-		}
-		var bits unsafe.Pointer
-		dib, _, _ := procCreateDIBSection.Call(memDC, uintptr(unsafe.Pointer(&bmi)),
-			dibRGBColors, uintptr(unsafe.Pointer(&bits)), 0, 0)
-		if dib == 0 || bits == nil {
-			procDeleteDC.Call(memDC)
-			bootMu.Unlock()
-			return
-		}
-		procSelectObject.Call(memDC, dib)
-		bootMemDC, bootDIB, bootBits, bootSize = memDC, dib, bits, size
-	}
-	memDC, bits := bootMemDC, bootBits
-	bg := bootBG
-	bootMu.Unlock()
-
-	// 用主题底色铺满，再整块不透明贴出（半透明抗锯齿已经和底色混合过）。
-	buf := unsafe.Slice((*byte)(bits), size*size*4)
-	for i := 0; i < size*size; i++ {
-		buf[i*4+0] = bg[2]
-		buf[i*4+1] = bg[1]
-		buf[i*4+2] = bg[0]
-		buf[i*4+3] = 255
-	}
-	angle := -0.75 * math.Pi
-	if progress := float64((startNow()-start)%bootSpinMS) / float64(bootSpinMS); progress > 0 {
-		angle += progress * 2 * math.Pi
-	}
-	drawSpinnerRing(buf, size, size, float64(size)/2, float64(size)/2,
-		inner, outer, angle, math.Pi/2, track, accent)
-
-	procBitBlt.Call(hdc, uintptr(cx-size/2), uintptr(cy-size/2),
-		uintptr(size), uintptr(size), memDC, 0, 0, srcCopyRaster)
 }
 
 func startNow() uint64 {
@@ -385,25 +737,12 @@ func startNow() uint64 {
 	return uint64(v)
 }
 
-// drawSpinnerRing 在预乘 BGRA（自底向上）缓冲上画抗锯齿圆环：
-// 整圈灰色轨道 + 一段橙色弧（sweep 弧度）。
+// drawSpinnerRing 在 BGRA（自底向上）缓冲上画抗锯齿圆环：整圈轨道 + 橙色旋转弧。
 func drawSpinnerRing(buf []byte, w, h int, cx, cy, inner, outer, startRad, sweep float64, track, accent [3]byte) {
 	const twoPi = 2 * math.Pi
 	r := outer + 1
-	x0, x1 := int(cx-r), int(cx+r)+1
-	y0, y1 := int(cy-r), int(cy+r)+1
-	if x0 < 0 {
-		x0 = 0
-	}
-	if y0 < 0 {
-		y0 = 0
-	}
-	if x1 > w {
-		x1 = w
-	}
-	if y1 > h {
-		y1 = h
-	}
+	x0, x1 := clampInt(int(cx-r), 0, w), clampInt(int(cx+r)+1, 0, w)
+	y0, y1 := clampInt(int(cy-r), 0, h), clampInt(int(cy+r)+1, 0, h)
 	for py := y0; py < y1; py++ {
 		dy := float64(py) + 0.5 - cy
 		row := (h - 1 - py) * w * 4
@@ -444,7 +783,16 @@ func drawSpinnerRing(buf []byte, w, h int, cx, cy, inner, outer, startRad, sweep
 	}
 }
 
-// hexToRGB 解析 webViewBgHex 的 "rrggbb"。
+func clampInt(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
 func hexToRGB(s string) [3]byte {
 	var out [3]byte
 	if len(s) != 6 {
@@ -473,7 +821,6 @@ func hexDigit(c byte) int {
 	return -1
 }
 
-// blendRGB 把 fg 按 alpha 叠到 bg 上（等价 CSS rgba(fg, alpha)）。
 func blendRGB(bg, fg [3]byte, alpha float64) [3]byte {
 	var out [3]byte
 	for i := 0; i < 3; i++ {

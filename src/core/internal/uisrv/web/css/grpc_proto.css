@@ -733,7 +733,7 @@ html body.protobufwin #protoPage {
   font-size: var(--fs-1);
 }
 
-/* 自定义分组方法选择浮层 */
+/* 自定义分组方法选择浮层（玻璃/实体双档视觉壳层由 qmenu_tokens.css 统一接管） */
 .grpc-method-pop {
   position: fixed;
   z-index: var(--z-pop);
@@ -743,10 +743,6 @@ html body.protobufwin #protoPage {
   overflow-y: auto;
   scrollbar-gutter: stable;
   padding: 4px;
-  border-radius: var(--r-md);
-  border: 1px solid var(--line);
-  background: var(--surface-1);
-  box-shadow: var(--sh-2);
 }
 .grpc-mp-svc {
   display: flex;
@@ -1598,25 +1594,7 @@ html body.protobufwin #protoPage {
   font-variant-numeric: tabular-nums;
 }
 
-/* 绑定规则 QLIST 表格列宽 */
-table.qlist-table.pb-qlist-table {
-  width: 100%;
-}
-.pb-col-on {
-  width: 44px;
-}
-.pb-col-act {
-  width: 120px;
-}
-.pb-col-num {
-  width: 58px;
-}
-.pb-col-host {
-  width: 22%;
-}
-.pb-col-path {
-  width: 26%;
-}
+/* 绑定规则与字段表已交由 QLIST_SPECS + qlistAttach 统一托管列宽 */
 
 /* 结构浏览 */
 .pb-explorer {

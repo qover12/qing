@@ -84,9 +84,14 @@ func applyWindowTheme(hwnd uintptr, dark bool) {
 // 这里在窗口创建后主动发送 WM_SETICON，从当前 exe 加载资源 ID=1 的图标
 // （即 app.rc 中 `1 ICON "icon.ico"` 写入的那份），从而让两处图形完全一致。
 //
-// 传入的 exePath 既可为空（默认取当前进程模块），也可为 exe 绝对路径。
-// 返回是否至少成功设置了小图标。
+// applyWindowIcon 把窗口标题栏/任务栏图标设置为 exe 自身的图标资源并刷新非客户区框架。
 func applyWindowIcon(hwnd uintptr, exePath string) bool {
+	return applyWindowIconEx(hwnd, exePath, true)
+}
+
+// applyWindowIconEx 设置窗口大小图标；refreshFrame=false 供窗口首次 ShowWindow 前调用，
+// 避免在可见期额外触发 SWP_FRAMECHANGED 引起非客户区闪刷。
+func applyWindowIconEx(hwnd uintptr, exePath string, refreshFrame bool) bool {
 	if hwnd == 0 {
 		return false
 	}
@@ -137,14 +142,16 @@ func applyWindowIcon(hwnd uintptr, exePath string) bool {
 		procSendMessage.Call(hwnd, wmSetIcon, iconSmall, hSm)
 	}
 
-	// 让窗口重绘标题栏
-	const swpNoSize = 0x0001
-	const swpNoMove = 0x0002
-	const swpNoZOrder = 0x0004
-	const swpNoActivate = 0x0010
-	const swpFrameChanged = 0x0020
-	procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0,
-		swpNoSize|swpNoMove|swpNoZOrder|swpNoActivate|swpFrameChanged)
+	if refreshFrame {
+		// 让已显示的窗口重绘标题栏
+		const swpNoSize = 0x0001
+		const swpNoMove = 0x0002
+		const swpNoZOrder = 0x0004
+		const swpNoActivate = 0x0010
+		const swpFrameChanged = 0x0020
+		procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0,
+			swpNoSize|swpNoMove|swpNoZOrder|swpNoActivate|swpFrameChanged)
+	}
 
 	return hSm != 0 || hBig != 0
 }

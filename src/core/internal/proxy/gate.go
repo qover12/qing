@@ -583,7 +583,8 @@ func (s *Server) dialWithMap(ctx context.Context, network, addr string) (net.Con
 	if dialingUpstream {
 		timeout = s.upstreamDialTimeout()
 	}
-	d := &net.Dialer{Timeout: timeout, KeepAlive: 10 * time.Second, Control: s.outboundDialControl(), Resolver: s.outboundResolver()}
+	ctl, primaryRes, fallbackRes, useBypassCache := s.outboundDialerHooks(ctx)
+	d := &net.Dialer{Timeout: timeout, KeepAlive: 10 * time.Second, Control: ctl, Resolver: primaryRes}
 	// 域名匹配要用**原始目标域名**（映射只改「拨到哪」，不该改「限谁的速」）。
 	origHost := addr
 	if h, _, err := net.SplitHostPort(addr); err == nil && h != "" {
@@ -594,7 +595,7 @@ func (s *Server) dialWithMap(ctx context.Context, network, addr string) (net.Con
 			addr = t
 		}
 	}
-	c, err := d.DialContext(ctx, network, addr)
+	c, err := s.dialContextWithDNSCacheEx(ctx, d, fallbackRes, useBypassCache, network, addr)
 	if err != nil {
 		if dialingUpstream && att != nil {
 			att.markDialFailed(err)
@@ -643,6 +644,12 @@ func (s *Server) closeIdleUpstreams() {
 	}
 	if s.transportH2 != nil {
 		s.transportH2.CloseIdleConnections()
+	}
+	if s.tunBypassH1 != nil {
+		s.tunBypassH1.CloseIdleConnections()
+	}
+	if s.tunBypassH2 != nil {
+		s.tunBypassH2.CloseIdleConnections()
 	}
 	if s.transportH2C != nil {
 		s.transportH2C.CloseIdleConnections()

@@ -49,7 +49,7 @@
   .set-search-in:focus{outline:none;border-color:var(--accent);box-shadow:var(--ring)}
   .set-search-wrap .qsearch-clear{
     position:absolute;right:6px;width:20px;height:20px;padding:0;border:0;border-radius:var(--r-xs);
-    background:transparent;color:var(--fg3);cursor:pointer;display:grid;place-items:center;font-size:13px;line-height:1;
+    background:transparent;color:var(--fg3);cursor:pointer;display:grid;place-items:center;font-size:var(--fs-2);line-height:1;
     transition:background-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out);
   }
   .set-search-wrap .qsearch-clear:hover,
@@ -78,7 +78,7 @@
   .set-nav-item:hover:not(.active){background:var(--qm-hover);color:var(--fg)}
   .set-nav-item:hover:not(.active) .set-nav-ico{color:var(--fg2)}
   .set-nav-item.active{
-    background:var(--surface-2);color:var(--fg);font-weight:600;border-color:var(--hairline);
+    background:var(--surface-2);color:var(--fg);border-color:var(--hairline);
   }
   body.light .set-nav-item.active{background:var(--surface-0);box-shadow:var(--sh-1)}
   .set-nav-item.active::before{opacity:1;transform:translateY(-50%) scaleY(1)}
@@ -98,7 +98,7 @@
   body.light .set-nav.is-sub-anim .set-nav-item.active{background:var(--surface-0);box-shadow:var(--sh-1)}
   .set-nav.is-sub-anim .set-nav-item.active::before{opacity:1;transform:translateY(-50%) scaleY(1);transition:none}
   .set-nav.is-searching .qtab-ind-setnav{opacity:0}
-  .set-nav.is-searching .set-nav-item.active{color:var(--fg2);font-weight:500}
+  .set-nav.is-searching .set-nav-item.active{color:var(--fg2)}
   .set-nav.is-searching .set-nav-item.active .set-nav-ico{color:var(--fg3)}
   /* 左侧设置导航统一滑动指示块（中性浮起底 + 左侧 --accent 短竖条，走 --m-base 按动效档位自动分级） */
   .qtab-ind-setnav{
@@ -148,7 +148,7 @@
     transition:background-color var(--m-micro) var(--ease-enter),color var(--m-micro) var(--ease-enter),border-color var(--m-micro) var(--ease-enter);
   }
   .set-ai-subbar-btn:hover:not(.on){background:var(--qm-hover);color:var(--fg)}
-  .set-ai-subbar-btn.on{background:var(--btn-sel-bg);border-color:var(--btn-sel-bd);color:var(--btn-sel-fg);font-weight:600}
+  .set-ai-subbar-btn.on{background:var(--btn-sel-bg);border-color:var(--btn-sel-bd);color:var(--btn-sel-fg)}
   .set-ai-subbar-btn:focus-visible{outline:none;box-shadow:var(--btn-ring-inset)}
   #setDrawer .drawer-body.set-content{
     flex:1;min-width:0;min-height:0;overflow-y:auto;scrollbar-gutter:stable;
@@ -412,7 +412,7 @@
     }
     .set-ai-subbar::-webkit-scrollbar{display:none}
     #setDrawer .drawer-body.set-content{padding:14px 12px 24px}
-    .set-page-title{font-size:18px;margin-bottom:14px}
+    .set-page-title{font-size:var(--fs-5);margin-bottom:14px}
     .set-item{padding:11px 12px;gap:10px}
     .set-item-body{padding-left:0}
     .set-item-indent{padding-left:16px}
@@ -427,7 +427,7 @@
   @media (prefers-reduced-motion: reduce){
     .pane-enter-down,.pane-enter-up,.pane-enter-fade{animation:none}
     .qtab-ind-setnav{transition:none}
-    #setDrawer *{transition-duration:0.01ms !important}
+    #setDrawer *{transition-duration:0.01ms !important} /* ssot-allow: 无障碍强制降级 */
   }
   #aiChat.hide-reasoning .ai-rsn{display:none !important}
 
@@ -658,7 +658,7 @@
   .toast{
     position:fixed;bottom:44px;left:50%;transform:translateX(-50%) translateY(20px);
     padding:8px 18px;
-    font-size:var(--fs-2);opacity:0;transition:opacity var(--m-fast) var(--ease-enter),transform var(--m-base) var(--ease-spring);pointer-events:none;z-index:calc(var(--z-popover) - 1);
+    font-size:var(--fs-2);opacity:0;transition:opacity var(--m-fast) var(--ease-enter),transform var(--m-base) var(--ease-spring);pointer-events:none;z-index:calc(var(--z-modal-top) + 30);
   }
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
   /* ：toast 支持一个动作按钮（导出后「打开文件夹」） */
@@ -790,9 +790,11 @@
   }
   th .col-resizer:hover,th .col-resizer.drag{background:transparent}
   th .sort-arrow,table.qlist-table thead th .qlist-sort-arrow{margin-left:5px;font-size:10px;color:var(--accent-text);font-weight:700}
-  th.col-dragging{opacity:.45}
-  th.col-drop-left{box-shadow:inset 2px 0 0 var(--accent)!important}
-  th.col-drop-right{box-shadow:inset -2px 0 0 var(--accent)!important}
+  thead.col-reordering th,tr.col-reordering th{user-select:none;-webkit-user-select:none}
+  thead th.col-dragging,table.qlist-table thead th.col-dragging{
+    position:relative;z-index:calc(var(--z-local) + 2);background:var(--bg2);
+    box-shadow:var(--sh-2);pointer-events:none;will-change:transform;
+  }
   /* ：全局 text-overflow:ellipsis 是「明明放得下却出现…」的总根子之一，
      已收窄为只裁剪不画省略号；需要省略的表各自声明（.qlist-table / #flowBody / .bptable 等）。 */
   th,td{overflow:hidden}
@@ -1077,8 +1079,9 @@
   /* ：全局确认框是最上层模态 —— 必须压过重写详情(61)、重放(60)、
      断点/网速/拦截器(10055~10060) 与各类菜单，否则「放弃并关闭」会被弹窗盖住点不到。 */
   #cfmOverlay{z-index:calc(var(--z-modal-top) + 20)}
-  #cfmDlg{z-index:calc(var(--z-modal-top) + 21)}
-  #cfmDlg.has-alt{width:min(440px, calc(100vw - 40px)) !important}
+  #cfmDlg{z-index:calc(var(--z-modal-top) + 21);width:min(320px, calc(100vw - 40px))}
+  #cfmDlg.has-alt{width:min(440px, calc(100vw - 40px))}
+  #cfmText{font-size:var(--fs-3);color:var(--fg);padding:0;line-height:20px;word-break:break-word;white-space:pre-line}
   #cfmDlg .rpd-body{padding:20px 23px 0}
   #cfmDlg .rpd-foot{padding:12px 16px;gap:8px}
   #cfmDlg .btn.sm{height:28px;padding:0 12px;font-size:var(--fs-2);line-height:1;border-radius:var(--r-md)}
@@ -1141,7 +1144,7 @@
   .ac-cert-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
   .ac-cert-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:var(--fs-1);color:var(--fg)}
   .ac-cert-fn{font-family:var(--font-mono);font-size:11.5px;color:var(--fg2)}
-  .ac-cert-tag{padding:0 5px;border-radius:3px;font-size:11px;line-height:16px;background:var(--accent-a15);color:var(--accent-text);border:1px solid color-mix(in srgb, var(--accent) 40%, transparent);flex:0 0 auto}
+  .ac-cert-tag{padding:0 5px;border-radius:3px;font-size:var(--fs-0);line-height:16px;background:var(--accent-a15);color:var(--accent-text);border:1px solid color-mix(in srgb, var(--accent) 40%, transparent);flex:0 0 auto}
   .ac-cert-tag.err{background:var(--err-bg);color:var(--red);border-color:var(--err-bd)}
   .ac-cert-tag.warn{background:var(--warn-bg);color:var(--orange);border-color:var(--warn-bd)}
   .set-hcc-row{flex-wrap:wrap;gap:6px}

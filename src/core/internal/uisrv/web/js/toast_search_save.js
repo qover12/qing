@@ -390,15 +390,29 @@ var QFINDBAR = (function(){
     ]);
     if(subWinInp){ QFINDBAR.focusSelect(subWinInp); return; }
 
-    // 5. 会话详情区（独立详情窗或主窗口详情已展开且当前交互在详情区）
+    // 5. REST 调试台可见时优先呼出 REST 响应查找条，不穿透到后台隐藏的抓包列表搜索行
+    var restStage = document.getElementById('restStage');
+    if(isVisibleEl(restStage)){
+      var restFindIn = document.getElementById('restRespFindIn');
+      if(isVisibleEl(restFindIn)){ QFINDBAR.focusSelect(restFindIn); return; }
+      var restFindBtn = document.getElementById('restRespFindBtn');
+      if(isVisibleEl(restFindBtn)){ restFindBtn.click(); return; }
+      return;
+    }
+
+    // 6. 会话详情区（独立详情窗或主窗口按统一区域真源判定位于详情区）
     var reqPane = document.getElementById('reqPane');
     var respPane = document.getElementById('respPane');
     var inReq = !!(ae && reqPane && reqPane.contains(ae));
     var inResp = !!(ae && respPane && respPane.contains(ae));
+    var resolvedArea = (typeof window.resolveMainInteractionArea === 'function') ? window.resolveMainInteractionArea() : null;
     var inDetail = (typeof DETAIL_WIN !== 'undefined' && DETAIL_WIN)
-      || (typeof state !== 'undefined' && state.detailOpen && (inReq || inResp || state.lastArea === 'detail'));
+      || (resolvedArea ? resolvedArea.area === 'detail'
+        : (typeof state !== 'undefined' && state.detailOpen && (inReq || inResp || state.lastArea === 'detail')));
     if(inDetail){
-      var side = inReq ? 'req' : (inResp ? 'resp' : (state.lastDetailPane === 'req' ? 'req' : 'resp'));
+      var side = (resolvedArea && resolvedArea.side)
+        ? resolvedArea.side
+        : (inReq ? 'req' : (inResp ? 'resp' : (state.lastDetailPane === 'req' ? 'req' : 'resp')));
       var paneEl = side === 'req' ? reqPane : respPane;
       var paneFilter = paneEl && paneEl.querySelector('[data-qt-filter], [data-jt-filter], #wsFilter');
       if(isVisibleEl(paneFilter)){ QFINDBAR.focusSelect(paneFilter); return; }
@@ -409,8 +423,9 @@ var QFINDBAR = (function(){
       }
     }
 
-    // 6. 列表区或兜底：确保列表搜索行展开并全选输入框
-    if(typeof openListFind === 'function') openListFind();
+    // 7. 列表区或兜底：仅在抓包列表可见时呼出列表搜索行并全选输入框
+    var flowTable = document.getElementById('flowTable');
+    if(isVisibleEl(flowTable) && typeof openListFind === 'function') openListFind();
   }, true);
 })();
 
@@ -603,6 +618,7 @@ var QFINDBAR = (function(){
 // 「哪个弹窗在最上面」的作用域语义，不是全局命令。
 const QSAVE = (function(){
   const regs = [];
+  let seq = 0;
   let bound = false;
   function bind(){
     if(bound) return;
@@ -611,22 +627,35 @@ const QSAVE = (function(){
       if(e.defaultPrevented) return;                 // 代码编辑器等已自行处理
       if(!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
       if(String(e.key || '').toLowerCase() !== 's') return;
-      for(let i = regs.length - 1; i >= 0; i--){
-        const r = regs[i];
+      const ordered = regs.slice().sort(function(a, b){
+        return (b.priority - a.priority) || (b.seq - a.seq);
+      });
+      for(let i = 0; i < ordered.length; i++){
+        const r = ordered[i];
         let open = false;
         try{ open = !!(r.isOpen && r.isOpen()); }catch(err){ open = false; }
         if(!open) continue;
         e.preventDefault();
-        // 按住不放的自动重复：默认动作照样拦（不弹浏览器保存框），但只保存一次
-        if(e.repeat) return;
+        if(r.stopPropagation && e.stopImmediatePropagation) e.stopImmediatePropagation();
+        // 按住不放的自动重复或仅阻断型弹窗（save 为空）：拦下默认保存但不触发保存回调
+        if(e.repeat || typeof r.save !== 'function') return;
+        if(window.EDX && typeof EDX.flushAll === 'function') EDX.flushAll();
         try{ r.save(); }catch(err){ console.error('[QSAVE]', r.id, err); }
         return;
       }
     });
   }
-  function register(id, isOpen, save){
+  function register(id, isOpen, save, opts){
+    const o = opts || {};
     const i = regs.findIndex(r => r.id === id);
-    const item = { id, isOpen, save };
+    const item = {
+      id,
+      isOpen,
+      save: typeof save === 'function' ? save : null,
+      priority: typeof o.priority === 'number' ? o.priority : 0,
+      stopPropagation: !!o.stopPropagation,
+      seq: ++seq
+    };
     if(i >= 0) regs[i] = item; else regs.push(item);
     bind();
   }

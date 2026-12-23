@@ -482,32 +482,49 @@ func GRPCStatusName(code string) string {
 	}
 }
 
-// ExtractGRPCStatus 从 Trailers（优先）或 Headers 提取 grpc-status 与 url-decoded grpc-message。
-func ExtractGRPCStatus(trailers, headers [][2]string) (status, message string) {
-	find := func(list [][2]string, want string) string {
-		for _, kv := range list {
-			if strings.EqualFold(strings.TrimSpace(kv[0]), want) {
-				return strings.TrimSpace(kv[1])
-			}
-		}
+func decodeGRPCMessage(raw string) string {
+	if raw == "" {
 		return ""
 	}
-	status = find(trailers, "grpc-status")
-	if status == "" {
-		status = find(headers, "grpc-status")
+	if unesc, err := url.PathUnescape(raw); err == nil {
+		return unesc
 	}
-	msg := find(trailers, "grpc-message")
-	if msg == "" {
-		msg = find(headers, "grpc-message")
-	}
-	if msg != "" {
-		if unesc, err := url.PathUnescape(msg); err == nil {
-			msg = unesc
-		} else {
-			msg = unescapePercentLenient(msg)
+	return unescapePercentLenient(raw)
+}
+
+// ExtractGRPCStatus 从 Trailers（优先）或 Headers 提取 grpc-status 与 url-decoded grpc-message。
+func ExtractGRPCStatus(trailers, headers [][2]string) (status, message string) {
+	var statusSeen, msgSeen bool
+	for _, kv := range trailers {
+		k := strings.TrimSpace(kv[0])
+		if !statusSeen && strings.EqualFold(k, "grpc-status") {
+			status = strings.TrimSpace(kv[1])
+			statusSeen = true
+		} else if !msgSeen && strings.EqualFold(k, "grpc-message") {
+			message = strings.TrimSpace(kv[1])
+			msgSeen = true
+		}
+		if statusSeen && msgSeen {
+			break
 		}
 	}
-	return status, msg
+	if status == "" || message == "" {
+		var hStatusSeen, hMsgSeen bool
+		for _, kv := range headers {
+			k := strings.TrimSpace(kv[0])
+			if status == "" && !hStatusSeen && strings.EqualFold(k, "grpc-status") {
+				status = strings.TrimSpace(kv[1])
+				hStatusSeen = true
+			} else if message == "" && !hMsgSeen && strings.EqualFold(k, "grpc-message") {
+				message = strings.TrimSpace(kv[1])
+				hMsgSeen = true
+			}
+			if (status != "" || hStatusSeen) && (message != "" || hMsgSeen) {
+				break
+			}
+		}
+	}
+	return status, decodeGRPCMessage(message)
 }
 
 func unescapePercentLenient(s string) string {

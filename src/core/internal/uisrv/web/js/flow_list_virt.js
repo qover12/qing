@@ -16,7 +16,6 @@ function flowRowNode(f, cols){
   for(let i=0;i<cl.length;i++){
     const c = cl[i], td = document.createElement('td');
     if(c.cls) td.className = c.cls;
-    if(c.title) td.title = c.title(f);
     if(c.key === 'app' && typeof syncAppCellInPlace === 'function'){
       syncAppCellInPlace(td, f);
     }else{
@@ -273,7 +272,6 @@ function virtRecycleRow(tr, f, cols){
     }
     const v = c.val ? String(c.val(f)) : '';
     if(td._v !== v){ td.innerHTML = v; td._v = v; }
-    if(c.title){ const t = String(c.title(f)); if(td.title !== t) td.title = t; }
   }
   const cls = flowRowClass(f) || '';
   const hov = !!(_hoverRowId && String(f.id) === String(_hoverRowId));
@@ -351,20 +349,24 @@ function virtInsertRowAt(idx, f){
   // 同 id 旧行先摘掉：数据层（_virt.rows）已按 id 去重，但 DOM 里可能还留着上一条同 id 的行
   // ⇒ 直接插入会出现「同一条会话两行」（实测 dup=3）。摘掉后同步窗口下标，
   // 由调用方的 _virt.end += 1 抵消回原值。
-  // ⚠ 必须先摘旧行再查 trs，否则 trs[0]/trs[pos] 可能恰好指向已被移除的脱离节点。
+  // ⚠ 必须先摘旧行再算下标，否则参照节点可能恰好指向已被移除的脱离节点。
   const _dupRow = body.querySelector(`tr[data-id="${CSS.escape(f.id)}"]`);
   if(_dupRow){ _dupRow.remove(); _virt.end -= 1; }
-  const trs = body.querySelectorAll('tr:not(.vpad)');
-  if(!trs.length){
-    const first = body.firstElementChild;
-    if(first && first.classList.contains('vpad')) first.insertAdjacentHTML('afterend', html);
+  const kids = body.children;
+  const firstKid = body.firstElementChild;
+  const lastKid = body.lastElementChild;
+  const topOff = (firstKid && firstKid.classList.contains('vpad')) ? 1 : 0;
+  const botOff = (lastKid && lastKid !== firstKid && lastKid.classList.contains('vpad')) ? 1 : 0;
+  const dataLen = Math.max(0, kids.length - topOff - botOff);
+  if(!dataLen){
+    if(topOff) firstKid.insertAdjacentHTML('afterend', html);
     else body.insertAdjacentHTML('afterbegin', html);
     return;
   }
   const pos = idx - _virt.start;
-  if(pos <= 0) trs[0].insertAdjacentHTML('beforebegin', html);
-  else if(pos >= trs.length) trs[trs.length-1].insertAdjacentHTML('afterend', html);
-  else trs[pos].insertAdjacentHTML('beforebegin', html);
+  if(pos <= 0) kids[topOff].insertAdjacentHTML('beforebegin', html);
+  else if(pos >= dataLen) kids[topOff + dataLen - 1].insertAdjacentHTML('afterend', html);
+  else kids[topOff + pos].insertAdjacentHTML('beforebegin', html);
 }
 // 守窗口跨度不变式：超出 virtWindowSpan 时从**末尾**摘行
 // （末尾在视口之下，摘掉不影响可见内容；这与 virtInsertTop 的收口同源）
@@ -374,9 +376,9 @@ function virtInsertRowAt(idx, f){
 // 选中行是用户可见的高亮对象，摘掉它的 DOM 节点 = 「选中高亮丢」（用户报过）
 // ⇒ 一旦尾部是选中行就停：窗口跨度暂时超一点无害，mouseleave / 下次 virtRender 自然收敛。
 // 返回 false = 本轮无法再摘（调用方 break，避免死循环）。
-function virtTrimCandidate(trs){
-  const last = trs[trs.length-1];
-  const id = last && last.dataset ? last.dataset.id : null;
+function virtTrimLastNode(last){
+  if(!last || last.classList.contains('vpad')) return false;
+  const id = last.dataset ? last.dataset.id : null;
   if(id && (state.selectedIds.has(id) || state.selectedId === id)) return false;
   last.remove();
   return true;
@@ -393,9 +395,9 @@ function virtTrimWindow(){
   // 绝不能把可视区内的尾部行（甚至裁到选中行为止、导致选中行下方整片变空）删除。
   const minEnd = Math.min(_virt.rows.length, first + vis + 2);
   while(_virt.end - _virt.start > span && _virt.end > minEnd){
-    const trs = body.querySelectorAll('tr:not(.vpad)');
-    if(!trs.length) break;
-    if(!virtTrimCandidate(trs)) break;
+    let last = body.lastElementChild;
+    if(last && last.classList.contains('vpad')) last = last.previousElementSibling;
+    if(!virtTrimLastNode(last)) break;
     _virt.end -= 1;
   }
   // 若因窗口起点偏高导致无法仅靠删尾收敛，或当前 DOM 窗口已无法覆盖视口，立刻以当前视口重建对齐。
@@ -514,27 +516,52 @@ function virtInsertTop(incoming){
     virtRender(true);
     return true;
   }
-  // 读写分离：先读容器尺寸与滚动位再写 DOM，避免 insertAdjacentHTML 后读 clientHeight 触发强制同步布局。
+  // 读写分离：先读容器尺寸与滚动位再写 DOM，避免插行后读 clientHeight 触发强制同步布局。
   const vis = virtVisRows();
   const span = virtWindowSpan();
   const stNow = (wrap && wrap.scrollTop) ? wrap.scrollTop : 0;
-  let html = '';
-  for(let i=0;i<incoming.length;i++) html += flowRowHTML(incoming[i]);
-  body.insertAdjacentHTML('afterbegin', html);
-
   const firstNow = Math.floor(stNow / (_virt.step || VIRT_DEFAULT_STEP));
   const minEnd = Math.min(_virt.rows.length, firstNow + vis + 2);
-  _virt.end = Math.min(_virt.rows.length, _virt.end + incoming.length);
-  if(_virt.end - _virt.start > span){
-    _virt.end = Math.max(minEnd, _virt.start + span);
+  let nextEnd = Math.min(_virt.rows.length, _virt.end + incoming.length);
+  if(nextEnd - _virt.start > span){
+    nextEnd = Math.max(minEnd, _virt.start + span);
   }
+  const want = Math.max(0, nextEnd - _virt.start);
+  const cols = visibleColumns();
+  const sig = virtColSig(cols);
+  const canReuse = (sig === _virt.colSig);
+  let domCountAfter = 0;
 
-  // 摘掉超出窗口的尾行（虚拟化的意义所在：DOM 行数恒定，且不裁掉当前可视区）
-  const want = Math.max(0, _virt.end - _virt.start);
-  const trs = body.querySelectorAll('tr:not(.vpad)');
-  for(let i=trs.length-1;i>=want;i--) trs[i].remove();
+  if(canReuse && want > 0){
+    // 列签名未变时先回收即将被裁掉的尾部 <tr> 节点原地改写置顶，避免高频刷屏反复解析 HTML 与建新节点。
+    const existing = body.querySelectorAll('tr:not(.vpad)');
+    const toInsert = Math.min(incoming.length, want);
+    const keepExisting = Math.max(0, want - toInsert);
+    const pool = [];
+    for(let i = existing.length - 1; i >= keepExisting; i--){
+      const oldTr = existing[i];
+      oldTr.remove();
+      if(oldTr.children.length >= cols.length) pool.push(oldTr);
+    }
+    const frag = document.createDocumentFragment();
+    for(let i = 0; i < toInsert; i++){
+      const recycled = pool.length ? pool.pop() : null;
+      frag.appendChild(recycled ? virtRecycleRow(recycled, incoming[i], cols) : flowRowNode(incoming[i], cols));
+    }
+    body.insertBefore(frag, body.firstChild);
+    domCountAfter = Math.min(existing.length, keepExisting) + toInsert;
+  } else {
+    let html = '';
+    for(let i=0;i<incoming.length;i++) html += flowRowHTML(incoming[i], cols);
+    body.insertAdjacentHTML('afterbegin', html);
+    const trs = body.querySelectorAll('tr:not(.vpad)');
+    for(let i=trs.length-1;i>=want;i--) trs[i].remove();
+    domCountAfter = Math.min(trs.length, want);
+  }
+  _virt.end = nextEnd;
+
   // 若实有 DOM 行数不足以铺满当前视口，立刻重建补齐。
-  if(Math.min(trs.length, want) < Math.min(_virt.rows.length, firstNow + vis) - _virt.start){
+  if(domCountAfter < Math.min(_virt.rows.length, firstNow + vis) - _virt.start){
     virtRender(true);
     return true;
   }
@@ -562,8 +589,9 @@ function virtEnsureVisible(id){
     if(tr) tr.scrollIntoView({ block:'nearest' });
     return false; // 非虚拟滚动分支，原生 scrollIntoView、不重建 DOM
   }
-  let idx = -1;
-  for(let i=0;i<_virt.rows.length;i++){ if(_virt.rows[i].id === id){ idx = i; break; } }
+  const idx = (typeof virtIdxOf === 'function')
+    ? virtIdxOf(id)
+    : _virt.rows.findIndex(x => x && x.id === id);
   if(idx < 0) return false;
   // 可视高度：详情让位（applyListDock 加 paddingBottom）会压缩列表的实际可视区，
   // clientHeight 不含 padding，直接用会把目标行滚到「被详情挡住」的位置。
@@ -738,6 +766,7 @@ function appendFlow(f){
     // 若该位置落在当前窗口内就**就地插一行**（virtInsertRowAt 专为此而写），
     // 只有落在窗口外才重建（那种情况用户看不到那一行，重建不产生可见闪烁）。
     const idx = virtPlaceOrdered(f);
+    if(typeof virtMarkRowsSynced === 'function') virtMarkRowsSynced();
     const inWin = _virt.on ? (idx >= _virt.start && idx < _virt.end) : true;
     if(inWin){
       const rowBody = $('#flowBody');
@@ -764,6 +793,7 @@ function appendFlow(f){
   virtIdxAdd(f.id, 0, _virt.rows.length);
   virtIdsSync().add(String(f.id));
   while(_virt.rows.length > rowCap()) virtIdDrop();
+  if(typeof virtMarkRowsSynced === 'function') virtMarkRowsSynced();
 
   // 上滚了：数据已进 rows，但不碰 DOM（避免把用户正在看的内容推走）。
   // 滚回顶部时由 flushPending / virtRender 自然补上。
@@ -971,6 +1001,8 @@ function bindListEvents(){
   // 第一次点击已把选中改成 B，第二次就会被误判成「同一项」而关掉面板（实测复现）。
   const toggleDetailFor = (id, wasOpen)=>{
     if(!id) return;
+    if(typeof setMainInteractionArea === 'function') setMainInteractionArea('list');
+    else state.lastArea = 'list';
     if(wasOpen){
       if(state.detailOpen){ closeDetail(); return; }
       openDetail(); renderDetail(); return;
@@ -994,7 +1026,8 @@ function bindListEvents(){
   // click 只在「没有 pointer 事件」的环境里兜底。
   const pickRow = (id, e)=>{
     if(!id) return;
-    state.lastArea = 'list';
+    if(typeof setMainInteractionArea === 'function') setMainInteractionArea('list');
+    else state.lastArea = 'list';
     if(e.shiftKey && state.selAnchor){
       selectRange(state.selAnchor, id, !!(e.ctrlKey || e.metaKey));
     } else if(e.ctrlKey || e.metaKey){

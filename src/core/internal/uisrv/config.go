@@ -10,6 +10,7 @@ import (
 	"qing/core/internal/certmgr"
 	"qing/core/internal/proxy"
 	"qing/core/internal/socks5"
+	"qing/core/internal/tun"
 	"strings"
 
 	"qing/core/internal/i18n"
@@ -62,10 +63,11 @@ type Config struct {
 	// 规则为空 ⇒ 一切走上游（与既有行为一致）；mode 缺省 = allow。
 	UpstreamProxyMode  string `json:"upstreamProxyMode,omitempty"`
 	UpstreamProxyRules string `json:"upstreamProxyRules,omitempty"`
-	// 二级代理增强：独立启停开关、不可达自动回退直连（默认开）、本地回环绕行（默认开）、多预设列表。
+	// 二级代理增强：独立启停开关、不可达自动回退直连（默认开）、本地回环绕行（默认开）、远程设备绕行（默认关）、多预设列表。
 	UpstreamProxyEnabled   *bool                 `json:"upstreamProxyEnabled,omitempty"`
 	UpstreamFallbackDirect *bool                 `json:"upstreamFallbackDirect,omitempty"`
 	UpstreamBypassLocal    *bool                 `json:"upstreamBypassLocal,omitempty"`
+	UpstreamBypassRemote   *bool                 `json:"upstreamBypassRemote,omitempty"`
 	UpstreamProxyPresets   []UpstreamProxyPreset `json:"upstreamProxyPresets,omitempty"`
 	UpstreamProxyActiveID  string                `json:"upstreamProxyActiveId,omitempty"`
 
@@ -129,9 +131,14 @@ type Config struct {
 	StripAltSvc bool `json:"stripAltSvc"`
 	// QUICMode：QUIC/HTTP3 处理模式："block"（默认）| "mitm" | "passthrough"。
 	QUICMode string `json:"quicMode,omitempty"`
+	// OutboundTunBypass：出站绕过第三方 TUN/Fake-IP 策略："off"（默认）| "remote"（仅远程设备）| "all"（全部流量）。
+	OutboundTunBypass string `json:"outboundTunBypass,omitempty"`
 	// 默认 false —— 它们会**改变发往服务端的请求**，必须由用户显式开启。
 	AntiCache bool `json:"anticache"`
 	AntiComp  bool `json:"anticomp"`
+	// DNSCacheEnabled / DNSCacheTTLSec：应用层正向 DNS 缓存开关（出厂默认 true）与有效期秒数（0 = 默认 60s，合法 5~3600）。
+	DNSCacheEnabled bool `json:"dnsCacheEnabled"`
+	DNSCacheTTLSec  int  `json:"dnsCacheTtlSec,omitempty"`
 
 	// 见 SPEC/ref §10
 	//
@@ -269,6 +276,12 @@ func (a *Server) applyPolicy(in Config) error {
 	if err := proxy.ValidateQUICMode(in.QUICMode); err != nil {
 		return err
 	}
+	if err := proxy.ValidateTUNBypassMode(in.OutboundTunBypass); err != nil {
+		return err
+	}
+	if err := proxy.ValidateDNSCacheTTLSec(in.DNSCacheTTLSec); err != nil {
+		return err
+	}
 	// A13 / A10：两张域名名单与本地映射也全是自由文本，同样「先纯校验、再一起落地」，
 	// 避免出现「前一项已生效、后一项报错」的半吊子状态（回滚由调用方整体完成）。
 	if err := proxy.ValidateHostAccess(in.BlockHosts, in.AllowHosts); err != nil {
@@ -301,14 +314,45 @@ func (a *Server) applyPolicy(in Config) error {
 	a.srv.SetAntiComp(in.AntiComp)
 	a.srv.SetSkipLocalhost(in.SkipLocalhost)
 	a.srv.SetStripAltSvc(in.StripAltSvc)
+	if err := a.srv.SetDNSCacheConfig(in.DNSCacheEnabled, in.DNSCacheTTLSec); err != nil {
+		return err
+	}
 	if err := a.srv.SetQUICMode(in.QUICMode); err != nil {
 		return err
 	}
+	if err := a.srv.SetTUNBypassMode(in.OutboundTunBypass); err != nil {
+		return err
+	}
+	a.refreshTUNBypassOutbound()
 	// ⚠ 「保存路径」的搬迁**不在这里**：applyBodySpool 会真的移动 bodies/history，
 	// 而 handleProxyConfig 在本函数之后还有断点超时 / 来源模式 / 白名单三道校验。
 	// 放在这里会「先搬文件、后报 400」，config.json 仍指旧目录 ⇒ 下次启动看不到数据。
 	// 现在由调用方在所有校验通过后调 applyBodySpool；启动路径见 New。
 	return nil
+}
+
+// refreshTUNBypassOutbound 按当前第三方 TUN 绕过模式探测物理出口网卡并更新出站绑核与 DNS 解析器。
+// 关闭模式时清理注入钩子；启用模式时仅公网出站绑定物理网卡（保留内网/VPN 系统路由），
+// DNS 优先经物理网卡直连其自身 DNS，失败或命中 Fake-IP 时自动回退公共 DNS。
+func (a *Server) refreshTUNBypassOutbound() {
+	if a == nil || a.srv == nil {
+		return
+	}
+	if a.srv.TUNBypassMode() == proxy.TUNBypassOff {
+		a.srv.SetTUNBypassOutbound(nil, nil, nil)
+		return
+	}
+	ob, err := tun.DiscoverOutboundDetails()
+	if err != nil {
+		log.Printf("探测物理出口网卡失败（第三方 TUN 绕过暂回落系统路由）: %v", err)
+		a.srv.SetTUNBypassOutbound(nil, nil, nil)
+		return
+	}
+	pubCtl := tun.MakePublicOutboundControl(ob.IPv4Index, ob.IPv6Index)
+	dnsCtl := tun.MakeOutboundControl(ob.IPv4Index, ob.IPv6Index)
+	primaryRes, fallbackRes := tun.NewPrioritizedDNSResolvers(ob.DNS, dnsCtl)
+	a.srv.SetTUNBypassOutbound(pubCtl, primaryRes, fallbackRes)
+	log.Printf("第三方 TUN 绕过已绑定物理出口网卡: %s (v4Idx=%d v6Idx=%d dns=%v)", ob.IPv4Name, ob.IPv4Index, ob.IPv6Index, ob.DNS)
 }
 
 // storageRoots 解析「保存路径」派生的两个落盘目录：正文 <root>\bodies 、历史 <root>\history。
@@ -664,7 +708,10 @@ func (a *Server) loadConfig() {
 		_, a.stripAltSvcExplicit = probe["stripAltSvc"]
 		_, a.allowLegacyTLSExplicit = probe["allowLegacyTls"]
 		_, a.quicModeExplicit = probe["quicMode"]
+		_, a.outboundTunBypassExplicit = probe["outboundTunBypass"]
 		_, a.hostClientCertsExplicit = probe["hostClientCerts"]
+		_, a.dnsCacheExplicit = probe["dnsCacheEnabled"]
+		_, a.dnsCacheTTLExplicit = probe["dnsCacheTtlSec"]
 	}
 	var saved Config
 	if err := json.Unmarshal(data, &saved); err != nil {
@@ -734,8 +781,17 @@ func (a *Server) loadConfig() {
 	if a.quicModeExplicit && saved.QUICMode != "" {
 		a.cfg.QUICMode = saved.QUICMode
 	}
+	if a.outboundTunBypassExplicit && saved.OutboundTunBypass != "" {
+		a.cfg.OutboundTunBypass = proxy.NormalizeTUNBypassMode(saved.OutboundTunBypass)
+	}
 	a.cfg.AntiCache = saved.AntiCache
 	a.cfg.AntiComp = saved.AntiComp
+	if a.dnsCacheExplicit {
+		a.cfg.DNSCacheEnabled = saved.DNSCacheEnabled
+	}
+	if a.dnsCacheTTLExplicit {
+		a.cfg.DNSCacheTTLSec = saved.DNSCacheTTLSec
+	}
 	if saved.DetailW >= 20 && saved.DetailW <= 80 {
 		a.cfg.DetailW = saved.DetailW
 	}
@@ -772,6 +828,9 @@ func (a *Server) loadConfig() {
 	}
 	if saved.UpstreamBypassLocal != nil {
 		a.cfg.UpstreamBypassLocal = saved.UpstreamBypassLocal
+	}
+	if saved.UpstreamBypassRemote != nil {
+		a.cfg.UpstreamBypassRemote = saved.UpstreamBypassRemote
 	}
 	if len(saved.UpstreamProxyPresets) > 0 {
 		a.cfg.UpstreamProxyPresets = saved.UpstreamProxyPresets

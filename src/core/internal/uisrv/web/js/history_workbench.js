@@ -1033,6 +1033,298 @@ const TAB_CLOCK_SVG = qSvg('ic_history', '', 'width="12" height="12"');
 const TAB_FILE_SVG = qSvg('ic_tab_file', '', 'width="12" height="12"');
 
 let _listTabAnim = false;
+let _tabDragSuppressClick = false;
+let _listTabsBound = false;
+let _tabSettleFinish = null;
+
+function syncListTabsOverflow(box){
+  if(!box) return;
+  const maxScroll = Math.max(0, box.scrollWidth - box.clientWidth);
+  box.classList.toggle('has-fade-l', box.scrollLeft > 1);
+  box.classList.toggle('has-fade-r', maxScroll > 1 && box.scrollLeft < maxScroll - 1);
+}
+
+function syncOrderFromListTabsDom(box){
+  if(!box) return;
+  const keys = Array.from(box.querySelectorAll('.ltab')).map(el => el.dataset.key).filter(k => k && k !== 'live');
+  const presentSet = new Set(keys);
+  // 历史批次尚未拉取完成时，保留尚未出现的 batch:* 原有占位顺序，避免启动时序误删
+  const prevOrder = Array.isArray(state.tabOrder) ? state.tabOrder : [];
+  const merged = keys.slice();
+  if(!histState.loaded){
+    prevOrder.forEach(k => {
+      if(!presentSet.has(k) && String(k).indexOf('batch:') === 0 && !isFavTabId(k.slice(6)) && !isFileTabId(k.slice(6))){
+        merged.push(k);
+      }
+    });
+  }
+  state.tabOrder = merged;
+  const batchIds = merged.filter(k => String(k).indexOf('batch:') === 0).map(k => k.slice(6));
+  const oldBatch = state.openTabs || [];
+  oldBatch.forEach(id => { if(batchIds.indexOf(id) < 0) batchIds.push(id); });
+  state.openTabs = batchIds;
+  const restKeys = merged.filter(k => /^(api|ws|coll|env):/.test(k));
+  if(window.QRest && typeof window.QRest.reorderTabs === 'function') window.QRest.reorderTabs(restKeys);
+  saveOpenTabs();
+}
+
+function bindListTabsInteractions(box){
+  if(!box || _listTabsBound) return;
+  _listTabsBound = true;
+
+  box.addEventListener('scroll', () => syncListTabsOverflow(box), { passive: true });
+  if(typeof ResizeObserver === 'function'){
+    try{
+      const ro = new ResizeObserver(() => syncListTabsOverflow(box));
+      ro.observe(box);
+    }catch(_e){}
+  }
+
+  // 纵向滚轮直接转为横向滚动，方便页签溢出时快速浏览
+  box.addEventListener('wheel', (e) => {
+    if(box.scrollWidth <= box.clientWidth + 1) return;
+    if(Math.abs(e.deltaY) >= Math.abs(e.deltaX) && e.deltaY !== 0){
+      e.preventDefault();
+      box.scrollLeft += e.deltaY;
+      syncListTabsOverflow(box);
+    }
+  }, { passive: false });
+
+  // 鼠标中键快速关闭（调试页签受保护）
+  box.addEventListener('mousedown', (e) => {
+    if(e.button !== 1) return;
+    const tabEl = e.target && e.target.closest ? e.target.closest('.ltab') : null;
+    if(!tabEl || tabEl.dataset.key === 'live') return;
+    e.preventDefault();
+  });
+  box.addEventListener('auxclick', (e) => {
+    if(e.button !== 1) return;
+    const tabEl = e.target && e.target.closest ? e.target.closest('.ltab') : null;
+    if(!tabEl || !tabEl.dataset.key || tabEl.dataset.key === 'live') return;
+    e.preventDefault();
+    closeListTab(tabEl.dataset.key);
+  });
+
+  // Pointer Events 平滑跟手拖拽排序（「调试」始终锁定首位）
+  box.addEventListener('pointerdown', (e) => {
+    if(e.button !== 0) return;
+    if(e.target && e.target.closest && e.target.closest('.lt-x')) return;
+    const tabEl = e.target && e.target.closest ? e.target.closest('.ltab') : null;
+    if(!tabEl || !tabEl.dataset.key || tabEl.dataset.key === 'live') return;
+    if(typeof _tabSettleFinish === 'function') _tabSettleFinish();
+
+    const startClientX = e.clientX;
+    let dragging = false;
+    let didMove = false;
+    let edgeRaf = 0;
+    let lastClientX = startClientX;
+    let grabOffsetX = 0;
+    let initialTabs = null;
+
+    // 邻近页签使用 FLIP 从旧视觉位置平滑滑入新槽位，连续换位前先清理旧定时器防止过渡被中途截断。
+    const animateShift = (el, oldVisualLeft) => {
+      if(isMotionReduced()) return;
+      if(el._ltFlipTimer){
+        clearTimeout(el._ltFlipTimer);
+        el._ltFlipTimer = 0;
+      }
+      el.style.transition = 'none';
+      el.style.transform = '';
+      const newRectLeft = el.getBoundingClientRect().left;
+      const delta = oldVisualLeft - newRectLeft;
+      if(Math.abs(delta) < 0.5) return;
+      el.style.transform = `translate3d(${delta}px,0,0)`;
+      void el.offsetWidth;
+      el.style.transition = 'transform 150ms cubic-bezier(.22,1,.36,1)';
+      el.style.transform = '';
+      el._ltFlipTimer = setTimeout(() => {
+        el._ltFlipTimer = 0;
+        el.style.transition = '';
+      }, 160);
+    };
+
+    // 全程以容器内容坐标系（offsetLeft + scrollLeft）计算目标槽位与平移量，
+    // 保证 DOM 换位与边缘自动滚动后视觉位置始终锁死在指针下，不发生累加飞出。
+    const applyDragPos = () => {
+      if(!dragging) return;
+      const boxRect = box.getBoundingClientRect();
+      const pointerContentX = (lastClientX - boxRect.left) + box.scrollLeft;
+      const desiredLeft = pointerContentX - grabOffsetX;
+
+      const liveEl = box.querySelector('.ltab[data-key="live"]');
+      const minLeft = liveEl ? (liveEl.offsetLeft + liveEl.offsetWidth) : 0;
+      const allTabs = box.querySelectorAll('.ltab');
+      const lastTab = allTabs.length ? allTabs[allTabs.length - 1] : tabEl;
+      const maxLeft = Math.max(minLeft, lastTab.offsetLeft + lastTab.offsetWidth - tabEl.offsetWidth);
+      const clampedLeft = Math.min(maxLeft, Math.max(minLeft, desiredLeft));
+      const clampedRight = clampedLeft + tabEl.offsetWidth;
+
+      // 向左换位（不允许越过 data-key="live"）：用左边缘越过前项中点，避免宽页签贴边时无法跨过窄页签
+      let prev = tabEl.previousElementSibling;
+      while(prev && prev.classList.contains('ltab') && prev.dataset.key !== 'live'){
+        const prevMid = prev.offsetLeft + prev.offsetWidth * 0.5;
+        if(clampedLeft < prevMid){
+          const prevOldLeft = prev.getBoundingClientRect().left;
+          box.insertBefore(tabEl, prev);
+          didMove = true;
+          animateShift(prev, prevOldLeft);
+          prev = tabEl.previousElementSibling;
+        } else {
+          break;
+        }
+      }
+
+      // 向右换位（仅在 .ltab 之间交换，不越过 + 按钮）：用右边缘越过后项中点，与左移条件互补无震荡
+      let next = tabEl.nextElementSibling;
+      while(next && next.classList.contains('ltab')){
+        const nextMid = next.offsetLeft + next.offsetWidth * 0.5;
+        if(clampedRight > nextMid){
+          const nextOldLeft = next.getBoundingClientRect().left;
+          box.insertBefore(next, tabEl);
+          didMove = true;
+          animateShift(next, nextOldLeft);
+          next = tabEl.nextElementSibling;
+        } else {
+          break;
+        }
+      }
+
+      const tx = clampedLeft - tabEl.offsetLeft;
+      tabEl.dataset.dragTx = String(tx);
+      tabEl.style.transform = `translate3d(${tx}px,0,0)`;
+    };
+
+    const tickEdgeScroll = () => {
+      edgeRaf = 0;
+      if(!dragging) return;
+      const br = box.getBoundingClientRect();
+      let step = 0;
+      if(lastClientX < br.left + 28) step = -Math.max(2, Math.round((br.left + 28 - lastClientX) * 0.35));
+      else if(lastClientX > br.right - 28) step = Math.max(2, Math.round((lastClientX - (br.right - 28)) * 0.35));
+      if(step !== 0){
+        const before = box.scrollLeft;
+        box.scrollLeft += step;
+        if(box.scrollLeft !== before){
+          syncListTabsOverflow(box);
+          applyDragPos();
+        }
+        edgeRaf = requestAnimationFrame(tickEdgeScroll);
+      }
+    };
+
+    const onWheelDrag = (ev) => {
+      if(!dragging || box.scrollWidth <= box.clientWidth + 1) return;
+      const delta = Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) ? ev.deltaY : ev.deltaX;
+      if(delta === 0) return;
+      ev.preventDefault();
+      box.scrollLeft += delta;
+      syncListTabsOverflow(box);
+      applyDragPos();
+    };
+
+    const onKeyDownDrag = (ev) => {
+      if(ev.key === 'Escape' && dragging){
+        ev.preventDefault();
+        ev.stopPropagation();
+        ev.stopImmediatePropagation();
+        cleanup(true);
+      }
+    };
+
+    const onMove = (ev) => {
+      lastClientX = ev.clientX;
+      if(!dragging){
+        if(Math.abs(ev.clientX - startClientX) < 5) return;
+        initialTabs = Array.from(box.querySelectorAll('.ltab'));
+        const br = box.getBoundingClientRect();
+        const rawGrab = (startClientX - br.left) + box.scrollLeft - tabEl.offsetLeft;
+        grabOffsetX = Math.min(tabEl.offsetWidth, Math.max(0, rawGrab));
+        dragging = true;
+        box.classList.add('ltab-reordering');
+        tabEl.classList.add('ltab-dragging');
+        tabEl.style.transition = 'none';
+        window.addEventListener('wheel', onWheelDrag, { passive: false, capture: true });
+        window.addEventListener('keydown', onKeyDownDrag, true);
+      }
+      applyDragPos();
+      if(!edgeRaf) edgeRaf = requestAnimationFrame(tickEdgeScroll);
+    };
+
+    const onUp = () => cleanup(false);
+    const onCancel = () => cleanup(true);
+
+    const cleanup = (cancelled) => {
+      document.removeEventListener('pointermove', onMove, true);
+      document.removeEventListener('pointerup', onUp, true);
+      document.removeEventListener('pointercancel', onCancel, true);
+      window.removeEventListener('blur', onCancel);
+      window.removeEventListener('wheel', onWheelDrag, true);
+      window.removeEventListener('keydown', onKeyDownDrag, true);
+      if(edgeRaf){ cancelAnimationFrame(edgeRaf); edgeRaf = 0; }
+      if(!dragging) return;
+      dragging = false;
+      _tabDragSuppressClick = true;
+      setTimeout(() => { _tabDragSuppressClick = false; }, 60);
+
+      if(cancelled && initialTabs){
+        const anchor = box.querySelector('.lt-add');
+        initialTabs.forEach(el => {
+          if(el._ltFlipTimer){ clearTimeout(el._ltFlipTimer); el._ltFlipTimer = 0; }
+          el.style.transition = '';
+          el.style.transform = '';
+          if(el.parentElement === box){
+            if(anchor) box.insertBefore(el, anchor);
+            else box.appendChild(el);
+          }
+        });
+        tabEl.classList.remove('ltab-dragging');
+        delete tabEl.dataset.dragTx;
+        box.classList.remove('ltab-reordering');
+        syncListTabsOverflow(box);
+        syncTabIndicator(box, { variant:'list', activeSel:'.ltab.active', keyAttr:'data-key', animate:false });
+        return;
+      }
+
+      if(didMove) syncOrderFromListTabsDom(box);
+
+      const curTx = Number(tabEl.dataset.dragTx || 0);
+      let settled = false;
+      let settleTimer = 0;
+      const onSettleEnd = (ev) => {
+        if(ev && ev.target === tabEl && ev.propertyName && ev.propertyName !== 'transform') return;
+        finishSettle();
+      };
+      const finishSettle = () => {
+        if(settled) return;
+        settled = true;
+        if(settleTimer){ clearTimeout(settleTimer); settleTimer = 0; }
+        tabEl.removeEventListener('transitionend', onSettleEnd);
+        if(_tabSettleFinish === finishSettle) _tabSettleFinish = null;
+        tabEl.classList.remove('ltab-dragging');
+        tabEl.style.transition = '';
+        tabEl.style.transform = '';
+        delete tabEl.dataset.dragTx;
+        box.classList.remove('ltab-reordering');
+        syncListTabsOverflow(box);
+        syncTabIndicator(box, { variant:'list', activeSel:'.ltab.active', keyAttr:'data-key', animate:false });
+      };
+      if(!isMotionReduced() && Math.abs(curTx) >= 1 && tabEl.isConnected){
+        _tabSettleFinish = finishSettle;
+        tabEl.addEventListener('transitionend', onSettleEnd);
+        tabEl.style.transition = 'transform 140ms cubic-bezier(.22,1,.36,1)';
+        tabEl.style.transform = 'translate3d(0,0,0)';
+        settleTimer = setTimeout(finishSettle, 165);
+      } else {
+        finishSettle();
+      }
+    };
+
+    document.addEventListener('pointermove', onMove, true);
+    document.addEventListener('pointerup', onUp, true);
+    document.addEventListener('pointercancel', onCancel, true);
+    window.addEventListener('blur', onCancel);
+  });
+}
 
 // renderListTabs 重建 tab 条。
 // 批次 tab **不是常驻的**：只有用户从历史列表里点开某个批次，它才会出现在「调试」右侧
@@ -1059,6 +1351,8 @@ function renderListTabs(){
   // 每个 `.ltab` 模板已带 full-name 的 `title`，悬停即可看全名，不额外占宽度。
   const box = $('#listTabs');
   if(!box) return;
+  if(typeof _tabSettleFinish === 'function') _tabSettleFinish();
+  bindListTabsInteractions(box);
   // 历史被清空/批次被删后，同步剔除已失效的 tab（收藏是虚拟批次，不受批次表影响）
   // ⚠ 懒加载闸门：批次还没拉回来时不能筛 —— 否则上次开着的历史 tab
   // 会被当成「批次已删」永久剔掉（本函数最后会 saveOpenTabs 落盘）。
@@ -1086,30 +1380,180 @@ function renderListTabs(){
 
   // 标签数与列表实际显示条数保持一致（口径见 updateLiveTabLabel）
   const items = [{ key:'live', label:QI18N.t('fv.debug_tab', { n: liveTabCount() }), title:QI18N.t('hw.cur_debug_tip'), live:true }];
-  // 收藏夹与历史批次按 state.openTabs 的既有顺序一起排：每个收藏夹一个虚拟批次页签，
-  // 标签里带条数，与历史批次同一套观感。
+  const closableMap = new Map();
   state.openTabs.forEach(id => {
     if(isFileTabId(id)){
       const t = fileTabById(id);
-      if(!t) return;
-      items.push({ key:'batch:' + t.id, label:t.name || t.path || t.id, file:true });
+      if(t) closableMap.set('batch:' + t.id, { key:'batch:' + t.id, label:t.name || t.path || t.id, file:true });
       return;
     }
     if(isFavTabId(id)){
       const fo = favFolderByTabId(id);
-      if(!fo) return;
-      items.push({ key:'batch:' + id, label:`${fo.name}(${favFlows(fo.id).length})`,
+      if(fo) closableMap.set('batch:' + id, { key:'batch:' + id, label:`${fo.name}(${favFlows(fo.id).length})`,
         title:QI18N.t('hw.fav_session_tip', { name: fo.name }), fav:true });
       return;
     }
     const b = (histState.batches || []).find(x => x.id === id);
-    // 时间不塞进 title（内容值不许挂 title），改为标签内的可见小字
-    if(b) items.push({ key:'batch:' + b.id, label:histBatchName(b),
+    if(b) closableMap.set('batch:' + b.id, { key:'batch:' + b.id, label:histBatchName(b),
       time:fmtBatchLabel(b), count:b.count });
   });
 
   const restTabs = (window.QRest && typeof window.QRest.getTabs === 'function') ? window.QRest.getTabs() : [];
-  restTabs.forEach(rt => items.push(rt));
+  restTabs.forEach(rt => { if(rt && rt.key) closableMap.set(rt.key, rt); });
+
+  // 按统一混排顺序 state.tabOrder 输出，新出现的页签追加在末尾
+  if(!Array.isArray(state.tabOrder)) state.tabOrder = [];
+  const nextOrder = [];
+  const seen = new Set();
+  state.tabOrder.forEach(k => {
+    if(!k || k === 'live' || seen.has(k)) return;
+    if(closableMap.has(k)){
+      seen.add(k);
+      nextOrder.push(k);
+      items.push(closableMap.get(k));
+    } else if(!histState.loaded && String(k).indexOf('batch:') === 0 && !isFavTabId(k.slice(6)) && !isFileTabId(k.slice(6))){
+      // 历史批次尚未拉取回来前保留其占位顺序
+      seen.add(k);
+      nextOrder.push(k);
+    }
+  });
+  closableMap.forEach((it, k) => {
+    if(seen.has(k)) return;
+    seen.add(k);
+    nextOrder.push(k);
+    items.push(it);
+  });
+  state.tabOrder = nextOrder;
+
+  const _wantEnvSwitch = /^(api|ws|coll|env):/.test(String(state.listTab || ''));
+  const _persistSig = JSON.stringify(state.openTabs || []) + '|' + JSON.stringify(state.tabOrder || []);
+  const _existingTabs = box.__tabsReady ? box.querySelectorAll(':scope > .ltab') : null;
+  let _canPatchInPlace = !!(box.__tabsReady && !window.__qingLangSwitching && _existingTabs && _existingTabs.length === items.length);
+  if(_canPatchInPlace){
+    for(let i = 0; i < items.length; i++){
+      if(_existingTabs[i].dataset.key !== items[i].key){ _canPatchInPlace = false; break; }
+    }
+  }
+  if(_canPatchInPlace){
+    // 页签集合与顺序未变时原地 diff 更新节点，避免切页签或标脏触发整条顶栏 DOM 重建与事件重绑。
+    const _prevTabEl = box.querySelector(':scope > .ltab.active');
+    const _prevTabKey = _prevTabEl ? _prevTabEl.dataset.key : null;
+    const _prevTabRect = (_listTabAnim && _prevTabEl)
+      ? { x: _prevTabEl.offsetLeft, y: _prevTabEl.offsetTop, w: _prevTabEl.offsetWidth, h: _prevTabEl.offsetHeight }
+      : null;
+    let _layoutTouched = false;
+    for(let i = 0; i < items.length; i++){
+      const el = _existingTabs[i];
+      const it = items[i];
+      const wantActive = state.listTab === it.key;
+      if(el.classList.contains('active') !== wantActive) el.classList.toggle('active', wantActive);
+      if(el.classList.contains('rest-ltab') !== !!it.rest) el.classList.toggle('rest-ltab', !!it.rest);
+      if(it.rest && it.badge){
+        const badgeEl = el.querySelector(':scope > .rest-lt-method');
+        const wantBadgeCls = 'rest-lt-method m-' + String(it.badge).toLowerCase();
+        if(badgeEl){
+          if(badgeEl.className !== wantBadgeCls) badgeEl.className = wantBadgeCls;
+          if(badgeEl.textContent !== String(it.badge)){ badgeEl.textContent = String(it.badge); _layoutTouched = true; }
+        }
+      }
+      const lblEl = el.querySelector(':scope > .lt-label');
+      if(lblEl){
+        const nextLbl = String(it.label == null ? '' : it.label);
+        if(lblEl.textContent !== nextLbl){ lblEl.textContent = nextLbl; _layoutTouched = true; }
+        const wantMaxW = (!it.live && _ltLabelMaxW) ? (_ltLabelMaxW + 'px') : '';
+        if(lblEl.style.maxWidth !== wantMaxW) lblEl.style.maxWidth = wantMaxW; // ssot-allow: 动态测宽截断上限
+      }
+      const closeEl = el.querySelector(':scope > .lt-x');
+      const timeEl = el.querySelector(':scope > .lt-time');
+      let wsDot = el.querySelector(':scope > .ws-tab-dot');
+      if(it.kind === 'ws' && it.wsStatus){
+        const wantDotCls = 'ws-tab-dot st-' + it.wsStatus;
+        if(!wsDot){
+          wsDot = document.createElement('span');
+          wsDot.setAttribute('aria-hidden', 'true');
+          wsDot.className = wantDotCls;
+          if(lblEl && lblEl.nextSibling) el.insertBefore(wsDot, lblEl.nextSibling);
+          else el.insertBefore(wsDot, closeEl || null);
+          _layoutTouched = true;
+        } else if(wsDot.className !== wantDotCls){
+          wsDot.className = wantDotCls;
+        }
+      } else if(wsDot){
+        wsDot.remove();
+        _layoutTouched = true;
+      }
+      let wsUnread = el.querySelector(':scope > .ws-tab-unread');
+      if(it.kind === 'ws' && it.unread > 0){
+        const wantUnread = it.unread > 99 ? '99+' : String(it.unread);
+        if(!wsUnread){
+          wsUnread = document.createElement('span');
+          wsUnread.className = 'ws-tab-unread';
+          wsUnread.textContent = wantUnread;
+          const afterNode = wsDot || lblEl;
+          if(afterNode && afterNode.nextSibling) el.insertBefore(wsUnread, afterNode.nextSibling);
+          else el.insertBefore(wsUnread, closeEl || null);
+          _layoutTouched = true;
+        } else if(wsUnread.textContent !== wantUnread){
+          wsUnread.textContent = wantUnread;
+          _layoutTouched = true;
+        }
+      } else if(wsUnread){
+        wsUnread.remove();
+        _layoutTouched = true;
+      }
+      let dirtyEl = el.querySelector(':scope > .rest-lt-dirty');
+      if(it.dirty){
+        if(!dirtyEl){
+          dirtyEl = document.createElement('span');
+          dirtyEl.className = 'rest-lt-dirty';
+          dirtyEl.setAttribute('aria-label', QI18N.t('fa.unsaved_label'));
+          el.insertBefore(dirtyEl, timeEl || closeEl || null);
+          _layoutTouched = true;
+        }
+      } else if(dirtyEl){
+        dirtyEl.remove();
+        _layoutTouched = true;
+      }
+      const wantTime = (it.time && it.time !== it.label) ? String(it.time) : '';
+      if(wantTime){
+        if(!timeEl){
+          const te = document.createElement('span');
+          te.className = 'lt-time';
+          te.textContent = wantTime;
+          el.insertBefore(te, closeEl || null);
+          _layoutTouched = true;
+        } else if(timeEl.textContent !== wantTime){
+          timeEl.textContent = wantTime;
+          _layoutTouched = true;
+        }
+      } else if(timeEl){
+        timeEl.remove();
+        _layoutTouched = true;
+      }
+    }
+    const envEl = box.querySelector(':scope > #restEnvSwitch');
+    if(_wantEnvSwitch && !envEl){
+      const d = document.createElement('div');
+      d.className = 'rest-env-switch';
+      d.id = 'restEnvSwitch';
+      box.appendChild(d);
+      if(window.QRest && typeof window.QRest.bindTabBarExtras === 'function') window.QRest.bindTabBarExtras();
+      _layoutTouched = true;
+    } else if(!_wantEnvSwitch && envEl){
+      envEl.remove();
+      _layoutTouched = true;
+    }
+    if(_layoutTouched || _prevTabKey !== state.listTab){
+      syncListTabsOverflow(box);
+    }
+    const _syncIndFn = (!_listTabAnim && typeof scheduleTabIndicator === 'function') ? scheduleTabIndicator : syncTabIndicator;
+    _syncIndFn(box, { variant:'list', activeSel:'.ltab.active', keyAttr:'data-key', prevKey:_prevTabKey, prevRect:_prevTabRect, animate:!!_listTabAnim });
+    if(box._lastPersistSig !== _persistSig){
+      box._lastPersistSig = _persistSig;
+      saveOpenTabs();
+    }
+    return;
+  }
 
   // 重绘前量下旧激活页签：新页签落位后滑块从旧位置滑过去，而不是凭空跳。
   const _prevTabEl = box.querySelector('.ltab.active');
@@ -1132,10 +1576,13 @@ function renderListTabs(){
     `</div>`
   ).join('') +
   `<button class="rest-tab-add" id="btnNewApiTab" type="button" data-tip="${esc(window.QPLAT && QPLAT.formatShortcutText ? QPLAT.formatShortcutText(QI18N.t('hw.new_api_tab')) : QI18N.t('hw.new_api_tab'))}">+</button>` +
-  (/^(api|ws|coll|env):/.test(String(state.listTab || '')) ? `<div class="rest-env-switch" id="restEnvSwitch"></div>` : ''));
+  (_wantEnvSwitch ? `<div class="rest-env-switch" id="restEnvSwitch"></div>` : ''));
 
   box.querySelectorAll('.ltab').forEach(el => {
-    el.onclick = () => setActiveListTab(el.dataset.key, true);
+    el.onclick = () => {
+      if(_tabDragSuppressClick) return;
+      setActiveListTab(el.dataset.key, true);
+    };
     el.oncontextmenu = (e) => {
       e.preventDefault(); e.stopPropagation();
       if(/^(api|ws|coll|env):/.test(el.dataset.key) && window.QRest && typeof window.QRest.openTabMenu === 'function'){
@@ -1159,8 +1606,43 @@ function renderListTabs(){
       }
     });
   }
+  syncListTabsOverflow(box);
   syncTabIndicator(box, { variant:'list', activeSel:'.ltab.active', keyAttr:'data-key', prevKey:_prevTabKey, prevRect:_prevTabRect, animate:!!_listTabAnim });
-  saveOpenTabs();   // 需求1：tab 顺序/开关落盘（启动只恢复顺序，仍落「调试」）
+  if(box._lastPersistSig !== _persistSig){
+    box._lastPersistSig = _persistSig;
+    saveOpenTabs();
+  }
+}
+
+async function closeListTabsBatch(keys, keepKey){
+  const list = Array.from(new Set((keys || []).filter(k => k && k !== 'live')));
+  if(!list.length) return;
+  const restTabs = (window.QRest && typeof window.QRest.getTabs === 'function') ? window.QRest.getTabs() : [];
+  const restMap = new Map(restTabs.map(t => [t.key, t]));
+  const targetRest = list.map(k => restMap.get(k)).filter(Boolean);
+  const dirtyCount = targetRest.filter(t => t.dirty).length;
+  const wsActiveCount = targetRest.filter(t => t.wsActive).length;
+  if(dirtyCount > 0 || wsActiveCount > 0){
+    const msg = wsActiveCount > 0
+      ? QI18N.t('tab.close_batch_confirm_ws', { n: list.length, ws: wsActiveCount, dirty: dirtyCount })
+      : QI18N.t('tab.close_all_confirm_dirty', { n: list.length, dirty: dirtyCount });
+    const ok = await openConfirm({ text: msg, okText: QI18N.t('tab.close_all_btn'), okVariant: 'danger' });
+    if(!ok) return;
+  }
+  const activeClosed = list.indexOf(state.listTab) >= 0;
+  for(const k of list){
+    if(String(k).indexOf('batch:') === 0){
+      _commitCloseListTab(k, true);
+    } else if(restMap.has(k) && window.QRest && typeof window.QRest.closeTab === 'function'){
+      await window.QRest.closeTab(k, true);
+    }
+  }
+  if(activeClosed){
+    const next = (keepKey && list.indexOf(keepKey) < 0) ? keepKey : 'live';
+    setActiveListTab(next);
+  } else {
+    renderListTabs();
+  }
 }
 
 // 关闭一个批次 tab：从 openTabs 移除；若关的是当前 tab，切到相邻/调试
@@ -1183,7 +1665,9 @@ function closeListTab(key){
   }
   _commitCloseListTab(key);
 }
-function _commitCloseListTab(key){
+function _commitCloseListTab(key, silent){
+  const keysBefore = listTabKeys();
+  const domIdx = keysBefore.indexOf(key);
   const id = String(key).slice(6);
   if(isFileTabId(id)){
     fileTabs.delete(id);
@@ -1192,11 +1676,18 @@ function _commitCloseListTab(key){
   }
   const i = state.openTabs.indexOf(id);
   if(i >= 0) state.openTabs.splice(i, 1);
-  if(state.listTab === key){
-    const nextId = state.openTabs[i] || state.openTabs[i - 1];
-    setActiveListTab(nextId ? 'batch:' + nextId : 'live');
-  } else {
-    renderListTabs();
+  if(Array.isArray(state.tabOrder)){
+    const oi = state.tabOrder.indexOf(key);
+    if(oi >= 0) state.tabOrder.splice(oi, 1);
+  }
+  if(!silent){
+    if(state.listTab === key){
+      const remainKeys = keysBefore.filter(k => k !== key);
+      const nextKey = (domIdx >= 0 && remainKeys.length) ? (remainKeys[domIdx] || remainKeys[domIdx - 1] || 'live') : 'live';
+      setActiveListTab(nextKey);
+    } else {
+      renderListTabs();
+    }
   }
   // 需求1：关掉的 tab 不再留着条件。必须排在 setActiveListTab **之后** ——
   // 切走时会把当前 tab 的条件写回存档，先删后切等于白删。

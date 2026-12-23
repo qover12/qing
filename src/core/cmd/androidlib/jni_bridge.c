@@ -200,6 +200,11 @@ char* qing_jni_control_capture(const char* action) {
     return call_string_callback(&g_mid_control_capture, action);
 }
 
+void qing_jni_log_warn(const char* msg) {
+    if (!msg || !msg[0]) return;
+    __android_log_print(ANDROID_LOG_WARN, "QingTunBridge", "%s", msg);
+}
+
 // ---- Kotlin -> Go JNI 导出 ----
 
 JNIEXPORT void JNICALL

@@ -43,11 +43,18 @@ var aiFeatureTool = map[string]string{
 
 // mcpToolLabels 是全部 MCP 工具的中文名（「可用工具」列表中西对照）。
 var mcpToolLabels = map[string]string{
+	"list_sources":          "数据源列表",
 	"list_flows":            "会话列表",
+	"search_flows":          "全文搜索",
 	"get_flow":              "会话详情",
 	"read_other_flows":      "读取其他会话",
 	"get_stats":             "统计",
 	"get_raw":               "原始报文",
+	"get_flow_stream":       "流式协议报文",
+	"decode_protobuf":       "Protobuf 解码",
+	"decode_data":           "数据解码",
+	"proto_schema":          "Proto Schema",
+	"breakpoint_pending":    "挂起断点处置",
 	"replay":                "重放",
 	"capture_control":       "抓包控制",
 	"rewrite_rules_crud":    "重写",
@@ -56,6 +63,7 @@ var mcpToolLabels = map[string]string{
 	"throttle_rules_crud":   "限速",
 	"mirror_rules_crud":     "镜像",
 	"script_rules_crud":     "脚本",
+	"hosts_rules_crud":      "Hosts 规则",
 	"list_devices":          "设备列表",
 	"begin_debug_session":   "开始调试会话",
 	"end_debug_session":     "结束调试会话",

@@ -147,7 +147,7 @@ function detSummaryLine(f){
   const code = f.statusCode
     ? `<span class="detsk-code ${statusClass(f.statusCode)}">${f.statusCode}</span>` : '';
   const bits = [];
-  if(f.durationMs != null) bits.push(fmtDur(f.durationMs));
+  if(!f.pending && f.durationMs != null) bits.push(fmtDur(f.durationMs));
   if(f.reqSize != null || f.respSize != null) bits.push((f.reqSize||0) + ' B → ' + (f.respSize||0) + ' B');
   return `<div class="detsk-head">`
     + `<span class="detsk-method method-${esc(f.method || 'GET')}">${esc(f.method || 'GET')}</span>`
@@ -202,7 +202,9 @@ function detFlowFingerprint(f){
     f.reqBodyLite ? '1' : '0',
     f.respBodyLite ? '1' : '0',
     f.reqBodyFile ? '1' : '0',
-    f.respBodyFile ? '1' : '0'
+    f.respBodyFile ? '1' : '0',
+    String(f.sseCount || 0),
+    f.wsClosed ? '1' : '0'
   ].join('|');
 }
 
@@ -212,19 +214,23 @@ function detPaintDetail(f, opts){
   const restoreDetailFocus = window.BODYCTX && BODYCTX.captureRepaintFocus(f);
   rememberFlowSource(f);
   state._detailCache = f;
-  if(_detailViewFlowId !== flowRefKey(f.id, flowSource(f))){ _detailViewFlowId = flowRefKey(f.id, flowSource(f)); }
+  if(_detailViewFlowId !== flowRefKey(f.id, flowSource(f))){
+    _detailViewFlowId = flowRefKey(f.id, flowSource(f));
+    closeDetStatusPopover();
+  }
   if(_detBodyPaintRaf){ cancelAnimationFrame(_detBodyPaintRaf); _detBodyPaintRaf = 0; }
   const paintGen = ++_detBodyPaintGen;
   // 让「独立详情窗口」跟随主窗口的选中会话：值相同不触发它重载
   // 主窗口在选择时交接；独立窗口不回写。
   if(!state.detailOpen) return;
   try{
-    $('#reqTabs').style.display = 'flex';
-    $('#respTabs').style.display = 'flex';
+    $('#reqTabs').hidden = false;
+    $('#respTabs').hidden = false;
     // 由随后的 syncSubTabCounts 与 renderDetailBody 统一同步滑块与工具条，避免同一切换触发多次连锁回流。
     applyTabVisibility({ skipToolbar: true, skipIndicator: true });
     syncSubTabCounts(f);
-    renderDetailStatus(f);
+    if(!opts.pending) detMarkActiveTabsSeen(f);
+    renderDetailStatus(f, opts);
     // 正文渲染要先取消延时占位，否则占位会把正文盖掉
     if(!opts.pending){
       if(_detSkTimer){ clearTimeout(_detSkTimer); _detSkTimer = 0; }
@@ -251,13 +257,8 @@ function detPaintDetail(f, opts){
         renderDetailBody(activeFlow);
         if(restoreDetailFocus) restoreDetailFocus();
         if(opts.warn){
-          // 显式反馈：接口失败也把原因写出来，面板不再假装一切正常
-          const w = $('#reqBodyStatus');
-          if(w){
-            w.className = 'det-status ' + (opts.warnLvl || 'warn') + ' show';
-            w.innerHTML = '<span class="dot"></span><span class="s-body">' + esc(opts.warn) + '</span>';
-            w.setAttribute('data-on', '1');
-          }
+          // 显式反馈：接口加载失败时在请求侧保留提示，非请求体页签下同时轻吐司提示
+          if(state.reqTab !== 'body' && typeof toast === 'function') toast(opts.warn);
         }
         // 详情面板已打开并在展示该会话 → 触发「查看后自动已阅」
         markViewedReadIfAuto(activeFlow);
@@ -265,16 +266,18 @@ function detPaintDetail(f, opts){
         try{ setDetailEmpty(QI18N.t('ds.render_fail', { msg: (e && e.message) || e })); }catch(_e){}
       }
     };
-    // 点击缓存命中路径将正文渲染调度到后续帧：面板刚从隐藏展开时跨两帧，确保双击当帧先完成开窗绘制不被强制布局阻塞。
+    // 点击触发路径将正文渲染调度到首帧 Paint 之后（双 rAF），确保列表行 .sel 强调色与页签滑块先完成上屏，
+    // 消除按下态中性灰（:active:hover）在点击大体积会话时的粘滞感。
     // 守卫按 flowRefKey 校验而非对象引用相等：本机详情接口可能先于 rAF 返回并替换同指纹快照，仍应继续绘制最新快照而非静默丢弃。
     if(opts.deferBody && typeof requestAnimationFrame === 'function'){
       const justOpened = !!(window._detJustOpenedAt && (performance.now() - window._detJustOpenedAt) < 120);
+      const inClickFrame = justOpened || (_detClickAt > 0 && (performance.now() - _detClickAt) < 32);
       const runBody = () => {
         _detBodyPaintRaf = 0;
         if(paintGen !== _detBodyPaintGen || !state.detailOpen || !isSameDetailTarget()) return;
         finishBody(state._detailCache || f);
       };
-      if(justOpened){
+      if(inClickFrame){
         _detBodyPaintRaf = requestAnimationFrame(() => {
           if(paintGen !== _detBodyPaintGen || !state.detailOpen || !isSameDetailTarget()){ _detBodyPaintRaf = 0; return; }
           _detBodyPaintRaf = requestAnimationFrame(runBody);
@@ -293,6 +296,23 @@ function detPaintDetail(f, opts){
 
 let _detLastSwitchAt = 0;
 let _detFetchDelayTimer = 0;
+let _detClickAt = 0;
+let _detStoreTimer = 0;
+let _detPendingStore = null;
+function scheduleDetailRefStore(refPayload, reqId){
+  _detPendingStore = { refPayload, reqId: String(reqId) };
+  if(_detStoreTimer) return;
+  _detStoreTimer = setTimeout(() => {
+    _detStoreTimer = 0;
+    const job = _detPendingStore;
+    _detPendingStore = null;
+    if(!job) return;
+    try{
+      localStorage.setItem(DETAIL_REF_KEY, job.refPayload);
+      localStorage.setItem(DETAIL_FLOW_KEY, job.reqId);
+    }catch(e){}
+  }, 0);
+}
 
 async function renderDetail(){
   if(!state.selectedId){
@@ -302,14 +322,13 @@ async function renderDetail(){
   }
   const reqId = state.selectedId;
   const source = currentBatchId(), refKey = flowRefKey(reqId, source);
+  const nowTs = performance.now();
+  _detClickAt = nowTs;
   if(!DETAIL_WIN){
     const refPayload = JSON.stringify({id:String(reqId), batch:source});
     if(refPayload !== _detLastStoredRef){
       _detLastStoredRef = refPayload;
-      try{
-        localStorage.setItem(DETAIL_REF_KEY, refPayload);
-        localStorage.setItem(DETAIL_FLOW_KEY, String(reqId));
-      }catch(e){}
+      scheduleDetailRefStore(refPayload, reqId);
     }
   }
   const seq = ++_detSeq;
@@ -318,7 +337,6 @@ async function renderDetail(){
   if(_detFetchDelayTimer){ clearTimeout(_detFetchDelayTimer); _detFetchDelayTimer = 0; }
   if(_detCtl){ try{ _detCtl.abort(); }catch(e){} _detCtl = null; }
 
-  const nowTs = performance.now();
   const rapidSwitch = (nowTs - _detLastSwitchAt) < 55;
   _detLastSwitchAt = nowTs;
 
@@ -399,43 +417,73 @@ async function renderDetail(){
   rememberFlowSource(f, source);
   detCachePut(f);
   // 仅当本次调用已基于缓存进入绘制（含排队中的延迟帧）且服务端返回的已完成快照与缓存指纹完全一致时，才跳过重复全量重绘。
-  if(paintedCached && state.detailOpen && !cached.pending && !f.pending && !f.isWebSocket && !f.isSSE && cachedFp === detFlowFingerprint(f)){
+  // 已结束/历史批次的 SSE 与已关闭/历史批次的 WS 同样满足快照定格条件，避免回切重复重绘大详情。
+  const batchNow = (typeof isBatchTab === 'function') && isBatchTab();
+  const streamSettled = (!f.isWebSocket || !!f.wsClosed || batchNow) && (!f.isSSE || !f.pending || batchNow);
+  if(paintedCached && state.detailOpen && !cached.pending && !f.pending && streamSettled && cachedFp === detFlowFingerprint(f)){
     if(state._detailCache === cached) state._detailCache = f;
     return;
   }
-  detPaintDetail(f, { pending: false });
+  // 详情已开时始终经 deferBody 交由 rAF 分帧绘制（首帧窗口内双 rAF 保 .sel 先上屏，逾窗后单 rAF 切分任务不阻塞后续点击）。
+  detPaintDetail(f, { pending: false, deferBody: !!state.detailOpen });
 }
 
 
 
-// （需求）：详情最上方那条橙色提示框已删除 —— 提示按**内容归属**落到对应位置：
-// 脚本执行失败 / 返回非法 → 「拦截器」页签顶部（脚本是拦截器的一部分）
-// WebSocket 帧解析停止 → 「WebSocket」页签顶部
-// 请求体 / 响应体相关 → 对应侧的「正文」页签顶部状态条（与正文保留情况合并成一条多行）
-// 页签名后另加一个小圆点：本次运行内点开过该页签即消（按会话记，不落盘）。
-// 认不出来的（将来后端新增来源）落响应正文 —— 至少不会静默丢失。
-var DET_SEEN = new Map();          // flowId → Set('resp:intercept' / 'resp:ws' / 'resp:body' / 'req:body')
+// 详情运行提示按内容归属分流：
+// · 请求体 / 响应体自身完整度与正文改写受限 → 对应正文工具栏右侧紧凑胶囊 + 点击浮层（不常驻挤压正文）
+// · WebSocket 帧解析/映射异常 → 「WebSocket」页签顶部提示
+// · 脚本失败、二级代理回退、上游超时等高价值异常 → 「控制台」页签并点亮右侧红点
+// · TLS/SNI 放行、旧连接重建重试、QUIC 阻断、弱网命中 → 静默归档在「控制台」与「总览 → TLS」，不亮红点
+var DET_SEEN = new Map();          // flowId → { 'resp:console' / 'resp:ws' / 'resp:body' / 'req:body' / 'resp:intercept' }
 var DET_SEEN_MAX = 2000;
+const _detStatusModels = { req: null, resp: null };
+let _detStatusPopSide = '';
+let _detStatusPopLayerBound = false;
+
 function detSeenClear(){ DET_SEEN.clear(); }
 
 function detNoteRoute(n){
-  var s = String(n || '');
-  if(s.indexOf('脚本') === 0) return 'interceptor'; // i18n-ignore: legacy tab prefix
-  if(s.indexOf('WebSocket') === 0) return 'ws';
-  if(s.indexOf('请求体') === 0) return 'reqBody'; // i18n-ignore: legacy tab prefix
-  return 'respBody';
+  const s = String(n || '').trim();
+  if(!s) return 'consoleQuiet';
+  if(s.indexOf('脚本') === 0) return 'consoleAlert'; // i18n-ignore: backend note prefix
+  if(s.indexOf('WebSocket') === 0 || s.indexOf('WebSocket 升级无法用文件响应') >= 0) return 'ws'; // i18n-ignore: backend note prefix
+  if(s.indexOf('请求体') === 0 || s.indexOf('文件替换请求体未应用') === 0 || s.indexOf('动态请求未应用') === 0){ // i18n-ignore: backend note prefix
+    return 'reqBody';
+  }
+  if(s.indexOf('响应体') === 0 || s.indexOf('文件替换响应体未应用') === 0 || s.indexOf('动态响应未应用') === 0 || s.indexOf('本次响应体不可编辑') >= 0){ // i18n-ignore: backend note prefix
+    return 'respBody';
+  }
+  if(
+    s.indexOf('IP 目标且客户端未发送 SNI') === 0 || // i18n-ignore: backend note prefix
+    s.indexOf('上游证书不受信任（已放行）') === 0 || // i18n-ignore: backend note prefix
+    s.indexOf('上游旧连接已断开') === 0 || // i18n-ignore: backend note prefix
+    s.indexOf('已阻断 HTTP3/QUIC') === 0 || // i18n-ignore: backend note prefix
+    s.indexOf('网络限制：') === 0 // i18n-ignore: backend note prefix
+  ){
+    return 'consoleQuiet';
+  }
+  // 二级代理回退直连、上游连接超时、断点内存超限未拦截及未来新增的未识别提示统一落控制台并提醒，不再污染响应体
+  return 'consoleAlert';
 }
+
 function detNoteGroups(f){
-  var g = { interceptor: [], ws: [], reqBody: [], respBody: [] };
-  var ns = (f && Array.isArray(f.notes)) ? f.notes : [];
-  for(var i = 0; i < ns.length; i++) g[detNoteRoute(ns[i])].push(String(ns[i]));
+  const g = { interceptor: [], ws: [], reqBody: [], respBody: [], consoleAlert: [], consoleQuiet: [] };
+  const ns = (f && Array.isArray(f.notes)) ? f.notes : [];
+  for(let i = 0; i < ns.length; i++){
+    const txt = String(ns[i]);
+    const route = detNoteRoute(txt);
+    g[route].push(txt);
+    if(route === 'consoleAlert') g.interceptor.push(txt);
+  }
   return g;
 }
+
 function detSeenSet(id){
-  var k = String(id || '');
+  const k = String(id || '');
   if(!DET_SEEN.has(k)){
     if(DET_SEEN.size >= DET_SEEN_MAX){
-      var oldest = DET_SEEN.keys().next().value;
+      const oldest = DET_SEEN.keys().next().value;
       if(oldest !== undefined) DET_SEEN.delete(oldest);
     }
     DET_SEEN.set(k, {});
@@ -444,28 +492,43 @@ function detSeenSet(id){
 }
 function detMarkSeen(id, key){ if(id && key) detSeenSet(id)[key] = 1; }
 function detHasDot(id, key){ return !!id && !detSeenSet(id)[key]; }
+
+// 进入或展开会话详情时，当前已经激活在屏幕上的页签自动记为已读，避免看着该页签却仍残留未读红点
+function detMarkActiveTabsSeen(f){
+  if(!f || !f.id || f.pending || !state.detailOpen) return;
+  if(state.reqTab === 'body') detMarkSeen(f.id, 'req:body');
+  if(state.reqTab === 'console' || state.respTab === 'console') detMarkSeen(f.id, 'resp:console');
+  if(state.respTab === 'body') detMarkSeen(f.id, 'resp:body');
+  if(state.respTab === 'ws') detMarkSeen(f.id, 'resp:ws');
+  if(state.respTab === 'intercept') detMarkSeen(f.id, 'resp:intercept');
+}
+
 // 页签上的小圆点（有则挂、无则摘）
 function detDot(tabSel, on){
-  var el = document.querySelector(tabSel);
+  const el = document.querySelector(tabSel);
   if(!el) return;
-  var d = el.querySelector('.ndot');
+  let d = el.querySelector('.ndot');
   if(on){ if(!d){ d = document.createElement('span'); d.className = 'ndot'; el.appendChild(d); } }
   else if(d && d.parentNode) d.parentNode.removeChild(d);
 }
-// 页签内的提示块（拦截器 / WebSocket 用）
+
+// 页签内的提示块（WebSocket 用）
 function detNotesBlockHTML(f, route){
-  var g = detNoteGroups(f);
-  var list = g[route] || [];
+  const g = detNoteGroups(f);
+  const list = g[route] || [];
   if(!list.length) return '';
   return '<div class="det-note-list"><span class="dot"></span><div class="det-note-body">' +
     list.map(function(t){ return esc(t); }).join('<br>') + '</div></div>';
 }
-// 页签被点开 → 记已读并重画圆点（状态条本身不重建内容，只是重算显隐）
+
+// 页签被点开 → 记已读并重画圆点（左右任一侧进入控制台均同步消点）
 function detMarkTabSeen(side, tab){
-  var f = state._detailCache;
+  const f = state._detailCache;
   if(!f) return;
-  if(side === 'req'){ if(tab === 'body') detMarkSeen(f.id, 'req:body'); }
-  else {
+  if(side === 'req'){
+    if(tab === 'body') detMarkSeen(f.id, 'req:body');
+    if(tab === 'console') detMarkSeen(f.id, 'resp:console');
+  } else {
     if(tab === 'body') detMarkSeen(f.id, 'resp:body');
     if(tab === 'intercept') detMarkSeen(f.id, 'resp:intercept');
     if(tab === 'console') detMarkSeen(f.id, 'resp:console');
@@ -474,74 +537,246 @@ function detMarkTabSeen(side, tab){
   renderDetailStatus(f);
 }
 
-// 详情状态条 + 页签圆点：一次算清两侧，避免「有提示但看不见」
-function renderDetailStatus(f){
-  var g = detNoteGroups(f);
-  var id = f && f.id;
+function detPlainTextFromHtml(html){
+  const tmp = document.createElement('div');
+  tmp.innerHTML = String(html || '');
+  return (tmp.textContent || '').replace(/\s+/g, ' ').trim();
+}
 
-  // ---- 响应正文：正文保留情况 + 响应体类提示（合并成一条，多行展示）----
-  var respBar = document.querySelector('#respBodyStatus');
-  if(respBar){
-    var info = bodyCompletenessInfo(f);
-    var lvl = info ? (info.lvl || '') : '';
-    var html = '';
-    if(info) html += info.html + (info.sub ? '<span class="s-sub">' + esc(info.sub) + '</span>' : '');
-    if(g.respBody.length){
-      html += '<span class="s-sub">' + g.respBody.map(function(t){ return esc(t); }).join('<br>') + '</span>';
-      if(!lvl) lvl = 'warn';
-    }
-    if(html){
-      var acts = (info && info.file)
-        ? '<span class="s-acts">' +
-            '<button type="button" class="btn sm primary" data-body-act="save" data-body-id="' + esc(String(id || '')) + '">' + esc(QI18N.t('dp.save_as_btn')) + '</button>' +
-            '<button type="button" class="btn sm" data-body-act="hex" data-body-id="' + esc(String(id || '')) + '">' + esc(QI18N.t('ds.hex_btn')) + '</button>' +
-          '</span>'
-        : '';
-      respBar.className = 'det-status' + (lvl ? ' ' + lvl : '');
-      respBar.innerHTML = '<span class="dot"></span><span class="s-body">' + html + '</span>' + acts;
-      respBar.setAttribute('data-on', '1');
-    }else{
-      respBar.className = 'det-status';
-      respBar.innerHTML = '';
-      respBar.removeAttribute('data-on');
-    }
+function detChipLabelForKind(kind, count){
+  if(count > 1) return QI18N.t('ds.chip_multi', { n: count });
+  switch(kind){
+    case 'spool_fail': return QI18N.t('ds.chip_spool_fail');
+    case 'evicted': return QI18N.t('ds.chip_evicted');
+    case 'omitted': return QI18N.t('ds.chip_omitted');
+    case 'truncated': return QI18N.t('ds.chip_truncated');
+    case 'load_fail': return QI18N.t('ds.chip_load_fail');
+    case 'rule_skipped': return QI18N.t('ds.chip_rule_skipped');
+    default: return QI18N.t('ds.chip_multi', { n: count || 1 });
   }
+}
 
-  // ---- 请求正文：请求体截断 + 请求体类提示（同款样式）----
-  var reqBar = document.querySelector('#reqBodyStatus');
-  if(reqBar){
-    var rl = [], rlvl = '';
-    // 去截断：有完整落盘文件且没撞上限 ⇒ 不标截断（全文可按需加载）
-    if(f && !f.pending && !f.isWebSocket && f.reqTruncated && !(f.reqBodyFile && !f.reqBodyFileCapped)){
-      rlvl = 'warn';
-      rl.push(QI18N.t('ds.req_trunc_head', { kept: esc(fmtSize(Number(f.reqBodyKept || 0))), total: esc(fmtSize(Number(f.reqBodySize || 0))) }) +
-              (f.reqBodyFile ? esc(QI18N.t('ds.req_trunc_file')) : esc(QI18N.t('ds.req_trunc_mem'))));
+function buildSideBodyStatus(side, f, g, opts){
+  if(!f) return null;
+  const items = [];
+  let lvl = '';
+  let primaryKind = '';
+  let fileActions = false;
+  const bumpLvl = (next) => {
+    if(next === 'err') lvl = 'err';
+    else if(next === 'warn' && lvl !== 'err') lvl = 'warn';
+  };
+  if(side === 'resp'){
+    const info = bodyCompletenessInfo(f);
+    if(info){
+      bumpLvl(info.lvl || 'warn');
+      primaryKind = info.kind || 'truncated';
+      if(info.file) fileActions = true;
+      const html = info.html + (info.sub ? '<span class="s-sub">' + esc(info.sub) + '</span>' : '');
+      items.push({ lvl: info.lvl || 'warn', html: html, text: detPlainTextFromHtml(html) });
+    }
+    if(g.respBody.length){
+      bumpLvl('warn');
+      if(!primaryKind) primaryKind = 'rule_skipped';
+      g.respBody.forEach(t => items.push({ lvl: 'warn', html: esc(t), text: String(t) }));
+    }
+  } else {
+    if(!f.pending && !f.isWebSocket && f.reqTruncated && !(f.reqBodyFile && !f.reqBodyFileCapped)){
+      bumpLvl('warn');
+      primaryKind = 'truncated';
+      const html = QI18N.t('ds.req_trunc_head', { kept: esc(fmtSize(Number(f.reqBodyKept || 0))), total: esc(fmtSize(Number(f.reqBodySize || 0))) }) +
+        (f.reqBodyFile ? esc(QI18N.t('ds.req_trunc_file')) : esc(QI18N.t('ds.req_trunc_mem')));
+      items.push({ lvl: 'warn', html: html, text: detPlainTextFromHtml(html) });
     }
     if(g.reqBody.length){
-      rl.push(g.reqBody.map(function(t){ return esc(t); }).join('<br>'));
-      if(!rlvl) rlvl = 'warn';
+      bumpLvl('warn');
+      if(!primaryKind) primaryKind = 'rule_skipped';
+      g.reqBody.forEach(t => items.push({ lvl: 'warn', html: esc(t), text: String(t) }));
     }
-    if(rl.length){
-      var rhtml = rl[0] + (rl.length > 1 ? '<span class="s-sub">' + rl.slice(1).join('<br>') + '</span>' : '');
-      reqBar.className = 'det-status' + (rlvl ? ' ' + rlvl : '');
-      reqBar.innerHTML = '<span class="dot"></span><span class="s-body">' + rhtml + '</span>';
-      reqBar.setAttribute('data-on', '1');
-    }else{
-      reqBar.className = 'det-status';
-      reqBar.innerHTML = '';
-      reqBar.removeAttribute('data-on');
+    if(opts && opts.warn){
+      const wl = opts.warnLvl || 'warn';
+      bumpLvl(wl);
+      if(!primaryKind) primaryKind = 'load_fail';
+      items.push({ lvl: wl, html: esc(opts.warn), text: String(opts.warn) });
     }
   }
+  if(!items.length) return null;
+  const chipLabel = detChipLabelForKind(primaryKind, items.length);
+  const tipText = items.map(it => it.text).filter(Boolean).join('\n');
+  const hasConsoleMore = !!(Array.isArray(f.notes) && f.notes.length > 0);
+  return {
+    side: side,
+    flowId: String(f.id || ''),
+    lvl: lvl || 'warn',
+    chipLabel: chipLabel,
+    tipText: tipText,
+    items: items,
+    fileActions: fileActions,
+    hasConsoleMore: hasConsoleMore
+  };
+}
 
-  // ---- 页签圆点：拦截器命中已由徽章展示；脚本失败等 notes 只落「控制台」，圆点挂在那里 ----
-  detDot('#respTabs .subtab[data-stab="console"]', !!g.interceptor.length && detHasDot(id, 'resp:console'));
+function detHasBodyStatus(side){
+  return !!_detStatusModels[side === 'req' ? 'req' : 'resp'];
+}
+
+function syncDetStatusChipVis(side){
+  const s = side === 'req' ? 'req' : 'resp';
+  const chip = document.getElementById(s === 'req' ? 'reqStatusChip' : 'respStatusChip');
+  if(!chip) return;
+  const tab = s === 'req' ? state.reqTab : state.respTab;
+  const show = tab === 'body' && !!_detStatusModels[s];
+  chip.hidden = !show;
+  if(!show && _detStatusPopSide === s) closeDetStatusPopover();
+}
+
+function closeDetStatusPopover(){
+  const pop = document.getElementById('qdStatusPopover');
+  if(pop) pop.classList.remove('show');
+  ['reqStatusChip', 'respStatusChip'].forEach(id => {
+    const btn = document.getElementById(id);
+    if(btn){
+      btn.classList.remove('active');
+      btn.setAttribute('aria-expanded', 'false');
+    }
+  });
+  _detStatusPopSide = '';
+}
+
+function ensureDetStatusPopover(){
+  let pop = document.getElementById('qdStatusPopover');
+  if(!pop){
+    pop = document.createElement('div');
+    pop.id = 'qdStatusPopover';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('data-sel-scope', 'det-status-pop');
+    document.body.appendChild(pop);
+  }
+  if(!_detStatusPopLayerBound && window.LAYER && typeof LAYER.reg === 'function'){
+    _detStatusPopLayerBound = true;
+    LAYER.reg({
+      id: 'qdStatusPopover',
+      els: [() => document.getElementById('qdStatusPopover')],
+      anchors: [() => document.getElementById('reqStatusChip'), () => document.getElementById('respStatusChip')],
+      close: closeDetStatusPopover
+    });
+  }
+  return pop;
+}
+
+function openDetStatusPopover(side, anchor){
+  const s = side === 'req' ? 'req' : 'resp';
+  const model = _detStatusModels[s];
+  if(!model || !anchor){ closeDetStatusPopover(); return; }
+  if(_detStatusPopSide === s){
+    const existing = document.getElementById('qdStatusPopover');
+    if(existing && existing.classList.contains('show')){ closeDetStatusPopover(); return; }
+  }
+  const pop = ensureDetStatusPopover();
+  const title = QI18N.t(s === 'req' ? 'ds.pop_req_title' : 'ds.pop_resp_title');
+  const iconName = model.lvl === 'err' ? 'ic_state_error' : 'ic_warning';
+  const listHtml = model.items.map(it =>
+    `<div class="qd-st-item ${esc(it.lvl)}"><span class="qd-st-dot"></span><div class="qd-st-item-body">${it.html}</div></div>`
+  ).join('');
+  let footBtns = '';
+  if(model.fileActions){
+    footBtns += `<button type="button" class="btn sm primary" data-body-act="save" data-body-id="${esc(model.flowId)}">${esc(QI18N.t('dp.save_as_btn'))}</button>`
+      + `<button type="button" class="btn sm" data-body-act="hex" data-body-id="${esc(model.flowId)}">${esc(QI18N.t('ds.hex_btn'))}</button>`;
+  }
+  if(model.hasConsoleMore){
+    footBtns += `<button type="button" class="btn sm ghost" data-st-act="console">${esc(QI18N.t('ds.pop_open_console'))}</button>`;
+  }
+  pop.setAttribute('aria-label', title);
+  pop.innerHTML =
+    `<div class="qd-st-head">` +
+      `<span class="qd-st-title ${esc(model.lvl)}">${qSvg(iconName, 'qd-st-ico')}<span>${esc(title)}</span></span>` +
+      `<span class="qd-st-head-acts">` +
+        `<button type="button" class="qd-ip-close" data-st-act="copy" data-tip="${esc(QI18N.t('common.copy'))}" data-tip-always="1">${qSvg('ic_action_copy')}</button>` +
+        `<button type="button" class="qd-ip-close" data-st-act="close" data-tip="${esc(QI18N.t('common.close'))}" data-tip-always="1">${qSvg('ic_close')}</button>` +
+      `</span>` +
+    `</div>` +
+    `<div class="qd-st-body">${listHtml}</div>` +
+    (footBtns ? `<div class="qd-st-foot">${footBtns}</div>` : '');
+
+  pop.classList.add('show');
+  _detStatusPopSide = s;
+  ['reqStatusChip', 'respStatusChip'].forEach(id => {
+    const btn = document.getElementById(id);
+    if(!btn) return;
+    const active = (id === (s === 'req' ? 'reqStatusChip' : 'respStatusChip'));
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-expanded', active ? 'true' : 'false');
+  });
+
+  const rect = anchor.getBoundingClientRect();
+  const pw = pop.offsetWidth || 360;
+  const x = Math.max(8, rect.right - pw);
+  const y = rect.bottom + 6;
+  if(window.QUI && typeof QUI.placeMenu === 'function'){
+    QUI.placeMenu(pop, x, y, 8);
+  } else {
+    pop.style.left = Math.min(x, Math.max(8, window.innerWidth - pw - 8)) + 'px';
+    pop.style.top = Math.min(y, Math.max(8, window.innerHeight - (pop.offsetHeight || 160) - 8)) + 'px';
+  }
+  if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
+}
+
+function renderStatusChip(side, model){
+  const s = side === 'req' ? 'req' : 'resp';
+  const chip = document.getElementById(s === 'req' ? 'reqStatusChip' : 'respStatusChip');
+  if(!chip) return;
+  if(!model){
+    chip.hidden = true;
+    chip.className = 'qd-status-chip';
+    chip.innerHTML = '';
+    chip.removeAttribute('data-tip');
+    chip.removeAttribute('data-tip-always');
+    chip.setAttribute('aria-expanded', 'false');
+    if(_detStatusPopSide === s) closeDetStatusPopover();
+    return;
+  }
+  const iconName = model.lvl === 'err' ? 'ic_state_error' : 'ic_warning';
+  chip.className = 'qd-status-chip ' + model.lvl + (_detStatusPopSide === s ? ' active' : '');
+  chip.innerHTML = qSvg(iconName, 'qd-sc-ico') + '<span class="qd-sc-txt">' + esc(model.chipLabel) + '</span>';
+  chip.setAttribute('data-tip', model.tipText);
+  chip.setAttribute('data-tip-always', '1');
+  chip.onclick = (e) => {
+    e.stopPropagation();
+    openDetStatusPopover(s, chip);
+  };
+  syncDetStatusChipVis(s);
+}
+
+// 详情状态胶囊 + 页签圆点：正文类告警收口进工具栏胶囊，非正文类静默归入控制台与总览 TLS
+function renderDetailStatus(f, opts){
+  const g = detNoteGroups(f);
+  const id = f && f.id;
+  _detStatusModels.resp = buildSideBodyStatus('resp', f, g, opts);
+  _detStatusModels.req = buildSideBodyStatus('req', f, g, opts);
+
+  // 清除旧的常驻状态条内容，不再挤压正文高度
+  const respBar = document.querySelector('#respBodyStatus');
+  if(respBar){
+    respBar.className = 'det-status';
+    respBar.innerHTML = '';
+    respBar.removeAttribute('data-on');
+  }
+  const reqBar = document.querySelector('#reqBodyStatus');
+  if(reqBar){
+    reqBar.className = 'det-status';
+    reqBar.innerHTML = '';
+    reqBar.removeAttribute('data-on');
+  }
+
+  renderStatusChip('resp', _detStatusModels.resp);
+  renderStatusChip('req', _detStatusModels.req);
+
+  // 仅高价值异常点亮红点（TLS/SNI 放行、旧连接重试、QUIC 阻断、弱网命中静默不亮）
+  detDot('#respTabs .subtab[data-stab="console"]', !!g.consoleAlert.length && detHasDot(id, 'resp:console'));
+  detDot('#reqTabs .subtab[data-rtab="console"]', false);
   detDot('#respTabs .subtab[data-stab="ws"]', !!g.ws.length && detHasDot(id, 'resp:ws'));
-  detDot('#respTabs .subtab[data-stab="body"]', !!g.respBody.length && detHasDot(id, 'resp:body'));
-  detDot('#reqTabs .subtab[data-rtab="body"]', !!g.reqBody.length && detHasDot(id, 'req:body'));
-
-  // ---- 状态条只在「正文」页签里露脸 ----
-  if(respBar) respBar.classList.toggle('show', state.respTab === 'body' && respBar.getAttribute('data-on') === '1');
-  if(reqBar) reqBar.classList.toggle('show', state.reqTab === 'body' && reqBar.getAttribute('data-on') === '1');
+  detDot('#respTabs .subtab[data-stab="body"]', !!_detStatusModels.resp && detHasDot(id, 'resp:body'));
+  detDot('#reqTabs .subtab[data-rtab="body"]', !!_detStatusModels.req && detHasDot(id, 'req:body'));
 }
 
 // 正文保留情况。
@@ -567,21 +802,21 @@ function bodyCompletenessInfo(f){
   // ：撞「单文件上限」时文件只是前一段 —— 请求体与 WS 消息都有标记，响应侧此前漏了，
   // 用户会以为落盘文件就是全部。这里补同口径提示。
   if(file && f.respBodyFileCapped){
-    return { lvl: 'warn', html: QI18N.t('ds.resp_file_limit', { kept: esc(fmtSize(fileSize)), total: esc(fmtSize(total)) }) };
+    return { lvl: 'warn', kind: 'truncated', file: file, html: QI18N.t('ds.resp_file_limit', { kept: esc(fmtSize(fileSize)), total: esc(fmtSize(total)) }) };
   }
   if(file){
     return null;
   }
   if(omitted === 'spool_evicted'){
-    return { lvl: 'warn', html: QI18N.t('ds.resp_evicted', { total: esc(fmtSize(total)) }) };
+    return { lvl: 'warn', kind: 'evicted', html: QI18N.t('ds.resp_evicted', { total: esc(fmtSize(total)) }) };
   } else if(omitted === 'binary_type'){
-    return { lvl: 'warn', html: QI18N.t('ds.resp_bin_omit', { ct: esc(String(f.respContentType || QI18N.t('fl.mime_binary'))), total: esc(fmtSize(total)) }) };
+    return { lvl: 'warn', kind: 'omitted', html: QI18N.t('ds.resp_bin_omit', { ct: esc(String(f.respContentType || QI18N.t('fl.mime_binary'))), total: esc(fmtSize(total)) }) };
   } else if(omitted === 'too_large'){
-    return { lvl: 'warn', html: QI18N.t('ds.resp_large_omit', { total: esc(fmtSize(total)) }) };
+    return { lvl: 'warn', kind: 'omitted', html: QI18N.t('ds.resp_large_omit', { total: esc(fmtSize(total)) }) };
   } else if(omitted === 'spool_failed'){
-    return { lvl: 'err', html: QI18N.t('ds.resp_spool_fail', { kept: esc(fmtSize(kept)), total: esc(fmtSize(total)) }) };
+    return { lvl: 'err', kind: 'spool_fail', html: QI18N.t('ds.resp_spool_fail', { kept: esc(fmtSize(kept)), total: esc(fmtSize(total)) }) };
   } else if(kept > 0 && kept < total){
-    return { lvl: 'warn', html: QI18N.t('ds.resp_trunc_mem', { kept: esc(fmtSize(kept)), total: esc(fmtSize(total)) }) };
+    return { lvl: 'warn', kind: 'truncated', html: QI18N.t('ds.resp_trunc_mem', { kept: esc(fmtSize(kept)), total: esc(fmtSize(total)) }) };
   }
   return null;
 }
@@ -621,20 +856,38 @@ async function saveBodyFile(id){
 document.addEventListener('click', function(e){
   const t = e.target;
   if(!t || typeof t.closest !== 'function') return;
+  const stBtn = t.closest('[data-st-act]');
+  if(stBtn){
+    const act = stBtn.getAttribute('data-st-act');
+    if(act === 'close'){ e.preventDefault(); closeDetStatusPopover(); return; }
+    if(act === 'copy'){
+      e.preventDefault();
+      const m = _detStatusModels[_detStatusPopSide || 'resp'];
+      if(m && m.tipText) qCopyText(m.tipText, QI18N.t('common.copied'));
+      return;
+    }
+    if(act === 'console'){
+      e.preventDefault();
+      closeDetStatusPopover();
+      const tab = document.querySelector('#respTabs .subtab[data-stab="console"]');
+      if(tab && !tab.hidden) tab.click();
+      return;
+    }
+  }
   const btn = t.closest('[data-body-act]');
   if(!btn) return;
   const act = btn.getAttribute('data-body-act');
   const id = btn.getAttribute('data-body-id') || '';
-  if(act === 'hex' && id){ e.preventDefault(); showBodyFileHex(id); return; }
-  if(act === 'save' && id){ e.preventDefault(); saveBodyFile(id); }
+  if(act === 'hex' && id){ e.preventDefault(); closeDetStatusPopover(); showBodyFileHex(id); return; }
+  if(act === 'save' && id){ e.preventDefault(); closeDetStatusPopover(); saveBodyFile(id); }
 });
 
 // 无选中会话时，清空两个面板
 function setDetailEmpty(msg){
   const empty = (t) => `<div class="empty">
       ${qSvg('ic_page_empty', '', 'width="44" height="44"')}<div>${t}</div></div>`;
-  $('#reqTabs').style.display = 'none';
-  $('#respTabs').style.display = 'none';
+  $('#reqTabs').hidden = true;
+  $('#respTabs').hidden = true;
   $('#reqHead').style.display = 'none';
   $('#respViewBar').style.display = 'none';
   // （需求）：空态把临时「只放查找条/框」态与形态类一并收干净
@@ -650,7 +903,8 @@ function setDetailEmpty(msg){
   $('#respBody').innerHTML = empty(msg);
   kvPruneDetached();
   renderRespOverlay(null);
-  renderDetailStatus(null);   // ：顶部大框已删，改清两条正文状态条
+  closeDetStatusPopover();
+  renderDetailStatus(null);
 }
 
 // ---- 未响应 / 连接断开：整块覆盖响应面板----
@@ -681,7 +935,7 @@ function respOverlayKind(f){
   if(!f.statusCode) return 'closed';
   return '';
 }
-const RO_MONITOR_X = qSvg('ic_page_error', '', 'width="56" height="56"');
+const RO_MONITOR_X = qSvg('ic_page_error', '', 'width="44" height="44"');
 function renderRespOverlay(f){
   const host = $('#respOverlay');
   if(!host) return;
@@ -700,64 +954,128 @@ function renderRespOverlay(f){
   host.hidden = false;
 }
 
+// 缓存单条会话的页签计数派生元数据（随 flow 对象 GC 自动回收），
+// 消除同一次详情切换里 applyTabVisibility 与 syncSubTabCounts 重复解析 Cookie / Query / Set-Cookie / 拦截器。
+const _detTabMetaCache = new WeakMap();
+function detFlowTabMeta(f){
+  if(!f || typeof f !== 'object'){
+    return { nH: 0, nQ: 0, hasQuery: false, nSC: 0, nC: 0, nRH: 0, nRT: 0, nRRT: 0, nEH: 0, nIHReq: 0, nIHResp: 0 };
+  }
+  const url = String(flowURL(f) || '');
+  const reqH = f.reqHeaders || null;
+  const respH = f.respHeaders || null;
+  const itc = f.interceptorHits || null;
+  const reqLen = reqH ? reqH.length : 0;
+  const respLen = respH ? respH.length : 0;
+  const itcLen = itc ? itc.length : 0;
+  const hit = _detTabMetaCache.get(f);
+  if(hit && hit.url === url && hit.reqH === reqH && hit.reqLen === reqLen &&
+     hit.respH === respH && hit.respLen === respLen && hit.itc === itc && hit.itcLen === itcLen){
+    return hit.meta;
+  }
+  const qi = url.indexOf('?');
+  const hasQuery = qi >= 0;
+  const nQ = hasQuery ? parseForm(url.slice(qi + 1)).length : 0;
+  let nSC = 0;
+  if(respH){
+    for(let i = 0; i < respH.length; i++){
+      if(String(respH[i][0] || '').toLowerCase() === 'set-cookie') nSC++;
+    }
+  }
+  const nC = parseCookies(f).length;
+  const meta = {
+    nH: reqLen,
+    nQ: nQ,
+    hasQuery: hasQuery,
+    nSC: nSC,
+    nC: nC,
+    nRH: respLen,
+    nRT: (f.reqTrailers || []).length,
+    nRRT: (f.respTrailers || []).length,
+    nEH: (f.earlyHints || []).length,
+    nIHReq: interceptorSideTotal(f, 'req'),
+    nIHResp: interceptorSideTotal(f, 'resp'),
+  };
+  _detTabMetaCache.set(f, { url, reqH, reqLen, respH, respLen, itc, itcLen, meta });
+  return meta;
+}
+
+// 原地更新页签文案并保留 .ndot 圆点，避免反复清空重建子节点。
+function _setSubTabTextPreserveDot(el, nextText){
+  const s = String(nextText == null ? '' : nextText);
+  const dot = el.querySelector(':scope > .ndot');
+  if(!dot){
+    if(el.textContent !== s) el.textContent = s;
+    return;
+  }
+  const first = el.firstChild;
+  if(first && first.nodeType === 3 && first.nextSibling === dot && !dot.nextSibling){
+    if(first.nodeValue !== s) first.nodeValue = s;
+    return;
+  }
+  el.textContent = s;
+  el.appendChild(dot);
+}
+
 // 同步两个面板子标签的计数与选中态
 function syncSubTabCounts(f, animSide){
-  const nH = (f.reqHeaders||[]).length;
-  const nQ = (function(){ const u = String(flowURL(f) || ''); const i = u.indexOf('?');
-    return i < 0 ? 0 : parseForm(u.slice(i + 1)).length; })();
-  const nSC = (f.respHeaders || []).filter(h => String(h[0] || '').toLowerCase() === 'set-cookie').length;
-  const nC = parseCookies(f).length;
-  const nRH = (f.respHeaders||[]).length;
-  const nRT = (f.reqTrailers||[]).length;
-  const nRRT = (f.respTrailers||[]).length;
-  const nEH = (f.earlyHints || []).length;   // B2-4：1xx 中间响应的条数
+  const sameFlow = !!(f && syncSubTabCounts._lastFlow === f);
+  const onlyReq = sameFlow && animSide === 'req';
+  const onlyResp = sameFlow && animSide === 'resp';
+  syncSubTabCounts._lastFlow = f || null;
+  const m = detFlowTabMeta(f);
+  const nH = m.nH;
+  const nQ = m.nQ;
+  const nSC = m.nSC;
+  const nC = m.nC;
+  const nRH = m.nRH;
+  const nRT = m.nRT;
+  const nRRT = m.nRRT;
+  const nEH = m.nEH;   // B2-4：1xx 中间响应的条数
 
   // 拦截器次数按方向分开：请求页签只显示本侧命中，响应页签同理。
-  const nIHReq = interceptorSideTotal(f, 'req');
-  const nIHResp = interceptorSideTotal(f, 'resp');
-  // ：下面的 tab.textContent = ... 会把「有提示」小圆点（.ndot）一起抹掉，
-  // 而圆点的增删由 renderDetailStatus 负责 ⇒ 这里先快照、两个循环之后补回（不新增业务状态）。
-  const _tabDots = [];
-  [$('#reqTabs'), $('#respTabs')].forEach(function(root){
-    if(!root) return;
-    root.querySelectorAll('.subtab').forEach(function(t){
-      if(t.querySelector('.ndot')) _tabDots.push(t);
+  const nIHReq = m.nIHReq;
+  const nIHResp = m.nIHResp;
+  const reqTabsEl = $('#reqTabs');
+  const respTabsEl = $('#respTabs');
+  if(!onlyResp && reqTabsEl){
+    reqTabsEl.querySelectorAll('.subtab').forEach(t => {
+      const tab = t.dataset.rtab;
+      t.classList.toggle('active', tab === state.reqTab);
+      if(tab === 'headers') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_headers', { n: nH }));
+      else if(tab === 'query') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_query', { n: nQ }));
+      else if(tab === 'trailers') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_trailers', { n: nRT }));
+      else if(tab === 'cookies') _setSubTabTextPreserveDot(t, `Cookie(${nC})`);
+      else if(tab === 'intercept') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_itc', { n: nIHReq }));
     });
-  });
-  $('#reqTabs').querySelectorAll('.subtab').forEach(t => {
-    const tab = t.dataset.rtab;
-    t.classList.toggle('active', tab === state.reqTab);
-    if(tab === 'headers') t.textContent = QI18N.t('ds.tab_cnt_headers', { n: nH });
-    else if(tab === 'query') t.textContent = QI18N.t('ds.tab_cnt_query', { n: nQ });
-    else if(tab === 'trailers') t.textContent = QI18N.t('ds.tab_cnt_trailers', { n: nRT });
-    else if(tab === 'cookies') t.textContent = `Cookie(${nC})`;
-    else if(tab === 'intercept') t.textContent = QI18N.t('ds.tab_cnt_itc', { n: nIHReq });
-  });
-  $('#respTabs').querySelectorAll('.subtab').forEach(t => {
-    const tab = t.dataset.stab;
-    t.classList.toggle('active', tab === state.respTab);
-    if(tab === 'headers') t.textContent = QI18N.t('ds.tab_cnt_resp_headers', { n: nRH });
-    else if(tab === 'trailers') t.textContent = QI18N.t('ds.tab_cnt_trailers', { n: nRRT });
-    else if(tab === 'setCookie') t.textContent = `Set-Cookie(${nSC})`;
-    else if(tab === 'intercept') t.textContent = QI18N.t('ds.tab_cnt_itc', { n: nIHResp });
-    else if(tab === 'earlyHint') t.textContent = QI18N.t('ds.tab_cnt_early_hint', { n: nEH });
-  });
-  syncDetailTabAria($('#reqTabs'), state.reqTab, 'rtab', 'reqWrap');
-  syncDetailTabAria($('#respTabs'), state.respTab, 'stab', 'respWrap');
-  _tabDots.forEach(function(t){
-    if(!t.querySelector('.ndot')){
-      const d = document.createElement('span'); d.className = 'ndot'; t.appendChild(d);
+    syncDetailTabAria(reqTabsEl, state.reqTab, 'rtab', 'reqWrap');
+    const _rb = document.getElementById('reqItcBadges');
+    if(_rb){
+      const h = interceptorBadgesHTML(f, 'req');
+      if(_rb._qdHtml !== h){ _rb._qdHtml = h; _rb.innerHTML = h; }
     }
-  });
-  // 需求4：两侧页签行的命中徽章（只显示本侧命中的类别）
-  const _rb = document.getElementById('reqItcBadges');
-  if(_rb) _rb.innerHTML = interceptorBadgesHTML(f, 'req');
-  const _sb = document.getElementById('respItcBadges');
-  if(_sb) _sb.innerHTML = interceptorBadgesHTML(f, 'resp');
+  }
+  if(!onlyReq && respTabsEl){
+    respTabsEl.querySelectorAll('.subtab').forEach(t => {
+      const tab = t.dataset.stab;
+      t.classList.toggle('active', tab === state.respTab);
+      if(tab === 'headers') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_resp_headers', { n: nRH }));
+      else if(tab === 'trailers') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_trailers', { n: nRRT }));
+      else if(tab === 'setCookie') _setSubTabTextPreserveDot(t, `Set-Cookie(${nSC})`);
+      else if(tab === 'intercept') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_itc', { n: nIHResp }));
+      else if(tab === 'earlyHint') _setSubTabTextPreserveDot(t, QI18N.t('ds.tab_cnt_early_hint', { n: nEH }));
+    });
+    syncDetailTabAria(respTabsEl, state.respTab, 'stab', 'respWrap');
+    const _sb = document.getElementById('respItcBadges');
+    if(_sb){
+      const h = interceptorBadgesHTML(f, 'resp');
+      if(_sb._qdHtml !== h){ _sb._qdHtml = h; _sb.innerHTML = h; }
+    }
+  }
   // 计数改完宽度可能变，侧条要跟着落位；非交互态经 scheduleTabIndicator 延至 rAF 合并测量，避免同步强制布局。
   const _syncInd = (typeof scheduleTabIndicator === 'function') ? scheduleTabIndicator : syncTabIndicator;
-  _syncInd($('#reqTabs'), { variant:'bar', activeSel:'.subtab.active', keyAttr:'data-rtab', barH:3, animate: animSide === 'req' });
-  _syncInd($('#respTabs'), { variant:'bar', activeSel:'.subtab.active', keyAttr:'data-stab', barH:3, animate: animSide === 'resp' });
+  if(!onlyResp) _syncInd(reqTabsEl, { variant:'bar', activeSel:'.subtab.active', keyAttr:'data-rtab', barH:3, animate: animSide === 'req' });
+  if(!onlyReq) _syncInd(respTabsEl, { variant:'bar', activeSel:'.subtab.active', keyAttr:'data-stab', barH:3, animate: animSide === 'resp' });
 }
 
 // 渲染请求面板 + 响应面板
@@ -814,7 +1132,7 @@ function renderOverview(f){
     // ：网关命中可追溯（空 = 没命中网关规则，不占一行）
     ...(f.gatewayAction ? [[QI18N.t('fl.itc_gate'), esc(gwActionText(f))]] : []),
     ['Keep Alive', f.keepAlive ? 'true' : (f.keepAlive === false ? 'false' : '—')],
-    [QI18N.t('fa.tab_time'), fmtDur(f.durationMs)],
+    [QI18N.t('fa.tab_time'), f.pending ? '—' : fmtDur(f.durationMs)],
     [QI18N.t('fa.tab_req_size'), (f.reqSize ?? 0) + ' B'],
     [QI18N.t('fa.tab_resp_size'), (f.respSize ?? 0) + ' B'],
     ['Content Type', esc(f.respContentType || headerVal(f.reqHeaders,'content-type') || '—')],
@@ -885,6 +1203,9 @@ function renderTLSBlock(f){
     add(QI18N.t('ds.tls_client_issuer'), cc.issuerCommonName || cc.issuer);
     add(QI18N.t('ds.tls_client_exp'), cc.notAfter);
   }
+  if(t.certWarning) add(QI18N.t('det.tls_cert_warn'), t.certWarning);
+  const sniNote = (Array.isArray(f.notes) ? f.notes : []).find(n => String(n || '').indexOf('IP 目标且客户端未发送 SNI') === 0); // i18n-ignore: backend note prefix
+  if(sniNote) add(QI18N.t('det.tls_verify_note'), sniNote);
   if(t.handshakeError) add(QI18N.t('ds.tls_handshake_err'), t.handshakeError);
   if(!rows.length) return '';
   const body = rows.map(([k,v]) => `<tr><td class="ovk">${k}</td><td class="ovv">${kvCell(esc(v))}</td></tr>`).join('');

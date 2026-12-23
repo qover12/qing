@@ -51,10 +51,14 @@ func enqueueWindowCreate(mainWin webview.WebView, key any, fn func()) {
 // 管理，偶发把消息泵卡死。唤醒失败（窗口刚好已销毁或被淘汰）时无缝落入
 // 创建队列，不把这次点击丢掉。
 func dispatchChildFocus(mainWin webview.WebView, key any, handle func() (webview.WebView, uintptr), create func()) {
+	dispatchChildFocusAt(mainWin, key, "", handle, create)
+}
+
+func dispatchChildFocusAt(mainWin webview.WebView, key any, posName string, handle func() (webview.WebView, uintptr), create func()) {
 	mainWin.Dispatch(func() {
 		// 排队期间窗口可能已被销毁/重建，必须重新取一次快照。
 		v, h := handle()
-		if v != nil && h != 0 && focusChildWindowAndClearHover(v, h) {
+		if v != nil && h != 0 && focusChildWindowAndClearHoverWithName(v, h, posName) {
 			return
 		}
 		if !beginWindowCreate(key) {

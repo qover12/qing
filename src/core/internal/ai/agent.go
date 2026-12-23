@@ -40,12 +40,16 @@ const (
 	EvApprovalExpired = "approval_expired"
 	EvUsage           = "usage"
 	EvPlan            = "plan"
+	EvQuestion        = "question"
 	EvCompact         = "compact"
 	// EvPhase 通知上层当前等待阶段（如 calling_model / compacting_retry），避免首包到达前出现空白无反馈。
 	EvPhase = "phase"
 	EvDone  = "done"
 	EvError = "error"
 )
+
+// ErrSuspendTurn 由工具（如 ask_user）返回，指示 Runner 正常收尾本轮并跳过后续工具与模型调用。
+var ErrSuspendTurn = errors.New("suspend_turn")
 
 // Event 是推给前端的一条事件。
 type Event struct {
@@ -62,9 +66,11 @@ type Event struct {
 	Step      int    `json:"step,omitempty"`
 	Usage     *Usage `json:"usage,omitempty"`
 	Error     string `json:"error,omitempty"`
-	// Steps / PlanStatus 用于 EvPlan（计划模式）：步骤文本与对应进度（pending/doing/done）。
+	// Steps / PlanStatus 用于 EvPlan（计划模式）：步骤文本与对应进度（pending/doing/done/failed/skipped）。
 	Steps      []string `json:"steps,omitempty"`
 	PlanStatus []string `json:"planStatus,omitempty"`
+	// Question 用于 EvQuestion（交互式提问非阻塞挂起）。
+	Question *PendingQuestion `json:"question,omitempty"`
 	// DurationMs / Meta 用于 EvToolEnd：工具耗时与结构化元信息（退出码 / ±行数…）。
 	// ⚠ 耗时**不加 omitempty**：0ms 也要下发（UI 统一显示）。
 	DurationMs int64     `json:"durationMs"`
@@ -109,6 +115,7 @@ type Runner struct {
 	// 上下文过长时的「压缩后重试」状态（每轮最多恢复一次）。
 	compactRetries int
 	forceBudget    int
+	suspended      bool
 }
 
 type pendingApproval struct {
@@ -224,6 +231,9 @@ func (r *Runner) Run(ctx context.Context, history []Message) ([]Message, error) 
 	defs := r.Registry.Defs()
 
 	skipCallingPhase := false
+	r.mu.Lock()
+	r.suspended = false
+	r.mu.Unlock()
 	for step := 0; step < r.MaxSteps; step++ {
 		useText := r.isTextMode()
 		req := ChatRequest{
@@ -304,7 +314,7 @@ func (r *Runner) Run(ctx context.Context, history []Message) ([]Message, error) 
 		}
 
 		msgs = append(msgs, Message{Role: RoleAssistant, Content: res.Content, ToolCalls: calls})
-		for _, tc := range calls {
+		for idx, tc := range calls {
 			out := r.execTool(ctx, tc)
 			if ctx.Err() != nil {
 				r.emit(Event{Type: EvError, Error: "已停止"})
@@ -314,6 +324,25 @@ func (r *Runner) Run(ctx context.Context, history []Message) ([]Message, error) 
 				msgs = append(msgs, Message{Role: RoleUser, Content: "工具 " + tc.Function.Name + " 返回：\n" + out})
 			} else {
 				msgs = append(msgs, Message{Role: RoleTool, ToolCallID: tc.ID, Name: tc.Function.Name, Content: out})
+			}
+			// 交互式提问触发非阻塞挂起后，立刻跳过同轮剩余工具并结束本轮 SSE。
+			r.mu.Lock()
+			suspended := r.suspended
+			r.mu.Unlock()
+			if suspended {
+				// 原生协议要求每条 tool_call_id 都有对应的 tool 消息，否则下轮续聊会被上游拒绝。
+				if !useText {
+					for _, rem := range calls[idx+1:] {
+						msgs = append(msgs, Message{
+							Role:       RoleTool,
+							ToolCallID: rem.ID,
+							Name:       rem.Function.Name,
+							Content:    "已跳过：上一条 ask_user 提问已挂起，等待用户答复后再继续。",
+						})
+					}
+				}
+				r.emit(Event{Type: EvDone})
+				return msgs, nil
 			}
 		}
 	}
@@ -381,6 +410,12 @@ func (r *Runner) execTool(ctx context.Context, tc ToolCall) string {
 	started := time.Now()
 	out, err := t.Run(ctx, args)
 	elapsed := time.Since(started).Milliseconds()
+	if errors.Is(err, ErrSuspendTurn) {
+		r.mu.Lock()
+		r.suspended = true
+		r.mu.Unlock()
+		err = nil
+	}
 	if err != nil {
 		res := "执行出错：" + err.Error()
 		r.emit(Event{Type: EvToolEnd, Tool: name, Result: res, DurationMs: elapsed, Failed: true})
@@ -579,6 +614,11 @@ func (r *Runner) setTextMode(v bool) {
 }
 
 func (r *Runner) emit(e Event) {
+	if e.Type == EvQuestion {
+		r.mu.Lock()
+		r.suspended = true
+		r.mu.Unlock()
+	}
 	if r.Emit != nil {
 		r.Emit(e)
 	}

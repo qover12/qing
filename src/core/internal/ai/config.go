@@ -74,6 +74,8 @@ type Profile struct {
 	Reasoning *bool `json:"reasoning,omitempty"`
 	// ReasoningEffort 是思考档位（值域来自上游 reasoning_supported_efforts）。
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+	// ModelVisionOverrides 记录用户按模型名手动覆盖的视觉能力；缺失键表示自动检测。
+	ModelVisionOverrides map[string]bool `json:"modelVisionOverrides,omitempty"`
 }
 
 // AITask 是一条「定时任务」：到点自动跑一次保存好的 prompt，结果写进对话历史。
@@ -136,8 +138,9 @@ type Config struct {
 	// AIProxyEnabled / AIProxyPort 是「AI 调试端口」。
 	// 独立监听：AI 操控手机时把手机代理指到这个端口，该端口进来的流量天然是
 	// ai-driven（不看时间窗、不依赖 AI 自觉），见 internal/proxy/ai_port.go。
-	AIProxyEnabled bool `json:"aiProxyEnabled,omitempty"`
-	AIProxyPort    int  `json:"aiProxyPort,omitempty"`
+	AIProxyEnabled bool     `json:"aiProxyEnabled,omitempty"`
+	AIProxyPort    int      `json:"aiProxyPort,omitempty"`
+	DisabledSkills []string `json:"disabledSkills,omitempty"`
 }
 
 // MCPToken 是一条访问令牌。
@@ -277,6 +280,8 @@ type PublicProfile struct {
 	Reasoning *bool `json:"reasoning,omitempty"`
 	// ReasoningEffort 是思考档位（值域来自上游 reasoning_supported_efforts）。
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+	// ModelVisionOverrides 记录用户按模型名手动覆盖的视觉能力；缺失键表示自动检测。
+	ModelVisionOverrides map[string]bool `json:"modelVisionOverrides,omitempty"`
 }
 
 // PublicConfig 是交给前端的完整配置（Key 已抹掉）。
@@ -300,7 +305,8 @@ type PublicConfig struct {
 	// MCPTokenEnabled 是「访问令牌」总开关（设置 → 特性）；默认关。
 	MCPTokenEnabled bool `json:"mcpTokenEnabled"`
 	// MCPTokenCount 是已创建的令牌条数（只回数量，不回任何明文）。
-	MCPTokenCount int `json:"mcpTokenCount"`
+	MCPTokenCount  int      `json:"mcpTokenCount"`
+	DisabledSkills []string `json:"disabledSkills,omitempty"`
 }
 
 func toPublic(c *Config) PublicConfig {
@@ -328,6 +334,7 @@ func toPublic(c *Config) PublicConfig {
 			Headers: p.Headers, ExtraBody: p.ExtraBody,
 			Temperature: p.Temperature, MaxTokens: p.MaxTokens, ToolMode: p.ToolMode,
 			Reasoning: p.Reasoning, ReasoningEffort: p.ReasoningEffort,
+			ModelVisionOverrides: cloneBoolMap(p.ModelVisionOverrides),
 		})
 	}
 	for _, p := range c.Profiles {
@@ -341,6 +348,9 @@ func toPublic(c *Config) PublicConfig {
 	}
 	out.MCPTokenEnabled = c.MCPTokenEnabled
 	out.MCPTokenCount = len(c.MCPTokens)
+	if len(c.DisabledSkills) > 0 {
+		out.DisabledSkills = append([]string(nil), c.DisabledSkills...)
+	}
 	return out
 }
 
@@ -419,6 +429,7 @@ type UpdateInput struct {
 	ClearSearchKey     bool       `json:"clearSearchKey,omitempty"`
 	ShowReasoning      *bool      `json:"showReasoning"`
 	Tasks              *[]AITask  `json:"tasks"`
+	DisabledSkills     *[]string  `json:"disabledSkills"`
 }
 
 // DecodeUpdate 严格解析请求体并检查「至少带了一个键」。
@@ -431,7 +442,7 @@ func DecodeUpdate(raw []byte) (UpdateInput, error) {
 	}
 	if in.Profiles == nil && in.ActiveID == nil && in.DefaultPermission == nil && in.SendMode == nil && in.WorkDir == nil &&
 		in.HistoryEnabled == nil && in.MaxSteps == nil && in.TokenBudget == nil && in.ToolOutputLimit == nil &&
-		in.ApprovalTimeoutSec == nil && in.SearchURL == nil && in.Tasks == nil &&
+		in.ApprovalTimeoutSec == nil && in.SearchURL == nil && in.Tasks == nil && in.DisabledSkills == nil &&
 		in.SearchProvider == nil && in.SearchKey == nil && !in.ClearSearchKey && in.ShowReasoning == nil {
 		return in, errors.New("请求体必须至少包含一个可更新字段")
 	}
@@ -539,6 +550,19 @@ func (s *Store) Update(in UpdateInput) (PublicConfig, error) {
 		}
 		c.Tasks = next
 	}
+	if in.DisabledSkills != nil {
+		seen := map[string]bool{}
+		clean := make([]string, 0, len(*in.DisabledSkills))
+		for _, id := range *in.DisabledSkills {
+			k := normalizeSkillID(id)
+			if k == "" || seen[k] {
+				continue
+			}
+			seen[k] = true
+			clean = append(clean, k)
+		}
+		c.DisabledSkills = clean
+	}
 	if err := s.saveLocked(); err != nil {
 		return toPublic(c), err
 	}
@@ -554,9 +578,11 @@ func (s *Store) Update(in UpdateInput) (PublicConfig, error) {
 func mergeProfiles(old []Profile, incoming []Profile) ([]Profile, error) {
 	oldKey := make(map[string]string, len(old))
 	oldModels := make(map[string][]string, len(old))
+	oldVision := make(map[string]map[string]bool, len(old))
 	for _, p := range old {
 		oldKey[p.ID] = p.APIKey
 		oldModels[p.ID] = p.Models
+		oldVision[p.ID] = p.ModelVisionOverrides
 	}
 	out := make([]Profile, 0, len(incoming))
 	used := map[string]bool{}
@@ -589,6 +615,11 @@ func mergeProfiles(old []Profile, incoming []Profile) ([]Profile, error) {
 		p.Models = normalizeModels(p.Models)
 		if p.Model != "" {
 			p.Models = PublicModels(p.Model, p.Models)
+		}
+		if p.ModelVisionOverrides == nil {
+			p.ModelVisionOverrides = cloneBoolMap(oldVision[p.ID])
+		} else {
+			p.ModelVisionOverrides = normalizeVisionOverrides(p.ModelVisionOverrides)
 		}
 		if p.ToolMode != "" && !validToolMode(p.ToolMode) {
 			return nil, fmt.Errorf("非法工具协议模式: %q", p.ToolMode)
@@ -625,6 +656,38 @@ func normalizeModels(in []string) []string {
 		}
 		seen[s] = true
 		out = append(out, s)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func cloneBoolMap(in map[string]bool) map[string]bool {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func normalizeVisionOverrides(in map[string]bool) map[string]bool {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(in))
+	for k, v := range in {
+		k = strings.TrimSpace(k)
+		if k == "" {
+			continue
+		}
+		if r := []rune(k); len(r) > maxModelNameLen {
+			k = string(r[:maxModelNameLen])
+		}
+		out[k] = v
 	}
 	if len(out) == 0 {
 		return nil

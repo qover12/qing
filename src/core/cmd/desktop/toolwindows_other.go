@@ -48,4 +48,8 @@ func openProtobufWindow(mainWin webview.WebView, mainHwnd uintptr, uiURL string,
 	return false
 }
 
+func openDiffWindow(mainWin webview.WebView, mainHwnd uintptr, uiURL string, dark bool) bool {
+	return false
+}
+
 func closeToolWindowsNow() {}

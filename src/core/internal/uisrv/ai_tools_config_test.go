@@ -344,7 +344,7 @@ func TestGetAppConfig_RedactionAndSections(t *testing.T) {
 	}
 
 	// 单分区查询与非法分区报错。
-	for _, sec := range []string{"proxy", "ssl", "cert", "upstream", "rules", "ai_independent", "mcp", "devices"} {
+	for _, sec := range []string{"proxy", "ssl", "cert", "upstream", "hosts", "tun", "reverse_proxy", "rules", "ai_independent", "mcp", "devices"} {
 		part, err := tool.Run(context.Background(), json.RawMessage(`{"section":"`+sec+`"}`))
 		if err != nil || !strings.Contains(part, `"`+sec+`"`) {
 			t.Fatalf("section=%s 失败: %v / %s", sec, err, part)

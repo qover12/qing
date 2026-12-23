@@ -43,10 +43,18 @@
 
   function clearMarksIn(root){
     if(!root) return;
-    root.querySelectorAll('mark.search-mark').forEach(m => {
+    const marks = root.querySelectorAll('mark.search-mark');
+    if(!marks.length) return;
+    const parents = new Set();
+    for(let i = 0; i < marks.length; i++){
+      const m = marks[i];
       const p = m.parentNode;
-      if(p){ p.replaceChild(document.createTextNode(m.textContent), m); p.normalize(); }
-    });
+      if(p){
+        p.replaceChild(document.createTextNode(m.textContent), m);
+        parents.add(p);
+      }
+    }
+    parents.forEach(p => p.normalize());
   }
 
   function buildSearchRx(q, cs, isRe){
@@ -433,9 +441,11 @@
 
     if(typeof syncLabelBadges === 'function') syncLabelBadges(side, f);
 
-    const showBar = views.length > 0;
-    const wasShown = !toolbar || toolbar.style.display !== 'none';
-    if(toolbar) toolbar.style.display = showBar ? 'flex' : 'none';
+    const hasStatus = (tab === 'body') && typeof detHasBodyStatus === 'function' && detHasBodyStatus(side);
+    const showBar = views.length > 0 || hasStatus;
+    const wasShown = !toolbar || !toolbar.hidden;
+    if(toolbar) toolbar.hidden = !showBar;
+    if(typeof syncDetStatusChipVis === 'function') syncDetStatusChipVis(side);
     if(!showBar){
       toggleSideFind(side, false);
       // 整行退场时子视图页签也是隐藏态：经 rAF 同步一次让滑块淡出，避免写后立刻读布局。
@@ -522,7 +532,7 @@
       };
     }
     if(copyBtn){
-      copyBtn.style.display = '';
+      copyBtn.style.display = views.length ? '' : 'none';
       copyBtn.onclick = () => {
         if(isImg){
           if(side === 'req' && typeof copyReqImage === 'function'){ copyReqImage(f); copyBtn.blur(); return; }
@@ -534,7 +544,7 @@
       };
     }
     if(downBtn){
-      downBtn.style.display = (tab === 'raw' || tab === 'body') ? '' : 'none';
+      downBtn.style.display = (views.length && (tab === 'raw' || tab === 'body')) ? '' : 'none';
       downBtn.onclick = () => {
         if(isImg){
           if(side === 'req' && typeof reqImgSave === 'function'){ reqImgSave(f); return; }
@@ -904,8 +914,8 @@
   }
 
   function postBindTextViews(bodyEl, side, f){
-    if(typeof bindVirtualBodies === 'function') bindVirtualBodies();
-    if(typeof bindPlainTextHL === 'function') bindPlainTextHL();
+    if(typeof bindVirtualBodies === 'function') bindVirtualBodies(bodyEl);
+    if(typeof bindPlainTextHL === 'function') bindPlainTextHL(bodyEl);
     if(typeof flushAsyncHLJobs === 'function') flushAsyncHLJobs(bodyEl);
     if(typeof qhlBindLongLineExpand === 'function') qhlBindLongLineExpand(bodyEl);
     if(typeof kvMountAll === 'function') kvMountAll();
@@ -936,13 +946,13 @@
     const reqP = $id('reqPane'), respP = $id('respPane');
     if(reqP && !reqP.dataset.qdFocus){
       reqP.dataset.qdFocus = '1';
-      reqP.addEventListener('pointerdown', () => { state.lastDetailPane = 'req'; state.lastArea = 'detail'; }, true);
-      reqP.addEventListener('focusin', () => { state.lastDetailPane = 'req'; state.lastArea = 'detail'; });
+      reqP.addEventListener('pointerdown', () => { state.lastDetailPane = 'req'; state.lastArea = 'detail'; state.lastScopeEl = null; }, true);
+      reqP.addEventListener('focusin', () => { state.lastDetailPane = 'req'; state.lastArea = 'detail'; state.lastScopeEl = null; });
     }
     if(respP && !respP.dataset.qdFocus){
       respP.dataset.qdFocus = '1';
-      respP.addEventListener('pointerdown', () => { state.lastDetailPane = 'resp'; state.lastArea = 'detail'; }, true);
-      respP.addEventListener('focusin', () => { state.lastDetailPane = 'resp'; state.lastArea = 'detail'; });
+      respP.addEventListener('pointerdown', () => { state.lastDetailPane = 'resp'; state.lastArea = 'detail'; state.lastScopeEl = null; }, true);
+      respP.addEventListener('focusin', () => { state.lastDetailPane = 'resp'; state.lastArea = 'detail'; state.lastScopeEl = null; });
     }
   }
 
@@ -960,6 +970,7 @@
           state.reqTabPref = state.reqTab;
           state.lastArea = 'detail';
           state.lastDetailPane = 'req';
+          if(typeof closeDetStatusPopover === 'function') closeDetStatusPopover();
           if(typeof detMarkTabSeen === 'function') detMarkTabSeen('req', t.dataset.rtab);
           if(state._detailCache){
             if(typeof syncSubTabCounts === 'function') syncSubTabCounts(state._detailCache, 'req');
@@ -979,6 +990,7 @@
           state.respTabPref = state.respTab;
           state.lastArea = 'detail';
           state.lastDetailPane = 'resp';
+          if(typeof closeDetStatusPopover === 'function') closeDetStatusPopover();
           if(typeof detMarkTabSeen === 'function') detMarkTabSeen('resp', t.dataset.stab);
           if(state._detailCache){
             if(typeof syncSubTabCounts === 'function') syncSubTabCounts(state._detailCache, 'resp');
@@ -1023,14 +1035,16 @@
   window.setDetailEmpty = function(msg){
     cleanupPreviewResources();
     closePopovers();
+    if(typeof closeDetStatusPopover === 'function') closeDetStatusPopover();
+    if(typeof renderDetailStatus === 'function') renderDetailStatus(null);
     if(window.QKVOverlay) window.QKVOverlay.close(true);
     if(typeof wsStopPolling === 'function') wsStopPolling();
     const rt = $id('reqTabs'), st = $id('respTabs');
-    if(rt) rt.style.display = 'none';
-    if(st) st.style.display = 'none';
+    if(rt) rt.hidden = true;
+    if(st) st.hidden = true;
     const rb1 = $id('reqToolbar'), rb2 = $id('respToolbar');
-    if(rb1) rb1.style.display = 'none';
-    if(rb2) rb2.style.display = 'none';
+    if(rb1) rb1.hidden = true;
+    if(rb2) rb2.hidden = true;
     const ov = $id('respOverlay');
     if(ov) ov.hidden = true;
     const html = `<div class="qd-empty empty">${esc(msg || QI18N.t('dr.select_flow_hint'))}</div>`;
@@ -1065,7 +1079,10 @@
     const targetKey = f ? flowRefKey(f.id, flowSource(f)) : '';
     const respLen = f ? Math.max((f.respBody || '').length, (f._respBytes && f._respBytes.length) || 0, Number(f.respBodySize) || 0) : 0;
     const justOpened = !!(window._detJustOpenedAt && (performance.now() - window._detJustOpenedAt) < 160);
-    if((justOpened || respLen >= 16 * 1024 || state.respTab === 'raw') && typeof requestAnimationFrame === 'function'){
+    const respView = state.respTab === 'body' ? currentViewKeyOf('resp', f) : '';
+    const heavyResp = justOpened || respLen >= 8 * 1024 || state.respTab === 'raw' || !!(f && f.respBodyLite)
+      || respView === 'tree' || respView === 'hex' || respView === 'multiparts' || respView === 'decoded';
+    if(heavyResp && typeof requestAnimationFrame === 'function'){
       _detRespRaf = requestAnimationFrame(() => {
         _detRespRaf = 0;
         const cur = state._detailCache;

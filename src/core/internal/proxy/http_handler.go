@@ -123,8 +123,7 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 		Source:     "qing",
 	}
 	f.setClientWithLocalApp(clientAddr, pkg, localApp)
-	f.ConnID = s.connIDFor(clientAddr)
-	f.StreamID = s.nextStreamID(clientAddr, r.Proto)
+	f.ConnID, f.StreamID = s.assignConnAndStream(clientAddr, r.Proto)
 	origHost := r.Host
 	f.URL = scheme + "://" + r.Host + r.URL.RequestURI()
 	// 服务器地址：目标 host:port（明文默认 80，https 默认 443）。只记 IP 字面量，域名留空（见 setServerAddr）
@@ -153,6 +152,7 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	// 完整性修复 #2：请求体一律「边转发边捕获」，绝不按截断结果转发
 	rb, _, rberr := s.prepareReqBody(f, r, s.reqCaptureLimit(f))
 	if rberr != nil {
+		f.Error = "读取请求体失败：" + rberr.Error()
 		s.finish(f, w, 502, "Bad Request", nil, start)
 		return
 	}
@@ -200,6 +200,8 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	// 是否改成 chunked 必须在构造请求时定 —— 由上面的 forwardReqTrailers 负责。
 	outReq, err := http.NewRequestWithContext(r.Context(), r.Method, f.URL, rb.forwardReader(reqBody))
 	if err != nil {
+		f.Error = "构造出站请求失败：" + err.Error()
+		rb.drain()
 		s.finish(f, w, 502, "Bad Request", nil, start)
 		return
 	}
@@ -315,6 +317,7 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// 失败也要回填 trace 拿到的 IP（DNSDone 兜底），否则服务器列只剩 "-"
 		ipt.apply(f)
+		noteUpstreamNetworkHint(f, err)
 		f.Error = err.Error()
 		s.finish(f, w, 502, "Bad Gateway", nil, start)
 		return
@@ -582,7 +585,7 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	capture, omitReason := shouldCaptureBodyReason(ct, resp.ContentLength)
 	var captured []byte
 	if capture {
-		captured = append([]byte(nil), respPre...)
+		captured = allocCaptureBuf(resp.ContentLength, s.maxBodyCapture, respPre)
 	}
 	spool := s.newRespSpoolRun(f, ct, resp.ContentLength, func() []byte { return captured })
 	if len(respPre) > 0 && !capture {
@@ -605,7 +608,7 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 			if n > 0 {
 				seen += int64(n)
 				if capture && int64(len(captured)) < s.maxBodyCapture {
-					captured = append(captured, buf[:n]...)
+					captured = appendCapped(captured, buf[:n], s.maxBodyCapture)
 				}
 				if sseLive {
 					sseSess.Feed(buf[:n])

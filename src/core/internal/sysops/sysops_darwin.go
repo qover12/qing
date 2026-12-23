@@ -240,6 +240,9 @@ func ResetOwnedWinHTTPProxyFor(string, int) error { return nil }
 // ResetOwnedWinHTTPProxyAsync macOS 没有 WinHTTP 这一层，保留签名。
 func ResetOwnedWinHTTPProxyAsync(string, int) {}
 
+// WaitWinHTTP macOS 没有 WinHTTP 这一层，保留签名以保持跨平台对称。
+func WaitWinHTTP(time.Duration) bool { return true }
+
 // SystemProxyServer 返回当前生效的代理地址（HTTP 返回 host:port，SOCKS5 返回 socks=host:port）；未开启返回空串。
 func SystemProxyServer() string {
 	_, states, err := proxySnapshot()

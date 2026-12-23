@@ -20,6 +20,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -72,6 +73,10 @@ func main() {
 	// 必须早于单实例保护、AppModel 接力与 WebView2 初始化。
 	if tun.RunTUNHelper(os.Args[1:]) {
 		return
+	}
+	// 提前从配置文件读取语言设置，供单实例提示、原生启动屏与早期报错对话框使用，避免闪系统语言。
+	if bootLocale := initialEffectiveLocale(certsDir()); bootLocale != "" {
+		i18n.SetActiveLocale(bootLocale)
 	}
 	// 重复双击快速探活：如果已有实例运行，直接把旧主窗带到前台并退出，
 	// 避免再走一遍 AppModel COM 激活接力。
@@ -150,6 +155,8 @@ func main() {
 		tWaitReady int64
 		tDone      int64 // 后端 goroutine 全部完成时刻（相对 t0，ms）
 	}
+	// 提前注册桌面壳诊断指标，避免后端 HTTP 端口先于 WebView2 初始化就绪期间 /api/debug/memstats 缺少 extra.desktop。
+	uisrv.RegisterMemStatsProvider("desktop", desktopMemStats)
 	ch := make(chan backendResult, 1)
 	go func() {
 		var r backendResult
@@ -163,37 +170,38 @@ func main() {
 		}
 		r.tCert = time.Since(t0).Milliseconds()
 
-		// 2) 启动 MITM 抓包内核
+		// 2) 启动 MITM 抓包内核并并发加载各独立规则/配置文件（有依赖关系的两组保持串行）。
 		srv := proxy.New(proxyAddr, cm)
 		r.tProxyNew = time.Since(t0).Milliseconds()
-		// ：监视 hosts 文件变化 ⇒ 清上游闲置连接（否则改 hosts 后仍打到旧地址）。
-		// 见 internal/proxy/hostswatch.go。只读监视，不改任何系统状态。
 		srv.StartHostsWatch("", 0)
-		// FUNC-10：载入上次保存的重写规则
-		srv.LoadRules()
-		// ：载入断点配置（含「启用断点」总开关与各条规则）
-		srv.LoadBreakpoints()
-		// 网关：与断点同款 —— 独立配置文件（gateway.json）、
-		// 默认**关闭**（新功能，老机器上没这个文件，默认开会突然改变用户流量行为）。
-		srv.LoadGatewayConfig()
-		// 网速限制：与网关同款 —— 独立配置文件 throttle.json、
-		// 默认关闭（老机器没这个文件，默认开会突然拖慢用户流量）。
-		srv.LoadThrottleConfig()
-		// 反向代理：独立配置文件 reverse_proxy.json、默认关闭。
-		srv.LoadReverseProxyConfig()
-		// ：载入重写总开关与文件夹分组。
-		// 必须放在 LoadRules 之后：它内部会重建规则快照（总开关关时要清空），
-		// 而重建依赖 s.rules 已装载。
-		srv.LoadRewriteConfig()
-		// ：载入扩展拦截器（镜像 / 脚本）的配置与规则。
-		srv.LoadExtRules()
-		srv.LoadExtConfig()
-		// ：AI 独立配置 / 改动台账 / 设备注册表（MCP「AI 独立功能」）。
-		srv.LoadAIConfig()
-		srv.LoadAIChanges()
-		srv.LoadDevices()
-		// 自动高亮规则：把磁盘上的配置读进原子快照（见 internal/proxy/autohl.go）。
-		srv.InitAutoHL()
+		var loadWG sync.WaitGroup
+		runLoad := func(fn func()) {
+			loadWG.Add(1)
+			go func() {
+				defer loadWG.Done()
+				fn()
+			}()
+		}
+		// LoadRewriteConfig 依赖 LoadRules 先装载 s.rules；LoadExtConfig 依赖 LoadExtRules。
+		runLoad(func() {
+			srv.LoadRules()
+			srv.LoadRewriteConfig()
+		})
+		runLoad(func() { srv.LoadBreakpoints() })
+		runLoad(func() { srv.LoadGatewayConfig() })
+		runLoad(func() { srv.LoadThrottleConfig() })
+		runLoad(func() { srv.LoadReverseProxyConfig() })
+		runLoad(func() {
+			srv.LoadExtRules()
+			srv.LoadExtConfig()
+		})
+		runLoad(func() {
+			srv.LoadAIConfig()
+			srv.LoadAIChanges()
+		})
+		runLoad(func() { srv.LoadDevices() })
+		runLoad(func() { srv.InitAutoHL() })
+		loadWG.Wait()
 		r.tLoads = time.Since(t0).Milliseconds()
 
 		// 3) 启动内嵌 UI + 管理 API（同一端口，UI 与 API 同源）
@@ -243,13 +251,8 @@ func main() {
 		// 现在与 webview.New 的 WebView2 就绪等待重叠，不再串行拖慢首屏。
 		api.RecoverStaleSystemProxy()
 		r.tRecover = time.Since(t0).Milliseconds()
-		// 启动是否抓包由配置中的「自动调试」开关决定（默认关闭 → 不监听端口，
-		// 界面进入暂停态，用户手动点「调试」后才由 POST /api/capturing 拉起监听）。
-		api.ApplyInitialListen()
-		api.StartAIScheduler() // AI 定时任务调度器（幂等）
-		r.tListen = time.Since(t0).Milliseconds()
-		// 同步强绑定管理端口（强制 IPv4 独占 + 尽力 IPv6 V6ONLY）并完成回环 instanceId 自检；
-		// 9001 被占位或被劫持时毫秒级自动顺延至空闲端口，彻底消除双栈分裂与 10 分钟假死。
+		// 先起管理端口并立即预编译主窗首页 HTML 与 CSS/JS Bundle，使 WebView2 导航命中纯内存缓存；
+		// 自动调试开启时的代理监听与系统代理写入并行在后台落完，不再阻塞首页加载。
 		bind, berr := api.StartUIServer(uiListenAddr, true)
 		if berr != nil {
 			r.err = fmt.Errorf("%s", shellT(i18n.KeyShellErrUiStartFail, "err", berr))
@@ -261,6 +264,12 @@ func main() {
 		r.uiFallback = bind.Fallback
 		r.tUIServer = time.Since(t0).Milliseconds()
 		r.tWaitReady = r.tUIServer
+		go api.PrewarmMainHTML()
+		go func() {
+			api.ApplyInitialListen()
+			api.StartAIScheduler()
+		}()
+		r.tListen = time.Since(t0).Milliseconds()
 
 		r.api = api
 		r.tDone = time.Since(t0).Milliseconds()
@@ -338,92 +347,95 @@ func main() {
 	api := be.api
 	uiURL := be.uiURL
 	uiServerRef = api
+	setChildPoolUIURL(uiURL)
 	api.SetOnLocaleChange(func(effective string) {
 		syncAllChildTitles(effective)
 	})
-	uisrv.RegisterMemStatsProvider("desktop", desktopMemStats)
 	uisrv.SetBreakpointPrewarmHook(func(wantReq, wantResp bool) {
 		syncBreakpointPrewarm(w, hwnd, uiURL, wantReq, wantResp)
 	})
 
-	// 启动画面生命周期：**保留到「页面画出第一帧」再撤**（而不是窗口一显示就撤）。
-	// 前端在首帧 rAF 时 POST 一个 firstPaint 标记，这里收到即撤；另设兜底定时器，
-	// 页面万一不报（JS 出错等）也不会把「正在启动…」留在屏幕上。
+	// 启动画面交接（单层零闪淡出）：
+	// 1) bootMaskHidden：网页已撤掉 #bootMask，先在分层启动窗背后显示 webview_widget 解除 rAF 节流，
+	//    同时设 250ms 兜底防 rAF 异常延迟；
+	// 2) mainReady：主界面经两帧 rAF 确认像素已提交合成器，立即触发原生启动层 180ms 平滑淡出；
+	// 3) 10s 终极兜底：仅防前端脚本致命崩溃导致启动层残留，不再 2.5s 提前腰斩正常启动。
+	var (
+		mainFirstPaintOnce sync.Once
+		revealWidgetOnce   sync.Once
+		fadeOutOnce        sync.Once
+	)
+	triggerReveal := func(reason string) {
+		revealWidgetOnce.Do(func() {
+			uisrv.StartupLog("boot", "widgetRevealBy", reason)
+			revealBootWebView(hwnd)
+			time.AfterFunc(250*time.Millisecond, func() {
+				fadeOutOnce.Do(func() {
+					uisrv.StartupLog("boot", "splashFadeBy", "reveal-fallback-250ms")
+					fadeOutBootScreen(hwnd)
+				})
+			})
+		})
+	}
+	triggerFadeOut := func(reason string) {
+		triggerReveal(reason)
+		fadeOutOnce.Do(func() {
+			uisrv.StartupLog("boot", "splashClosedBy", reason)
+			fadeOutBootScreen(hwnd)
+		})
+	}
 	uisrv.SetBootHook(func(_ string, marks map[string]float64) {
 		if _, ok := marks["firstPaint"]; ok {
-			// ：主窗口显示后也压一次可能残留的 :hover。
-			// 现在只在启动首帧用；以后做「关闭后收进托盘、再唤回」时，
-			// 唤回路径复用同一个 window.__qingStaleHover 即可。
-			//
-			// ⚠ 本回调由 uisrv 的 HTTP handler goroutine 触发，不是 UI 线程：
-			// Eval 必须在 UI 线程执行（webview 的 eval_impl 不 dispatch），
-			// 否则跨线程调 COM 会被吞掉、脚本永不执行。
-			w.Dispatch(func() {
-				w.Eval("window.__qingStaleHover && window.__qingStaleHover()")
+			mainFirstPaintOnce.Do(func() {
+				w.Dispatch(func() {
+					w.Eval("window.__qingStaleHover && window.__qingStaleHover()")
+				})
+				bt := webview.BrowserTracesState()
+				uisrv.StartupLog("webview2-traces", "phase", "post-nav", "state", bt,
+					"ctxMenuOff", bt&1 != 0, "errPageOff", bt&2 != 0,
+					"accelOff", bt&4 != 0, "zoomOff", bt&8 != 0,
+					"pinchOff", bt&16 != 0, "swipeOff", bt&32 != 0)
+				go func() {
+					time.Sleep(400 * time.Millisecond)
+					api.PrewarmChildHTMLs()
+				}()
+				scheduleChildShellWarmup(w, 1200*time.Millisecond)
+				wantReq, wantResp := api.BreakpointPrewarmNeeds()
+				scheduleStartupBreakpointPrewarm(w, hwnd, uiURL, wantReq, wantResp)
 			})
-			// ：导航完成后复核浏览器痕迹设置（官方文档：这类设置
-			// 要到下次顶层导航才生效 ⇒ 此刻回读的才是**真值**）。
-			bt := webview.BrowserTracesState()
-			uisrv.StartupLog("webview2-traces", "phase", "post-nav", "state", bt,
-				"ctxMenuOff", bt&1 != 0, "errPageOff", bt&2 != 0,
-				"accelOff", bt&4 != 0, "zoomOff", bt&8 != 0,
-				"pinchOff", bt&16 != 0, "swipeOff", bt&32 != 0)
-			// 主窗首帧完成后错峰后台预热 1 个通用子窗挂起空壳（+15~35MB）与断点执行器窗口。
-			scheduleChildShellWarmup(w, 1200*time.Millisecond)
-			wantReq, wantResp := api.BreakpointPrewarmNeeds()
-			scheduleStartupBreakpointPrewarm(w, hwnd, uiURL, wantReq, wantResp)
 		}
 		if _, ok := marks["bootMaskHidden"]; ok {
-			uisrv.StartupLog("boot", "splashClosedBy", "bootMaskHidden")
-			finishBootScreen(hwnd)
+			triggerReveal("bootMaskHidden")
+		}
+		if _, ok := marks["mainReady"]; ok {
+			triggerFadeOut("mainReady")
 		}
 	})
-	time.AfterFunc(2500*time.Millisecond, func() { finishBootScreen(hwnd) })
+	time.AfterFunc(10*time.Second, func() { triggerFadeOut("fallback-10s") })
 
-	w.SetTitle("qing")
+	bootPrepped, bootPreppedTheme := bootScreenInstalled()
+	effectiveTheme := api.EffectiveThemeOrDefault()
+	if !bootPrepped {
+		w.SetTitle("qing")
+		restoreMainWindowGeom(w, hwnd)
+		setWindowClassBackground(hwnd, webViewBgHex(effectiveTheme))
+	} else if effectiveTheme != bootPreppedTheme {
+		setWindowClassBackground(hwnd, webViewBgHex(effectiveTheme))
+	}
 
-	// 恢复上次的窗口几何（位置 / 大小 / 最大化状态）。
-	// 此刻窗口还是隐藏的（QING_WEBVIEW_DEFER_SHOW），所以这里只摆几何；
-	// 最大化要留到真正显示时再应用 —— ShowWindow(SW_MAXIMIZE) 会顺带显示窗口。
-	restoreMainWindowGeom(w, hwnd)
-	// 窗口类背景刷 = 当前主题色：消除「窗口已显示、WebView2 还没画上第一帧」时的黑闪
-	setWindowClassBackground(hwnd, webViewBgHex(api.EffectiveThemeOrDefault()))
-
-	// 自定义标题栏：移除系统标题栏，标题栏改由页面绘制
-	// （左侧菜单 + 居中标题 + 右侧最小化/最大化/关闭按钮）。
-	// 必须在 Navigate 之前完成 Bind，页面首屏脚本执行时才能拿到原生函数。
+	// 自定义标题栏：绑定窗口控制函数（必须在 Navigate 之前完成 Bind）。
 	setupWindowControls(w, hwnd)
 
 	// 统一绑定全部独立窗口打开与断点激活函数（必须在 Navigate 之前 Bind）。
-	// 详见 winbinds_windows.go，与各子窗口共用同一套绑定集合。
-	bindAllWindowOpeners(w, w, hwnd, uiURL, api.EffectiveThemeOrDefault() != "light")
+	bindAllWindowOpeners(w, w, hwnd, uiURL, effectiveTheme != "light")
 	tBinds := time.Since(t0).Milliseconds()
-
-	// 关于窗口显示时机：早期实现是「等页面就绪回调后再显示」，但 WebView2 冷启动
-	// 加上页面初始化要几百毫秒，用户双击后会觉得「点了没反应」。
-	// 现在改为 Navigate 之后立即显示 —— 页面自带启动遮罩（#bootMask，纯 CSS），
-	// 所以用户看到的是「窗口立刻出现 + 居中加载动画」，内容就绪后遮罩淡出。
 
 	w.Navigate(uiURL + "/")
 	tNav := time.Since(t0).Milliseconds()
 
-	// 立即显示窗口 —— 由 Go 侧负责，**不依赖 webview 库内部的任何路径**。
-	//
-	// 曾经把「显示窗口」放在库的 embed 里，而那个函数有一串提前返回，
-	// 一旦中途 return 就再没有东西显示窗口（进程活着、窗口永不出现，
-	// 用户表现为「双击没反应」—— 实测事故）。这类"必须发生"的动作不能挂在
-	// 可能被跳过的分支上。
-	//
-	// showMainWindow 只负责把主窗带到前台；窗口本身在 WebView2 就绪前就由
-	// installBootScreen 显示，并在客户区自绘启动画面（主题底色 + 圆环 + 文案）。
-	// 页面首帧（firstPaint）到达后由 finishBootScreen 撤掉自绘；此时 WebView2
-	// 子控件已盖满客户区，交接无空隙、无白闪。
 	showMainWindow(hwnd)
 	tShow := time.Since(t0).Milliseconds()
 
-	// 启动分段计时汇总：写一行 boot，便于定位「启动慢在哪」。
-	// 提速（本轮）后的关键指标：total ≈ max(backendDone, webviewNew) + 尾段（binds/nav/show），
-	// 而不是 backendDone 与 webviewNew 相加。两者接近即说明后端初始化与 WebView2 创建真的重叠了。
 	uisrv.StartupLog("boot",
 		"total", time.Since(t0).Milliseconds(),
 		"backendDone", be.tDone, "webviewNew", tWebviewNew, "join", tJoin,
@@ -434,13 +446,14 @@ func main() {
 		"uiServer", be.tUIServer, "waitReady", be.tWaitReady,
 		"uiPort", be.uiPort, "uiFallback", be.uiFallback)
 
-	// 5) 窗口边框跟随主题。
-	// PERF-8 优化：原实现每 800ms 轮询一次配置，既浪费 CPU 又有最多 0.8s 延迟。
-	// 改为订阅主题变化事件：界面或系统主题一变，立刻收到通知并更新窗口边框。
-	applyWindowTheme(hwnd, api.EffectiveThemeOrDefault() != "light")
-	// 需求②：把窗口标题栏/任务栏图标设为 exe 自带的图标资源，
-	// 避免 webview 默认使用 Windows 通用图标，做到与应用图标完全一致。
-	applyWindowIcon(hwnd, selfExePath())
+	// 窗口边框与图标已在 installBootScreen 首次显示前一步到位应用，
+	// 仅在非 Windows 路径或后端加载主题与早期配置不一致时补刷，避免启动期重复框架重绘闪烁。
+	if !bootPrepped || effectiveTheme != bootPreppedTheme {
+		applyWindowTheme(hwnd, effectiveTheme != "light")
+	}
+	if !bootPrepped {
+		applyWindowIcon(hwnd, selfExePath())
+	}
 	themeCh := api.SubscribeTheme()
 	defer api.UnsubscribeTheme(themeCh)
 	go func() {
@@ -533,6 +546,29 @@ func initialEffectiveTheme(certDir string) string {
 		return uisrv.ResolveThemeMode(probe.Theme)
 	}
 	return "dark" // 无任何配置文件（首次运行）→ 深色默认
+}
+
+// initialEffectiveLocale 在后端 uisrv.New 尚未就绪时提前从配置文件读取生效语言，
+// 供 Windows 原生自绘启动屏、单实例提示与早期致命错误对话框使用，避免应用语言与系统语言不一致时闪烁。
+func initialEffectiveLocale(certDir string) string {
+	for _, p := range initialConfigCandidates(certDir) {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		var probe struct {
+			Locale string `json:"locale"`
+		}
+		if json.Unmarshal(data, &probe) != nil {
+			return i18n.EffectiveSystemLocale()
+		}
+		mode := i18n.NormalizeMode(probe.Locale)
+		if mode != i18n.ModeSystem {
+			return mode
+		}
+		return i18n.EffectiveSystemLocale()
+	}
+	return i18n.EffectiveSystemLocale()
 }
 
 // initialConfigCandidates 返回读取主题时的配置文件候选路径（按优先级）。

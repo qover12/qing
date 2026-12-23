@@ -61,7 +61,7 @@ var LAYER = (function(){
   // 内容一直被锁、用户的下一次点击还会被当成「点外面关菜单」吞掉。
   function shown(f){
     var el = elOf(f);
-    if(!el || (el.classList && el.classList.contains('qm-leaving'))) return false;
+    if(!el || el.nodeType !== 1 || (el.classList && el.classList.contains('qm-leaving'))) return false;
     if(window.QMOTION && QMOTION.closedByState(el)) return false;
     return !!(el.getClientRects && el.getClientRects().length);
   }
@@ -71,7 +71,14 @@ var LAYER = (function(){
     for(var i = 0; i < o.els.length; i++) if(shown(o.els[i])) return true;
     return false;
   }
-  function reg(o){ L.push(o); return o; }
+  function reg(o){
+    if(!o || !o.id) return o;
+    for(var i = 0; i < L.length; i++){
+      if(L[i].id === o.id){ L[i] = o; return o; }
+    }
+    L.push(o);
+    return o;
+  }
   function regEsc(o){
     if(!o || !o.id) return function(){};
     var entry = {
@@ -90,12 +97,18 @@ var LAYER = (function(){
   function dispatchEsc(e, capturePhase){
     if(!e || e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return false;
     if(e.defaultPrevented) return false;
+    var hasLayerOpen = false;
     if(capturePhase){
       try{ sync(); }catch(_){}
-      if(hasOpen()) return false;
+      hasLayerOpen = hasOpen();
     }
+    // 浮层栈开启时常规 Esc 让给 qmenu 关闭浮层；但 priority >= 100 的顶层模态确认框（#cfmDlg）必须优先响应，
+    // 避免确认框弹在模型浮层等上方时按 Esc 误关底层浮层。
     var cands = escList.filter(function(x){
-      return capturePhase ? (x.priority >= 90) : (x.priority < 90);
+      if(capturePhase){
+        return hasLayerOpen ? (x.priority >= 100) : (x.priority >= 90);
+      }
+      return x.priority < 90;
     });
     if(!cands.length) return false;
     cands.sort(function(a, b){ return (b.priority - a.priority) || (b.seq - a.seq); });
@@ -200,12 +213,35 @@ var LAYER = (function(){
   // 按「点外面」处理：点它只关菜单，这一次点击被吞掉、不落到功能上（用户 定板
   // 「右键后当前功能仍可点，一视同仁都不可点」）。顺带，它也不再被锁内容放行，连按下态都不会亮。
   function anchorsOf(o){ return (o && o.triggerCloses) ? [] : ((o && o.anchors) || []); }
+  // 通用确认框（#cfmDlg / #cfmOverlay）为最顶层模态：允许叠在底层浮层（如 #aiModelPop）之上，
+  // 不得被 lockContent 置为 pointer-events:none，且确认框内交互不得误关底层浮层。
+  function isCfmOpen(){
+    var d = document.getElementById('cfmDlg');
+    return !!(d && d.classList && d.classList.contains('show'));
+  }
+  function isInCfm(target, path){
+    var d = document.getElementById('cfmDlg');
+    var o = document.getElementById('cfmOverlay');
+    var nodes = [];
+    if(d) nodes.push(d);
+    if(o) nodes.push(o);
+    for(var i = 0; i < nodes.length; i++){
+      var one = nodes[i];
+      if(path && path.indexOf(one) >= 0) return true;
+      if(one === target || (one.contains && one.contains(target))) return true;
+    }
+    return false;
+  }
   function lockContent(){
     unlockContent();
     var els = [], saved = [];
     stack.forEach(function(id){
       var o = byId(id); if(!o) return;
-      (o.els || []).forEach(function(f){ var el = elOf(f); if(el) els.push(el); });
+      (o.els || []).forEach(function(f){
+        var el = elOf(f);
+        var arr = (el && el.nodeType === 1) ? [el] : Array.prototype.slice.call(el || []);
+        arr.forEach(function(a){ if(a && a.nodeType === 1) els.push(a); });
+      });
       anchorsOf(o).forEach(function(f){
         var el = elOf(f);
         var arr = (el && el.nodeType === 1) ? [el] : Array.prototype.slice.call(el || []);
@@ -214,15 +250,39 @@ var LAYER = (function(){
     });
     Array.prototype.forEach.call(document.body.children, function(ch){
       if(!ch || ch.nodeType !== 1) return;
+      if(ch.id === 'cfmDlg' || ch.id === 'cfmOverlay') return;
       saved.push([ch, ch.style.pointerEvents]);
       ch.style.pointerEvents = 'none';
     });
-    els.forEach(function(el){ saved.push([el, el.style.pointerEvents]); el.style.pointerEvents = 'auto'; });
     lockSaved = saved;
+    els.forEach(function(el){
+      if(!el || el.nodeType !== 1 || !el.style) return;
+      saved.push([el, el.style.pointerEvents]);
+      el.style.pointerEvents = 'auto';
+    });
   }
-  // 每次层状态变化后统一收口：有菜单 ⇒ 锁内容；全关 ⇒ 解锁 + 通知（键盘焦点归位）
+  function hasModalLayer(){
+    for(var i = 0; i < stack.length; i++){
+      var o = byId(stack[i]);
+      if(o && !o.soft) return true;
+    }
+    return false;
+  }
+  function hasBlurCloseLayer(){
+    for(var i = 0; i < stack.length; i++){
+      var o = byId(stack[i]);
+      if(o && o.closeOnBlur !== false) return true;
+    }
+    return false;
+  }
+  // 每次层状态变化后统一收口：存在模态菜单 ⇒ 锁内容；仅非模态轻浮层或全关 ⇒ 解锁（全关时通知焦点归位）
   function afterState(){
-    if(stack.length){ lockContent(); hadOpen = true; return; }
+    if(stack.length){
+      if(hasModalLayer()) lockContent();
+      else unlockContent();
+      hadOpen = true;
+      return;
+    }
     unlockContent();
     if(hadOpen){
       hadOpen = false;
@@ -291,6 +351,7 @@ var LAYER = (function(){
     if(!stack.length) return;
     var path = [];
     try{ path = e.composedPath ? e.composedPath() : []; }catch(err){ path = []; }
+    if(isCfmOpen() && isInCfm(e.target, path)) return;
     // 从栈顶往下找第一个「包含这次点击」的层：点它上面的层就关掉上面的，保留它
     for(var i = stack.length - 1; i >= 0; i--){
       var o = byId(stack[i]); if(!o) continue;
@@ -299,14 +360,15 @@ var LAYER = (function(){
         return;
       }
     }
+    var hadModal = hasModalLayer();
     closeAllInternal('outside', e.target);
-    armSwallow(e.button);
+    if(hadModal) armSwallow(e.button);
   }
   function onWheel(e){
     if(!stack.length) return;
     var path = [];
     try{ path = e.composedPath ? e.composedPath() : []; }catch(err){ path = []; }
-    if(inAnyLayer(e.target, path)){
+    if((isCfmOpen() && isInCfm(e.target, path)) || inAnyLayer(e.target, path)){
       wheelInMenuUntil = Date.now() + 200;
       return;
     }
@@ -316,7 +378,7 @@ var LAYER = (function(){
     if(!stack.length) return;
     var path = [];
     try{ path = e.composedPath ? e.composedPath() : []; }catch(err){ path = []; }
-    if(inAnyLayer(e.target, path)) return;
+    if((isCfmOpen() && isInCfm(e.target, path)) || inAnyLayer(e.target, path)) return;
     userScrollUntil = Date.now() + USER_SCROLL_WINDOW_MS;
   }
   function onScrollKey(e){
@@ -324,14 +386,14 @@ var LAYER = (function(){
     if(!isScrollKey(e.key) || isTypingTarget(e.target)) return;
     var path = [];
     try{ path = e.composedPath ? e.composedPath() : []; }catch(err){ path = []; }
-    if(inAnyLayer(e.target, path)) return;
+    if((isCfmOpen() && isInCfm(e.target, path)) || inAnyLayer(e.target, path)) return;
     userScrollUntil = Date.now() + USER_SCROLL_WINDOW_MS;
   }
   function onScroll(e){
     if(!stack.length) return;
     var path = [];
     try{ path = e.composedPath ? e.composedPath() : []; }catch(err){ path = []; }
-    if(inAnyLayer(e.target, path)) return;   // 菜单自己内部滚动不算"滚动页面"
+    if((isCfmOpen() && isInCfm(e.target, path)) || inAnyLayer(e.target, path)) return;   // 菜单或确认框内部滚动不算"滚动页面"
     var now = Date.now();
     // 刚在菜单内部滚动滚轮时，忽略可能伴随的底层滚轮穿透事件，避免长菜单滚到顶/底意外关闭
     if(now < wheelInMenuUntil) return;
@@ -341,12 +403,19 @@ var LAYER = (function(){
   }
   function onBlur(){
     clearBlurTimer();
-    if(!stack.length) return;
+    if(!hasBlurCloseLayer()) return;
     blurT = setTimeout(function(){
       blurT = 0;
-      if(!stack.length) return;
+      if(!hasBlurCloseLayer()) return;
       try{ if(document.hasFocus && document.hasFocus()) return; }catch(e){}
-      closeAllInternal('blur', window);
+      var ids = stack.slice().reverse();
+      var closed = [];
+      ids.forEach(function(id){
+        var o = byId(id);
+        if(o && o.closeOnBlur === false) return;
+        if(closeByIdInternal(id, 'blur', window, false)) closed.push(id);
+      });
+      if(closed.length) recordClose('blur', closed, window);
     }, BLUR_DEBOUNCE_MS);
   }
   function onFocus(){
@@ -522,13 +591,14 @@ var syncT = 0;
   R({ id:'workMenu',      els:[g('workMenu')],                         close:function(){ hideWorkMenu(); } });
   R({ id:'sysProxyMenu',  els:[g('sysProxyMenu'), g('sysProxySub')], anchors:[g('tbSysproxy')], triggerCloses:true,
         close:function(){ spmClose(); } });
-  R({ id:'mcpIconMenu',   els:[g('mcpIconMenu')],                      close:function(){ mcpIconMenuClose(); } });
-  R({ id:'gwMenu',        els:[g('gwMenu'), g('gwMenuSub')],           close:function(){ gwRowMenuClose(); } });
-  R({ id:'gwQMenu',       els:[g('gwQMenu')], anchors:[g('tbGateway')], triggerCloses:true,
-        close:function(){ var m = document.getElementById('gwQMenu'); if(m){ if(window.QMOTION) QMOTION.leaveAndRemove(m, 'menu'); else m.remove(); } } });
-  R({ id:'bpMenu',        els:[g('bpMenu'), g('bpMenuSub')],           close:function(){ bpMenuClose(); } });
-  R({ id:'rwMenu',        els:[g('rwMenu'), g('rwMenuSub')],           close:function(){ rwMenuClose(); } });
-  R({ id:'itcMenu',       els:[g('itcMenu'), g('itcMenuSub')],         close:function(){ itcMenuClose(); } });
+  R({ id:'mcpIconMenu',   els:[g('mcpIconMenu')], anchors:[g('tbMcp')], triggerCloses:true,
+        close:function(){ mcpIconMenuClose(); } });
+  R({ id:'gwMenu',        els:[g('gwMenu'), g('gwMenuSub'), qa('.qrf-sub')], close:function(){ gwRowMenuClose(); } });
+  R({ id:'gwQMenu',       els:[g('gwQMenu'), qa('.qrf-sub')], anchors:[g('tbGateway')], triggerCloses:true,
+        close:function(){ var m = document.getElementById('gwQMenu'); if(m){ if(window.QMOTION) QMOTION.leaveAndRemove(m, 'menu'); else m.remove(); } if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0); } });
+  R({ id:'bpMenu',        els:[g('bpMenu'), g('bpMenuSub'), qa('.qrf-sub')], close:function(){ bpMenuClose(); } });
+  R({ id:'rwMenu',        els:[g('rwMenu'), g('rwMenuSub'), qa('.qrf-sub')], close:function(){ rwMenuClose(); } });
+  R({ id:'itcMenu',       els:[g('itcMenu'), g('itcMenuSub'), qa('.qrf-sub')], close:function(){ itcMenuClose(); } });
   // ：补两张漏登记的静态菜单（SSL 列表行 / 顶栏 SSL 图标）。
   // 顶栏镜像那张是动态建的，由 bindMirrorScriptEntries 建菜单时 LAYER.reg（见 msMenuClose 下方）。
   R({ id:'sslMenu',       els:[g('sslMenu')],                          close:function(){ sslMenuClose(); } });
@@ -538,15 +608,15 @@ var syncT = 0;
         close:function(){ upstreamQuickMenuClose(); } });
   R({ id:'upMenu', els:[g('upMenu')], close:function(){ upRowMenuClose(); } });
   R({ id:'rpMenu', els:[g('rpMenu')], close:offShow('rpMenu') });
-  R({ id:'bpCtx',         els:[g('bpCtx'), g('bpCtxSub')],             close:function(){ bpCtxClose(); } });
+  R({ id:'bpCtx',         els:[g('bpCtx'), g('bpCtxSub'), qa('.qrf-sub')], close:function(){ bpCtxClose(); } });
   R({ id:'thIconMenu',
       els:[g('thIconMenu')],
       anchors:[g('tbThrottle')], triggerCloses:true,
       close:function(){ thIconMenuClose(); } });
   R({ id:'thRowMenu',     els:[g('thRowMenu')],                        close:offShow('thRowMenu') });
-  R({ id:'qsRowMenu',     els:[g('qsRowMenu'), g('qsRowMenuSub')],     close:function(){ offOn('qsRowMenu')(); qsRowMenuSubClose(); } });
-  R({ id:'qsTopMenu',     els:[g('qsTopMenu')],                        close:offOn('qsTopMenu') });
-  R({ id:'menuDrop',      els:[g('menuDrop'), g('menuSub'), g('menuSub3')], anchors:[qa('#menuBar .menuitem[data-menu]')],
+  R({ id:'qsRowMenu',     els:[g('qsRowMenu'), g('qsRowMenuSub'), qa('.qrf-sub')], close:function(){ offOn('qsRowMenu')(); qsRowMenuSubClose(); if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0); } });
+  R({ id:'qsTopMenu',     els:[g('qsTopMenu'), qa('.qrf-sub')], anchors:[g('tbScript')], triggerCloses:true, close:function(){ offOn('qsTopMenu')(); if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0); } });
+  R({ id:'menuDrop',      els:[g('menuDrop'), g('menuSub'), g('menuSub3'), qa('.qrf-sub')], anchors:[qa('#menuBar .menuitem[data-menu]')],
         close:function(){ if(window.__menuBarClose) window.__menuBarClose(); else { var m = document.getElementById('menuDrop'); if(m) m.hidden = true; } } });
   R({ id:'aiModelPop', els:[g('aiModelPop')], anchors:[g('aiModelBtn')], close:function(){ aiModelClosed(); } });
   R({ id:'aiPlusMenu',    els:[g('aiPlusMenu')], anchors:[g('aiPlusBtn')],
@@ -559,10 +629,14 @@ var syncT = 0;
   R({ id:'qtimePop',      els:[q1('#qtimePop')], anchors:[q1('.qtime-btn.on')], close:function(){ if(window.QTIME) QTIME.close(); } });
   R({ id:'qcolorPop',     els:[q1('#qcolorPop')], anchors:[q1('.acc-custom.on')], close:function(){ if(window.QCOLOR) QCOLOR.close(); } });
   // 子窗口标题栏的「…」菜单：由 cbarCloseAllMenus 一把关，这里并进同一个层栈
-  R({ id:'cbarMenus',     els:[g('rwMoreMenu'), g('gwMoreMenu'), g('bpMoreMenu'), g('itcMoreMenu'), g('hostsMoreMenu'), g('sslMoreMenu')],
+  R({ id:'cbarMenus',     els:[g('rwMoreMenu'), g('gwMoreMenu'), g('bpMoreMenu'), g('itcMoreMenu'), g('hostsMoreMenu'), g('sslMoreMenu'), g('sslAbMoreMenu')],
         anchors:[qa('[id$="More"]')], close:function(){ cbarCloseAllMenus(); } });
   // 正文区右键菜单
   R({ id:'bodyMenu',      els:[g('bodyMenu')],                          close:function(){ var m = document.getElementById('bodyMenu'); if(m) m.classList.remove('show'); } });
+  // 会话对比候选与噪音配置浮层
+  R({ id:'flowDiffPicker', els:[g('flowDiffPicker')],                   close:function(){ if(typeof closeFlowDiffPicker === 'function') closeFlowDiffPicker(); else { var p = document.getElementById('flowDiffPicker'); if(p) p.classList.remove('show'); } } });
+  R({ id:'dwSwitchPop',   els:[g('dwSwitchPop')], anchors:[qa('[data-dw-switch]')], close:function(){ if(window.__dwCloseSwitchPop) window.__dwCloseSwitchPop(); else { var p = document.getElementById('dwSwitchPop'); if(p) p.classList.remove('show'); } } });
+  R({ id:'dwNoisePop',    els:[g('dwNoisePop')],  anchors:[g('dwNoiseCfgBtn'), g('dwNoiseFromBar')], close:function(){ if(window.__dwCloseNoisePop) window.__dwCloseNoisePop(); else { var p = document.getElementById('dwNoisePop'); if(p) p.classList.remove('show'); } } });
 })();
 LAYER.boot();
 
@@ -636,17 +710,17 @@ var QMOTION = (function(){
        cl.contains('qr-dialog') || cl.contains('bpdlgmask') || cl.contains('thdlgmask') || cl.contains('overlay')){
       return 'show';
     }
-    // 菜单（.show 控制）
-    if(cl.contains('colmenu') || cl.contains('bpmenu') || cl.contains('cmenu')) return 'show';
+    // 菜单与会话对比浮层（.show 控制）
+    if(cl.contains('colmenu') || cl.contains('bpmenu') || cl.contains('cmenu') || cl.contains('dw-picker-pop') || cl.contains('dw-noise-pop') || cl.contains('dw-find-float')) return 'show';
     // 脚本弹窗 / 菜单与下拉（.on 控制）
-    if(el.id === 'qsMask' || cl.contains('qsel-pop') || cl.contains('qmsel-pop') || cl.contains('qcombo-pop') || cl.contains('qtime-pop') || cl.contains('qcolor-pop') || cl.contains('qsmenu')) return 'on';
+    if(el.id === 'qsMask' || cl.contains('qsel-pop') || cl.contains('qmsel-pop') || cl.contains('qcombo-pop') || cl.contains('qtime-pop') || cl.contains('qcolor-pop') || cl.contains('thdev-pop') || cl.contains('qsmenu')) return 'on';
     // 请求头小浮层（.open 控制）
     if(el.id === 'qkvOverlay') return 'open';
-    // 命令面板 / AI 遮罩与上下文折叠条 / 顶栏菜单 / 二级菜单 / 字体与模型浮层 / AI 加号菜单 / 响应区遮罩（hidden 控制）
+    // 命令面板 / AI 遮罩与上下文折叠条 / 顶栏菜单 / 二级菜单 / 字体与模型浮层 / AI 加号菜单与触发补全 / 响应区遮罩（hidden 控制）
     if(cl.contains('cp-overlay') || cl.contains('ai-hist-back') || cl.contains('ai-ctxlist') ||
        cl.contains('menu-drop') || cl.contains('md-sub') ||
        cl.contains('fontpick-pop') || cl.contains('ai-modelpop') || cl.contains('ai-plusmenu') ||
-       cl.contains('resp-overlay')){
+       cl.contains('ai-trigpop') || cl.contains('resp-overlay')){
       return 'hidden';
     }
     return '';

@@ -88,6 +88,7 @@ async function installCertLocal(){
   }
 }
 
+let _androidCertEscReg = false;
 function closeAndroidCertDialog(){
   document.getElementById('androidCertDlg').classList.remove('show');
   document.getElementById('androidCertOverlay').classList.remove('show');
@@ -104,7 +105,11 @@ let androidCertActionNotice = '';    // 最近一次操作结果文案（切换 
 function _acSetBtn(btn, disabled, reason){
   if(!btn) return;
   if(typeof setBtnDisabled === 'function') setBtnDisabled(btn, disabled, reason);
-  else { btn.disabled = !!disabled; if(reason) btn.title = reason; }
+  else {
+    btn.disabled = !!disabled;
+    if(reason) btn.setAttribute('data-tip', String(reason));
+    else btn.removeAttribute('data-tip');
+  }
 }
 
 function applyAndroidCertView(view, animate){
@@ -166,6 +171,18 @@ async function installCertAndroid(){
   document.getElementById('androidCertDlg').classList.add('show');
   document.getElementById('androidCertOverlay').classList.add('show');
   document.getElementById('androidCertOverlay').onclick = closeAndroidCertDialog;
+  if(!_androidCertEscReg && window.LAYER && typeof LAYER.regEsc === 'function'){
+    _androidCertEscReg = true;
+    LAYER.regEsc({
+      id: 'androidCertDlg',
+      priority: 60,
+      isOpen: () => {
+        const d = document.getElementById('androidCertDlg');
+        return !!(d && d.classList.contains('show'));
+      },
+      onEscape: closeAndroidCertDialog
+    });
+  }
   syncAndroidCertModeTabs(false);
   requestAnimationFrame(() => syncAndroidCertModeTabs(false));
   await loadAndroidCertDevices();
@@ -1236,16 +1253,16 @@ function _updRenderSourceBar(){
   ];
   let html = '<div class="upd-src-bar">' +
     '<span class="upd-src-lbl">' + esc(t('upd.source_label')) + '</span>' +
-    '<div class="upd-src-tabs" role="tablist">';
+    '<div class="qseg upd-src-tabs" id="updSrcTabs" role="tablist">';
   for(const m of modes){
     const on = _updSourceMode === m.id;
-    html += '<button class="upd-src-btn' + (on ? ' on' : '') + '" type="button" data-upd-src="' + esc(m.id) + '" aria-selected="' + (on ? 'true' : 'false') + '">' + esc(m.label) + '</button>';
+    html += '<button class="qseg-btn' + (on ? ' on' : '') + '" type="button" data-upd-src="' + esc(m.id) + '" aria-selected="' + (on ? 'true' : 'false') + '">' + esc(m.label) + '</button>';
   }
   html += '</div><span class="upd-src-spacer"></span>' +
     '<button class="btn sm" type="button" data-upd-recheck="1">' + esc(t('upd.recheck')) + '</button>';
   if(_updSourceMode === 'custom'){
     html += '<div class="upd-custom-row">' +
-      '<input class="upd-custom-inp" id="updCustomMirrorInp" type="url" value="' + esc(_updCustomMirror) + '" placeholder="' + esc(t('upd.custom_ph')) + '">' +
+      '<input class="finput upd-custom-inp" id="updCustomMirrorInp" type="url" value="' + esc(_updCustomMirror) + '" placeholder="' + esc(t('upd.custom_ph')) + '">' +
       '<button class="btn sm primary" type="button" data-upd-apply-custom="1">' + esc(t('upd.apply_recheck')) + '</button>' +
       '</div>';
   }
@@ -1568,12 +1585,19 @@ function _bindUpdateCheckDialog(){
 
 let _lastUpdateResultData = null;
 
+function _updSyncSrcIndicator(animate){
+  const seg = document.getElementById('updSrcTabs');
+  if(seg && typeof syncTabIndicator === 'function'){
+    syncTabIndicator(seg, { variant: 'seg', activeSel: '.qseg-btn.on', keyAttr: 'data-upd-src', animate: !!animate });
+  }
+}
+
 function _updSyncFooterPrimary(isUpToDate){
   const dlg = document.getElementById('updDlg');
   const closeBtn = document.getElementById('updClose');
   const openBtn = document.getElementById('updOpenReleases');
   if(dlg) dlg.classList.toggle('is-uptodate', !!isUpToDate);
-  if(closeBtn) closeBtn.classList.toggle('primary', !!isUpToDate);
+  if(closeBtn) closeBtn.classList.remove('primary');
   if(openBtn) openBtn.classList.toggle('primary', !isUpToDate);
 }
 
@@ -1587,6 +1611,7 @@ function _renderUpdateLoading(){
     '<div class="upd-status">' + esc(t('upd.checking')) + '</div>' +
     '<div class="upd-ver-row"><span class="upd-ver-item">' + esc(t('upd.cur_ver_label')) + ' <code>' + curVer + '</code></span></div>' +
     '<div id="updDlHost">' + _updRenderDownloadPanel(_updLastDlState) + '</div>';
+  requestAnimationFrame(() => _updSyncSrcIndicator(false));
 }
 
 function _renderUpdateResult(data){
@@ -1625,6 +1650,7 @@ function _renderUpdateResult(data){
       '<span class="upd-ver-item">' + esc(proxyLabel) + '</span>' +
       '</div>' +
       '<div id="updDlHost">' + _updRenderDownloadPanel(_updLastDlState) + '</div>';
+    requestAnimationFrame(() => _updSyncSrcIndicator(false));
     return;
   }
 
@@ -1679,34 +1705,34 @@ function _renderUpdateResult(data){
   if(isUpToDate){
     // 已是最新版本：默认收敛为确认态，把更新说明与安装包放入可展开抽屉，不主动引导下载更新。
     if(data.notes){
-      html += '<details class="upd-other upd-fold"><summary class="upd-other-sum">' +
-        esc(t('upd.view_cur_notes')) + '</summary><div class="upd-notes">' +
-        _updRenderMarkdown(data.notes) + '</div></details>';
+      html += '<details class="qfold upd-other upd-fold"><summary class="upd-other-sum">' +
+        esc(t('upd.view_cur_notes')) + '</summary><div class="qfold-body"><div class="upd-notes" data-sel-scope="upd-notes">' +
+        _updRenderMarkdown(data.notes) + '</div></div></details>';
     }
     if(pkgs.length || checksums.length){
       const ordered = recPkgs.concat(otherPkgs);
-      html += '<details class="upd-other upd-fold"><summary class="upd-other-sum">' +
-        esc(t('upd.view_cur_pkgs', { n: pkgs.length })) + '</summary>';
+      html += '<details class="qfold upd-other upd-fold"><summary class="upd-other-sum">' +
+        esc(t('upd.view_cur_pkgs', { n: pkgs.length })) + '</summary><div class="qfold-body">';
       if(ordered.length){
         html += '<div class="upd-assets">';
         for(const a of ordered) html += _updRenderAssetRow(a, false);
         html += '</div>';
       }
       html += renderChecksumsHtml();
-      html += '</details>';
+      html += '</div></details>';
     }
   } else {
     if(data.notes){
-      html += '<div class="upd-notes-lbl">' + esc(t('upd.notes_label')) + '</div><div class="upd-notes">' + _updRenderMarkdown(data.notes) + '</div>';
+      html += '<div class="upd-notes-lbl">' + esc(t('upd.notes_label')) + '</div><div class="upd-notes" data-sel-scope="upd-notes">' + _updRenderMarkdown(data.notes) + '</div>';
     }
     if(recPkgs.length){
       html += '<div class="upd-notes-lbl">' + esc(t('upd.rec_dl_label')) + '</div><div class="upd-assets">';
       for(const a of recPkgs) html += _updRenderAssetRow(a, true);
       html += '</div>';
       if(otherPkgs.length){
-        html += '<details class="upd-other"><summary class="upd-other-sum">' + esc(t('upd.other_pkgs', { n: otherPkgs.length })) + '</summary><div class="upd-assets">';
+        html += '<details class="qfold upd-other"><summary class="upd-other-sum">' + esc(t('upd.other_pkgs', { n: otherPkgs.length })) + '</summary><div class="qfold-body"><div class="upd-assets">';
         for(const a of otherPkgs) html += _updRenderAssetRow(a, false);
-        html += '</div></details>';
+        html += '</div></div></details>';
       }
     } else if(pkgs.length){
       html += '<div class="upd-notes-lbl">' + esc(t('upd.all_pkgs_label')) + '</div><div class="upd-assets">';
@@ -1716,6 +1742,7 @@ function _renderUpdateResult(data){
     html += renderChecksumsHtml();
   }
   body.innerHTML = html;
+  requestAnimationFrame(() => _updSyncSrcIndicator(false));
 }
 
 async function _runUpdateCheckRequest(){

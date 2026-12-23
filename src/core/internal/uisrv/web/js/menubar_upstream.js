@@ -63,7 +63,7 @@ const MENU_DEFS = {
     { scId:'tools.palette', get t(){ return t('menu.tools.cmd_palette'); }, k:'Shift+Ctrl+P', act:()=>openCommandPalette() },
     { sep:true },
     { scId:'tools.terminal', get t(){ return t('menu.tools.terminal'); }, k:'Alt+T', act:()=>openToolWindow('terminal') },
-    { scId:'tools.scriptEnv', get t(){ return t('menu.tools.script_env'); }, act:()=>openScriptEnvDialog() },
+    { scId:'tools.scriptEnv', get t(){ return t('menu.tools.script_env'); }, act:()=>qWhenDeferred(() => typeof openScriptEnvDialog === 'function', () => openScriptEnvDialog()) },
     { scId:'tools.mcp', t:'MCP', act:()=>openMcpWin() },
     { scId:'tools.curlOpt', get t(){ return t('menu.tools.curl_opt'); }, act:()=>openToolWindow('curlopt') },
     { sep:true },
@@ -115,6 +115,7 @@ const MENU_DEFS = {
     { scId:'debug.capture', get t(){ return t('menu.debug.run'); }, k:'Ctrl+G', tick:()=>!!menuCfg().capturing, keepOpen:true,
       act:()=>toggleCapturingFresh() },
     { scId:'debug.sslWin', get t(){ return t('menu.debug.ssl'); }, k:'Ctrl+Alt+P', act:()=>openSSLWindowIfSupported() },
+    { scId:'debug.sslAutoBypassWin', get t(){ return t('menu.debug.ssl_autobypass'); }, k:'Ctrl+Alt+B', act:()=>openSSLAutoBypassWindowIfSupported() },
     { sep:true },
     { get t(){ return ruleSubTitle('mirror'); }, dot:()=>ruleEngineEnabled('mirror'), subSource:()=>ruleSubItems('mirror'), onSub:(id)=>ruleSubAction('mirror', id) },
     { get t(){ return ruleSubTitle('gateway'); }, dot:()=>ruleEngineEnabled('gateway'), subSource:()=>ruleSubItems('gateway'), onSub:(id)=>ruleSubAction('gateway', id) },
@@ -131,7 +132,7 @@ const MENU_DEFS = {
     { get t(){ return t('menu.debug.report_srv'); }, disabled:true, get why(){ return t('menu.debug.report_srv_why'); } },
     { sep:true },
     { get t(){ return t('menu.view.devices'); }, subSource:()=>deviceSubItems(), onSub:(id)=>deviceSubAction(id) },
-    { get t(){ return t('menu.debug.dns_cache'); }, disabled:true, get why(){ return t('menu.debug.dns_cache_why'); } },
+    { get t(){ return t('menu.debug.dns_cache'); }, dot:()=>menuCfg().dnsCacheEnabled !== false, subSource:()=>dnsCacheSubItems(), onSub:(id)=>dnsCacheSubAction(id) },
     { scId:'debug.turbo', get t(){ return t('menu.debug.turbo'); }, k:'F9', tick:()=>capturePerf === 'low', keepOpen:true, act:()=>toggleTurboMode() },
     { scId:'debug.incognito', get t(){ return t('menu.debug.incognito'); }, k:'F10', tick:()=>!!menuCfg().incognito, keepOpen:true, act:()=>toggleIncognito() },
   ]},
@@ -176,6 +177,7 @@ const MENU_DEFS = {
       ], onSub:(id)=>exportCACert(id) },
     { sep:true },
     { get t(){ return t('menu.cert.ssl'); }, act:()=>openSSLWindowIfSupported() },
+    { get t(){ return t('menu.cert.ssl_autobypass'); }, act:()=>openSSLAutoBypassWindowIfSupported() },
   ]},
   help: { get label(){ return t('menu.help'); }, items:[
     { scId:'view.shortcuts', get t(){ return t('menu.help.shortcuts'); }, act:()=>{ if(typeof openShortcutDrawer==='function') openShortcutDrawer(); } },
@@ -217,6 +219,7 @@ const TOOL_WIN_BIND = {
   shortcuts:   { fn:'openShortcutsWindow',    route:'/shortcuts',    get title(){ return t('win.title.shortcutswin'); } },
   grpc:        { fn:'openGrpcWindow',         route:'/grpc',         get title(){ return t('win.title.grpcwin'); }, browserFallback:true },
   protobuf:    { fn:'openProtobufWindow',     route:'/protobuf',     get title(){ return t('win.title.protobufwin'); }, browserFallback:true },
+  diff:        { fn:'openDiffWindow',         route:'/diff',         get title(){ return t('win.title.diffwin'); }, browserFallback:true },
 };
 
 // openNativeWin 打开 Go 侧裸 Bind 的独立窗口（window.openXxxWindow）。
@@ -283,6 +286,12 @@ window.openProtobufWithIntent = function(intent){
   }catch(e){}
   return openToolWindow('protobuf');
 };
+window.openDiffWithIntent = function(intent){
+  try{
+    localStorage.setItem('qing.tool.intent.diff', JSON.stringify(Object.assign({ ts: Date.now() }, intent || {})));
+  }catch(e){}
+  return openToolWindow('diff');
+};
 
 // ---------- 文件菜单：新建请求 / 打开 / 最近 ----------
 
@@ -291,9 +300,19 @@ window.openProtobufWithIntent = function(intent){
 // raw ：左侧给「原始报文」文本区，粘贴整段请求报文后自动拆分
 // ws ：URL 必填 ws:// / wss://，隐藏体与响应区
 function openNewRequest(mode){
-  if(mode === 'ws' && window.QRest && typeof window.QRest.newWsTab === 'function'){ window.QRest.newWsTab(); return; }
-  if(window.QRest && typeof window.QRest.newApiTab === 'function'){ window.QRest.newApiTab(mode || 'http'); return; }
-  rpdOpenBlank(mode || 'http');
+  const m = mode || 'http';
+  if(m === 'ws'){
+    return qWhenDeferred(
+      () => !!(window.QRest && typeof window.QRest.newWsTab === 'function'),
+      () => window.QRest.newWsTab(),
+      () => rpdOpenBlank(m)
+    );
+  }
+  return qWhenDeferred(
+    () => !!(window.QRest && typeof window.QRest.newApiTab === 'function'),
+    () => window.QRest.newApiTab(m),
+    () => rpdOpenBlank(m)
+  );
 }
 
 // rpdOpenBlank 复用「编辑并重发」编辑器（#rpdDlg），只是不依赖任何已有会话。
@@ -485,8 +504,12 @@ function openFromClipboard(){
       if(obj.log && Array.isArray(obj.log.entries)){ openMemoryFileTab(s, t('clip.import_name'), 'har'); return; }
       if(obj.format === 'qing.flow/1' || (obj.id && obj.method && obj.url)){ openMemoryFileTab(s, t('clip.import_name'), 'flow'); return; }
     }
-    if(/^curl(\.exe)?\s+/i.test(s) && window.QRest && typeof window.QRest.importCurlText === 'function'){
-      window.QRest.importCurlText(s);
+    if(/^curl(\.exe)?\s+/i.test(s)){
+      qWhenDeferred(
+        () => !!(window.QRest && typeof window.QRest.importCurlText === 'function'),
+        () => window.QRest.importCurlText(s),
+        () => toast(t('clip.unrecognized'))
+      );
       return;
     }
     if(/^[A-Z]{3,7}\s+\S+\s+HTTP\/\d/.test(s)){
@@ -881,6 +904,7 @@ window.__qingRunNativeMenuAction = function(actionId, arg){
       case 'help.feedback': return openFeedbackPage();
       case 'file.newHttp': return openNewRequest('http');
       case 'file.newRaw': return openNewRequest('raw');
+      case 'file.newWs': return openNewRequest('ws');
       case 'file.open': return openFileDialog();
       case 'file.openRecent': return openRecentFile(arg);
       case 'file.openClipboard': return openFromClipboard();
@@ -899,7 +923,7 @@ window.__qingRunNativeMenuAction = function(actionId, arg){
       case 'view.zoomOut': return zoomStep(-1);
       case 'view.zoomReset': return zoomReset();
       case 'tools.palette': return openCommandPalette();
-      case 'tools.scriptEnv': return openScriptEnvDialog();
+      case 'tools.scriptEnv': return qWhenDeferred(() => typeof openScriptEnvDialog === 'function', () => openScriptEnvDialog());
       case 'tools.accessToken':
         if(typeof window.openAISettingsModal === 'function') return window.openAISettingsModal('mcp');
         toast(t('menu.tools.token_unsupported'));
@@ -922,6 +946,7 @@ window.__qingRunNativeMenuAction = function(actionId, arg){
       }
       case 'debug.accessControl': return accessControlAction(arg || '__goto');
       case 'debug.device': return deviceSubAction(arg || '__qr');
+      case 'debug.dnsCache': return dnsCacheSubAction(arg || '__toggle');
       case 'debug.turbo': return toggleTurboMode();
       case 'debug.incognito': return toggleIncognito();
       case 'proxy.sysProxy': return setSystemProxy(!sysProxyOn);
@@ -939,6 +964,7 @@ window.__qingRunNativeMenuAction = function(actionId, arg){
       case 'cert.installJavaVM': return installCertJavaVM();
       case 'cert.export': return exportCACert(arg);
       case 'cert.ssl': return openSSLWindowIfSupported();
+      case 'cert.sslAutoBypass': return openSSLAutoBypassWindowIfSupported();
       default: return undefined;
     }
   };
@@ -970,6 +996,7 @@ function menuCfgRefresh(){
       // 顺手把「抓包中」同步到 state，供 tick 使用
       if(typeof j.capturing === 'boolean') state.capturing = j.capturing;
       if(typeof j.incognito === 'boolean') state.incognito = j.incognito;
+      if(typeof applyUpstreamFromCfg === 'function') applyUpstreamFromCfg(j);
       return j;
     })
     .catch(()=>null);
@@ -1037,11 +1064,16 @@ async function ruleSubItems(kind){
   let rules = [];
   let folders = [];
   let activeIndex = -1;
-  const folderKinds = { mirror:true, script:true, rewrite:true, breakpoint:true };
+  const folderKinds = { mirror:true, script:true, rewrite:true, breakpoint:true, gateway:true };
   try{
     if(kind === 'gateway'){
       const r = await fetch(CORE + '/api/gateway', { cache:'no-store' });
-      if(r.ok){ const j = await r.json(); enabled = !!j.enabled; rules = (j.gateways || []); }
+      if(r.ok){
+        const j = await r.json();
+        enabled = !!j.enabled;
+        folders = Array.isArray(j.folders) ? j.folders : [];
+        rules = (j.gateways || []);
+      }
     }else if(kind === 'mirror' || kind === 'script'){
       const r = await fetch(CORE + '/api/interceptors', { cache:'no-store' });
       if(r.ok){
@@ -1052,11 +1084,13 @@ async function ruleSubItems(kind){
         rules = (j.rules || []).filter(x => x && x.kind === kind);
       }
     }else if(kind === 'rewrite'){
-      const r = await fetch(CORE + '/api/rules', { cache:'no-store' });
-      if(r.ok){ const j = await r.json(); rules = Array.isArray(j) ? j : []; }
+      const [r, cr] = await Promise.all([
+        fetch(CORE + '/api/rules', { cache:'no-store' }).catch(() => null),
+        fetch(CORE + '/api/rewrite/config', { cache:'no-store' }).catch(() => null),
+      ]);
+      if(r && r.ok){ const j = await r.json(); rules = Array.isArray(j) ? j : []; }
       try{
-        const cr = await fetch(CORE + '/api/rewrite/config', { cache:'no-store' });
-        if(cr.ok){
+        if(cr && cr.ok){
           const cj = await cr.json();
           enabled = (typeof cj.enabled === 'boolean') ? cj.enabled : (rules.length > 0);
           folders = Array.isArray(cj.folders) ? cj.folders : [];
@@ -1102,7 +1136,45 @@ async function ruleSubItems(kind){
   out.push({ sep:true });
 
   let n = 0;
-  if(folderKinds[kind]){
+  if(folderKinds[kind] && window.QRFOLDER){
+    // 预构建目录集合与规则下标映射，避免每条规则重复展开祖先路径或线性扫 indexOf。
+    const normFolders = QRFOLDER.ensureAncestors(folders);
+    const folderSet = new Set(normFolders);
+    const ruleIdxMap = new Map();
+    for(let ri = 0; ri < rules.length; ri++){
+      if(rules[ri] && !rules[ri].id) ruleIdxMap.set(rules[ri], ri);
+    }
+    const tree = QRFOLDER.buildRuleTreeMenu(normFolders, rules, {
+      getFolder: rl => {
+        const fp = QRFOLDER.norm(rl && rl.folder);
+        return (fp && folderSet.has(fp)) ? fp : '';
+      },
+      getId: (rl) => (rl && rl.id) ? ('rule:' + rl.id) : ('idx:' + (ruleIdxMap.has(rl) ? ruleIdxMap.get(rl) : -1)),
+      getName: (rl, ri) => ruleDisplayName(rl, ri),
+      isEnabled: (rl) => !!(rl && rl.enabled !== false),
+    });
+    tree.forEach(nd => {
+      n++;
+      if(nd.kind === 'folder'){
+        out.push({
+          id: '__folder:' + nd.path,
+          t: t('rule.fallback_n', { n: n }) + ': ' + nd.name,
+          dis: locked,
+          why: lockedWhy,
+          qrfChildren: nd.children,
+        });
+      } else {
+        out.push({
+          id: nd.id,
+          t: t('rule.fallback_n', { n: n }) + ': ' + nd.name,
+          on: nd.enabled,
+          dis: locked,
+          why: lockedWhy,
+          keepOpen: true,
+        });
+      }
+    });
+  } else if(folderKinds[kind]){
     const folderSet = new Set(folders);
     folders.forEach((f, fi) => {
       n++;

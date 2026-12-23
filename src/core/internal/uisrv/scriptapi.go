@@ -19,7 +19,6 @@ package uisrv
 // 否则一个 name=../../config.json 就能覆盖配置（这是本文件最需要注意的一条）。
 
 import (
-	"qing/core/internal/i18n"
 	"context"
 	"encoding/json"
 	"io"
@@ -27,10 +26,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"qing/core/internal/i18n"
 	"strings"
 	"time"
 
 	"qing/core/internal/proxy"
+	"qing/core/internal/sysproc"
 )
 
 const (
@@ -157,7 +158,9 @@ func probeInterpreter(exe, fallback string) (path, version, errText string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, path, "--version").CombinedOutput()
+	cmd := exec.CommandContext(ctx, path, "--version")
+	sysproc.HideWindow(cmd)
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(string(out))
 		if msg == "" {

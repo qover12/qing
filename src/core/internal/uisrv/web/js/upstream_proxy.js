@@ -36,6 +36,55 @@ function deviceSubAction(id){
   }
 }
 
+// ---------- 调试菜单：DNS 缓存 ----------
+function dnsCacheSubItems(){
+  const on = menuCfg().dnsCacheEnabled !== false;
+  return [
+    { id:'__toggle', t:QI18N.t('menu.debug.dns_cache_enable'), on:on, keepOpen:true },
+    { id:'__clear', t:QI18N.t('menu.debug.dns_cache_clear') },
+  ];
+}
+function dnsCacheSubAction(id){
+  if(id === '__clear') return clearDNSCache();
+  return toggleDNSCache();
+}
+function toggleDNSCache(){
+  return coreFetch(CORE + '/api/proxy/config', { cache:'no-store' })
+    .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(j => {
+      const cur = (j && typeof j.dnsCacheEnabled === 'boolean') ? j.dnsCacheEnabled : (menuCfg().dnsCacheEnabled !== false);
+      const next = !cur;
+      return coreFetch(CORE + '/api/proxy/config', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ dnsCacheEnabled: next }),
+      }).then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(jj => {
+        if(jj && jj.ok === false){ toast(jj.error || QI18N.t('up.toggle_fail')); return; }
+        if(_menuCfg) _menuCfg.dnsCacheEnabled = next;
+        const box = document.getElementById('setDnsCacheEnabled');
+        if(box) box.checked = next;
+        if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+        if(typeof scheduleMacMenuStateSync === 'function') scheduleMacMenuStateSync();
+        toast(QI18N.t(next ? 'up.dns_cache_on' : 'up.dns_cache_off'));
+      });
+    })
+    .catch(e => toast(QI18N.t('up.toggle_fail_msg', { msg: coreErrText(e) })));
+}
+function clearDNSCache(){
+  return coreFetch(CORE + '/api/proxy/dns-cache/clear', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: '{}',
+  })
+    .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(j => {
+      if(j && j.ok === false){
+        toast(QI18N.t('up.dns_cache_clear_fail', { msg: j.error || '' }));
+        return;
+      }
+      toast(QI18N.t('up.dns_cache_cleared'));
+    })
+    .catch(e => toast(QI18N.t('up.dns_cache_clear_fail', { msg: coreErrText(e) })));
+}
+
 // ---------- 调试菜单：极速模式 / 无痕模式 ----------
 // 极速模式：暂停列表 UI 实时刷新以降低高流量开销，代理与拦截规则照常运行；
 // qing 的「抓包性能 → 低（约 500ms 一批）」就是同一件事，直接映射。
@@ -180,6 +229,7 @@ let _upState = {
   activeId: '',
   fallbackDirect: true,
   bypassLocal: true,
+  bypassRemote: false,
   status: 'disabled',
   lastError: '',
   fallbackCount: 0,
@@ -254,7 +304,10 @@ function applyUpstreamFromCfg(payload){
   if(!payload) return;
   const cfg = payload.config || payload;
   const st = payload.upstreamStatus || (payload.state ? payload : null);
-  const url = String((st && st.url) || cfg.upstreamProxy || _upState.url || '').trim();
+  const url = String(
+    (st && typeof st.url === 'string') ? st.url
+      : ((typeof cfg.upstreamProxy === 'string') ? cfg.upstreamProxy : (_upState.url || ''))
+  ).trim();
   const mode = String(cfg.upstreamProxyMode || payload.mode || _upState.mode || 'allow');
   const rules = (typeof cfg.upstreamProxyRules === 'string') ? cfg.upstreamProxyRules : ((typeof payload.rules === 'string') ? payload.rules : _upState.rules);
   const rawPresets = Array.isArray(cfg.upstreamProxyPresets) ? cfg.upstreamProxyPresets
@@ -273,6 +326,7 @@ function applyUpstreamFromCfg(payload){
     : (enabled ? ((_upState.status && _upState.status !== 'disabled') ? _upState.status : 'ok') : 'disabled');
   const fallbackDirect = st ? (st.fallbackDirect !== false) : (cfg.upstreamFallbackDirect !== false);
   const bypassLocal = st ? (st.bypassLocal !== false) : (cfg.upstreamBypassLocal !== false);
+  const bypassRemote = st ? !!st.bypassRemote : !!cfg.upstreamBypassRemote;
 
   _upState.enabled = enabled;
   _upState.url = url;
@@ -282,6 +336,7 @@ function applyUpstreamFromCfg(payload){
   _upState.activeId = resolvedActive;
   _upState.fallbackDirect = fallbackDirect;
   _upState.bypassLocal = bypassLocal;
+  _upState.bypassRemote = bypassRemote;
   _upState.status = statusVal;
   _upState.lastError = st ? String(st.lastError || '') : _upState.lastError;
   _upState.fallbackCount = st ? Number(st.fallbackCount || 0) : _upState.fallbackCount;
@@ -295,6 +350,7 @@ function applyUpstreamFromCfg(payload){
     state: statusVal,
     fallbackDirect,
     bypassLocal,
+    bypassRemote,
     lastError: _upState.lastError,
     fallbackCount: _upState.fallbackCount,
     failedAtMs: st ? Number(st.failedAtMs || 0) : 0,
@@ -307,8 +363,10 @@ function applyUpstreamFromCfg(payload){
     _menuCfg.upstreamProxyActiveId = resolvedActive;
     _menuCfg.upstreamFallbackDirect = fallbackDirect;
     _menuCfg.upstreamBypassLocal = bypassLocal;
+    _menuCfg.upstreamBypassRemote = bypassRemote;
   }
   if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
+  if(typeof refreshTunBypassConflictWarn === 'function') refreshTunBypassConflictWarn();
   if(UPSTREAM_WIN || document.body.classList.contains('up-modal-open')) upRenderPage();
 }
 
@@ -576,7 +634,7 @@ async function initUpstreamWindow(){
   document.body.classList.add('upstreamwin');
   document.title = QI18N.t('up.win_title');
   applyThemeFromLocalOrSSR();
-  try{ await syncThemeFromKernel(); }catch(e){}
+  try{ await syncThemeAfterSSR(); }catch(e){}
   qlistAttach('upRows');
   upBindPage();
   try{ await refreshUpstreamStatus(true); }catch(e){ toast(QI18N.t('up.load_fail')); }
@@ -590,7 +648,10 @@ async function initUpstreamWindow(){
       if(Date.now() - Number(intent) < 15000) upDlgOpen(null);
     }
   }catch(e){}
-  // 跨窗口同步 + 定期同步健康状态
+  // 跨窗口同步（SSE 广播 + storage 双保险）+ 定期同步健康状态
+  if(typeof window.subscribeConfigChanges === 'function'){
+    window.subscribeConfigChanges('upstream', () => { refreshUpstreamStatus(true); });
+  }
   window.addEventListener('storage', (e)=>{
     if(!e) return;
     if(e.key === UPSTREAM_ADD_INTENT_KEY && e.newValue){
@@ -625,9 +686,11 @@ function upRenderPage(){
   const en = document.getElementById('upEnabled');
   const fb = document.getElementById('upFallback');
   const bl = document.getElementById('upBypassLocal');
+  const br = document.getElementById('upBypassRemote');
   if(en) en.checked = !!_upState.enabled;
   if(fb) fb.checked = _upState.fallbackDirect !== false;
   if(bl) bl.checked = _upState.bypassLocal !== false;
+  if(br) br.checked = !!_upState.bypassRemote;
 
   const tbody = document.getElementById('upRows');
   const empty = document.getElementById('upEmpty');
@@ -643,12 +706,12 @@ function upRenderPage(){
   if(list.length === 0){
     tbody.innerHTML = '';
     if(empty){
-      empty.style.display = '';
+      empty.hidden = false;
       empty.textContent = QI18N.t(kw ? 'up.empty_no_match' : 'up.empty_none');
     }
     return;
   }
-  if(empty) empty.style.display = 'none';
+  if(empty) empty.hidden = true;
 
   tbody.innerHTML = list.map(p => {
     const parsed = upParseProxyURL(p.url);
@@ -900,7 +963,7 @@ async function upDetectOpen(){
     });
   }
   tbody.innerHTML = '';
-  if(empty){ empty.style.display = ''; empty.textContent = QI18N.t('up.scanning'); }
+  if(empty){ empty.hidden = false; empty.textContent = QI18N.t('up.scanning'); }
   mask.classList.add('show');
   if(window.QLIST && QLIST.autoFit) QLIST.autoFit('upDetectRows');
   try{
@@ -909,10 +972,10 @@ async function upDetectOpen(){
     const j = await r.json();
     const items = (j && Array.isArray(j.items)) ? j.items : [];
     if(items.length === 0){
-      if(empty){ empty.style.display = ''; empty.textContent = QI18N.t('up.detect_none'); }
+      if(empty){ empty.hidden = false; empty.textContent = QI18N.t('up.detect_none'); }
       return;
     }
-    if(empty) empty.style.display = 'none';
+    if(empty) empty.hidden = true;
     tbody.innerHTML = items.map((it, i) =>
       '<tr data-det-row="' + i + '">'
       + '<td>' + upEsc(it.name || QI18N.t('up.local_proxy')) + '</td>'
@@ -956,6 +1019,8 @@ function upBindPage(){
   if(fb) fb.onchange = () => postUpstreamPatch({ upstreamFallbackDirect: !!fb.checked }, QI18N.t(fb.checked ? 'up.fallback_on' : 'up.strict_on'));
   const bl = q('upBypassLocal');
   if(bl) bl.onchange = () => postUpstreamPatch({ upstreamBypassLocal: !!bl.checked }, QI18N.t(bl.checked ? 'up.bypass_local_on' : 'up.bypass_local_off'));
+  const br = q('upBypassRemote');
+  if(br) br.onchange = () => postUpstreamPatch({ upstreamBypassRemote: !!br.checked }, QI18N.t(br.checked ? 'up.bypass_remote_on' : 'up.bypass_remote_off'));
 
   // 搜索框
   const se = q('upSearch');

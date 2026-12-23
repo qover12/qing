@@ -162,6 +162,7 @@ func (a *Server) handleCapturing(w http.ResponseWriter, r *http.Request) {
 func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
+		w.Header().Set("Cache-Control", "no-store")
 		a.cfgMu.Lock()
 		cfg := a.cfg
 		a.cfgMu.Unlock()
@@ -253,6 +254,9 @@ func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 		if !has("upstreamBypassLocal") {
 			in.UpstreamBypassLocal = a.cfg.UpstreamBypassLocal
 		}
+		if !has("upstreamBypassRemote") {
+			in.UpstreamBypassRemote = a.cfg.UpstreamBypassRemote
+		}
 		if !has("upstreamProxyPresets") {
 			in.UpstreamProxyPresets = a.cfg.UpstreamProxyPresets
 		}
@@ -297,11 +301,20 @@ func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 		if !has("quicMode") || in.QUICMode == "" {
 			in.QUICMode = a.cfg.QUICMode
 		}
+		if !has("outboundTunBypass") || in.OutboundTunBypass == "" {
+			in.OutboundTunBypass = a.cfg.OutboundTunBypass
+		}
 		if !has("anticache") {
 			in.AntiCache = a.cfg.AntiCache
 		}
 		if !has("anticomp") {
 			in.AntiComp = a.cfg.AntiComp
+		}
+		if !has("dnsCacheEnabled") {
+			in.DNSCacheEnabled = a.cfg.DNSCacheEnabled
+		}
+		if !has("dnsCacheTtlSec") {
+			in.DNSCacheTTLSec = a.cfg.DNSCacheTTLSec
 		}
 		// HTTP/2 开关（bool，零值是 false，必须用 has 判断是否显式给过）
 		if !has("h2Enabled") {
@@ -468,6 +481,14 @@ func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
+		// DNS 缓存 TTL 先校验并返回按请求语种本地化的提示（避免非法值落盘）。
+		if err := proxy.ValidateDNSCacheTTLSec(in.DNSCacheTTLSec); err != nil {
+			a.cfgMu.Lock()
+			a.cfg = prev
+			a.cfgMu.Unlock()
+			writeJSON(w, 400, map[string]any{"ok": false, "error": a.tReq(r, i18n.KeyCoreProxyApiDnsCacheTtlRange)})
+			return
+		}
 		// 抓包策略：先校验后落地；失败则整条配置回滚（不落盘），并回 400 带上具体原因
 		if perr := a.applyPolicy(in); perr != nil {
 			a.cfgMu.Lock()
@@ -626,6 +647,11 @@ func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		a.srv.SetIncognito(in.Incognito)
 		a.saveConfig() // 持久化，重启后自动恢复
+		if has("upstreamProxy") || has("upstreamProxyMode") || has("upstreamProxyRules") ||
+			has("upstreamProxyEnabled") || has("upstreamFallbackDirect") || has("upstreamBypassLocal") ||
+			has("upstreamBypassRemote") || has("upstreamProxyPresets") || has("upstreamProxyActiveId") {
+			a.broadcastConfigChanged("upstream")
+		}
 		resp := map[string]any{
 			"ok":                   true,
 			"config":               in,
@@ -820,4 +846,21 @@ func (a *Server) handleSticky(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// handleClearDNSCache 清空应用层正向 DNS 缓存并作废上游空闲连接。
+func (a *Server) handleClearDNSCache(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		http.Error(w, "content-type must be application/json", http.StatusUnsupportedMediaType)
+		return
+	}
+	cleared := 0
+	if a.srv != nil {
+		cleared = a.srv.ClearDNSCache()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cleared": cleared})
 }

@@ -120,9 +120,36 @@ func TestShellTool(t *testing.T) {
 	if !strings.Contains(out2, "退出码 3") {
 		t.Fatalf("退出码未透出: %q", out2)
 	}
-	// Preview 应显示命令原文
+	// 含双引号与分号（cmd.exe /d /s /c 经 SysProcAttr.CmdLine 原样透传，避免 Go 转义破坏）
+	outQuote, err := sh.Run(context.Background(), json.RawMessage(`{"command":"echo \"a;b\""}`))
+	if err != nil {
+		t.Fatalf("shell quote: %v", err)
+	}
+	if !strings.Contains(outQuote, "退出码 0") || !strings.Contains(outQuote, `"a;b"`) {
+		t.Fatalf("含引号/分号命令输出异常: %q", outQuote)
+	}
+	// PowerShell 模式：无转义执行与 UTF-8 中文输出
+	outPS, err := sh.Run(context.Background(), json.RawMessage(`{"shell":"powershell","command":"Write-Output '你好-ps;1+1=2'"}`))
+	if err != nil {
+		t.Fatalf("shell powershell: %v", err)
+	}
+	if !strings.Contains(outPS, "退出码 0") || !strings.Contains(outPS, "你好-ps;1+1=2") {
+		t.Fatalf("PowerShell 输出异常: %q", outPS)
+	}
+	// Preview 应显示命令原文并区分外壳
 	if p := sh.Preview(json.RawMessage(`{"command":"dir"}`)); !strings.Contains(p, "$ dir") {
 		t.Fatalf("预览不对: %q", p)
+	}
+	if p := sh.Preview(json.RawMessage(`{"shell":"powershell","command":"Get-Date"}`)); !strings.Contains(p, "PS> Get-Date") {
+		t.Fatalf("PowerShell 预览不对: %q", p)
+	}
+	// 构造出的命令必须带无窗标志（HideWindow + CREATE_NO_WINDOW）
+	cmdObj, err := buildWindowsShellCmd("cmd", "echo ok", dir)
+	if err != nil {
+		t.Fatalf("buildWindowsShellCmd: %v", err)
+	}
+	if cmdObj.SysProcAttr == nil || !cmdObj.SysProcAttr.HideWindow || cmdObj.SysProcAttr.CreationFlags&0x08000000 == 0 {
+		t.Fatalf("Windows shell 缺少无窗标志: %+v", cmdObj.SysProcAttr)
 	}
 }
 

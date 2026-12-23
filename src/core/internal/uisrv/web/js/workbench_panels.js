@@ -147,6 +147,7 @@ async function handleWorkMenuAct(act, type, key, kind, id, value, pkg, idx){
           action: 'bypass',
           name: QI18N.t('gw.default_name_bypass', { target: disp }),
           values: [v],
+          reuseExisting: true,
         });
       } else if(key === '域名'){ // i18n-ignore: internal group key
         openNewGatewayWithPrefill({
@@ -318,7 +319,7 @@ async function workFacetDelete(key, value, others){
 }
 function bindWorkbench(){
   const root = $('#workList'); if(!root) return;
-  // 按需悬停完整提示：仅在名称实际发生省略截断、或存在别名/包名差异时展示 title，零渲染期同步布局开销
+  // 仅当存在与显示文本不同的别名/包名时挂到标签节点自身，截断提示交由全局 #rcTip 自动判据
   root.addEventListener('mouseover', (e)=>{
     const row = e.target && e.target.closest ? e.target.closest('.work-item, .work-folder, .work-leaf, .work-group-head') : null;
     if(!row || !root.contains(row)) return;
@@ -327,11 +328,13 @@ function bindWorkbench(){
       : row.querySelector('span:not(.caret):not(.num)');
     if(!lbl) return;
     const aliasTip = row.dataset ? (row.dataset.wfull || '') : '';
-    const truncated = lbl.scrollWidth > lbl.clientWidth + 1;
-    if(aliasTip || truncated){
-      row.title = aliasTip || (lbl.textContent || '');
-    }else if(row.hasAttribute('title')){
-      row.removeAttribute('title');
+    const visText = (lbl.textContent || '').trim();
+    if(aliasTip && aliasTip !== visText){
+      lbl.setAttribute('data-tip', aliasTip);
+      lbl.setAttribute('data-tip-always', '1');
+    }else if(lbl.hasAttribute('data-tip-always')){
+      lbl.removeAttribute('data-tip-always');
+      lbl.removeAttribute('data-tip');
     }
   });
   root.addEventListener('contextmenu', (e)=>{

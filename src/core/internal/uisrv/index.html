@@ -44,6 +44,7 @@ html,body{margin:0;background:var(--bg,var(--boot-bg))}
 <link rel="stylesheet" href="/web/css/rules_throttle_mcp.css">
 <link rel="stylesheet" href="/web/css/rules_hosts.css">
 <link rel="stylesheet" href="/web/css/grpc_proto.css">
+<link rel="stylesheet" href="/web/css/diff_win.css">
 <link rel="stylesheet" href="/web/css/rules_scripts.css">
 <link rel="stylesheet" href="/web/css/qmenu_tokens.css">
 <link rel="stylesheet" href="/web/css/menus_extra.css">
@@ -75,6 +76,7 @@ html,body{margin:0;background:var(--bg,var(--boot-bg))}
       '/dynassist': ['dynassistwin'],
       '/modassist': ['modassistwin'],
       '/ssl': ['sslwin'],
+      '/ssl-autobypass': ['sslabwin'],
       '/mcpwin': ['mcpwin'],
       '/throttlewin': ['throttlewin'],
       '/hostswin': ['hostswin'],
@@ -87,6 +89,7 @@ html,body{margin:0;background:var(--bg,var(--boot-bg))}
       '/shortcuts': ['shortcutswin'],
       '/grpc': ['grpcwin'],
       '/protobuf': ['protobufwin'],
+      '/diff': ['diffwin'],
       '/codec': ['codecwin'],
       '/qr': ['qrwin'],
       '/detail': ['detailwin'],
@@ -123,15 +126,28 @@ html,body{margin:0;background:var(--bg,var(--boot-bg))}
   <div class="boot-text" id="bootText" data-i18n="boot.starting">Starting…</div>
 </div>
 <script>
-// 启动遮罩的文案按窗口角色区分（同步落在首帧前，避免「正在启动…」跳变成其它文案）
+// 启动遮罩的文案按窗口角色区分（同步落在首帧前，避免「正在启动…」跳变成其它文案；
+// 服务端已通过 data-ssr-locale 直出对应语言文案时仅对齐 data-i18n，不再覆写英文兜底）
 (function(){
   try{
     var p = (location.pathname || '/').replace(/\/+$/, '');
     var t = document.getElementById('bootText');
     if(!t) return;
-    if(p === '/settings') t.textContent = (window.QI18N && window.QI18N.t) ? window.QI18N.t('boot.loading_settings') : 'Loading settings…';
-    else if(p === '/rewrite') t.textContent = (window.QI18N && window.QI18N.t) ? window.QI18N.t('boot.loading_rewrite') : 'Loading rewrite rules…';
-    else if(p && p !== '/' && p !== '/index.html') t.textContent = (window.QI18N && window.QI18N.t) ? window.QI18N.t('boot.loading') : 'Loading…';
+    var key = 'boot.starting';
+    var fallback = 'Starting…';
+    if(p === '/settings'){ key = 'boot.loading_settings'; fallback = 'Loading settings…'; }
+    else if(p === '/rewrite'){ key = 'boot.loading_rewrite'; fallback = 'Loading rewrite rules…'; }
+    else if(p && p !== '/' && p !== '/index.html'){ key = 'boot.loading'; fallback = 'Loading…'; }
+    t.setAttribute('data-i18n', key);
+    if(document.documentElement && document.documentElement.dataset && document.documentElement.dataset.ssrLocale) return;
+    if(window.QI18N && window.QI18N.t){
+      if(key === 'boot.loading_settings') t.textContent = window.QI18N.t('boot.loading_settings');
+      else if(key === 'boot.loading_rewrite') t.textContent = window.QI18N.t('boot.loading_rewrite');
+      else if(key === 'boot.loading') t.textContent = window.QI18N.t('boot.loading');
+      else t.textContent = window.QI18N.t('boot.starting');
+    }else{
+      t.textContent = fallback;
+    }
   }catch(e){}
 })();
 </script>
@@ -192,7 +208,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
 <div class="cp-overlay" id="cmdPalette" hidden>
   <div class="cp-box">
     <input data-qsearch class="cp-input" id="cmdPaletteInput" type="text" spellcheck="false"
-           data-i18n-placeholder="cp.placeholder" placeholder="Search commands..." autocomplete="off">
+           data-i18n-placeholder="cp.placeholder" placeholder="Search commands…" autocomplete="off">
     <div class="cp-list" id="cmdPaletteList"></div>
   </div>
 </div>
@@ -212,7 +228,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
   </div>
   <textarea id="termCmd" spellcheck="false"
     placeholder="curl -X POST -H &quot;Content-Type: application/json&quot; -d '{&quot;a&quot;:1}' https://example.com/api"></textarea>
-  <pre id="termOut" data-i18n="term.empty">No output yet</pre>
+  <pre id="termOut" data-sel-scope="term-out" data-i18n="term.empty">No output yet</pre>
   <div class="tw-sub" data-i18n="term.help" data-sc-text>Supports: -X / -H / -d / -u / -k / --compressed / -F / -I.</div>
 </div>
 
@@ -220,7 +236,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
 <div class="tw-page" id="codecPage" hidden>
   <div class="tw-head">
     <span class="tw-spacer"></span>
-    <div class="row" style="display:flex;gap:6px;align-items:center">
+    <div class="row u-row-6">
       <label class="u-muted-sm" data-i18n="codec.op">Operation</label>
       <select class="finput" id="codecOp" data-qsel style="width:100px"></select>
       <label class="u-muted-sm" data-i18n="codec.algo">Algorithm</label>
@@ -402,7 +418,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
   <div class="rpd-body">
     <div class="ac-view" id="androidCertMainView">
       <div class="rpd-row">
-        <label for="androidCertDevice" style="flex:none;color:var(--fg2);font-size:var(--fs-2)" data-i18n="acert.adb_device">Authorized ADB Device</label>
+        <label class="u-adb-lbl" for="androidCertDevice" data-i18n="acert.adb_device">Authorized ADB Device</label>
         <select class="finput u-flex1-min0" id="androidCertDevice" data-qsel onchange="checkAndroidCertDevice()"></select>
       </div>
       <div class="qseg" id="androidCertModeSeg" role="tablist" data-i18n-aria-label="acert.mode_aria" aria-label="Install Mode">
@@ -429,7 +445,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
 </div>
 
 <div class="overlay" id="rpRuleOverlay"></div>
-<div class="rpd" id="rpRuleDlg" style="width:min(520px, calc(100vw - 40px))">
+<div class="rpd" id="rpRuleDlg">
   <div class="rpd-head">
     <span id="rpRuleDlgTitle" data-i18n="rp.dlg_new">New Reverse Proxy</span>
     <span class="spacer"></span>
@@ -513,7 +529,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
   <span class="tb-flex"></span>
   <!-- 快捷操作图标栏（对齐官方：网速限制 / 证书二维码 / 网关 / 重写 / 断点 / 系统代理 / SSL） -->
   <div class="quickbar" id="quickBar">
-    <button class="qicon qicon-ai" id="tbAI" data-i18n-tip="tb.ai" data-tip="AI Actions" data-tip-k="Ctrl+Shift+I" type="button"><svg viewBox="0 0 24 24" fill="none"><path d="M3.2 18.5L7.9 5.5L12.6 18.5M4.9 14.3H10.9M17.1 5.5H20.7M18.9 5.5V18.5M17.1 18.5H20.7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button class="qicon qicon-ai" id="tbAI" data-i18n-tip="tb.ai" data-tip="AI Actions" data-tip-k="Ctrl+Shift+I" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_tool_ai"/></svg></button>
     <button class="qicon" id="tbThrottle" data-i18n-tip="rule.speed_disabled" data-tip="Throttling disabled" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_capture_network_throttling"/></svg>
       
     </button>
@@ -661,7 +677,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
     <div class="det-body qd-body" id="detBody">
       <!-- ============ 请求面板（对称组件架构） ============ -->
       <section class="reqpane qd-pane" id="reqPane" data-side="req">
-        <div class="subtabs qd-tabs" id="reqTabs" style="display:none">
+        <div class="subtabs qd-tabs" id="reqTabs" hidden>
           <div class="subtab" data-rtab="overview" data-i18n="detail.tab_overview">Overview</div>
           <div class="subtab" data-rtab="raw" data-i18n="detail.tab_raw">Raw</div>
           <div class="subtab" data-rtab="query" data-i18n="detail.tab_query">Params</div>
@@ -681,9 +697,10 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
           </div>
         </div>
         <div class="det-wrap qd-wrap" id="reqWrap">
-          <div class="qd-toolbar det-head" id="reqToolbar" style="display:none">
+          <div class="qd-toolbar det-head" id="reqToolbar" hidden>
             <div class="qd-subtabs det-tabs" id="reqSubTabs"></div>
             <div class="qd-toolbar-right">
+              <button type="button" class="qd-status-chip" id="reqStatusChip" hidden aria-haspopup="dialog" aria-expanded="false"></button>
               <div class="qd-actions det-tools" id="reqActions">
                 <button type="button" class="tb" id="reqFind" data-i18n-tip="detail.find_tip" data-tip="Find" data-tip-k="Ctrl+F"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ui_search"/></svg></button>
                 <button type="button" class="tb" id="reqWrapBtn" data-i18n-tip="detail.wrap_tip" data-tip="Word Wrap"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_word_wrap"/></svg></button>
@@ -724,7 +741,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
           <div class="resp-overlay-in" id="respOverlayIn" data-sel-scope="det-resp-overlay"></div>
           <button class="qicon sm ro-close" id="respOverlayClose" type="button" data-i18n-tip="detail.close_tip" data-tip="Close details" data-tip-k="Esc"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_close"/></svg></button>
         </div>
-        <div class="subtabs qd-tabs" id="respTabs" style="display:none">
+        <div class="subtabs qd-tabs" id="respTabs" hidden>
           <div class="subtab" data-stab="raw" data-i18n="detail.tab_raw">Raw</div>
           <div class="subtab" data-stab="earlyHint" hidden data-i18n="detail.tab_early_hint">Early Hints</div>
           <div class="subtab" data-stab="headers" data-i18n="detail.tab_resp_headers_0">Headers (0)</div>
@@ -749,9 +766,10 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
           </div>
         </div>
         <div class="det-wrap qd-wrap" id="respWrap">
-          <div class="qd-toolbar viewbar" id="respToolbar" style="display:none">
+          <div class="qd-toolbar viewbar" id="respToolbar" hidden>
             <div class="qd-subtabs" id="respSubTabs"></div>
             <div class="qd-toolbar-right vb-right" id="respVTools">
+              <button type="button" class="qd-status-chip" id="respStatusChip" hidden aria-haspopup="dialog" aria-expanded="false"></button>
               <div class="qd-actions det-tools" id="respActions">
                 <button type="button" class="tb" id="respFind" data-i18n-tip="detail.find_tip" data-tip="Find" data-tip-k="Ctrl+F"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ui_search"/></svg></button>
                 <button type="button" class="tb" id="respWrapBtn" data-i18n-tip="detail.wrap_tip" data-tip="Word Wrap"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_word_wrap"/></svg></button>
@@ -791,7 +809,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
   <span id="stTotal" data-i18n="status.total_0">Total: 0</span>
   <span id="stShown" data-i18n="status.shown_0">Shown: 0</span>
   <!-- 服务端全量搜索：命中数与扫描进度提示 -->
-  <span id="stFind" style="display:none"></span>
+  <span id="stFind" hidden></span>
   <!-- B7「载入更早」：内核保留 5000 条，而实时列表只加载/渲染最近 800 条，
        更旧的会话原本取不到。历史批次 tab 下、或已到底时不显示。 -->
   <!-- ：「载入更早」按钮已移除 —— 首屏一次取全量（见 loadInitialFlows）。 -->
@@ -826,7 +844,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
       </tr></thead>
       <tbody id="ruleRows"></tbody>
     </table>
-    <div class="bpempty" role="status" id="ruleEmpty" style="display:none" data-i18n="rewrite.empty_list">No rewrite rules</div>
+    <div class="bpempty" role="status" id="ruleEmpty" hidden data-i18n="rewrite.empty_list">No rewrite rules</div>
   </div>
     <div class="cmenu" id="rwMoreMenu" role="menu">
     <button class="cmi" id="rwNewFolder" role="menuitem" data-i18n="rewrite.new_folder">New Folder</button>
@@ -840,7 +858,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
 <div class="overlay" id="rtOverlay"></div>
 <div class="rpd rt-dlg" id="rtDlg">
   <div class="rpd-head"><span data-i18n="rewrite.pick_type">Select Rewrite Type</span></div>
-  <div class="rpd-body" style="padding:0"><div class="rt-list" id="rtList"></div></div>
+  <div class="rpd-body u-p0"><div class="rt-list" id="rtList"></div></div>
   <div class="rpd-foot"><span class="spacer"></span><button class="btn" id="rtCancel" data-i18n="common.cancel">Cancel</button></div>
 </div>
 
@@ -888,15 +906,15 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
            内核的表达式 / 正则能力没有删；老规则已填的表达式在保存时**原样保留**
            （见 btnAddRule 里的 currentRuleFilter 兜底），不会被这次隐藏清掉。
       <div class="re-field">
-        <label>条件表达式 <span style="color:var(--fg3);font-weight:400">（可选，填写后取代上方「方法 + URL」）</span></label>
+        <label>条件表达式 <span class="u-fg3-reg">（可选，填写后取代上方「方法 + URL」）</span></label>
         <input class="re-input" id="reFilter" spellcheck="false" autocomplete="off"
                placeholder="例如：~m POST &amp;&amp; ~u /api/ &amp;&amp; ~h Authorization">
-        <div style="font-size:var(--fs-1);color:var(--fg3);margin-top:6px;line-height:1.7">
+        <div class="u-muted-lh">
           谓词：<b>~m</b> 方法 · <b>~u</b> URL · <b>~d</b> 主机 · <b>~h</b> 头 · <b>~c</b> 内容类型 · <b>~s</b> 状态码；
           组合：<b>&amp;&amp;</b> 且 · <b>||</b> 或 · <b>!</b> 非 · <b>( )</b> 括号。
-          <a href="javascript:void(0)" id="reFilterHelp" style="color:var(--accent-text)">语法说明</a>
+          <a class="u-accent" href="javascript:void(0)" id="reFilterHelp">语法说明</a>
         </div>
-        <div id="reFilterErr" style="display:none;font-size:var(--fs-1);color:var(--red);margin-top:6px"></div>
+        <div class="u-err-mt6" id="reFilterErr" hidden></div>
         <div id="reFilterDoc" style="display:none;font-size:var(--fs-1);color:var(--fg3);margin-top:6px;line-height:1.8;
              background:var(--bg3);border:1px solid var(--line);border-radius:var(--r-md);padding:8px 10px">
           <b>~m</b> 方法：<code>~m POST</code> · <code>~m GET, POST</code>（逗号列表，大小写不敏感）<br>
@@ -927,6 +945,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
 <!-- 快捷键管理独立窗口（/shortcuts，双栏布局对齐设置窗口语言） -->
 <div id="grpcPage" class="grpc-page" hidden></div>
 <div id="protoPage" class="pb-page" hidden></div>
+<div id="diffPage" class="diff-page" hidden></div>
 <div id="scPage" hidden>
   <div class="sc-shell">
     <nav class="set-nav sc-nav" id="scNav" role="tablist" aria-label="快捷键分类" data-i18n-aria-label="htmlui.sc_categories"></nav>
@@ -1032,9 +1051,9 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
   </div>
 </div>
 
-<div class="rpd" id="cfmDlg" style="width:min(320px, calc(100vw - 40px))">
+<div class="rpd" id="cfmDlg">
   <div class="rpd-body">
-    <div id="cfmText" style="font-size:var(--fs-3);color:var(--fg);padding:0;line-height:20px;word-break:break-word;white-space:pre-line"></div>
+    <div id="cfmText"></div>
   </div>
   <div class="rpd-foot">
     <button class="btn sm" id="cfmAlt" type="button" hidden></button>
@@ -1073,25 +1092,11 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
     <button class="btn primary" id="mergeHarOk" type="button" data-i18n="tse.merge_btn">合并</button>
   </div>
 </div>
-<!-- 「我的收藏」删除确认：页内弹窗 + 蒙版，文案逐字对齐需求 -->
-<div class="overlay" id="favDelOverlay"></div>
-<div class="rpd" id="favDelDlg" style="width:min(320px, calc(100vw - 40px))">
-  <div class="rpd-body">
-    <div style="font-size:var(--fs-3);color:var(--fg);padding:4px 0 10px;line-height:1.6" data-i18n="htmlui.fav_del_confirm">
-      确定删除选中的收藏记录？删除后将无法恢复！
-    </div>
-  </div>
-  <div class="rpd-foot">
-    <span class="u-mla"></span>
-    <button class="btn sm" id="favDelCancel" type="button" data-i18n="common.cancel">取消</button>
-    <button class="btn sm danger" id="favDelOk" type="button" data-i18n="common.delete">删除</button>
-  </div>
-</div>
 
 
 <!-- 见 SPEC/ref §10 -->
 <div class="overlay" id="ahOverlay"></div>
-<div class="rpd" id="ahDlg" style="width:min(560px, calc(100vw - 40px))">
+<div class="rpd" id="ahDlg">
   <div class="rpd-head">
     <span class="spacer"></span>
     <span data-i18n="htmlui.ah_config_title">配置自动高亮</span>
@@ -1105,6 +1110,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
   <div class="rpd-foot">
     <label class="rp-chk"><input type="checkbox" id="ahEnabled"><span data-i18n="up.enable_btn">启用</span></label>
     <span class="u-mla"></span>
+    <button class="btn sm" id="ahCancel" type="button" data-i18n="common.cancel">取消</button>
     <button class="btn sm primary" id="ahOk" type="button" data-i18n="common.save">保存</button>
   </div>
 </div>
@@ -1115,7 +1121,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
 <div class="colmenu" id="ipMenu"></div>
 
 <div class="overlay" id="rpOverlay"></div>
-<div class="rpd" id="rpDlg" style="width:min(420px, calc(100vw - 40px))">
+<div class="rpd" id="rpDlg">
   <div class="rpd-head">
     <span class="spacer"></span>
     <span data-i18n="fa.resend">重发</span>
@@ -1162,13 +1168,13 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
     <span class="cg-lbl" data-i18n="htmlui.cg_language">语言</span>
     <select data-qsel class="cg-sel" id="cgLang"></select>
     <span class="cg-sp"></span>
-    <button class="cg-ico" id="cgSave" type="button" title="保存为文件" data-i18n-title="htmlui.cg_save_file">
+    <button class="qicon sm cg-ico" id="cgSave" type="button" data-tip="保存为文件" data-i18n-tip="htmlui.cg_save_file">
       <svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_download"/></svg>
     </button>
   </div>
   <div class="cg-body" id="cgBody"></div>
   <div class="cg-foot">
-    <button class="cg-ico" id="cgInfo" type="button" title="需要更多语言或网络库？" data-i18n-title="htmlui.cg_more_langs">?</button>
+    <button class="qicon sm cg-ico" id="cgInfo" type="button" data-tip="需要更多语言或网络库？" data-i18n-tip="htmlui.cg_more_langs">?</button>
     <span class="cg-sp"></span>
     <button class="btn sm" id="cgCancel" type="button" data-i18n="common.cancel">取消</button>
     <button class="btn sm primary" id="cgOk" type="button" data-i18n="common.copy">复制</button>
@@ -1177,7 +1183,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
 
 <!-- 「修改端口号」弹窗：窗口内弹窗（非独立窗口），带蒙版。 -->
 <div class="overlay" id="portOverlay"></div>
-<div class="rpd" id="portDlg" style="width:min(500px, calc(100vw - 40px))">
+<div class="rpd" id="portDlg">
   <div class="rpd-head">
     <span class="spacer"></span>
     <span data-i18n="menu.proxy.edit_port">修改端口号</span>
@@ -1185,9 +1191,9 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
   </div>
   <div class="rpd-body">
     <div class="rpd-row">
-      <input class="rpd-in" id="portInput" type="text" inputmode="numeric" value="9000"
-             style="flex:1;min-width:0;text-align:center;font-size:21px" autocomplete="off">
-      <button class="qicon" id="portRandom" data-tip="随机端口（8000~9999）" type="button" style="flex:none" data-i18n-tip="htmlui.port_random"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_refresh"/></svg>
+      <input class="rpd-in u-port-in" id="portInput" type="text" inputmode="numeric" value="9000"
+             autocomplete="off">
+      <button class="qicon u-flex-none" id="portRandom" data-tip="随机端口（8000~9999）" type="button" data-i18n-tip="htmlui.port_random"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_refresh"/></svg>
       </button>
     </div>
     <div class="port-quick" id="portQuick">
@@ -1203,6 +1209,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
   <div class="rpd-foot">
     <span class="rpd-hint" data-i18n="htmlui.port_restart_warn">改端口会重启监听，进行中的连接会断开</span>
     <span class="spacer u-mla"></span>
+    <button class="btn sm" id="portCancel" type="button" data-i18n="common.cancel">取消</button>
     <button class="btn sm primary" id="portOk" type="button" data-i18n="common.save">保存</button>
   </div>
 </div>
@@ -1254,11 +1261,11 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
              autocomplete="off">
     </div>
     <div>
-      <div class="edx-head" style="margin-bottom:5px"><span class="rpd-hint" data-i18n-html="htmlui.html_rpd_hdr_hint">请求头（每行一条 <code>Name: Value</code>；逐跳头与 Content-Length 由程序按实际内容重算）</span><span class="edx-acts" id="rpdHdrActs"></span></div>
+      <div class="edx-head u-mb5"><span class="rpd-hint" data-i18n-html="htmlui.html_rpd_hdr_hint">请求头（每行一条 <code>Name: Value</code>；逐跳头与 Content-Length 由程序按实际内容重算）</span><span class="edx-acts" id="rpdHdrActs"></span></div>
       <textarea class="rpd-ta hdrs" id="rpdHeaders" spellcheck="false" wrap="off"></textarea>
     </div>
     <div>
-      <div class="edx-head" style="margin-bottom:5px"><span class="rpd-hint" id="rpdBodyHint" data-i18n="re2.tab_body">请求体</span><span class="edx-acts" id="rpdBodyActs"></span></div>
+      <div class="edx-head u-mb5"><span class="rpd-hint" id="rpdBodyHint" data-i18n="re2.tab_body">请求体</span><span class="edx-acts" id="rpdBodyActs"></span></div>
       <textarea class="rpd-ta bodies" id="rpdBody" spellcheck="false" wrap="off"></textarea>
     </div>
   </div>
@@ -1307,7 +1314,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
         </div>
         <div class="cert-hint" id="installHint"></div>
         <div class="cert-path-row">
-          <code id="certPath">...</code>
+          <code id="certPath">…</code>
           <button class="btn sm" id="btnCertCopyPath" type="button" data-i18n="ma.copy_path">复制路径</button>
         </div>
       </div>
@@ -1351,10 +1358,10 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
           <button class="btn" id="btnDlP12" type="button" data-i18n="htmlui.cert_exp_p12">导出 .p12（PKCS#12）</button>
         </div>
         <div class="cert-hint" id="dlHint"></div>
-        <div class="cert-grid2" style="font-size:var(--fs-1);color:var(--fg2);line-height:1.75">
-          <div class="cert-guide-item" id="certGuideIos" data-i18n-html="htmlui.html_cert_ios_steps"><b style="color:var(--fg)">iOS 步骤：</b><br>① Safari 扫码或导入 .mobileconfig（显示「未验证」属正常）<br>② VPN与设备管理（iOS 12.2–14 为描述文件与设备管理）→ 安装<br>③ 证书信任设置 → 开启完全信任；iOS 15+ 若无流量请关闭「限制 IP 地址追踪」</div>
-          <div class="cert-guide-item" id="certGuideAndroid" data-i18n-html="htmlui.html_cert_android_steps"><b style="color:var(--fg)">安卓步骤：</b><br>① 扫码或导出 .crt 到手机<br>② 设置 → 安全 → 加密与凭据 → 安装 CA 证书<br>③ 若需系统级抓包，可用 Root 刷入 .0 文件</div>
-          <div class="cert-guide-item cert-guide-ff" id="certGuideFirefox" data-i18n-html="htmlui.html_cert_firefox_steps"><b style="color:var(--fg)">Firefox 步骤：</b><br>① 点击上方「导出 .crt」保存根证书文件<br>② Firefox 设置 → 隐私与安全 → 证书 → 查看证书 → 证书颁发机构 → 导入<br>③ 勾选「信任此 CA 以标识网站」后确定（亦可开启 <code class="inline">security.enterprise_roots.enabled</code> 复用系统根证书）</div>
+        <div class="cert-grid2 u-cert-grid-meta">
+          <div class="cert-guide-item" id="certGuideIos" data-i18n-html="htmlui.html_cert_ios_steps"><b>iOS 步骤：</b><br>① Safari 扫码或导入 .mobileconfig（显示「未验证」属正常）<br>② VPN与设备管理（iOS 12.2–14 为描述文件与设备管理）→ 安装<br>③ 证书信任设置 → 开启完全信任；iOS 15+ 若无流量请关闭「限制 IP 地址追踪」</div>
+          <div class="cert-guide-item" id="certGuideAndroid" data-i18n-html="htmlui.html_cert_android_steps"><b>安卓步骤：</b><br>① 扫码或导出 .crt 到手机<br>② 设置 → 安全 → 加密与凭据 → 安装 CA 证书<br>③ 若需系统级抓包，可用 Root 刷入 .0 文件</div>
+          <div class="cert-guide-item cert-guide-ff" id="certGuideFirefox" data-i18n-html="htmlui.html_cert_firefox_steps"><b>Firefox 步骤：</b><br>① 点击上方「导出 .crt」保存根证书文件<br>② Firefox 设置 → 隐私与安全 → 证书 → 查看证书 → 证书颁发机构 → 导入<br>③ 勾选「信任此 CA 以标识网站」后确定（亦可开启 <code class="inline">security.enterprise_roots.enabled</code> 复用系统根证书）</div>
         </div>
       </div>
     </div>
@@ -1375,14 +1382,14 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
           <span class="cert-card-title" data-i18n="htmlui.cert_pem_raw">证书公钥原文（PEM）</span>
           <button class="btn sm" id="btnCertCopyPem" type="button" data-i18n="htmlui.cert_copy_pem">复制 PEM</button>
         </div>
-        <pre class="code" id="certPem" style="max-height:180px;margin:0">...</pre>
+        <pre class="code u-cert-pem" id="certPem">…</pre>
       </div>
     </div>
   </div>
   <div class="rpd-foot">
-    <button class="cert-force-btn" id="btnCertForceEnable" type="button" hidden data-i18n="htmlui.cert_mobile_only_force">仅抓手机流量，跳过本机安装强制开启</button>
+    <button class="btn sm cert-force-btn" id="btnCertForceEnable" type="button" hidden data-i18n="htmlui.cert_mobile_only_force">仅抓手机流量，跳过本机安装强制开启</button>
     <span class="spacer"></span>
-    <button class="btn primary sm" id="btnCloseCertFoot" type="button">关闭</button>
+    <button class="btn sm" id="btnCloseCertFoot" type="button" data-i18n="common.close">关闭</button>
   </div>
 </div>
 
@@ -1408,13 +1415,13 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
       <p class="mcp-tip" data-i18n="htmlui.mcp_add_http_hint">在 AI 客户端里添加一个 HTTP MCP 服务器：</p>
       <div class="mcp-codewrap">
         <pre class="mcp-code" id="mcpHttpCode"></pre>
-        <button class="mcp-copy" id="mcpCopyCfg" type="button" title="复制配置" aria-label="复制配置" data-i18n-aria-label="htmlui.mcp_copy_cfg" data-i18n-title="htmlui.mcp_copy_cfg">
+        <button class="qicon sm mcp-copy" id="mcpCopyCfg" type="button" data-tip="复制配置" aria-label="复制配置" data-i18n-aria-label="htmlui.mcp_copy_cfg" data-i18n-tip="htmlui.mcp_copy_cfg">
           <svg class="ic-copy" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_copy"/></svg>
           <svg class="ic-check" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_indicator_check"/></svg>
         </button>
       </div>
       <p class="mcp-tip"><span data-i18n="htmlui.mcp_endpoint_lbl">端点：</span><code id="mcpEndpointTxt"></code>
-        <button class="mcp-copy inline" id="mcpCopyEndpoint" type="button" title="复制端点" aria-label="复制端点" data-i18n-aria-label="htmlui.mcp_copy_endpoint" data-i18n-title="htmlui.mcp_copy_endpoint">
+        <button class="qicon sm mcp-copy inline" id="mcpCopyEndpoint" type="button" data-tip="复制端点" aria-label="复制端点" data-i18n-aria-label="htmlui.mcp_copy_endpoint" data-i18n-tip="htmlui.mcp_copy_endpoint">
           <svg class="ic-copy" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_copy"/></svg>
           <svg class="ic-check" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_indicator_check"/></svg>
         </button>
@@ -1435,9 +1442,9 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
         </div>
         <div class="mcp-ai-sess" id="mcpAiSess"></div>
       </div>
-      <h4 style="margin:4px 0 0"><span data-i18n="htmlui.mcp_avail_tools_open">可用工具（</span><span id="mcpToolCount">0</span>）</h4>
+      <h4 class="u-mcp-h4-sm"><span data-i18n="htmlui.mcp_avail_tools_open">可用工具（</span><span id="mcpToolCount">0</span>）</h4>
       <div class="mcp-tools" id="mcpTools"></div>
-      <h4 style="margin:8px 0 0" data-i18n="htmlui.mcp_recent_calls">最近调用</h4>
+      <h4 class="u-mcp-h4-md" data-i18n="htmlui.mcp_recent_calls">最近调用</h4>
       <div class="mcp-audit" id="mcpAudit"></div>
     </div>
   </div>
@@ -1445,7 +1452,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
 
 <!-- AI 独立功能的页内弹窗（设备管理 / AI 规则 / 调试端口） -->
 <div class="overlay" id="mcpAiOverlay"></div>
-<div class="rpd" id="mcpAiDlg" style="width:min(600px, calc(100vw - 40px))">
+<div class="rpd" id="mcpAiDlg">
   <div class="rpd-head"><span class="spacer"></span><span id="mcpAiDlgTitle" data-i18n="tm.ai_ind_title">AI 独立功能</span><span class="spacer"></span></div>
   <div class="rpd-body" id="mcpAiDlgBody"></div>
   <div class="rpd-foot"><span class="spacer"></span><button class="btn sm" id="mcpAiDlgClose" type="button" data-i18n="common.close">关闭</button></div>
@@ -1480,7 +1487,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
   <div class="qlist-foot">
     <button class="btn sm primary" id="thNew" type="button" title="新建规则（Ctrl+N）" data-i18n-title="htmlui.new_rule_ctrl_n" data-i18n="ssl.menu_new">新建</button>
     <button class="btn sm" id="thImport" type="button" title="导入（Ctrl+I）" data-i18n-title="htmlui.import_ctrl_i" data-i18n="rl.import">导入</button>
-    <input type="file" id="thFile" accept=".json,application/json" style="display:none">
+    <input type="file" id="thFile" accept=".json,application/json" hidden>
     <span class="sp"></span>
     <span id="thStat" data-i18n="rp.stat_0">0 条规则</span>
     <button class="btn sm" id="thExport" type="button" title="导出（Ctrl+E）" data-i18n-title="htmlui.export_ctrl_e" data-i18n="fx.export">导出</button>
@@ -1497,16 +1504,16 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
            会作为第三项出现（只在那类规则上），两个框同时可见、原样存回。
            ⇒ 控件类名直接用 .re-urlrow / .re-wild / .switch，别再自绘一套。 -->
       <div class="thlab"><span data-i18n="col.match">匹配</span>
-        <div style="display:flex;gap:10px;align-items:center">
+        <div class="u-row-10">
           <div class="re-urlrow u-flex1">
             <select data-qsel id="thMatch">
               <option value="host" data-i18n="col.host">域名</option>
               <option value="path" data-i18n="fc.path">路径</option>
             </select>
             <input id="thHost" placeholder="www.example.com（支持 * 与网段）" autocomplete="off" spellcheck="false" data-i18n-placeholder="tw.host_ph">
-            <input id="thPath" placeholder="/g_inn_core/v2/*（不含查询串）" autocomplete="off" spellcheck="false" style="display:none" data-i18n-placeholder="htmlui.th_path_ph">
+            <input id="thPath" placeholder="/g_inn_core/v2/*（不含查询串）" autocomplete="off" spellcheck="false" hidden data-i18n-placeholder="htmlui.th_path_ph">
           </div>
-          <label class="re-wild" id="thWildRow" style="display:none">
+          <label class="re-wild" id="thWildRow" hidden>
             <span class="switch sm"><input type="checkbox" id="thWildcard" checked><span class="slider"></span></span>
             <span id="thWildText" data-i18n="sc.wildcard_on">通配符已启用</span>
           </label>
@@ -1737,6 +1744,9 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
           <button class="set-nav-item set-nav-subitem" type="button" role="tab" aria-selected="false" data-setnav="ai-chat" aria-label="AI · 对话" data-i18n-aria-label="htmlui.set_ai_chat_title">
             <svg class="set-nav-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_editor_chat"/></svg><span data-i18n="htmlui.set_ai_chat_short">对话</span>
           </button>
+          <button class="set-nav-item set-nav-subitem" type="button" role="tab" aria-selected="false" data-setnav="ai-skills" aria-label="AI · 技能" data-i18n-aria-label="htmlui.set_ai_skills_title">
+            <svg class="set-nav-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_tool_skill"/></svg><span data-i18n="htmlui.set_ai_skills_short">技能</span>
+          </button>
           <button class="set-nav-item set-nav-subitem" type="button" role="tab" aria-selected="false" data-setnav="ai-guard" aria-label="AI · 护栏与预算" data-i18n-aria-label="htmlui.set_ai_guard_title">
             <svg class="set-nav-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_indicator_security"/></svg><span data-i18n="htmlui.set_ai_guard_short">护栏与预算</span>
           </button>
@@ -1762,6 +1772,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
         <div class="set-ai-subbar" id="setAiSubbar" role="tablist" aria-label="AI 设置子分类" hidden data-i18n-aria-label="htmlui.set_ai_subbar_aria">
           <button class="set-ai-subbar-btn" type="button" role="tab" aria-selected="false" data-setnav="ai-models" data-i18n="htmlui.set_ai_models_short">模型</button>
           <button class="set-ai-subbar-btn" type="button" role="tab" aria-selected="false" data-setnav="ai-chat" data-i18n="htmlui.set_ai_chat_short">对话</button>
+          <button class="set-ai-subbar-btn" type="button" role="tab" aria-selected="false" data-setnav="ai-skills" data-i18n="htmlui.set_ai_skills_short">技能</button>
           <button class="set-ai-subbar-btn" type="button" role="tab" aria-selected="false" data-setnav="ai-guard" data-i18n="htmlui.set_ai_guard_short">护栏与预算</button>
           <button class="set-ai-subbar-btn" type="button" role="tab" aria-selected="false" data-setnav="ai-search" data-i18n="htmlui.set_ai_search_short">联网搜索</button>
           <button class="set-ai-subbar-btn" type="button" role="tab" aria-selected="false" data-setnav="ai-tasks" data-i18n="htmlui.set_ai_tasks_short">定时任务</button>
@@ -1836,7 +1847,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                   </div>
                 </div>
                 <div class="set-item-body">
-                  <div class="acc-row" id="accRow"><button class="acc-sw" type="button" data-acc="#fcb334" title="默认色" aria-label="默认色" style="background:#FCB334" data-i18n-aria-label="htmlui.acc_default" data-i18n-title="htmlui.acc_default"></button><button class="acc-sw" type="button" data-acc="#63ba46" title="绿色" aria-label="绿色" style="background:#63BA46" data-i18n-aria-label="fl.hl_green" data-i18n-title="fl.hl_green"></button><button class="acc-sw" type="button" data-acc="#228b22" title="森绿色" aria-label="森绿色" style="background:#228B22" data-i18n-aria-label="htmlui.acc_forest" data-i18n-title="htmlui.acc_forest"></button><button class="acc-sw" type="button" data-acc="#808000" title="橄榄色" aria-label="橄榄色" style="background:#808000" data-i18n-aria-label="htmlui.acc_olive" data-i18n-title="htmlui.acc_olive"></button><button class="acc-sw" type="button" data-acc="#16b2a0" title="青色" aria-label="青色" style="background:#16B2A0" data-i18n-aria-label="fl.hl_teal" data-i18n-title="fl.hl_teal"></button><button class="acc-sw" type="button" data-acc="#057aff" title="蓝色" aria-label="蓝色" style="background:#057AFF" data-i18n-aria-label="fl.hl_blue" data-i18n-title="fl.hl_blue"></button><button class="acc-sw" type="button" data-acc="#6064eb" title="靛青色" aria-label="靛青色" style="background:#6064EB" data-i18n-aria-label="htmlui.acc_indigo" data-i18n-title="htmlui.acc_indigo"></button><button class="acc-sw" type="button" data-acc="#ffc726" title="黄色" aria-label="黄色" style="background:#FFC726" data-i18n-aria-label="fl.hl_yellow" data-i18n-title="fl.hl_yellow"></button><button class="acc-sw" type="button" data-acc="#f7811c" title="橙色" aria-label="橙色" style="background:#F7811C" data-i18n-aria-label="htmlui.acc_orange" data-i18n-title="htmlui.acc_orange"></button><button class="acc-sw" type="button" data-acc="#ff7f50" title="珊瑚色" aria-label="珊瑚色" style="background:#FF7F50" data-i18n-aria-label="htmlui.acc_coral" data-i18n-title="htmlui.acc_coral"></button><button class="acc-sw" type="button" data-acc="#d2691e" title="巧克力色" aria-label="巧克力色" style="background:#D2691E" data-i18n-aria-label="htmlui.acc_chocolate" data-i18n-title="htmlui.acc_chocolate"></button><button class="acc-sw" type="button" data-acc="#a52a2a" title="棕色" aria-label="棕色" style="background:#A52A2A" data-i18n-aria-label="htmlui.acc_brown" data-i18n-title="htmlui.acc_brown"></button><button class="acc-sw" type="button" data-acc="#e0383e" title="红色" aria-label="红色" style="background:#E0383E" data-i18n-aria-label="fl.hl_red" data-i18n-title="fl.hl_red"></button><button class="acc-sw" type="button" data-acc="#963d96" title="紫色" aria-label="紫色" style="background:#963D96" data-i18n-aria-label="htmlui.acc_purple" data-i18n-title="htmlui.acc_purple"></button><button class="acc-sw" type="button" data-acc="#f7509e" title="粉色" aria-label="粉色" style="background:#F7509E" data-i18n-aria-label="htmlui.acc_pink" data-i18n-title="htmlui.acc_pink"></button><button class="acc-sw" type="button" data-acc="#989898" title="石墨灰" aria-label="石墨灰" style="background:#989898" data-i18n-aria-label="htmlui.acc_graphite" data-i18n-title="htmlui.acc_graphite"></button><button class="acc-custom" id="accCustom" type="button" data-tip="自定义强调色" aria-label="自定义强调色" aria-haspopup="dialog" aria-expanded="false" data-i18n-tip="htmlui.acc_custom" data-i18n-aria-label="htmlui.acc_custom"></button></div>
+                  <!-- ssot-allow: 16色强调色板数据色 --><div class="acc-row" id="accRow"><button class="acc-sw" type="button" data-acc="#fcb334" title="默认色" aria-label="默认色" style="background:#FCB334" data-i18n-aria-label="htmlui.acc_default" data-i18n-title="htmlui.acc_default"></button><button class="acc-sw" type="button" data-acc="#63ba46" title="绿色" aria-label="绿色" style="background:#63BA46" data-i18n-aria-label="fl.hl_green" data-i18n-title="fl.hl_green"></button><button class="acc-sw" type="button" data-acc="#228b22" title="森绿色" aria-label="森绿色" style="background:#228B22" data-i18n-aria-label="htmlui.acc_forest" data-i18n-title="htmlui.acc_forest"></button><button class="acc-sw" type="button" data-acc="#808000" title="橄榄色" aria-label="橄榄色" style="background:#808000" data-i18n-aria-label="htmlui.acc_olive" data-i18n-title="htmlui.acc_olive"></button><button class="acc-sw" type="button" data-acc="#16b2a0" title="青色" aria-label="青色" style="background:#16B2A0" data-i18n-aria-label="fl.hl_teal" data-i18n-title="fl.hl_teal"></button><button class="acc-sw" type="button" data-acc="#057aff" title="蓝色" aria-label="蓝色" style="background:#057AFF" data-i18n-aria-label="fl.hl_blue" data-i18n-title="fl.hl_blue"></button><button class="acc-sw" type="button" data-acc="#6064eb" title="靛青色" aria-label="靛青色" style="background:#6064EB" data-i18n-aria-label="htmlui.acc_indigo" data-i18n-title="htmlui.acc_indigo"></button><button class="acc-sw" type="button" data-acc="#ffc726" title="黄色" aria-label="黄色" style="background:#FFC726" data-i18n-aria-label="fl.hl_yellow" data-i18n-title="fl.hl_yellow"></button><button class="acc-sw" type="button" data-acc="#f7811c" title="橙色" aria-label="橙色" style="background:#F7811C" data-i18n-aria-label="htmlui.acc_orange" data-i18n-title="htmlui.acc_orange"></button><button class="acc-sw" type="button" data-acc="#ff7f50" title="珊瑚色" aria-label="珊瑚色" style="background:#FF7F50" data-i18n-aria-label="htmlui.acc_coral" data-i18n-title="htmlui.acc_coral"></button><button class="acc-sw" type="button" data-acc="#d2691e" title="巧克力色" aria-label="巧克力色" style="background:#D2691E" data-i18n-aria-label="htmlui.acc_chocolate" data-i18n-title="htmlui.acc_chocolate"></button><button class="acc-sw" type="button" data-acc="#a52a2a" title="棕色" aria-label="棕色" style="background:#A52A2A" data-i18n-aria-label="htmlui.acc_brown" data-i18n-title="htmlui.acc_brown"></button><button class="acc-sw" type="button" data-acc="#e0383e" title="红色" aria-label="红色" style="background:#E0383E" data-i18n-aria-label="fl.hl_red" data-i18n-title="fl.hl_red"></button><button class="acc-sw" type="button" data-acc="#963d96" title="紫色" aria-label="紫色" style="background:#963D96" data-i18n-aria-label="htmlui.acc_purple" data-i18n-title="htmlui.acc_purple"></button><button class="acc-sw" type="button" data-acc="#f7509e" title="粉色" aria-label="粉色" style="background:#F7509E" data-i18n-aria-label="htmlui.acc_pink" data-i18n-title="htmlui.acc_pink"></button><button class="acc-sw" type="button" data-acc="#989898" title="石墨灰" aria-label="石墨灰" style="background:#989898" data-i18n-aria-label="htmlui.acc_graphite" data-i18n-title="htmlui.acc_graphite"></button><button class="acc-custom" id="accCustom" type="button" data-tip="自定义强调色" aria-label="自定义强调色" aria-haspopup="dialog" aria-expanded="false" data-i18n-tip="htmlui.acc_custom" data-i18n-aria-label="htmlui.acc_custom"></button></div>
                 </div>
               </div>
             </div>
@@ -2082,6 +2093,22 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                   <p class="set-desc" data-i18n="htmlui.set_tun_desc">已内置官方签名 wintun.dll；普通权限启动时点击开启将按需弹出 UAC 提权服务，退出或异常关闭自动恢复路由。</p>
                 </div>
               </div>
+
+              <div class="set-item" data-setitem>
+                <span class="set-item-ico"><svg class="set-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_upstream_plane_on"/></svg></span>
+                <div class="set-item-info">
+                  <div class="set-item-title" data-i18n="htmlui.set_tun_bypass_title">出站绕过第三方 TUN</div>
+                  <div class="set-item-desc" data-i18n="htmlui.set_tun_bypass_desc">绕开本机第三方 TUN/VPN 虚拟网卡与 Fake-IP（198.18.x.x），仅公网直连绑定物理网卡，保留内网/VPN 与二级代理。</div>
+                  <p class="set-inline-warn" id="setTunBypassConflictWarn" hidden></p>
+                </div>
+                <div class="set-item-ctrl">
+                  <select data-qsel class="finput set-ctrl-sel" id="setOutboundTunBypass">
+                    <option value="off" data-i18n="htmlui.set_tun_bypass_off">关闭（跟随系统）</option>
+                    <option value="remote" data-i18n="htmlui.set_tun_bypass_remote">仅远程设备（手机等）</option>
+                    <option value="all" data-i18n="htmlui.set_tun_bypass_all">全部流量</option>
+                  </select>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -2114,6 +2141,17 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                   <button class="btn sm" id="btnOpenSslSettings" type="button" data-i18n="htmlui.set_open_ssl">打开 SSL 设置…</button>
                 </div>
               </div>
+
+              <div class="set-item" data-setitem>
+                <span class="set-item-ico"><svg class="set-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_capture_ssl_proxying"/></svg></span>
+                <div class="set-item-info">
+                  <div class="set-item-title" data-i18n="htmlui.set_ssl_ab_title">SSL 自动绕行</div>
+                  <div class="set-item-desc" data-i18n="htmlui.set_ssl_ab_desc">管理握手失败自动临时绕行开关、进阶检测策略及当前临时绕行域名列表。</div>
+                </div>
+                <div class="set-item-ctrl">
+                  <button class="btn sm" id="btnOpenSslAutoBypass" type="button" data-i18n="htmlui.set_open_ssl_ab">打开自动绕行…</button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -2142,7 +2180,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                 <div class="set-item-body">
                   <div class="set-row">
                     <input class="finput u-flex1-min0" id="setUpstreamCA" type="text" placeholder="额外信任的 CA 文件（PEM 路径，可留空）" autocomplete="off" spellcheck="false" data-i18n-placeholder="htmlui.set_upstream_ca_ph">
-                    <button class="btn sm" type="button" data-np-pick="file" data-np-target="setUpstreamCA" data-np-title="选择 CA 文件" data-np-exts="pem,crt,cer" style="display:none" data-i18n-np-title="htmlui.pick_ca_file" data-i18n="htmlui.browse_ellipsis">选择…</button>
+                    <button class="btn sm" type="button" data-np-pick="file" data-np-target="setUpstreamCA" data-np-title="选择 CA 文件" data-np-exts="pem,crt,cer" hidden data-i18n-np-title="htmlui.pick_ca_file" data-i18n="htmlui.browse_ellipsis">选择…</button>
                   </div>
                 </div>
               </div>
@@ -2159,11 +2197,11 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                   <div class="set-grid-2">
                     <span class="set-row">
                       <input class="finput u-flex1-min0" id="setClientCert" type="text" placeholder="客户端证书 PEM / .p12 / .pfx（可留空）" autocomplete="off" spellcheck="false" data-i18n-placeholder="htmlui.set_client_cert_ph">
-                      <button class="btn sm" type="button" data-np-pick="file" data-np-target="setClientCert" data-np-title="选择客户端证书" data-np-exts="pem,crt,cer,p12,pfx" style="display:none" data-i18n-np-title="htmlui.pick_client_cert" data-i18n="htmlui.browse_ellipsis">选择…</button>
+                      <button class="btn sm" type="button" data-np-pick="file" data-np-target="setClientCert" data-np-title="选择客户端证书" data-np-exts="pem,crt,cer,p12,pfx" hidden data-i18n-np-title="htmlui.pick_client_cert" data-i18n="htmlui.browse_ellipsis">选择…</button>
                     </span>
                     <span class="set-row">
                       <input class="finput u-flex1-min0" id="setClientKey" type="text" placeholder="客户端私钥 PEM（.p12/.pfx 留空）" autocomplete="off" spellcheck="false" data-i18n-placeholder="htmlui.set_client_key_ph">
-                      <button class="btn sm" type="button" data-np-pick="file" data-np-target="setClientKey" data-np-title="选择客户端私钥" data-np-exts="pem,key" style="display:none" data-i18n-np-title="htmlui.pick_client_key" data-i18n="htmlui.browse_ellipsis">选择…</button>
+                      <button class="btn sm" type="button" data-np-pick="file" data-np-target="setClientKey" data-np-title="选择客户端私钥" data-np-exts="pem,key" hidden data-i18n-np-title="htmlui.pick_client_key" data-i18n="htmlui.browse_ellipsis">选择…</button>
                     </span>
                   </div>
                   <div class="set-row u-mt8">
@@ -2247,6 +2285,20 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                   <span class="switch"><input type="checkbox" id="setSkipLocalhost"><span class="slider"></span></span>
                 </div>
               </label>
+
+              <div class="set-item" data-setitem>
+                <span class="set-item-ico"><svg class="set-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_state_link_on"/></svg></span>
+                <div class="set-item-info">
+                  <div class="set-item-title" data-i18n="htmlui.set_dns_cache_title">DNS 缓存</div>
+                  <div class="set-item-desc" data-i18n="htmlui.set_dns_cache_desc">内存缓存正向域名解析结果，改 Hosts、切换网络或手动清空时自动失效（5~3600 秒，留空默认 60 秒）。</div>
+                </div>
+                <div class="set-item-ctrl set-num-group">
+                  <input class="finput set-ctrl-num" id="setDnsCacheTtl" type="number" min="5" max="3600" step="1" placeholder="60">
+                  <span class="set-kv-unit" data-i18n="htmlui.unit_sec">秒</span>
+                  <button class="btn sm" type="button" id="btnClearDnsCache" data-i18n="htmlui.set_dns_cache_clear">清空缓存</button>
+                  <span class="switch"><input type="checkbox" id="setDnsCacheEnabled" checked><span class="slider"></span></span>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -2275,7 +2327,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                 <div class="set-item-info">
                   <div class="set-item-title" data-i18n="htmlui.set_max_flows_title">最大保留会话数</div>
                   <div class="set-item-desc" data-i18n="htmlui.set_max_flows_desc">内存最多保留的会话条数，超出自动淘汰最旧（留空保持当前值，0 = 不限制）。</div>
-                  <p class="set-inline-warn" id="setMaxFlowsWarn" style="display:none" data-i18n-html="htmlui.html_set_maxflows_warn">
+                  <p class="set-inline-warn" id="setMaxFlowsWarn" hidden data-i18n-html="htmlui.html_set_maxflows_warn">
                     ⚠ 0 = <b>不限制</b>：会话与正文会长期驻留内存并无界增长，除非确知风险建议填写具体条数。
                   </p>
                 </div>
@@ -2290,7 +2342,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                 <div class="set-item-info">
                   <div class="set-item-title" data-i18n="htmlui.set_flow_bytes_title">会话内存预算</div>
                   <div class="set-item-desc" data-i18n="htmlui.set_flow_bytes_desc">与最大会话数并行兜底，超出即淘汰最旧记录（不影响转发；默认 512 MB，0 = 关闭）。</div>
-                  <p class="set-item-subnote" id="setFlowBytesWarn" style="display:none" data-i18n="htmlui.set_flow_bytes_hint">不按字节单独限制时，仅受上方「最大保留会话数」约束。</p>
+                  <p class="set-item-subnote" id="setFlowBytesWarn" hidden data-i18n="htmlui.set_flow_bytes_hint">不按字节单独限制时，仅受上方「最大保留会话数」约束。</p>
                 </div>
                 <div class="set-item-ctrl set-num-group">
                   <input class="finput set-ctrl-num" id="setFlowBytesMB" type="number" min="0" step="16" placeholder="512">
@@ -2314,10 +2366,10 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                 <div class="set-item-body">
                   <div class="set-row">
                     <input class="finput u-flex1-min0" id="setStoragePath" type="text" placeholder="留空 = 默认（%APPDATA%\qing）" autocomplete="off" spellcheck="false" data-i18n-placeholder="htmlui.set_storage_path_ph">
-                    <button class="btn sm" type="button" data-np-pick="dir" data-np-target="setStoragePath" data-np-title="选择保存路径" style="display:none" data-i18n-np-title="htmlui.pick_storage_dir" data-i18n="htmlui.browse_ellipsis">选择…</button>
-                    <button class="btn sm" type="button" data-np-open="setStoragePath" style="display:none" data-i18n="fc.open">打开</button>
+                    <button class="btn sm" type="button" data-np-pick="dir" data-np-target="setStoragePath" data-np-title="选择保存路径" hidden data-i18n-np-title="htmlui.pick_storage_dir" data-i18n="htmlui.browse_ellipsis">选择…</button>
+                    <button class="btn sm" type="button" data-np-open="setStoragePath" hidden data-i18n="fc.open">打开</button>
                   </div>
-                  <p class="set-item-subnote" id="setStoragePathEffective" style="display:none"></p>
+                  <p class="set-item-subnote" id="setStoragePathEffective" hidden></p>
                 </div>
               </div>
 
@@ -2493,6 +2545,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
               </div>
               <div class="ai-set-ed-foot">
                 <button class="btn sm danger" id="setAiEditorDel" type="button" hidden data-i18n="htmlui.set_ai_del_ep">删除接入点</button>
+                <button class="btn sm" id="setAiEditorTest" type="button" data-i18n="up.test_conn">测试连接</button>
                 <span class="ai-set-hint" id="setAiEditorHint"></span>
                 <span class="sp"></span>
                 <button class="btn sm" id="setAiEditorCancel" type="button" data-i18n="common.cancel">取消</button>
@@ -2579,6 +2632,35 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                     <button class="btn sm" id="setAiWorkDirOpen" type="button" hidden data-i18n="fc.open">打开</button>
                   </div>
                   <p class="ai-set-hint ai-set-eff" id="setAiWorkDirEffective" hidden></p>
+                </div>
+              </div>
+            </div>
+          </div>
+      </section>
+
+        <!-- 分组 2.5：技能 -->
+        <section class="set-pane" id="setAiPaneSkills" data-setpane="ai-skills" data-setpane-title="AI · 技能" role="tabpanel" hidden data-i18n-setpane-title="htmlui.set_ai_skills_title">
+          <h2 class="set-page-title" data-i18n="htmlui.set_ai_skills_short">技能</h2>
+          <div class="set-group" id="setAiSecSkills" data-setgroup="技能管理" data-i18n-setgroup="htmlui.set_ai_grp_skills">
+            <h3 class="set-group-title" data-i18n="htmlui.set_ai_grp_skills">技能管理</h3>
+            <div class="set-card">
+              <div class="set-item set-item-stack" data-setitem>
+                <div class="set-item-top">
+                  <span class="set-item-ico"><svg class="set-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_tool_skill"/></svg></span>
+                  <div class="set-item-info">
+                    <div class="set-item-title" data-i18n="htmlui.set_ai_skills_list_title">可用技能与扫描目录</div>
+                    <div class="set-item-desc" data-i18n="htmlui.set_ai_skills_list_desc">在输入框键入 / 可单轮激活已启用技能；同名技能按工作区 &gt; 用户目录 &gt; 兼容目录 &gt; 内置优先级覆盖。</div>
+                  </div>
+                  <div class="set-item-ctrl ai-sk-toolbar">
+                    <button class="btn sm" id="setAiSkillsRefresh" type="button" data-i18n="aic.skills_refresh">刷新</button>
+                    <button class="btn sm" id="setAiSkillsOpenUser" type="button" data-i18n="aic.skills_open_user">用户目录</button>
+                    <button class="btn sm" id="setAiSkillsOpenWs" type="button" data-i18n="aic.skills_open_ws">工作区目录</button>
+                  </div>
+                </div>
+                <div class="set-item-body">
+                  <div class="ai-set-hint" id="setAiSkillsHint"></div>
+                  <div class="ai-skdir-list" id="setAiSkillsDirs"></div>
+                  <div class="ai-sk-list" id="setAiSkillsList"></div>
                 </div>
               </div>
             </div>
@@ -2878,12 +2960,12 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
             <h3 class="set-group-title" data-i18n="htmlui.about_third_party">第三方开源许可</h3>
             <div class="set-card set-card-pad">
               <div class="set-lic-list">
-          <details class="set-lic-item">
+          <details class="qfold set-lic-item">
             <summary class="set-lic-sum">
               <span class="set-lic-title">Material Symbols (Outlined)</span>
               <span class="set-lic-meta" data-i18n="htmlui.about_lic_icons">界面图标 · Apache-2.0（点击展开全文）</span>
             </summary>
-            <pre class="set-lic-body" data-sel-scope="lic-ms">Apache License
+            <pre class="set-lic-body qfold-body" data-sel-scope="lic-ms">Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
 
@@ -3085,12 +3167,12 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
    See the License for the specific language governing permissions and
    limitations under the License.</pre>
           </details>
-          <details class="set-lic-item">
+          <details class="qfold set-lic-item">
             <summary class="set-lic-sum">
               <span class="set-lic-title">CodeMirror 6</span>
               <span class="set-lic-meta" data-i18n="htmlui.about_lic_editor">代码编辑器 · MIT（点击展开全文）</span>
             </summary>
-            <pre class="set-lic-body" data-sel-scope="lic-cm6">MIT License
+            <pre class="set-lic-body qfold-body" data-sel-scope="lic-cm6">MIT License
 
 Copyright (C) 2018-2025 by Marijn Haverbeke &lt;marijn@haverbeke.berlin&gt; and others
 
@@ -3112,12 +3194,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.</pre>
           </details>
-          <details class="set-lic-item">
+          <details class="qfold set-lic-item">
             <summary class="set-lic-sum">
               <span class="set-lic-title">highlight.js 11.9.0</span>
               <span class="set-lic-meta" data-i18n="htmlui.about_lic_hljs">代码高亮 · BSD-3-Clause（点击展开全文）</span>
             </summary>
-            <pre class="set-lic-body" data-sel-scope="lic-hljs">BSD 3-Clause License
+            <pre class="set-lic-body qfold-body" data-sel-scope="lic-hljs">BSD 3-Clause License
 
 Copyright (c) 2006, Ivan Sagalaev.
 All rights reserved.
@@ -3169,6 +3251,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 <script src="/web/js/i18n.js"></script>
 <script src="/web/js/core_icons_state.js"></script>
 <script src="/web/js/shortcuts_registry.js"></script>
+<script src="/web/js/qdrag_sort.js"></script>
 <script src="/web/js/quickbar_customize.js"></script>
 <script src="/web/js/detail_hl_core.js"></script>
 <!-- Tier 1: UI Primitives -->
@@ -3181,6 +3264,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 <script src="/web/js/qselscope.js"></script>
 <script src="/web/js/qlist.js"></script>
 <script src="/web/js/qlist_specs.js"></script>
+<script src="/web/js/rule_folders.js"></script>
 <script src="/web/js/child_shared.js"></script>
 <script src="/web/js/caption_theme.js"></script>
 <!-- Tier 2: Feature Modules -->
@@ -3213,6 +3297,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 <script src="/web/js/tool_windows.js"></script>
 <script src="/web/js/protobuf_win.js"></script>
 <script src="/web/js/grpc_win.js"></script>
+<script src="/web/js/diff_win.js"></script>
 <script src="/web/js/tool_shortcuts_export.js"></script>
 <script src="/web/js/caption_theme_edx.js"></script>
 <script src="/web/js/edx_editor.js"></script>
@@ -3227,7 +3312,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 <script src="/web/js/ai_chat_settings.js"></script>
 <script src="/web/js/ai_settings_drawer.js"></script>
 <script src="/web/js/ai_cards_tasks.js"></script>
+<script src="/web/js/ai_sidebar.js"></script>
 <script src="/web/js/ai_tasks_settings.js"></script>
+<script src="/web/js/ai_input_skills.js"></script>
 <script src="/web/js/body_ctx_menu.js"></script>
 <script src="/web/js/rules_throttle_mcp.js"></script>
 <script src="/web/js/rules_throttle_win.js"></script>
@@ -3260,7 +3347,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
       </tr></thead>
       <tbody id="gwRows"></tbody>
     </table>
-    <div class="bpempty" role="status" id="gwEmpty" style="display:none" data-i18n="htmlui.gw_empty">暂无网关规则</div>
+    <div class="bpempty" role="status" id="gwEmpty" hidden data-i18n="htmlui.gw_empty">暂无网关规则</div>
   </div>
   <div class="cmenu" id="gwMoreMenu" role="menu">
     <button class="cmi" id="gwNewFolder" role="menuitem" data-i18n="rl.new_folder">新建文件夹</button>
@@ -3277,19 +3364,19 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
   <div class="gwd-body">
     <div class="gwd-row"><label data-i18n="col.name">名称</label><input class="gwd-in" id="gwDlgName" placeholder="给这条规则起个名字" data-i18n-placeholder="htmlui.rule_name_ph"></div>
     <div class="gwd-row"><label data-i18n="col.level">层级</label>
-      <div class="gwd-seg" id="gwDlgLayer">
-        <button type="button" data-layer="l7" data-i18n="htmlui.gw_layer_l7">应用层（L7）</button>
-        <button type="button" data-layer="l4" data-i18n="htmlui.gw_layer_l4">网络层（L4）</button>
+      <div class="qseg gwd-seg" id="gwDlgLayer">
+        <button type="button" class="qseg-btn" data-layer="l7" data-i18n="htmlui.gw_layer_l7">应用层（L7）</button>
+        <button type="button" class="qseg-btn" data-layer="l4" data-i18n="htmlui.gw_layer_l4">网络层（L4）</button>
       </div>
     </div>
-    <div class="gwd-row" style="align-items:flex-start"><label data-i18n="col.act">行为</label>
+    <div class="gwd-row u-ai-start"><label data-i18n="col.act">行为</label>
       <div class="u-flex1">
-        <div class="gwd-seg" id="gwDlgAction"></div>
+        <div class="qseg gwd-seg" id="gwDlgAction"></div>
         <div class="gwd-desc" id="gwDlgActionDesc"></div>
       </div>
     </div>
-    <div class="gwd-row"><label data-i18n="htmlui.gw_rule_type">规则类型</label><div class="gwd-seg" id="gwDlgRuleType"></div></div>
-    <div class="gwd-row" style="align-items:flex-start"><label data-i18n="col.cond">匹配条件</label>
+    <div class="gwd-row"><label data-i18n="htmlui.gw_rule_type">规则类型</label><div class="qseg gwd-seg" id="gwDlgRuleType"></div></div>
+    <div class="gwd-row u-ai-start"><label data-i18n="col.cond">匹配条件</label>
       <div class="u-flex1">
         <div class="gwd-rules" id="gwDlgRules"></div>
         <div class="u-mt8"><button class="btn" id="gwDlgAddRule" type="button" data-i18n="htmlui.gw_add_matcher">＋ 添加匹配项</button></div>
@@ -3304,6 +3391,22 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
     <div class="sp"></div>
     <button class="btn" id="gwDlgCancel" type="button" data-i18n="common.cancel">取消</button>
     <button class="btn primary" id="gwDlgSave" type="button" data-i18n="common.save">保存</button>
+  </div>
+</div>
+
+<!-- 网关目标规则选择弹窗（复用 .rpd 外壳） -->
+<div class="overlay" id="gwTargetPickOv"></div>
+<div class="rpd" id="gwTargetPickDlg">
+  <div class="rpd-head"><span data-i18n="gw.pick_target_title">选择目标网关规则</span><span class="spacer"></span><button class="x qicon sm" id="gwTargetPickX" type="button" data-i18n-tip="common.close" data-tip="关闭" aria-label="关闭"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_close"/></svg></button></div>
+  <div class="rpd-body">
+    <div class="gwp-sub" id="gwTargetPickSub"></div>
+    <div class="gwp-list" id="gwTargetPickList" role="listbox"></div>
+  </div>
+  <div class="rpd-foot">
+    <button class="btn" id="gwTargetPickNew" type="button" data-i18n="fx.new_rule">新建规则</button>
+    <span class="spacer"></span>
+    <button class="btn" id="gwTargetPickCancel" type="button" data-i18n="common.cancel">取消</button>
+    <button class="btn primary" id="gwTargetPickOk" type="button" data-i18n="gw.pick_target_confirm">追加到所选</button>
   </div>
 </div>
 
@@ -3337,7 +3440,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
       </thead>
       <tbody id="bpRows"></tbody>
     </table>
-    <div class="bpempty" id="bpEmpty" style="display:none" data-i18n="htmlui.bp_empty">暂无断点</div>
+    <div class="bpempty" id="bpEmpty" hidden data-i18n="htmlui.bp_empty">暂无断点</div>
   </div>
   <div class="cmenu" id="bpMoreMenu" role="menu">
     <button class="cmi" id="bpNewFolder" role="menuitem" data-i18n="rl.new_folder">新建文件夹</button>
@@ -3363,7 +3466,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
           <button class="btn" id="bpExecExtend" title="延长 60 秒（单条最多累计 5 分钟）" data-i18n-title="htmlui.bp_extend_tip" data-i18n="htmlui.bp_extend">延长</button>
           <button class="btn" id="bpExecContinue" title="按原样放行，不应用草稿里的修改" data-i18n-title="htmlui.bp_continue_tip" data-i18n="htmlui.bp_continue">继续</button>
           <button class="btn" id="bpExecAbort" title="中止并断开连接（模拟网络中断，不回任何状态码）" data-i18n-title="htmlui.bp_abort_tip" data-i18n="htmlui.bp_abort">中止</button>
-          <button class="btn" id="bpExecContinueAll" title="所有待办按原样放行，不应用修改" style="margin-left:10px" data-i18n-title="htmlui.bp_continue_all_tip" data-i18n="htmlui.bp_continue_all">全部继续</button>
+          <button class="btn u-ml10" id="bpExecContinueAll" title="所有待办按原样放行，不应用修改" data-i18n-title="htmlui.bp_continue_all_tip" data-i18n="htmlui.bp_continue_all">全部继续</button>
           <button class="btn" id="bpExecRunAll" title="对所有待办按各自草稿提交（Alt+Shift+Enter）" data-i18n-title="htmlui.bp_exec_all_tip" data-i18n="htmlui.bp_exec_all">全部执行</button>
           <button class="btn" id="bpExecAbortAll" title="中止所有待办并丢弃草稿（Alt+Shift+Esc）" data-i18n-title="htmlui.bp_abort_all_tip" data-i18n="htmlui.bp_abort_all">全部中止</button>
           <button class="btn primary" id="bpExecRun" data-i18n="term.run">执行</button>
@@ -3409,7 +3512,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
         <input class="bpinput" id="bpDlgFilter" autocomplete="off" spellcheck="false"
                placeholder="例如：~m POST &amp;&amp; ~u /api/ &amp;&amp; ~h req:Authorization">
         <div class="bphint">填写后<b>取代</b>上方 URL 条件。谓词 <b>~m</b> 方法 / <b>~u</b> URL / <b>~d</b> 主机 / <b>~h</b> 头 / <b>~c</b> 类型 / <b>~s</b> 状态码；组合 <b>&amp;&amp;</b> 且 · <b>||</b> 或 · <b>!</b> 非 · <b>( )</b></div>
-        <div class="bphint" id="bpDlgFilterErr" style="display:none;color:var(--red)"></div>
+        <div class="bphint u-red" id="bpDlgFilterErr" hidden></div>
       </div>
       -->
       <div class="bpfield">
@@ -3433,7 +3536,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
   <div class="bpdlg">
     <div class="bpdlg-h"><span data-i18n="htmlui.bp_edit_part">编辑 Part</span><span class="x" id="bpPartX"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_close"/></svg></span></div>
     <div class="bpdlg-b">
-      <div class="bppanes" id="bpPartTabs" style="padding:0;border:0">
+      <div class="bppanes u-bp-parts" id="bpPartTabs">
         <div class="bppane on" data-pt="hdr"><span data-i18n="htmlui.bp_part_hdrs_open">头部(</span><span id="bpPartNH">0</span>)</div>
         <div class="bppane" data-pt="data" data-i18n="di.col_data">数据</div>
       </div>
@@ -3446,24 +3549,20 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
   </div>
 </div>
 
-<!-- ==================== SSL 代理窗口==================== -->
+<!-- ==================== SSL 代理窗口 ==================== -->
 <div id="sslPage">
   <div class="bpbar">
+    <div class="ttl"><span class="dot"></span><span data-i18n="win.title.sslwin">SSL代理</span></div>
     <label class="bpchklab"><input type="checkbox" class="rwchk" id="sslEnabledChk"><span data-i18n="htmlui.ssl_enable">启用SSL</span></label>
-    <div class="qseg" id="sslViewTabs" role="tablist" aria-label="SSL 代理视图" data-i18n-aria-label="htmlui.ssl_views_aria">
-      <button class="qseg-btn on" type="button" role="tab" aria-selected="true" data-ssl-tab="policies" data-i18n="htmlui.ssl_tab_policies">拦截策略</button>
-      <button class="qseg-btn" type="button" role="tab" aria-selected="false" data-ssl-tab="autobypass"><span data-i18n="htmlui.ssl_tab_autobypass">自动绕行</span> <span class="ssl-ab-badge" id="sslAutoBypassCount">0</span></button>
-    </div>
+    <div class="sp"></div>
+    <button class="btn primary" id="sslNew"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_add"/></svg><span data-i18n="ssl.menu_new">新建</span></button>
+    <button class="qicon" id="sslMore" type="button" data-tip="更多操作" aria-haspopup="true" aria-expanded="false" data-i18n-tip="re2.more_ops"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_more"/></svg></button>
     <span class="bpsearchwrap" id="sslSearchWrap">
       <svg class="bpsearchico" viewBox="0 0 24 24" fill="currentColor" width="14" height="14"><use href="/web/icons/sprite.svg#ui_search"/></svg>
       <input data-qsearch class="bpsearch" id="sslSearch" placeholder="搜索" autocomplete="off" data-i18n-placeholder="common.search">
     </span>
-    <div class="sp"></div>
-    <button class="btn primary" id="sslNew"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_add"/></svg><span data-i18n="ssl.menu_new">新建</span></button>
-    <button class="btn danger" id="sslAutoBypassClear" type="button" hidden data-i18n="ssl.clear_all_btn">清空全部</button>
-    <button class="qicon" id="sslMore" type="button" data-tip="更多操作" aria-haspopup="true" aria-expanded="false" data-i18n-tip="re2.more_ops"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_more"/></svg></button>
   </div>
-  <div class="ssl-pane bpbody" id="sslPoliciesPane" data-ssl-pane="policies">
+  <div class="bpbody">
     <table class="bptable rwtable qlist-table" data-qlist="sslRows">
       <thead><tr>
         <th class="c-chk qlist-chk"></th>
@@ -3473,49 +3572,69 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
       </tr></thead>
       <tbody id="sslRows"></tbody>
     </table>
-    <div class="bpempty" id="sslEmpty" style="display:none" data-i18n="ssl.empty_none">暂无 SSL 策略</div>
-  </div>
-  <div class="ssl-pane ssl-ab-pane" id="sslAutoBypassPane" data-ssl-pane="autobypass" hidden>
-    <div class="ssl-ab-head">
-      <label class="ssl-ab-toggle">
-        <span class="switch"><input type="checkbox" id="sslAutoBypass"><span class="slider"></span></span>
-        <span data-i18n="htmlui.ssl_ab_enable">自动绕行握手失败域名</span>
-      </label>
-      <label class="ssl-ab-toggle" id="sslAutoBypassSilentPinWrap" data-tip="默认关闭：仅在开启自动绕行时生效；连续 3 波无 TLS 告警的 0 字节握手/首包中断时视为疑似证书固定" data-i18n-tip="htmlui.ssl_ab_silent_tip">
-        <span class="switch"><input type="checkbox" id="sslAutoBypassSilentPin"><span class="slider"></span></span>
-        <span data-i18n="ssl.silent_lbl">静默断连检测</span>
-      </label>
-      <label class="ssl-ab-toggle" id="sslAutoBypassPromoteParentWrap" data-tip="默认关闭：同一设备同一父域 60 秒内有 ≥3 个不同子域被明确证书告警拒认时，自动联动绕行 *.父域" data-i18n-tip="ssl.parent_tip_on">
-        <span class="switch"><input type="checkbox" id="sslAutoBypassPromoteParent"><span class="slider"></span></span>
-        <span data-i18n="ssl.parent_lbl">同父域自动联动</span>
-      </label>
-      <span class="ssl-ab-hint" data-i18n="htmlui.ssl_ab_master_tip">默认关闭；开启后仅在客户端明确拒认伪造证书时自动直通，关闭即清空（重启清空）</span>
-    </div>
-    <div class="bpbody">
-      <table class="bptable rwtable qlist-table" data-qlist="sslAutoBypassRows">
-        <thead><tr>
-          <th data-i18n="col.host">域名</th>
-          <th data-i18n="col.reason">原因</th>
-          <th data-i18n="ssl.col_count">触发 / 绕行</th>
-          <th data-i18n="col.device">设备</th>
-          <th data-i18n="ssl.col_remain">剩余时间</th>
-          <th data-i18n="col.ops">操作</th>
-        </tr></thead>
-        <tbody id="sslAutoBypassRows"></tbody>
-      </table>
-      <div class="qlist-empty" id="sslAutoBypassEmpty" data-i18n="ssl.ab_empty_none">暂无临时绕行域名</div>
-    </div>
+    <div class="bpempty" id="sslEmpty" hidden data-i18n="ssl.empty_none">暂无 SSL 策略</div>
   </div>
   <div class="cmenu" id="sslMoreMenu" role="menu">
     <button class="cmi" id="sslImport" role="menuitem" data-i18n="rl.import">导入</button>
     <button class="cmi" id="sslExport" role="menuitem" data-i18n="fx.export">导出</button>
+    <button class="cmi" id="sslOpenAutoBypass" role="menuitem" data-i18n="htmlui.ssl_open_autobypass_ellipsis">SSL 自动绕行…</button>
     <button class="cmi" id="sslHelp" role="menuitem" data-i18n="rewrite.help">使用说明</button>
+  </div>
+</div>
+
+<!-- ==================== SSL 自动绕行独立窗口 ==================== -->
+<div id="sslAbPage">
+  <div class="bpbar">
+    <div class="ttl"><span class="dot"></span><span data-i18n="win.title.sslabwin">SSL 自动绕行</span></div>
+    <label class="bpchklab"><input type="checkbox" class="rwchk" id="sslAutoBypass"><span data-i18n="htmlui.ssl_ab_short_enable">启用自动绕行</span></label>
+    <div class="sp"></div>
+    <button class="btn danger" id="sslAutoBypassClear" type="button" data-i18n="ssl.clear_all_btn">清空全部</button>
+    <button class="qicon" id="sslAbMore" type="button" data-tip="更多操作" aria-haspopup="true" aria-expanded="false" data-i18n-tip="re2.more_ops"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_more"/></svg></button>
+    <span class="bpsearchwrap" id="sslAbSearchWrap">
+      <svg class="bpsearchico" viewBox="0 0 24 24" fill="currentColor" width="14" height="14"><use href="/web/icons/sprite.svg#ui_search"/></svg>
+      <input data-qsearch class="bpsearch" id="sslAbSearch" placeholder="搜索" autocomplete="off" data-i18n-placeholder="common.search">
+    </span>
+  </div>
+  <div class="ssl-ab-banner" id="sslAbSslOffBanner" hidden role="status">
+    <svg class="qi" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_warning"/></svg>
+    <span class="ssl-ab-banner-txt" data-i18n="htmlui.ssl_ab_ssl_off_tip">全局 SSL 解密当前已关闭，自动绕行暂不会触发。</span>
+    <span class="sp"></span>
+    <button class="btn sm primary" id="sslAbEnableSslBtn" type="button" data-i18n="htmlui.ssl_ab_enable_ssl_now">立即开启 SSL</button>
+  </div>
+  <div class="ssl-ab-head">
+    <label class="ssl-ab-toggle" id="sslAutoBypassSilentPinWrap" data-tip="默认关闭：仅在开启自动绕行时生效；连续 3 波无 TLS 告警的 0 字节握手/首包中断时视为疑似证书固定" data-i18n-tip="htmlui.ssl_ab_silent_tip">
+      <span class="switch"><input type="checkbox" id="sslAutoBypassSilentPin"><span class="slider"></span></span>
+      <span data-i18n="ssl.silent_lbl">静默断连检测</span>
+    </label>
+    <label class="ssl-ab-toggle" id="sslAutoBypassPromoteParentWrap" data-tip="默认关闭：同一设备同一父域 60 秒内有 ≥3 个不同子域被明确证书告警拒认时，自动联动绕行 *.父域" data-i18n-tip="ssl.parent_tip_on">
+      <span class="switch"><input type="checkbox" id="sslAutoBypassPromoteParent"><span class="slider"></span></span>
+      <span data-i18n="ssl.parent_lbl">同父域自动联动</span>
+    </label>
+    <span class="ssl-ab-hint" data-i18n="htmlui.ssl_ab_master_tip">默认关闭；开启后仅在客户端明确拒认伪造证书时自动直通，关闭即清空（重启清空）</span>
+  </div>
+  <div class="bpbody">
+    <table class="bptable rwtable qlist-table" data-qlist="sslAutoBypassRows">
+      <thead><tr>
+        <th data-i18n="col.host">域名</th>
+        <th data-i18n="col.reason">原因</th>
+        <th data-i18n="ssl.col_count">触发 / 绕行</th>
+        <th data-i18n="col.device">设备</th>
+        <th data-i18n="ssl.col_remain">剩余时间</th>
+        <th data-i18n="col.ops">操作</th>
+      </tr></thead>
+      <tbody id="sslAutoBypassRows"></tbody>
+    </table>
+    <div class="qlist-empty" id="sslAutoBypassEmpty" data-i18n="ssl.ab_empty_none">暂无临时绕行域名</div>
+  </div>
+  <div class="cmenu" id="sslAbMoreMenu" role="menu">
+    <button class="cmi" id="sslAbOpenPolicies" role="menuitem" data-i18n="htmlui.ssl_settings_ellipsis">SSL 设置…</button>
+    <button class="cmi" id="sslAbHelp" role="menuitem" data-i18n="rewrite.help">使用说明</button>
   </div>
 </div>
 
 <!-- 新建 / 编辑 SSL 策略对话框 -->
 <div class="bpdlgmask" id="sslDlg">
-  <div class="bpdlg" style="width:660px">
+  <div class="bpdlg">
     <div class="bpdlg-h"><span id="sslDlgTitle" data-i18n="ssl.dlg_new">新建SSL代理</span><span class="x" id="sslDlgX"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_close"/></svg></span></div>
     <div class="bpdlg-b">
       <div class="sslrow2">
@@ -3523,7 +3642,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
           <label data-i18n="col.name">名称</label>
           <input class="bpinput" id="sslDlgName" placeholder="未命名" autocomplete="off" data-i18n-placeholder="ssl.unnamed">
         </div>
-        <div class="bpfield" style="flex:0 0 auto">
+        <div class="bpfield u-flex-auto0">
           <label data-i18n="htmlui.ssl_mode_req">模式 *</label>
           <div class="sslseg" id="sslDlgMode">
             <label><input type="radio" name="sslmode" value="include" checked><span data-i18n="ssl.mode_include">拦截模式</span></label>
@@ -3556,13 +3675,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 
 <!-- ==================== 二级代理独立窗口（/upstream，复用断点/网关/SSL 统一全局样式）==================== -->
 <div class="bpdlgmask" id="upModalMask">
-  <div class="bpdlg wide" style="width:920px;height:580px;max-width:94vw;max-height:88vh">
+  <div class="bpdlg wide">
     <div class="bpdlg-h"><span data-i18n="menu.proxy.upstream">二级代理</span><span class="x" id="upModalClose"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_close"/></svg></span></div>
     <div id="upPage">
       <div class="bpbar">
         <label class="bpchklab"><input type="checkbox" class="rwchk" id="upEnabled"><span data-i18n="up.enable_btn">启用</span></label>
         <label class="bpchklab" title="二级代理不可达时（2s 超时），自动降级直连并在 15s 后自动探活恢复" data-i18n-title="htmlui.up_fallback_tip"><input type="checkbox" class="rwchk" id="upFallback" checked><span data-i18n="htmlui.up_fallback_lbl">不可达回退直连</span></label>
         <label class="bpchklab" title="localhost / 127.0.0.1 / ::1 直接访问，不走二级代理" data-i18n-title="htmlui.up_bypass_local_tip"><input type="checkbox" class="rwchk" id="upBypassLocal" checked><span data-i18n="htmlui.up_bypass_local_lbl">绕行本地回环</span></label>
+        <label class="bpchklab" data-tip="手机等局域网远程设备的流量直接访问，不走二级代理（本机流量仍走二级代理）" data-i18n-tip="htmlui.up_bypass_remote_tip"><input type="checkbox" class="rwchk" id="upBypassRemote"><span data-i18n="htmlui.up_bypass_remote_lbl">绕行远程设备</span></label>
         <span class="bpsearchwrap">
           <svg class="bpsearchico" viewBox="0 0 24 24" fill="currentColor" width="14" height="14"><use href="/web/icons/sprite.svg#ui_search"/></svg>
           <input data-qsearch class="bpsearch" id="upSearch" placeholder="搜索名称 / 地址 / 规则" autocomplete="off" data-i18n-placeholder="htmlui.up_search_ph">
@@ -3584,7 +3704,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
           </tr></thead>
           <tbody id="upRows"></tbody>
         </table>
-        <div class="bpempty" id="upEmpty" style="display:none" data-i18n="htmlui.up_empty">暂无二级代理规则</div>
+        <div class="bpempty" id="upEmpty" hidden data-i18n="htmlui.up_empty">暂无二级代理规则</div>
       </div>
     </div>
   </div>
@@ -3592,7 +3712,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 
 <!-- 新建 / 编辑二级代理对话框（复用 .bpdlg / .bpfield / .sslseg 全局组件） -->
 <div class="bpdlgmask" id="upDlg">
-  <div class="bpdlg" style="width:620px">
+  <div class="bpdlg">
     <div class="bpdlg-h"><span id="upDlgTitle" data-i18n="up.dlg_new">新建二级代理</span><span class="x" id="upDlgX"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_close"/></svg></span></div>
     <div class="bpdlg-b">
       <div class="bpfield">
@@ -3650,10 +3770,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 
 <!-- 本机代理探测对话框（复用 .bpdlg / .bptable 全局组件） -->
 <div class="bpdlgmask" id="upDetectDlg">
-  <div class="bpdlg" style="width:720px;max-width:92vw">
+  <div class="bpdlg">
     <div class="bpdlg-h"><span data-i18n="htmlui.up_detect_title">探测本机代理</span><span class="x" id="upDetectX"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_close"/></svg></span></div>
-    <div class="bpdlg-b" style="min-height:180px">
-      <div class="qlist-wrap qlist-dlg-wrap" style="min-height:160px;max-height:340px">
+    <div class="bpdlg-b u-updet-body">
+      <div class="qlist-wrap qlist-dlg-wrap u-updet-list">
         <table class="bptable rwtable qlist-table" data-qlist="upDetectRows">
           <thead><tr>
             <th data-i18n="col.proxy_type">代理类型</th>
@@ -3664,7 +3784,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
           </tr></thead>
           <tbody id="upDetectRows"></tbody>
         </table>
-        <div class="bpempty" id="upDetectEmpty" style="display:none"></div>
+        <div class="bpempty" id="upDetectEmpty" hidden></div>
       </div>
     </div>
     <div class="bpdlg-f">
@@ -3677,7 +3797,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 <!-- 二级代理行右键菜单 -->
 <div class="bpmenu rwctx" id="upMenu"></div>
 <!-- 导入用的隐藏文件选择器（WebView2 支持 input[type=file]；不弹原生对话框，故无 save-file 那套 501 问题） -->
-<input type="file" id="sslImportFile" accept=".config,.json,.txt,application/json" style="display:none">
+<input type="file" id="sslImportFile" accept=".config,.json,.txt,application/json" hidden>
 
 <!-- 断点右键菜单（列表窗口用） -->
 <div class="bpmenu" id="bpMenu"></div>
@@ -3686,7 +3806,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 
 <!-- 输入对话框（新建文件夹 / 重命名共用） -->
 <div class="bpdlgmask" id="bpPrompt">
-  <div class="bpdlg" style="width:400px">
+  <div class="bpdlg">
     <div class="bpdlg-h"><span id="bpPromptTitle" data-i18n="qr.input">输入</span><span class="x" id="bpPromptX"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_close"/></svg></span></div>
     <div class="bpdlg-b"><input class="bpinput" id="bpPromptVal" autocomplete="off"></div>
     <div class="bpdlg-f">
@@ -3735,13 +3855,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
   <!-- 顶栏：左边是「已选会话摘要」，右边是动作。
        ⚠ 窗口名由原生标题栏显示，页面内不再重复标题。 -->
   <div class="ai-top">
-    <button class="ai-ctxbtn none" id="aiCtxBtn" type="button" aria-expanded="false" title="查看已选会话" data-i18n-title="htmlui.ai_view_sel_flows">
+    <button class="qicon ai-sb-toggle" id="aiSidebarToggle" type="button" aria-expanded="false" data-tip="展开/收起对话列表" data-i18n-tip="aic.sidebar_toggle" data-i18n-aria-label="aic.sidebar_toggle"><svg class="qi" viewBox="0 0 24 24" fill="currentColor" width="15" height="15"><use href="/web/icons/sprite.svg#ic_bar_state_layout"/></svg></button>
+    <button class="btn ghost ai-ctxbtn none" id="aiCtxBtn" type="button" aria-expanded="false" data-tip="查看已选会话" data-i18n-tip="htmlui.ai_view_sel_flows">
       <span class="ai-ctxdot"></span><span id="aiCtxCount" data-i18n="aih.no_flows_sel">未选择会话</span>
       <svg class="ai-ctxcaret" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ui_chevron_down"/></svg>
     </button>
+    <button class="ai-proj-badge" id="aiProjBadge" type="button" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_action_folder_collapse"/></svg><span id="aiProjBadgeName"></span></button>
     <span class="sp"></span>
     <button class="btn" id="aiNewChatBtn" type="button" title="清空聊天并开始新对话" data-i18n-title="htmlui.ai_new_chat_tip" data-i18n="aic.new_chat_btn">新建对话</button>
-    <button class="btn" id="aiHistoryBtn" type="button" title="查看历史对话记录" data-i18n-title="htmlui.ai_hist_tip" data-i18n="menu.view.history">历史</button>
     <button class="qicon" id="aiSettingsBtn" type="button" title="打开 AI 设置" data-i18n-title="htmlui.ai_open_set_tip"><svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15"><use href="/web/icons/sprite.svg#ic_tab_settings"/></svg>
     </button>
   </div>
@@ -3750,6 +3871,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
   <div class="ai-ctxlist" id="aiCtxList" hidden>
     <div class="ai-chips" id="aiChips"></div>
     <div class="ai-ctxbar">
+      <button class="btn sm" id="aiCtxPick" type="button" data-i18n="aic.pick_flows_btn">选择会话…</button>
       <span class="sp"></span>
       <button class="btn sm" id="aiCtxClear" type="button" data-i18n="jank.clear_btn">Clear</button>
     </div>
@@ -3778,6 +3900,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
         <button class="btn" id="aiModelAddBtn" type="button" data-i18n="ho.btn_add">添加</button>
       </div>
     </div>
+    <div class="ai-plan-sticky" id="aiPlanSticky" hidden></div>
     <div class="ai-queue-bar" id="aiQueueBar" hidden>
       <div class="ai-queue-hd">
         <span class="ai-queue-title" id="aiQueueTitle" data-i18n="htmlui.ai_queue_zero">待发送队列 (0)</span>
@@ -3787,6 +3910,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
       <div class="ai-queue-list" id="aiQueueList"></div>
     </div>
     <div class="ai-box">
+      <div class="ai-trigpop" id="aiTriggerPop" hidden role="listbox" aria-label="快捷指令与引用" data-i18n-aria-label="aic.trig_pop_aria">
+        <div class="qseg ai-trig-tabs" id="aiTrigTabs" role="tablist" hidden>
+          <button class="qseg-btn on" type="button" role="tab" aria-selected="true" data-mkind="all" data-i18n="aic.trig_tab_all">全部</button>
+          <button class="qseg-btn" type="button" role="tab" aria-selected="false" data-mkind="flow" data-i18n="aic.trig_tab_flow">抓包</button>
+          <button class="qseg-btn" type="button" role="tab" aria-selected="false" data-mkind="file" data-i18n="aic.trig_tab_file">文件</button>
+          <button class="qseg-btn" type="button" role="tab" aria-selected="false" data-mkind="tool" data-i18n="aic.trig_tab_tool">工具</button>
+        </div>
+        <div class="ai-trig-body" id="aiTrigBody"></div>
+      </div>
+      <div class="ai-dchips" id="aiDraftChips" hidden></div>
       <textarea id="aiInput" rows="1" placeholder="输入问题或任务…（Enter 发送 / Shift+Enter 换行）" spellcheck="false" data-i18n-placeholder="htmlui.ai_input_ph"></textarea>
       <div class="ai-ctrl">
         <button class="qicon ai-plus" id="aiPlusBtn" type="button" title="添加附件 / 模板" aria-haspopup="true" aria-expanded="false" data-i18n-title="htmlui.ai_attach_tip">＋</button>
@@ -3794,13 +3927,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
           <button class="ai-plusitem" id="aiAttachBtn" type="button" title="选择图片（也可 Ctrl+V 粘贴 / 拖拽到窗口）" data-i18n-title="htmlui.ai_pick_img_tip">
             <span class="tx" data-i18n="aic.tag_image">图片</span>
           </button>
+          <button class="ai-plusitem" id="aiPickFlowsBtn" type="button">
+            <span class="tx" data-i18n="aic.pick_flows_menu">会话</span>
+          </button>
           <button class="ai-plusitem disabled" type="button" disabled title="即将支持（暂未实装）" data-i18n-title="htmlui.coming_soon_tip">
             <span class="tx" data-i18n-html="htmlui.html_ai_file_soon">文件<em>（即将支持）</em></span>
           </button>
           <div class="ai-plussep" id="aiPlusSep" hidden></div>
           <div class="ai-plussec" id="aiPlusTpls" hidden></div>
         </div>
-        <input type="file" id="aiFile" accept="image/*" multiple style="display:none">
+        <input type="file" id="aiFile" accept="image/*" multiple hidden>
         <button class="ai-modelbtn" id="aiModelBtn" type="button" title="选择模型" aria-haspopup="dialog" aria-controls="aiModelPop" aria-expanded="false" data-i18n-title="aic.pick_model">
           <span id="aiModelName" data-i18n="aic.no_model_cfg">未配置模型</span>
           <svg class="ai-ctxcaret" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ui_chevron_down"/></svg>
@@ -3828,19 +3964,99 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
     <div class="ai-foot"><span id="aiUsage"></span><span class="sp"></span><span id="aiStatus" data-i18n="aic.ready">就绪</span></div>
   </div>
 
-  <!-- 历史：左侧停靠抽屉 -->
+  <!-- 对话侧栏：宽屏常驻可折叠，窄屏覆盖抽屉 -->
   <div class="ai-hist-back" id="aiHistBack" hidden></div>
-  <div class="ai-hist" id="aiHistoryPanel" hidden>
+  <aside class="ai-hist" id="aiHistoryPanel" hidden>
     <div class="ai-hist-top">
-      <span class="ai-hist-lbl" data-i18n="menu.view.history">历史</span>
-      <select data-qsel data-qsel-sm class="ai-sel" id="aiHistDates" title="日期" data-i18n-title="htmlui.date_lbl"></select>
-      <span class="sp"></span>
-      <button class="btn sm danger" id="aiHistClear" type="button" data-i18n="htmlui.ai_clear_day">清空当天</button>
-      <button class="btn sm danger" id="aiHistClearAll" type="button" data-i18n="ssl.clear_all_btn">清空全部</button>
-      <button class="btn sm" id="aiHistClose" type="button" data-i18n="common.close">关闭</button>
+      <button class="btn sm ai-sb-head-btn" id="aiSbNewBtn" type="button"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_action_add"/></svg><span data-i18n="aic.new_chat_btn">新建对话</span></button>
+      <button class="btn sm ai-sb-head-btn" id="aiSbAddProjBtn" type="button"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ic_action_folder_expand"/></svg><span data-i18n="aic.add_project">添加项目</span></button>
+    </div>
+    <div class="ai-sb-search">
+      <div class="ai-sb-search-wrap">
+        <svg class="ai-sb-search-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#ui_search"/></svg>
+        <input data-qsearch id="aiConvSearch" type="text" autocomplete="off" spellcheck="false" placeholder="搜索对话或项目…" data-i18n-placeholder="aic.search_convs_ph" data-i18n-aria-label="aic.search_convs_ph">
+      </div>
     </div>
     <div class="ai-hist-note" id="aiHistNote" hidden></div>
     <div class="ai-hist-list" id="aiHistList"></div>
+    <div class="ai-sb-splitter" id="aiSidebarSplitter" aria-label="调整对话列表宽度" data-i18n-aria-label="aic.sidebar_resize_aria"></div>
+  </aside>
+  <div class="cmenu" id="aiSbMenu" role="menu"></div>
+  <div class="cmenu" id="aiSbSubMenu" role="menu"></div>
+  <div class="overlay" id="aiPromptOverlay"></div>
+  <div class="rpd" id="aiPromptDlg">
+    <div class="rpd-head"><span id="aiPromptTitle"></span></div>
+    <div class="rpd-body">
+      <input class="finput ai-prompt-in" id="aiPromptInput" type="text" autocomplete="off" spellcheck="false">
+      <div class="ai-prompt-err" id="aiPromptErr" hidden></div>
+    </div>
+    <div class="rpd-foot">
+      <span class="spacer"></span>
+      <button class="btn" id="aiPromptCancel" type="button" data-i18n="common.cancel">取消</button>
+      <button class="btn primary" id="aiPromptOk" type="button" data-i18n="common.save">保存</button>
+    </div>
+  </div>
+  <div class="overlay" id="aiFlowPickOverlay"></div>
+  <div class="rpd" id="aiFlowPickDlg" role="dialog" aria-modal="true" aria-labelledby="aiFpTitle">
+    <div class="rpd-head"><span id="aiFpTitle" data-i18n="aic.pick_flows_title">选择会话</span></div>
+    <div class="rpd-body">
+      <div class="ai-fp-bar">
+        <div class="qseg" id="aiFpTabs" role="tablist">
+          <button class="qseg-btn on" type="button" role="tab" aria-selected="true" data-fp-tab="live" data-i18n="aic.pick_flows_tab_live">实时列表</button>
+          <button class="qseg-btn" type="button" role="tab" aria-selected="false" data-fp-tab="history" data-i18n="aic.pick_flows_tab_hist">历史记录</button>
+        </div>
+        <div class="ai-fp-batch" id="aiFpBatchWrap" hidden>
+          <div class="ai-fp-batch-in">
+            <span class="ai-fp-batch-lbl" data-i18n="aic.pick_flows_batch_lbl">历史批次</span>
+            <select class="finput" data-qsel data-qsel-sm id="aiFpBatch"></select>
+          </div>
+        </div>
+        <input class="finput ai-fp-search" data-qsearch id="aiFpSearch" type="text" autocomplete="off" spellcheck="false" placeholder="按 URL、Host、方法、状态码、ID、应用或备注筛选…" data-i18n-placeholder="aic.pick_flows_search_ph" data-i18n-aria-label="aic.pick_flows_search_ph">
+      </div>
+      <div class="ai-fp-list" id="aiFpList">
+        <table class="qlist-table ai-fp-table" id="aiFpTable">
+          <colgroup>
+            <col class="ai-fp-col-chk">
+            <col class="ai-fp-col-res">
+            <col class="ai-fp-col-id">
+            <col class="ai-fp-col-ico">
+            <col class="ai-fp-col-method">
+            <col class="ai-fp-col-url">
+            <col class="ai-fp-col-status">
+            <col class="ai-fp-col-dur">
+            <col class="ai-fp-col-size">
+            <col class="ai-fp-col-time">
+          </colgroup>
+          <thead>
+            <tr>
+              <th class="ai-fp-th-chk" scope="col" data-i18n-aria-label="aic.pick_flows_sel_all_aria"></th>
+              <th class="ai-fp-th-res" scope="col"></th>
+              <th class="qlist-sortable ai-fp-th-sort" scope="col" data-fp-sort="id"><span>ID</span><span class="ai-fp-sort-ico" aria-hidden="true"></span></th>
+              <th class="ai-fp-th-ico" scope="col"><span data-i18n="fc.icon">图标</span></th>
+              <th class="qlist-sortable ai-fp-th-sort" scope="col" data-fp-sort="method"><span data-i18n="fl.find_method">方法</span><span class="ai-fp-sort-ico" aria-hidden="true"></span></th>
+              <th scope="col"><span>URL</span></th>
+              <th class="qlist-sortable ai-fp-th-sort" scope="col" data-fp-sort="status"><span data-i18n="fl.find_status">状态码</span><span class="ai-fp-sort-ico" aria-hidden="true"></span></th>
+              <th class="qlist-sortable ai-fp-th-sort ai-fp-th-num" scope="col" data-fp-sort="duration"><span data-i18n="fc.duration">时长</span><span class="ai-fp-sort-ico" aria-hidden="true"></span></th>
+              <th class="qlist-sortable ai-fp-th-sort ai-fp-th-num" scope="col" data-fp-sort="size"><span data-i18n="fc.size">大小</span><span class="ai-fp-sort-ico" aria-hidden="true"></span></th>
+              <th class="qlist-sortable ai-fp-th-sort ai-fp-th-time" scope="col" data-fp-sort="time"><span data-i18n="fc.req_start">请求开始</span><span class="ai-fp-sort-ico" aria-hidden="true"></span></th>
+            </tr>
+          </thead>
+          <tbody id="aiFpBody"></tbody>
+        </table>
+        <div class="qlist-empty ai-fp-empty" id="aiFpEmpty" hidden></div>
+        <div class="ai-fp-more" id="aiFpMoreWrap" hidden>
+          <button class="btn sm" id="aiFpMoreBtn" type="button" data-i18n="aic.pick_flows_load_more">加载更多</button>
+        </div>
+      </div>
+    </div>
+    <div class="rpd-foot">
+      <span class="ai-fp-cnt tabular-nums" id="aiFpCount"></span>
+      <button class="btn sm ai-fp-onlybtn" id="aiFpOnlySel" type="button" aria-pressed="false" data-i18n="aic.pick_flows_only_sel">仅看已选</button>
+      <button class="btn sm" id="aiFpClearSel" type="button" data-i18n="aic.pick_flows_clear_sel">清空已选</button>
+      <span class="spacer"></span>
+      <button class="btn" id="aiFpCancel" type="button" data-i18n="common.cancel">取消</button>
+      <button class="btn primary" id="aiFpApply" type="button" data-i18n="aic.pick_flows_apply">应用选择</button>
+    </div>
   </div>
 
 </div>
@@ -3874,7 +4090,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
       </thead>
       <tbody id="itcRows"></tbody>
     </table>
-    <div class="bpempty" id="itcEmpty" style="display:none" data-i18n="htmlui.no_rules">暂无规则</div>
+    <div class="bpempty" id="itcEmpty" hidden data-i18n="htmlui.no_rules">暂无规则</div>
   </div>
   <div class="cmenu" id="itcMoreMenu" role="menu">
     <button class="cmi" id="itcNewFolder" role="menuitem" data-i18n="rl.new_folder">新建文件夹</button>
@@ -3885,23 +4101,23 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 
 <!-- 新建 / 编辑拦截器规则对话框 -->
 <div class="bpdlgmask" id="itcDlg">
-  <div class="bpdlg" style="width:620px">
+  <div class="bpdlg">
     <div class="bpdlg-h"><span id="itcDlgTitle" data-i18n="htmlui.itc_new_title">新建拦截器</span><span class="x" id="itcDlgX"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_close"/></svg></span></div>
     <div class="bpdlg-b">
       <div class="bpfield">
         <label data-i18n="fx.ah_type">类型</label>
-        <div class="bphint" id="itcDlgKindHint" style="margin:0"></div>
+        <div class="bphint u-m0" id="itcDlgKindHint"></div>
       </div>
       <div class="bpfield">
         <label data-i18n="col.name">名称</label>
         <input class="bpinput" id="itcDlgName" autocomplete="off" placeholder="给这条规则起个名字（可留空）" data-i18n-placeholder="htmlui.rule_name_opt_ph">
       </div>
       <div class="bpfield">
-        <label><span data-i18n="col.cond">匹配条件</span> <span style="color:var(--fg3);font-weight:400" data-i18n="htmlui.itc_match_req_hint">（必填，与重写规则同一套表达式）</span></label>
+        <label><span data-i18n="col.cond">匹配条件</span> <span class="u-fg3-reg" data-i18n="htmlui.itc_match_req_hint">（必填，与重写规则同一套表达式）</span></label>
         <input class="bpinput" id="itcDlgFilter" autocomplete="off" spellcheck="false"
                placeholder="例如：~d api.example.com || ~d cdn.example.com" data-i18n-placeholder="htmlui.itc_match_ph">
         <div class="bphint" data-i18n-html="htmlui.html_itc_expr_hint">谓词 <b>~m</b> 方法 / <b>~u</b> URL / <b>~d</b> 主机 / <b>~h</b> 头 / <b>~c</b> 类型 / <b>~s</b> 状态码；组合 <b>&amp;&amp;</b> 且 · <b>||</b> 或 · <b>!</b> 非 · <b>( )</b></div>
-        <div class="bphint" id="itcDlgFilterErr" style="display:none;color:var(--red)"></div>
+        <div class="bphint u-red" id="itcDlgFilterErr" hidden></div>
       </div>
       <div class="bpfield" id="itcDlgTargetField">
         <label data-i18n="col.target">目标地址</label>
@@ -3952,13 +4168,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
           <option value="response" data-i18n="htmlui.itc_phase_resp">仅响应</option>
         </select>
       </div>
-      <div class="bpfield" id="itcDlgFolderField" style="display:none">
+      <div class="bpfield" id="itcDlgFolderField" hidden>
         <label data-i18n="htmlui.itc_folder">所属文件夹</label>
         <select data-qsel class="bpinput" id="itcDlgFolder"></select>
       </div>
     </div>
     <div class="bpdlg-f">
-      <button class="btn" id="itcDlgDel" style="margin-right:auto;display:none" data-i18n="common.delete">删除</button>
+      <button class="btn u-mra" id="itcDlgDel" hidden data-i18n="common.delete">删除</button>
       <button class="btn" id="itcDlgCancel" data-i18n="common.cancel">取消</button>
       <button class="btn primary" id="itcDlgOk" data-i18n="common.save">保存</button>
     </div>
@@ -3968,7 +4184,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 <!-- 拦截器右键菜单 + 输入框（新建文件夹 / 重命名共用，与断点窗口同构） -->
 <div class="bpmenu" id="itcMenu"></div>
 <div class="bpdlgmask" id="itcPrompt">
-  <div class="bpdlg" style="width:400px">
+  <div class="bpdlg">
     <div class="bpdlg-h"><span id="itcPromptTitle" data-i18n="qr.input">输入</span><span class="x" id="itcPromptX"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_close"/></svg></span></div>
     <div class="bpdlg-b"><input class="bpinput" id="itcPromptVal" autocomplete="off"></div>
     <div class="bpdlg-f">
@@ -3991,7 +4207,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 <script>
 // 强调色：文档末尾独立块 ⇒ DOM 已就绪，绑定色块并首次生效。
 // （函数体在 applyTheme 所在的块里；跨 <script> 块没有声明提升，所以这里只调用。）
-(function(){ try{ initAccent(); }catch(e){} try{ initSurface(); }catch(e){} })();
+(function(){
+  try{ if(window.QI18N && typeof QI18N.applyDom === 'function') QI18N.applyDom(document, { onlyPending: true }); }catch(e){}
+  try{ initAccent(); }catch(e){}
+  try{ initSurface(); }catch(e){}
+})();
 // （需求4a）：**所有窗口**统一跟随「主题 / 强调色 / 代码配色」。
 // 背景：各独立窗口（/rewrite、/breakpoint、/ai、/detail …）原来只监听自己的业务 key，
 // 没人监听 qing.theme / qing.accent / qing.codetheme ⇒ 改了要**重开窗口**才生效
@@ -4016,6 +4236,7 @@ window.QApp = {
   setActiveListTab: typeof setActiveListTab === 'function' ? setActiveListTab : undefined,
   renderListTabs: typeof renderListTabs === 'function' ? renderListTabs : undefined,
   closeListTab: typeof closeListTab === 'function' ? closeListTab : undefined,
+  closeListTabsBatch: typeof closeListTabsBatch === 'function' ? closeListTabsBatch : undefined,
   listTabKeys: typeof listTabKeys === 'function' ? listTabKeys : undefined,
   toggleCollectionsPane: typeof toggleCollectionsPane === 'function' ? toggleCollectionsPane : undefined,
   toggleEnvsPane: typeof toggleEnvsPane === 'function' ? toggleEnvsPane : undefined,

@@ -61,9 +61,10 @@ func (s *Server) dialTargetTimeoutDirect(addr string) (net.Conn, error) {
 // dialTarget 按当前上游代理配置拨号。upstream 为空 / 规则判定直连 / 非 TCP 时走直连；
 // 若二级代理不可达且开启了「不可达自动回退直连」，会触发轻量熔断并当次无缝回退直连。
 func (s *Server) dialTarget(ctx context.Context, network, addr string) (net.Conn, error) {
-	d := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 10 * time.Second, Control: s.outboundDialControl(), Resolver: s.outboundResolver()}
+	ctl, primaryRes, fallbackRes, useBypassCache := s.outboundDialerHooks(ctx)
+	d := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 10 * time.Second, Control: ctl, Resolver: primaryRes}
 	if network != "tcp" && network != "tcp4" && network != "tcp6" {
-		return d.DialContext(ctx, network, addr)
+		return s.dialContextWithDNSCacheEx(ctx, d, fallbackRes, useBypassCache, network, addr)
 	}
 	// 非 MITM 盲转发与 SOCKS 隧道通过 ctx 透传 clientAddr，命中设备 Hosts 时改写目标并强制直连。
 	if !hostsBypassUpstreamFrom(ctx) {
@@ -81,20 +82,23 @@ func (s *Server) dialTarget(ctx context.Context, network, addr string) (net.Conn
 	}
 	u, _ := s.shouldRouteViaUpstream(ctx, addr)
 	if u == nil {
-		return d.DialContext(ctx, network, addr)
+		return s.dialContextWithDNSCacheEx(ctx, d, fallbackRes, useBypassCache, network, addr)
 	}
 	upTimeout := s.upstreamDialTimeout()
 	upCtx, cancel := context.WithTimeout(ctx, upTimeout)
-	upDialer := &net.Dialer{Timeout: upTimeout, KeepAlive: 10 * time.Second, Control: s.outboundDialControl(), Resolver: s.outboundResolver()}
+	upDialer := &net.Dialer{Timeout: upTimeout, KeepAlive: 10 * time.Second, Control: ctl, Resolver: primaryRes}
+	dialProxy := func(c context.Context, network, target string) (net.Conn, error) {
+		return s.dialContextWithDNSCacheEx(c, upDialer, fallbackRes, useBypassCache, network, target)
+	}
 	var (
 		conn net.Conn
 		err  error
 	)
 	switch strings.ToLower(u.Scheme) {
 	case "http", "https":
-		conn, err = dialViaHTTPProxy(upCtx, upDialer, u, addr)
+		conn, err = dialViaHTTPProxy(upCtx, dialProxy, u, addr)
 	case "socks5", "socks5h":
-		conn, err = dialViaSOCKS5Proxy(upCtx, upDialer, u, addr, strings.EqualFold(u.Scheme, "socks5h"))
+		conn, err = dialViaSOCKS5Proxy(upCtx, dialProxy, s.ResolveIPAddr, u, addr, strings.EqualFold(u.Scheme, "socks5h"))
 	default:
 		cancel()
 		return nil, fmt.Errorf("不支持的二级代理协议: %s", u.Scheme)
@@ -107,7 +111,7 @@ func (s *Server) dialTarget(ctx context.Context, network, addr string) (net.Conn
 	if isUpstreamConnectError(err) {
 		s.markUpstreamFailure(err)
 		if s.UpstreamFallbackDirect() {
-			return d.DialContext(ctx, network, addr)
+			return s.dialContextWithDNSCacheEx(ctx, d, fallbackRes, useBypassCache, network, addr)
 		}
 	}
 	return nil, err
@@ -143,12 +147,12 @@ func proxyAddrWithDefault(u *url.URL, defPort int) string {
 }
 
 // dialViaHTTPProxy 通过 HTTP/HTTPS 代理建立 CONNECT 隧道。
-func dialViaHTTPProxy(ctx context.Context, d *net.Dialer, u *url.URL, target string) (net.Conn, error) {
+func dialViaHTTPProxy(ctx context.Context, dialFn func(context.Context, string, string) (net.Conn, error), u *url.URL, target string) (net.Conn, error) {
 	defPort := 80
 	if strings.EqualFold(u.Scheme, "https") {
 		defPort = 443
 	}
-	conn, err := d.DialContext(ctx, "tcp", proxyAddrWithDefault(u, defPort))
+	conn, err := dialFn(ctx, "tcp", proxyAddrWithDefault(u, defPort))
 	if err != nil {
 		return nil, &upstreamDialError{err: fmt.Errorf("连接上游 HTTP 代理失败: %w", err)}
 	}
@@ -198,8 +202,8 @@ func dialViaHTTPProxy(ctx context.Context, d *net.Dialer, u *url.URL, target str
 }
 
 // dialViaSOCKS5Proxy 通过 SOCKS5/SOCKS5h 代理建立 CONNECT 隧道。
-func dialViaSOCKS5Proxy(ctx context.Context, d *net.Dialer, u *url.URL, target string, remoteDNS bool) (net.Conn, error) {
-	conn, err := d.DialContext(ctx, "tcp", proxyAddrWithDefault(u, 1080))
+func dialViaSOCKS5Proxy(ctx context.Context, dialFn func(context.Context, string, string) (net.Conn, error), lookupFn func(context.Context, string) ([]net.IPAddr, error), u *url.URL, target string, remoteDNS bool) (net.Conn, error) {
+	conn, err := dialFn(ctx, "tcp", proxyAddrWithDefault(u, 1080))
 	if err != nil {
 		return nil, &upstreamDialError{err: fmt.Errorf("连接上游 SOCKS5 代理失败: %w", err)}
 	}
@@ -274,9 +278,12 @@ func dialViaSOCKS5Proxy(ctx context.Context, d *net.Dialer, u *url.URL, target s
 	} else {
 		sendDomain := remoteDNS
 		if !sendDomain {
-			// socks5：按语义本地解析；解析失败时退回把域名交给代理，
+			// socks5：按语义本地解析（复用代理 DNS 缓存）；解析失败时退回把域名交给代理，
 			// 避免「本地 DNS 解析不了、但代理能解析」的目标直接失败。
-			if ips, lerr := net.DefaultResolver.LookupIPAddr(ctx, host); lerr == nil && len(ips) > 0 {
+			if lookupFn == nil {
+				lookupFn = net.DefaultResolver.LookupIPAddr
+			}
+			if ips, lerr := lookupFn(ctx, host); lerr == nil && len(ips) > 0 {
 				if ip4 := ips[0].IP.To4(); ip4 != nil {
 					req = append(req, 0x01)
 					req = append(req, ip4...)

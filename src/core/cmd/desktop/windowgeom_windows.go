@@ -236,10 +236,13 @@ func showMainWindow(hwnd uintptr) {
 	if alive, _, _ := procIsWindow.Call(hwnd); alive == 0 {
 		return
 	}
-	if pendingMaximize {
-		procShowWindow.Call(hwnd, swMaximize)
-	} else {
-		procShowWindow.Call(hwnd, swShow)
+	// 原生启动画面已按最终几何与最大化状态显示主窗，避免重复 ShowWindow 引起窗口重刷闪烁。
+	if vis, _, _ := procIsWindowVisible.Call(hwnd); vis == 0 {
+		if pendingMaximize {
+			procShowWindow.Call(hwnd, swMaximize)
+		} else {
+			procShowWindow.Call(hwnd, swShow)
+		}
 	}
 	procSetForegroundWindow.Call(hwnd)
 }
@@ -425,20 +428,30 @@ func saveChildGeom(name string, g winGeom) {
 // 最大化必须用 SW_MAXIMIZE，而不是「MoveWindow 到最大化矩形」：
 // 后者只改了窗口矩形，IsZoomed 仍是 false ⇒ 前端（每 600ms 查一次
 // winIsMaximized）会把标题栏按钮画成「最大化」图标，与窗口观感矛盾。
+//
+// 性能优化：移除非必要的同步 UpdateWindow 与同步创建 4 个分层覆盖窗（CreateWindowExW×4 +
+// DwmSetWindowAttribute×8）；覆盖窗由 ShowWindow 触发的 WM_SHOWWINDOW → wmOverlayInit
+// 在下一轮消息循环异步创建并置顶，同时记录 showWin/focus/ov 分段耗时供 child-open 诊断。
 func showChildWindowAt(hwnd uintptr, name string) {
 	if alive, _, _ := procIsWindow.Call(hwnd); alive == 0 {
 		return
 	}
+	t0 := time.Now()
 	if g, ok := loadWinGeom(name); ok && g.Maximized {
 		procShowWindow.Call(hwnd, swMaximize)
 	} else {
 		procShowWindow.Call(hwnd, swShow)
 	}
-	procUpdateWindow.Call(hwnd)
+	t1 := time.Now()
 	bringToTop(hwnd)
-	// 窗口已显形并置前后再对齐覆盖窗，确保首次显示一步就位、无额外 z-order 跳闪。
-	ensureOverlays(hwnd)
-	layoutOverlays(hwnd)
+	t2 := time.Now()
+	if peekOvSet(hwnd) != nil {
+		layoutOverlays(hwnd)
+	} else {
+		procPostMessageW.Call(hwnd, wmOverlayInit, 0, 0)
+	}
+	t3 := time.Now()
+	recordChildShowTiming(hwnd, t1.Sub(t0).Milliseconds(), t2.Sub(t1).Milliseconds(), t3.Sub(t2).Milliseconds())
 }
 
 // trackChildGeom 轮询跟踪子窗口几何（还原态矩形 + 最大化状态），

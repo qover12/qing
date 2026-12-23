@@ -157,6 +157,13 @@ func controlCaptureFromJNI(action string) (string, error) {
 	return out, nil
 }
 
+func androidTunLogWarn(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	cMsg := C.CString(msg)
+	defer C.free(unsafe.Pointer(cMsg))
+	C.qing_jni_log_warn(cMsg)
+}
+
 func androidOutboundDialControl(network, address string, c syscall.RawConn) error {
 	_ = network
 	// 单体代理出站同样经由 VpnService.protect 保护（私网地址额外优先绑定物理局域网网卡），
@@ -353,6 +360,7 @@ func QingStartTun(tunFd C.int, mtu C.int, cMode *C.char, cCollabAddr *C.char, bl
 		DNSUpstream:    dnsCsv,
 		DNSUpstreams:   dnsList,
 		ResolvePackage: queryPackageFromJNI,
+		Logf:           androidTunLogWarn,
 		ProtectFD:      protectFDFromJNI,
 		ProtectLanFD:   protectLanFDFromJNI,
 	})

@@ -7,19 +7,13 @@ package uisrv
 import (
 	"fmt"
 	"os/exec"
-	"syscall"
 
 	"qing/core/internal/i18n"
+	"qing/core/internal/sysproc"
 )
 
 func init() {
-	applyHideWindow = func(cmd *exec.Cmd) {
-		if cmd == nil {
-			return
-		}
-		// CREATE_NO_WINDOW = 0x08000000
-		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
-	}
+	applyHideWindow = sysproc.HideWindow
 	openExternalURL = func(rawURL string) error {
 		cmd := exec.Command("rundll32", "url.dll,FileProtocolHandler", rawURL)
 		applyHideWindow(cmd)

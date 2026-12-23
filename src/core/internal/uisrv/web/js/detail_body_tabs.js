@@ -55,15 +55,23 @@ function selectVirtualBodyAll(view){
 }
 
 // 大正文的「整段纯文本」视图（原始报文等）：不截断，滚动时视口着色。
-function bindPlainTextHL(){
-  [$('#reqBody'), $('#respBody')].forEach((host) => {
+function bindPlainTextHL(targetHost){
+  const hosts = targetHost ? [targetHost] : [$('#reqBody'), $('#respBody')];
+  hosts.forEach((host) => {
     if(!host) return;
     if(host._qhlAbort){ try{ host._qhlAbort.abort(); }catch(e){} host._qhlAbort = null; }
     const pre = host.querySelector('.plain-pre');
     if(!pre) return;
-    const src = pre.textContent || '';
+    const pid = pre.getAttribute('data-qhl-pid');
+    const cachedSrc = (pid && typeof PLAIN_TEXT_SRC !== 'undefined') ? PLAIN_TEXT_SRC.get(pid) : undefined;
+    const src = (cachedSrc !== undefined) ? cachedSrc : (pre.textContent || '');
     if(src.length <= QHL_WINDOW_MAX) return;
     const lang = pre.getAttribute('data-qhlang') || 'plain';
+    const splitChar = Number(pre.getAttribute('data-qhlsplit') || 0);
+    // 超长少行压缩文本（无头部拆段且超单行着色上限）永不触发视口着色，跳过 rAF 与滚动监听避免无效读布局。
+    if(splitChar <= 0 && src.length > QHL_DENSE_MAX && typeof qhlRawLineCount === 'function' && qhlRawLineCount(src) <= QHL_DENSE_LINES){
+      return;
+    }
     let raf = 0;
     const paint = () => {
       raf = 0;
@@ -187,12 +195,17 @@ function renderJSONView(text, opts){
     const bigHit = bigKey ? codeCacheGet(bigKey) : null;
     if(bigHit && Array.isArray(bigHit.rawLines)){
       const notJsonBig = bigHit.isJson ? '' : `<div class="det-note muted">${esc(QI18N.t('db.not_json_raw'))}</div>`;
+      if(bigHit.rawLines.length > QHL_MOUNT_FIRST + 100 && typeof qhlRegisterChunkJob === 'function'){
+        const cid = qhlRegisterChunkJob({ kind: 'json', rawLines: bigHit.rawLines, hlLines: bigHit.lines, startIdx: QHL_MOUNT_FIRST });
+        return notJsonBig + `<div class="json-view" data-qhl-chunk="${cid}">${buildJsonRowsHTML(bigHit.rawLines, bigHit.lines, 0, QHL_MOUNT_FIRST)}</div>`;
+      }
       return notJsonBig + `<div class="json-view">${buildJsonRowsHTML(bigHit.rawLines, bigHit.lines)}</div>`;
     }
     if(qhlCanUseWorker()){
       const jid = qhlRegisterAsyncJob({ kind: 'json', text: rawStr, maxLen: 0, doHl: true, cacheKey: bigKey });
       const previewLines = rawStr.slice(0, VIEW_MAX).split('\n');
-      return `<div class="qhl-async-wrap" data-qhl-job="${jid}"><div class="json-view">${buildJsonRowsHTML(previewLines, null)}</div></div>`;
+      const firstEnd = previewLines.length > QHL_MOUNT_FIRST + 100 ? QHL_MOUNT_FIRST : previewLines.length;
+      return `<div class="qhl-async-wrap" data-qhl-job="${jid}"><div class="json-view">${buildJsonRowsHTML(previewLines, null, 0, firstEnd)}</div></div>`;
     }
     const prettyBig = tryPrettyJSON(rawStr);
     const srcBig = prettyBig ? prettyBig.pretty : rawStr;
@@ -213,11 +226,16 @@ function renderJSONView(text, opts){
         ? `<div class="det-note muted">${esc(QI18N.t('db.oversize_kb', { shown: (VIEW_MAX/1024)|0, total: ((cHit.prettyLen || rawStr.length)/1024)|0 }))}</div>`
         : '';
       const notJson = cHit.isJson ? '' : `<div class="det-note muted">${esc(QI18N.t('db.not_json_raw'))}</div>`;
+      if(cHit.rawLines.length > QHL_MOUNT_FIRST + 100 && typeof qhlRegisterChunkJob === 'function'){
+        const cid = qhlRegisterChunkJob({ kind: 'json', rawLines: cHit.rawLines, hlLines: cHit.lines, startIdx: QHL_MOUNT_FIRST });
+        return tip + notJson + `<div class="json-view" data-qhl-chunk="${cid}">${buildJsonRowsHTML(cHit.rawLines, cHit.lines, 0, QHL_MOUNT_FIRST)}</div>`;
+      }
       return tip + notJson + `<div class="json-view">${buildJsonRowsHTML(cHit.rawLines, cHit.lines)}</div>`;
     }
     const jid = qhlRegisterAsyncJob({ kind: 'json', text: rawStr, maxLen: VIEW_MAX, doHl: true, cacheKey: cKey });
     const rawLines = rawStr.split('\n');
-    return `<div class="qhl-async-wrap" data-qhl-job="${jid}"><div class="json-view">${buildJsonRowsHTML(rawLines, null)}</div></div>`;
+    const firstEnd = rawLines.length > QHL_MOUNT_FIRST + 100 ? QHL_MOUNT_FIRST : rawLines.length;
+    return `<div class="qhl-async-wrap" data-qhl-job="${jid}"><div class="json-view">${buildJsonRowsHTML(rawLines, null, 0, firstEnd)}</div></div>`;
   }
   const pretty = tryPrettyJSON(text);
   const src = pretty ? pretty.pretty : text;
@@ -250,11 +268,16 @@ function renderRawView(text, lang, opts){
     const bigHit = bigKey ? codeCacheGet(bigKey) : null;
     const rawLinesBig = rawStr.split('\n');
     if(bigHit && Array.isArray(bigHit.lines)){
+      if(rawLinesBig.length > QHL_MOUNT_FIRST + 100 && typeof qhlRegisterChunkJob === 'function'){
+        const cid = qhlRegisterChunkJob({ kind: 'raw', rawLines: rawLinesBig, hlLines: bigHit.lines, startIdx: QHL_MOUNT_FIRST, lang: lang || 'plain', lineOffset: 0 });
+        return `<div class="raw-view" data-qhl-chunk="${cid}">${buildRawRowsHTML(rawLinesBig, bigHit.lines, 0, QHL_MOUNT_FIRST, lang)}</div>`;
+      }
       return `<div class="raw-view">${buildRawRowsHTML(rawLinesBig, bigHit.lines)}</div>`;
     }
     if(qhlCanUseWorker()){
       const jid = qhlRegisterAsyncJob({ kind: 'raw', text: rawStr, rawLines: rawLinesBig, lang: lang || 'plain', capped: false, cacheKey: bigKey });
-      return `<div class="raw-view" data-qhl-job="${jid}">${buildRawRowsHTML(rawLinesBig, null)}</div>`;
+      const firstEnd = rawLinesBig.length > QHL_MOUNT_FIRST + 100 ? QHL_MOUNT_FIRST : rawLinesBig.length;
+      return `<div class="raw-view" data-qhl-job="${jid}">${buildRawRowsHTML(rawLinesBig, null, 0, firstEnd, lang)}</div>`;
     }
     const linesBig = qhlLines(rawStr, lang);
     return `<div class="raw-view">${buildRawRowsHTML(rawLinesBig, linesBig)}</div>`;
@@ -269,7 +292,8 @@ function renderRawView(text, lang, opts){
     const tip = capped
       ? `<div class="det-note muted">${esc(QI18N.t('db.oversize_kb', { shown: (VIEW_MAX/1024)|0, total: (rawStr.length/1024)|0 }))}</div>`
       : '';
-    return tip + `<div class="raw-view" data-qhl-job="${jid}">${buildRawRowsHTML(rawLines, null)}</div>`;
+    const firstEnd = rawLines.length > QHL_MOUNT_FIRST + 100 ? QHL_MOUNT_FIRST : rawLines.length;
+    return tip + `<div class="raw-view" data-qhl-job="${jid}">${buildRawRowsHTML(rawLines, null, 0, firstEnd, lang)}</div>`;
   }
   const _rz = renderLines(rawStr, lang, cKey);
   const clipped = _rz.capped;
@@ -280,6 +304,10 @@ function renderRawView(text, lang, opts){
     : '';
   return tip + `<div class="raw-view">${buildRawRowsHTML(rawLines, _rz.lines)}</div>`;
 }
+
+// 预建 256 字节十六进制与 ASCII 查找表，消除 Hex 视图循环内逐字节 toString/padStart 分配。
+const _HEX_BYTE_LO = Array.from({ length: 256 }, (_, b) => b.toString(16).padStart(2, '0'));
+const _HEX_ASCII_LO = Array.from({ length: 256 }, (_, b) => (b >= 0x20 && b <= 0x7e) ? String.fromCharCode(b) : '.');
 
 // 见 SPEC/ref §10
 // input 可以是字符串（按 UTF-8 编码）或原始字节（请求体的 reqBodyBase64 通道），
@@ -296,26 +324,26 @@ function renderHexView(input){
   const clipped = bytes.length > HEX_MAX;
   const total = bytes.length;
   const view = clipped ? bytes.subarray(0, HEX_MAX) : bytes;
-  let rows = '';
+  const rows = [];
   for(let off = 0; off < view.length; off += 16){
-    const chunk = view.subarray(off, off + 16);
+    const end = Math.min(view.length, off + 16);
+    const len = end - off;
     let hex = '';
     for(let i = 0; i < 16; i++){
-      hex += (i < chunk.length ? chunk[i].toString(16).padStart(2, '0') : '  ') + ' ';
+      hex += (i < len ? _HEX_BYTE_LO[view[off + i]] : '  ') + ' ';
       if(i === 7) hex += ' ';
     }
     let ascii = '';
-    for(let i = 0; i < chunk.length; i++){
-      const b = chunk[i];
-      ascii += (b >= 0x20 && b <= 0x7e) ? String.fromCharCode(b) : '.';
+    for(let i = 0; i < len; i++){
+      ascii += _HEX_ASCII_LO[view[off + i]];
     }
-    rows += `<div class="hxrow"><span class="hxoff">${off.toString(16).padStart(8, '0')}</span><span class="hxbytes">${hex.trimEnd()}</span><span class="hxascii">|${ascii}|</span></div>`;
+    rows.push(`<div class="hxrow"><span class="hxoff">${off.toString(16).padStart(8, '0')}</span><span class="hxbytes">${hex.trimEnd()}</span><span class="hxascii">|${ascii}|</span></div>`);
   }
   const tip = clipped
     ? `<div class="u-warn-tip-pad">${esc(QI18N.t('db.oversize_kb', { shown: (HEX_MAX/1024)|0, total: (total/1024)|0 }))}</div>`
     : '';
   const empty = view.length ? '' : `<div class="empty-hdr">${esc(QI18N.t('db.empty_paren'))}</div>`;
-  return tip + empty + `<div class="hex-view">${rows}</div>`;
+  return tip + empty + `<div class="hex-view">${rows.join('')}</div>`;
 }
 
 // 响应头：表格视图（左列名 34% 粗体，右值等宽，行分隔）
@@ -347,8 +375,8 @@ function tabHasContentFor(side, key, f){
   if(key === 'overview' || key === 'raw') return true;
   // 没有会话（init）⇒ 其余内容档一律不可见；同时**不要去读** f.url / f.reqHeaders（会抛异常拖垮整页）。
   if(!f) return false;
-  if(key === 'query'){ return String(flowURL(f) || '').indexOf('?') >= 0; }
-  if(key === 'setCookie'){ return !!(f && (f.respHeaders || []).some(h => String(h[0] || '').toLowerCase() === 'set-cookie')); }
+  if(key === 'query'){ return typeof detFlowTabMeta === 'function' ? detFlowTabMeta(f).hasQuery : String(flowURL(f) || '').indexOf('?') >= 0; }
+  if(key === 'setCookie'){ return typeof detFlowTabMeta === 'function' ? detFlowTabMeta(f).nSC > 0 : !!(f && (f.respHeaders || []).some(h => String(h[0] || '').toLowerCase() === 'set-cookie')); }
   if(key === 'console'){ return !!(f && Array.isArray(f.notes) && f.notes.length); }
   if(key === 'trailers'){ return side === 'req' ? hasReqTrailers(f) : hasRespTrailers(f); }
   if(key === 'ws'){ return !!(f && f.isWebSocket); }
@@ -356,11 +384,15 @@ function tabHasContentFor(side, key, f){
   if(key === 'tcp'){ return !!(f && (Number(f.tcpChunkCount || 0) > 0 || String(f.protocol || '').toUpperCase() === 'TCP')); }
   if(key === 'intercept'){
     // 按方向分侧
+    if(typeof detFlowTabMeta === 'function'){
+      const m = detFlowTabMeta(f);
+      return (side === 'resp' ? m.nIHResp : m.nIHReq) > 0;
+    }
     if(interceptorSideHits(f, side).length) return true;
     // ：脚本失败等 notes 已改到「控制台」页签，不再让拦截器页签因它现身。
     return false;
   }
-  if(key === 'cookies'){ return parseCookies(f).length > 0; }
+  if(key === 'cookies'){ return typeof detFlowTabMeta === 'function' ? detFlowTabMeta(f).nC > 0 : parseCookies(f).length > 0; }
   if(key === 'earlyHint'){ return !!(f && Array.isArray(f.earlyHints) && f.earlyHints.length); }
   return true;
 }
@@ -457,11 +489,13 @@ function buildRawText(f, isReq){
 }
 
 // 原始页逐行渲染的行数闸门：10MB 级正文退回单 <pre>（否则几十万 DOM 节点）。
+// 使用零分配 indexOf 扫描替代 s.match(/\n/g)，避免在 MB 级正文上分配数万元素数组。
 function qhlRawLineCount(body){
   const s = String(body == null ? '' : body);
   if(s.length === 0) return 0;
-  const m = s.match(/\n/g);
-  return (m ? m.length : 0) + 1;
+  let n = 1, pos = 0;
+  while((pos = s.indexOf('\n', pos)) >= 0){ n++; pos++; }
+  return n;
 }
 
 // 渲染响应区主体：respTab=headers → 响应头表格；respTab=raw → 原始；respTab=body → JSON/Raw/Hex
@@ -535,12 +569,11 @@ function isBinaryReqBody(f){
 }
 // 请求体或响应体任一侧 ≥ 64KB（含图片/二进制/multipart/大正文）：详情只拿元数据，
 // 正文按当前激活视图按需走 /body/decoded；实时列表、历史批次、导入文件标签统一生效。
+// 始终携带 ?lite=1 交由后端 liteFlowDetail 按实际解压后字节精确判定 64KB 门槛：
+// 小正文（< 64KB）仍内联返回（零额外请求），压缩膨胀的大正文（传输 < 64KB 但解压数百 KB）也不会绕过保护。
 const REQ_LITE_MIN = 64 * 1024;
 function bodyLiteWanted(f){
-  if(!f) return false;
-  const reqSz = Math.max(Number(f.reqBodySize || 0), Number(f.reqSize || 0));
-  const respSz = Math.max(Number(f.respBodySize || 0), Number(f.respSize || 0), Number(f.respBodyFileSize || 0));
-  return reqSz >= REQ_LITE_MIN || respSz >= REQ_LITE_MIN;
+  return !!f;
 }
 function isReqBodyLite(f){
   if(!f || f._reqBodyLoaded) return false;

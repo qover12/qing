@@ -105,7 +105,8 @@ func (a *Server) runAITask(task ai.AITask, trigger string) {
 	ctx, cancel := context.WithTimeout(context.Background(), aiTaskRunTimout)
 	defer cancel()
 
-	answer, tools, err := a.aiRunPrompt(ctx, task.Prompt, task.ProfileID, task.Model, task.Permission, nil)
+	recorder := newAITurnRecorder()
+	answer, tools, err := a.aiRunPrompt(ctx, task.Prompt, task.ProfileID, task.Model, task.Permission, recorder.observe)
 	now := time.Now()
 	status, errMsg := "ok", ""
 	if err != nil {
@@ -114,14 +115,75 @@ func (a *Server) runAITask(task ai.AITask, trigger string) {
 	}
 	_ = a.aiStore.MarkTaskRun(task.ID, status, errMsg, now)
 
-	// 结果进对话历史（用户可在 AI 窗口的「历史」里回看）。
+	question := fmt.Sprintf("[定时任务 %s｜%s] %s", task.Name, trigger, task.Prompt)
+	a.recordAITaskTurn(task, question, answer, errMsg, recorder, now)
+
+	// 兼容旧版按天历史文件。
 	a.appendAIHistory(aiHistoryRecord{
 		TS:             now.Format(time.RFC3339),
 		ConversationID: "task:" + task.ID,
-		Question:       fmt.Sprintf("[定时任务 %s｜%s] %s", task.Name, trigger, task.Prompt),
+		Question:       question,
 		Answer:         answer,
 		Tools:          tools,
 	})
+}
+
+// recordAITaskTurn 将定时/手动任务执行结果聚合写入对应任务的对话档案，支持后续直接追问续聊。
+func (a *Server) recordAITaskTurn(task ai.AITask, question, answer, errMsg string, recorder *aiTurnRecorder, now time.Time) {
+	convID := "task:" + task.ID
+	blocks, usage, recErr := recorder.snapshot()
+	if recErr == "" {
+		recErr = errMsg
+	}
+	if len(blocks) == 0 && strings.TrimSpace(answer) != "" {
+		blocks = append(blocks, aiTurnBlock{Type: "text", Content: answer})
+	}
+	store := a.getAIConvStore()
+	var msgs []ai.Message
+	if existing, ok := store.getConv(convID); ok && existing != nil && len(existing.Messages) > 0 {
+		msgs = append([]ai.Message(nil), existing.Messages...)
+	} else {
+		msgs = []ai.Message{{Role: ai.RoleSystem, Content: a.buildAISystemPrompt()}}
+	}
+	msgs = append(msgs, ai.Message{Role: ai.RoleUser, Content: question})
+	if strings.TrimSpace(answer) != "" {
+		msgs = append(msgs, ai.Message{Role: ai.RoleAssistant, Content: answer})
+	}
+	title := strings.TrimSpace(task.Name)
+	if title == "" {
+		title = task.ID
+	}
+	store.recordTurn(aiRecordTurnInput{
+		ConversationID: convID,
+		Kind:           aiConvKindTask,
+		TaskID:         task.ID,
+		TitleFallback:  title,
+		ProfileID:      task.ProfileID,
+		Model:          task.Model,
+		Permission:     task.Permission,
+		Messages:       msgs,
+		Turn: aiConvTurn{
+			TS:        now.Format(time.RFC3339),
+			Question:  question,
+			Blocks:    blocks,
+			Usage:     usage,
+			Error:     recErr,
+			Model:     task.Model,
+			ProfileID: task.ProfileID,
+		},
+		Persist: true,
+	})
+	// 若该任务对话已在内存中打开，同步追加最新一轮上下文。
+	a.aiMu.Lock()
+	c := a.aiConvs[convID]
+	a.aiMu.Unlock()
+	if c != nil {
+		c.mu.Lock()
+		if !c.running {
+			c.messages = append([]ai.Message(nil), msgs...)
+		}
+		c.mu.Unlock()
+	}
 }
 
 // handleAITaskRun 立即跑一次任务（同步返回结论，便于界面即时反馈）。
@@ -145,7 +207,8 @@ func (a *Server) handleAITaskRun(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), aiTaskRunTimout)
 	defer cancel()
-	answer, tools, err := a.aiRunPrompt(ctx, task.Prompt, task.ProfileID, task.Model, task.Permission, nil)
+	recorder := newAITurnRecorder()
+	answer, tools, err := a.aiRunPrompt(ctx, task.Prompt, task.ProfileID, task.Model, task.Permission, recorder.observe)
 	now := time.Now()
 	if err != nil {
 		_ = a.aiStore.MarkTaskRun(task.ID, "error", err.Error(), now)
@@ -153,10 +216,12 @@ func (a *Server) handleAITaskRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = a.aiStore.MarkTaskRun(task.ID, "ok", "", now)
+	question := fmt.Sprintf("[定时任务 %s｜手动] %s", task.Name, task.Prompt)
+	a.recordAITaskTurn(task, question, answer, "", recorder, now)
 	a.appendAIHistory(aiHistoryRecord{
 		TS:             now.Format(time.RFC3339),
 		ConversationID: "task:" + task.ID,
-		Question:       fmt.Sprintf("[定时任务 %s｜手动] %s", task.Name, task.Prompt),
+		Question:       question,
 		Answer:         answer,
 		Tools:          tools,
 	})

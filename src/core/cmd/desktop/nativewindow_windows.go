@@ -3,6 +3,7 @@
 package main
 
 import (
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -10,6 +11,8 @@ import (
 	"unsafe"
 
 	webview "github.com/webview/webview_go"
+
+	"qing/core/internal/i18n"
 )
 
 const (
@@ -404,6 +407,7 @@ func titlebarWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 			closeQRWindowNow()
 			closeAIWindowNow()
 			closeSSLWindowNow()
+			closeSSLAutoBypassWindowNow()
 			closeToolWindowsNow() // ：六个工具窗口
 			closeRewriteEditWindowsNow()
 			closeDynamicAssistWindowNow()
@@ -452,6 +456,7 @@ func titlebarWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		if !inSizeMove(hwnd) {
 			layoutOverlays(hwnd)
 		}
+		syncBootCoverBounds(hwnd)
 		return r
 
 	case wmSysCommand:
@@ -467,6 +472,7 @@ func titlebarWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		if !inSizeMove(hwnd) {
 			layoutOverlays(hwnd)
 		}
+		syncBootCoverBounds(hwnd)
 		return r
 
 	case wmSettingChange:
@@ -483,6 +489,7 @@ func titlebarWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		stopSnap(hwnd)
 		r := pass()
 		layoutOverlays(hwnd)
+		syncBootCoverBounds(hwnd)
 		if inSizeMove(hwnd) {
 			winMinSizes.markPendingAdjust(hwnd)
 		} else {
@@ -517,9 +524,13 @@ func titlebarWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 			ensureWindowWithinMinAndWorkArea(hwnd)
 		}
 		layoutOverlays(hwnd)
+		syncBootCoverBounds(hwnd)
 		return r
 
 	case wmDestroy:
+		if bootScreenOwns(hwnd) {
+			stopBootScreen(hwnd)
+		}
 		// 先透传给原过程（确保 webview 的 on_window_destroyed 正常递减引用计数），
 		// 再清理最小尺寸登记避免 HWND 复用串味。
 		r := pass()
@@ -599,11 +610,12 @@ func titlebarWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		if isMainWinHwnd(hwnd) {
 			if w := windowView(hwnd); w != nil {
 				closeTrace("exit-mask")
-				w.Eval(`(function(){
+				exitFallback := strconv.Quote(shellT(i18n.KeyShellBootExiting))
+				w.Eval(`window.__qingExitFallback=` + exitFallback + `;` + `(function(){
   var m = document.getElementById('bootMask');
   if (!m) return;
   var t = document.getElementById('bootText');
-  if (t) t.textContent = (window.QI18N && window.QI18N.t) ? window.QI18N.t('boot.exiting') : 'Exiting…';
+  if (t) t.textContent = (window.QI18N && window.QI18N.t) ? window.QI18N.t('boot.exiting') : (window.__qingExitFallback || 'Exiting…');
   m.style.display = 'flex';
   m.style.opacity = '1';
   m.classList.remove('hide');
@@ -613,11 +625,15 @@ func titlebarWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 
+	case wmBootWidgetReveal:
+		if bootScreenOwns(hwnd) {
+			showWebViewWidget(hwnd)
+		}
+		return 0
+
 	case wmBootScreenDone:
 		// 只认启动画面所属窗口发来的收尾，别让任意子窗口把主窗画面停掉。
 		if bootScreenOwns(hwnd) {
-			// 先让 WebView2 子控件显示，再停掉主窗口自绘 —— 顺序反了会露一帧空白。
-			// 控件背景透明（QING_WEBVIEW_BG_ALPHA=0），页面画出首帧前仍然是原生画面。
 			showWebViewWidget(hwnd)
 			stopBootScreen(hwnd)
 		}
@@ -639,12 +655,6 @@ func titlebarWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		}
 		if wParam == timerOverlay {
 			maintainTick(hwnd, true)
-			return 0
-		}
-		if wParam == timerBootTick {
-			if bootScreenActive() {
-				procInvalidateRect.Call(hwnd, 0, 0)
-			}
 			return 0
 		}
 	}
@@ -1031,12 +1041,22 @@ func setupWindowControls(w webview.WebView, hwnd uintptr) {
 
 // setupChildWindowControls 给子窗口装自绘标题栏（不登记为主窗口）。
 func setupChildWindowControls(w webview.WebView, hwnd uintptr) {
-	setupWindowControlsCommon(w, hwnd)
+	setupChildWindowControlsEx(w, hwnd, false)
 }
 
-func setupWindowControlsCommon(w webview.WebView, hwnd uintptr) {
+// setupChildWindowControlsEx 给子窗口装自绘标题栏；prebound=true 表示 10 个通用 win* 绑定
+// 已在空壳预热阶段注入，认领时只需登记 windowViews 并安装无边框子类化。
+func setupChildWindowControlsEx(w webview.WebView, hwnd uintptr, prebound bool) {
 	registerWindowView(hwnd, w)
 	extendClientArea(hwnd)
+	if !prebound {
+		bindChildWindowControlsOnly(w, hwnd)
+	}
+}
+
+// bindChildWindowControlsOnly 仅向 WebView 注入 10 个通用窗口控制函数（不登记 windowViews、不子类化）。
+// 供通用隐藏空壳池在后台预热阶段前置绑定，避免认领窗口时阻塞主线程做几十次 COM 注入。
+func bindChildWindowControlsOnly(w webview.WebView, hwnd uintptr) {
 	w.Bind("winMinimize", func() { nativeMinimize(hwnd) })
 	w.Bind("winToggleMaximize", func() { nativeToggleMaximize(hwnd) })
 	w.Bind("winClose", func() { nativeClose(hwnd) })
@@ -1048,4 +1068,18 @@ func setupWindowControlsCommon(w webview.WebView, hwnd uintptr) {
 	w.Bind("winStartDrag", func() { procPostMessageW.Call(hwnd, wmCaptionDrag, 0, 0) })
 	w.Bind("winShowSystemMenu", func(x, y int32) { procPostMessageW.Call(hwnd, wmCaptionMenu, uintptr(x), uintptr(y)) })
 	w.Bind("winArmSnap", func(l, t, r, b int32) { armSnap(hwnd, winRect{l, t, r, b}) })
+	// 预绑定通用子窗关闭与首帧就绪回电，认领空壳时零同步 COM Bind 开销。
+	postClose := func() { procPostMessageW.Call(hwnd, wmClose, 0, 0) }
+	w.Bind("childWinClose", postClose)
+	w.Bind("settingsWinClose", postClose)
+	w.Bind("rewriteWinClose", postClose)
+	w.Bind("detailWinClose", postClose)
+	w.Bind("aiWinClose", postClose)
+	w.Bind("childWinReady", func() { triggerChildReadyCallback(hwnd) })
+}
+
+func setupWindowControlsCommon(w webview.WebView, hwnd uintptr) {
+	registerWindowView(hwnd, w)
+	extendClientArea(hwnd)
+	bindChildWindowControlsOnly(w, hwnd)
 }

@@ -199,6 +199,7 @@ const CHILD_TITLES = {
   throttlewin:   { get title(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('win.title.throttlewin') : 'throttlewin'; } },
   hostswin:      { get title(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('win.title.hostswin') : 'hostswin'; } },
   sslwin:        { get title(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('win.title.sslwin') : 'sslwin'; } },
+  sslabwin:      { get title(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('win.title.sslabwin') : 'sslabwin'; } },
   rewriteeditwin: { get title(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('win.title.rewriteeditwin') : 'rewriteeditwin'; } },
   dynassistwin:  { get title(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('win.title.dynassistwin') : 'dynassistwin'; } },
   modassistwin:  { get title(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('win.title.modassistwin') : 'modassistwin'; } },
@@ -221,6 +222,7 @@ const CHILD_TITLES = {
   shortcutswin:   { get title(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('win.title.shortcutswin') : 'shortcutswin'; } },
   grpcwin:        { get title(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('win.title.grpcwin') : 'grpcwin'; } },
   protobufwin:    { get title(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('win.title.protobufwin') : 'protobufwin'; } },
+  diffwin:        { get title(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('win.title.diffwin') : 'diffwin'; } },
 };
 
 // whichChildWin 返回当前 body 上是哪个子窗口 class（没有则返回空串）。
@@ -630,6 +632,7 @@ async function openUiFontPop(){
   pop.classList.add('measuring');
   pop.hidden = false;
   placeUiFontPop();
+  if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
   if(search) search.focus();
   if(!uiFontCache){
     await uiFontLoadList();
@@ -676,31 +679,14 @@ function bindUiFontPicker(){
     closeUiFontPop();
     applyUiFont(val, true);
   });
-  // 点外关闭 + Esc + 滚动/resize 关（弹层已门户到 body，浮层互斥管理器（LAYER）
-  // 不登记：有明确开关按钮的控件，与查找条 / 设置抽屉同一口径）。
-  document.addEventListener('mousedown', (e) => {
-    if(!uiFontPopOpen()) return;
-    const t = e.target;
-    const pick = document.getElementById('setFontPick');
-    const pop = document.getElementById('setFontPop');
-    if((pick && pick.contains(t)) || (pop && pop.contains(t))) return;
-    closeUiFontPop();
-  });
-  if(window.LAYER && LAYER.regEsc){
-    LAYER.regEsc({ id: 'uiFontPop', priority: 60, isOpen: uiFontPopOpen, onEscape: closeUiFontPop });
-  }
-  if(window.LAYER && typeof LAYER.bindTransientGuard === 'function'){
-    LAYER.bindTransientGuard({
-      isOpen: uiFontPopOpen,
-      contains: (target, path) => !!(pop && ((path && path.indexOf(pop) >= 0) || (target && pop.contains(target)))),
-      onDismiss: closeUiFontPop,
-      closeOnBlur: false
+  if(window.LAYER && typeof LAYER.reg === 'function'){
+    LAYER.reg({
+      id: 'setFontPop',
+      els: [() => document.getElementById('setFontPop')],
+      anchors: [() => document.getElementById('setFontPick')],
+      closeOnBlur: false,
+      close: closeUiFontPop
     });
-  } else {
-    const closeOnMove = () => { if(uiFontPopOpen()) closeUiFontPop(); };
-    const drawerBody = document.querySelector('#setDrawer .drawer-body');
-    if(drawerBody) drawerBody.addEventListener('scroll', closeOnMove, { passive:true });
-    window.addEventListener('resize', closeOnMove);
   }
 }
 
@@ -744,7 +730,12 @@ function hasTextSelection(){
 function isTypingEl(el){
   if(!el) return false;
   const tag = el.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  if(tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if(tag === 'INPUT'){
+    const t = String(el.type || '').toLowerCase();
+    return t !== 'checkbox' && t !== 'radio' && t !== 'button' && t !== 'submit' && t !== 'reset';
+  }
+  return !!el.isContentEditable;
 }
 
 // 删除选中的会话

@@ -636,3 +636,103 @@ func TestAIChatPhaseEventsWaitingPrevAndCancel(t *testing.T) {
 			idxMeta, idxWait, idxAsm, idxCall, idxDone, out)
 	}
 }
+
+func TestAIPingSavedAndDraft(t *testing.T) {
+	installTestAISecretProtector(t)
+	s := newAIServerIn(t, t.TempDir())
+
+	type seenReq struct {
+		path  string
+		auth  string
+		model string
+	}
+	var (
+		mu   sync.Mutex
+		seen []seenReq
+	)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.Unmarshal(raw, &body)
+		mu.Lock()
+		seen = append(seen, seenReq{
+			path:  r.URL.Path,
+			auth:  r.Header.Get("Authorization"),
+			model: body.Model,
+		})
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/models" {
+			_, _ = io.WriteString(w, `{"data":[{"id":"m-from-list"}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"choices":[]}`)
+	}))
+	defer up.Close()
+
+	// 保存一个带加密 Key 的接入点。
+	cfgBody := `{"profiles":[{"id":"p1","name":"saved","baseUrl":` + jsonStr(up.URL+"/v1") + `,"model":"m-saved","apiKey":"sk-saved"}]}`
+	recCfg := httptest.NewRecorder()
+	s.handleAIConfig(recCfg, httptest.NewRequest(http.MethodPost, "/api/ai/config", strings.NewReader(cfgBody)))
+	if recCfg.Code != 200 {
+		t.Fatalf("保存配置失败: %d %s", recCfg.Code, recCfg.Body.String())
+	}
+
+	// 1) 仅传 profileId（兼容旧调用方）
+	rec1 := httptest.NewRecorder()
+	s.handleAIPing(rec1, httptest.NewRequest(http.MethodPost, "/api/ai/ping", strings.NewReader(`{"profileId":"p1"}`)))
+	if rec1.Code != 200 {
+		t.Fatalf("已存 profile ping 失败: %d %s", rec1.Code, rec1.Body.String())
+	}
+
+	// 2) 未保存草稿（带 model 与 apiKey）
+	rec2 := httptest.NewRecorder()
+	s.handleAIPing(rec2, httptest.NewRequest(http.MethodPost, "/api/ai/ping",
+		strings.NewReader(`{"baseUrl":`+jsonStr(up.URL+"/v1")+`,"model":"m-draft","apiKey":"sk-draft"}`)))
+	if rec2.Code != 200 {
+		t.Fatalf("未保存草稿 ping 失败: %d %s", rec2.Code, rec2.Body.String())
+	}
+
+	// 3) 未保存草稿且未填 model ⇒ 退化探测 /models
+	rec3 := httptest.NewRecorder()
+	s.handleAIPing(rec3, httptest.NewRequest(http.MethodPost, "/api/ai/ping",
+		strings.NewReader(`{"baseUrl":`+jsonStr(up.URL+"/v1")+`,"apiKey":"sk-nomodel"}`)))
+	if rec3.Code != 200 {
+		t.Fatalf("无模型草稿 ping 失败: %d %s", rec3.Code, rec3.Body.String())
+	}
+
+	// 4) 编辑既有 profile 且勾选 clearKey：不回退旧 Key，使用草稿 model
+	rec4 := httptest.NewRecorder()
+	s.handleAIPing(rec4, httptest.NewRequest(http.MethodPost, "/api/ai/ping",
+		strings.NewReader(`{"profileId":"p1","model":"m-override","clearKey":true}`)))
+	if rec4.Code != 200 {
+		t.Fatalf("clearKey 草稿 ping 失败: %d %s", rec4.Code, rec4.Body.String())
+	}
+
+	// 5) 缺少 baseUrl 与有效 profileId ⇒ 400
+	rec5 := httptest.NewRecorder()
+	s.handleAIPing(rec5, httptest.NewRequest(http.MethodPost, "/api/ai/ping", strings.NewReader(`{}`)))
+	if rec5.Code != http.StatusBadRequest {
+		t.Fatalf("空草稿应 400，得到 %d %s", rec5.Code, rec5.Body.String())
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 4 {
+		t.Fatalf("期望上游收到 4 次探测，实际 %d: %+v", len(seen), seen)
+	}
+	if seen[0].path != "/v1/chat/completions" || seen[0].auth != "Bearer sk-saved" || seen[0].model != "m-saved" {
+		t.Errorf("case1 请求不符: %+v", seen[0])
+	}
+	if seen[1].path != "/v1/chat/completions" || seen[1].auth != "Bearer sk-draft" || seen[1].model != "m-draft" {
+		t.Errorf("case2 请求不符: %+v", seen[1])
+	}
+	if seen[2].path != "/v1/models" || seen[2].auth != "Bearer sk-nomodel" {
+		t.Errorf("case3 请求不符: %+v", seen[2])
+	}
+	if seen[3].path != "/v1/chat/completions" || seen[3].auth != "" || seen[3].model != "m-override" {
+		t.Errorf("case4 请求不符: %+v", seen[3])
+	}
+}

@@ -8,7 +8,7 @@ func shellLocale() string {
 	if uiServerRef != nil {
 		return uiServerRef.EffectiveLocale()
 	}
-	return i18n.EffectiveSystemLocale()
+	return i18n.ActiveLocale()
 }
 
 func shellT(key string, args ...any) string {

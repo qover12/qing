@@ -872,7 +872,7 @@ window.QCOMBO = QCOMBO;
 // 3) QTIME：自绘时:分浮层（替代原生 input[type=time]，保持原 input.value 为真源）
 var QTIME = (function(){
   var _pop = null, _st = null, _map = new WeakMap();
-  var CLOCK_SVG = '<svg class="qtime-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/></svg>';
+  var CLOCK_SVG = qSvg('ic_tool_timestamp', 'qtime-ico');
   function pad2(n){ return n < 10 ? ('0' + n) : String(n); }
   function parseHM(v){
     var m = /^(\d{1,2}):(\d{1,2})/.exec(String(v || '').trim());
