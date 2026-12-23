@@ -178,16 +178,34 @@ test.describe('macOS 快捷键提示格式化与全应用展示', () => {
 
     // 主窗静态 HTML 属性与文案（darwin）
     expect(await page.locator('#reClose').getAttribute('data-tip')).toContain('⎋');
-    expect(await page.locator('[data-sc-text]').textContent()).toContain(`⌘${S}↩ 执行。`);
-    const setKeysMac = await page.locator('[data-sc-keys] b').allTextContents();
-    expect(setKeysMac).toEqual([`⌘${S}F`, `⌘${S}A`, '⌫', `⇧${S}⌘${S}R`]);
 
     // 切回 windows 应恢复原文
     await page.evaluate(() => {
       (window as unknown as { QPLAT: QPlatApi }).QPLAT.setOS('windows');
     });
     expect(await page.locator('#reClose').getAttribute('data-tip')).toContain('Esc');
+
+    // /terminal 独立窗口中验证 [data-sc-text] 在 darwin 与 windows 间同步
+    await gotoBooted(page, '/terminal');
+    await page.evaluate(() => {
+      (window as unknown as { QPLAT: QPlatApi }).QPLAT.setOS('darwin');
+    });
+    expect(await page.locator('[data-sc-text]').textContent()).toContain(`⌘${S}↩ 执行。`);
+    await page.evaluate(() => {
+      (window as unknown as { QPLAT: QPlatApi }).QPLAT.setOS('windows');
+    });
     expect(await page.locator('[data-sc-text]').textContent()).toContain('Ctrl+Enter 执行。');
+
+    // /settings 独立窗口中验证 [data-sc-keys] 在 darwin 与 windows 间同步
+    await gotoBooted(page, '/settings');
+    await page.evaluate(() => {
+      (window as unknown as { QPLAT: QPlatApi }).QPLAT.setOS('darwin');
+    });
+    const setKeysMac = await page.locator('[data-sc-keys] b').allTextContents();
+    expect(setKeysMac).toEqual([`⌘${S}F`, `⌘${S}A`, '⌫', `⇧${S}⌘${S}R`]);
+    await page.evaluate(() => {
+      (window as unknown as { QPLAT: QPlatApi }).QPLAT.setOS('windows');
+    });
     const setKeysWin = await page.locator('[data-sc-keys] b').allTextContents();
     expect(setKeysWin).toEqual(['Ctrl+F', 'Ctrl+A', 'Del', 'Ctrl+Shift+R']);
 
