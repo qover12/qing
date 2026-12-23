@@ -243,7 +243,7 @@
         const flagsHtml = (!isKey && r.attrs && r.attrs.length)
           ? r.attrs.map(a => `<span class="qd-sc-badge${a.sec ? ' sec' : ''}">${esc(a.text)}</span>`).join('')
           : '';
-        window.QKVOverlay.openReadonly(td, isKey ? r.k : r.v, { flagsHtml });
+        window.QKVOverlay.openReadonly(td, isKey ? r.k : r.v, { title: r.k, isKey, flagsHtml });
       });
     }
   }

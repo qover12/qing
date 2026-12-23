@@ -740,6 +740,21 @@ function connectStream(){
       }
     }catch(e){}
   });
+  es.addEventListener('open-file', (ev)=>{
+    try{
+      const payload = JSON.parse(ev.data);
+      const paths = (payload && Array.isArray(payload.paths)) ? payload.paths : [];
+      if(paths.length){
+        if(typeof enqueueExternalOpenPathsQueue === 'function'){
+          enqueueExternalOpenPathsQueue(paths);
+        }else if(typeof openFileTabByPath === 'function'){
+          (async ()=>{
+            for(const p of paths){ await openFileTabByPath(p); }
+          })();
+        }
+      }
+    }catch(e){}
+  });
   es.onerror = ()=>{
     if(es === _es && es.readyState === 2){
       closeFlowStream();
@@ -766,6 +781,22 @@ async function probeOnline(){
         if(nd !== !!window.__nativeDialogs){
           window.__nativeDialogs = nd;
           if(typeof refreshNativeDialogButtons === 'function') refreshNativeDialogButtons();
+        }
+      }catch(_e){}
+      // 以内核真实监听存活态为唯一真值，自动纠偏冷启动异步回滚或监听异常停止造成的按钮假状态。
+      try{
+        if(hj && typeof hj.capturing === 'boolean'){
+          const liveCap = !!hj.capturing;
+          const btnPause = document.querySelector('#btnSim .ic-pause');
+          const uiShowingCap = btnPause ? !btnPause.hasAttribute('hidden') : !!state.capturing;
+          if(!!state.capturing !== liveCap || uiShowingCap !== liveCap){
+            state.capturing = liveCap;
+            try{ if(_menuCfg) _menuCfg.capturing = liveCap; }catch(_e){}
+            if(typeof updateCaptureUI === 'function'){
+              updateCaptureUI(liveCap, hj.listenAddr || ($('#captureAddr') ? $('#captureAddr').textContent : ''));
+            }
+            if(typeof syncSysProxyState === 'function') syncSysProxyState(true);
+          }
         }
       }catch(_e){}
       if(!state.coreOnline || _wasOffline){

@@ -502,6 +502,7 @@ function openFromClipboard(){
     }
     if(obj){
       if(obj.log && Array.isArray(obj.log.entries)){ openMemoryFileTab(s, t('clip.import_name'), 'har'); return; }
+      if(Array.isArray(obj.sessions) || (typeof isNativeChlsjArray === 'function' && isNativeChlsjArray(obj))){ openMemoryFileTab(s, t('clip.import_name'), 'chlsj'); return; }
       if(obj.format === 'qing.flow/1' || (obj.id && obj.method && obj.url)){ openMemoryFileTab(s, t('clip.import_name'), 'flow'); return; }
     }
     if(/^curl(\.exe)?\s+/i.test(s)){

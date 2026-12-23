@@ -2532,6 +2532,7 @@ async function init(){
     }
     connectStream(); // SSE 增量接收，替代轮询
     bootMark('streamConnected');
+    if(typeof consumePendingExternalOpenFiles === 'function') consumePendingExternalOpenFiles();
     if(!state.rwCfgLoaded && typeof rwLoadConfig === 'function') rwLoadConfig();
     if(!state.bpLoaded && typeof bpLoad === 'function') bpLoad();
     refreshAppMeta(); // 手机应用信息表（包名→应用名），用于工作台「应用程序」分组

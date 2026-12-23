@@ -1082,7 +1082,7 @@
         if(window.QKVOverlay.isOpen && window.QKVOverlay.isOpen() && window.QKVOverlay.anchor && window.QKVOverlay.anchor() === urlBox) return;
         const rawUrl = typeof flowURL === 'function' ? flowURL(f) : (f.url || '');
         const url = f.isWebSocket ? String(rawUrl).replace(/^http/i, 'ws') : rawUrl;
-        window.QKVOverlay.openReadonly(urlBox, url, { html: renderHighlightUrlHtml(url) });
+        window.QKVOverlay.openReadonly(urlBox, url, { title: 'URL', html: renderHighlightUrlHtml(url) });
       });
     }
 
@@ -1132,7 +1132,11 @@
           if(!td) return;
           if(window.QKVOverlay.isOpen && window.QKVOverlay.isOpen() && window.QKVOverlay.anchor && window.QKVOverlay.anchor() === td) return;
           const raw = td.getAttribute('data-ov-raw');
-          window.QKVOverlay.openReadonly(td, raw != null ? raw : td.textContent.trim());
+          const isKey = td.getAttribute('data-ov-cell') === 'k';
+          const tr = td.closest('tr');
+          const keyTd = tr ? tr.querySelector('td.ovk') : null;
+          const keyLabel = keyTd ? (keyTd.getAttribute('data-ov-raw') || keyTd.textContent.trim()) : '';
+          window.QKVOverlay.openReadonly(td, raw != null ? raw : td.textContent.trim(), { title: keyLabel, isKey });
         });
       });
     }

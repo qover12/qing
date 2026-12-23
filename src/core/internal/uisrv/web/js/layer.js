@@ -132,6 +132,9 @@ var LAYER = (function(){
     if(id === 'aiModelPop' && stack.indexOf('qselPop') >= 0){
       if(closeByIdInternal('qselPop', reason, target, false)) closed.push('qselPop');
     }
+    if(id === 'qkvOverlay' && stack.indexOf('qkvFmtMenu') >= 0){
+      if(closeByIdInternal('qkvFmtMenu', reason, target, false)) closed.push('qkvFmtMenu');
+    }
     var o = byId(id);
     stack = stack.filter(function(x){ return x !== id; });
     closed.push(id);
@@ -320,7 +323,11 @@ var LAYER = (function(){
     if(stack.length > 1){
       var keep = stack[stack.length - 1];
       var nestedAI = keep === 'qselPop' && _qsOpenSt && _qsOpenSt.btn.closest('#aiModelPop');
-      stack.slice(0, -1).forEach(function(id){ if(!(nestedAI && id === 'aiModelPop')) closeByIdInternal(id, 'mutex', null, true); });
+      var nestedKV = keep === 'qkvFmtMenu';
+      stack.slice(0, -1).forEach(function(id){
+        if((nestedAI && id === 'aiModelPop') || (nestedKV && id === 'qkvOverlay')) return;
+        closeByIdInternal(id, 'mutex', null, true);
+      });
       if(stack.indexOf(keep) < 0) stack.push(keep);
     }
     afterState();

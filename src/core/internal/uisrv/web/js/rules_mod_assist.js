@@ -958,7 +958,7 @@
           const td = e.target.closest('td.rh-cell');
           if(!td || !window.QKVOverlay || typeof window.QKVOverlay.openReadonly !== 'function') return;
           const isKey = td.getAttribute('data-ma-col') === 'k';
-          window.QKVOverlay.openReadonly(td, isKey ? it.key : it.value);
+          window.QKVOverlay.openReadonly(td, isKey ? it.key : it.value, { title: it.key, isKey });
         });
       });
       scroll.querySelectorAll('[data-ma-cpv]').forEach(btn => {
@@ -1533,7 +1533,7 @@
           const td = e.target.closest('td.rh-cell');
           if(!td || !window.QKVOverlay || typeof window.QKVOverlay.openReadonly !== 'function') return;
           const isKey = td.getAttribute('data-ma-col') === 'k';
-          window.QKVOverlay.openReadonly(td, isKey ? f.key : f.value);
+          window.QKVOverlay.openReadonly(td, isKey ? f.key : f.value, { title: f.key, isKey });
         });
       });
       scroll.querySelectorAll('[data-ma-fcpv]').forEach(btn => {

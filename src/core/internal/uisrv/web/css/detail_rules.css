@@ -316,7 +316,44 @@
   .kvtable tr.kvpad td{padding:0!important;border:0!important;height:0}
   #qkvOverlay{position:fixed;z-index:var(--z-pop);box-sizing:border-box;color:var(--fg);font-family:var(--font-mono);font-size:var(--fs-2);line-height:1.5;display:none;overflow:hidden}
   #qkvOverlay.open{display:flex;flex-direction:column}
+  #qkvOverlay .qkv-head{display:flex;align-items:center;gap:6px;height:28px;padding:0 6px 0 10px;flex-shrink:0;font-family:var(--font-ui);border-bottom:1px solid var(--divider);user-select:none;-webkit-user-select:none}
+  #qkvOverlay .qkv-title-wrap{display:flex;align-items:center;gap:6px;min-width:0;flex:1}
+  #qkvOverlay .qkv-title{font-size:var(--fs-1);font-weight:500;color:var(--fg2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #qkvOverlay .qkv-subtag{font-size:var(--fs-0);font-family:var(--font-mono);color:var(--fg3);white-space:nowrap;flex-shrink:0}
+  #qkvOverlay .qkv-acts{display:inline-flex;align-items:center;gap:2px;flex-shrink:0}
+  #qkvOverlay .qkv-fmt-btn{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px;border-radius:var(--r-xs);border:1px solid var(--line);background:var(--bg2);color:var(--fg);font-family:var(--font-ui);font-size:var(--fs-1);font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color var(--m-micro) var(--ease-enter),border-color var(--m-micro) var(--ease-enter)}
+  #qkvOverlay .qkv-fmt-btn svg{width:13px;height:13px;color:var(--accent-text);flex:none;display:block}
+  #qkvOverlay .qkv-fmt-btn .qkv-chev svg{width:11px;height:11px;color:var(--fg3)}
+  #qkvOverlay .qkv-fmt-btn:hover,#qkvOverlay .qkv-fmt-btn.open{background:var(--hover);border-color:var(--accent)}
+  #qkvOverlay .qkv-ico-btn{width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:var(--r-xs);background:transparent;color:var(--fg2);cursor:pointer;padding:0;transition:background-color var(--m-micro) var(--ease-enter),color var(--m-micro) var(--ease-enter)}
+  #qkvOverlay .qkv-ico-btn:hover{background:var(--hover);color:var(--fg)}
+  #qkvOverlay .qkv-ico-btn svg{width:13px;height:13px;display:block}
+  #qkvOverlay .qkv-clip-note{padding:4px 10px;font-family:var(--font-ui);font-size:var(--fs-0);color:var(--fg3);background:var(--bg2);border-bottom:1px solid var(--divider);user-select:none;-webkit-user-select:none;flex-shrink:0}
   #qkvOverlay .qkv-ro{padding:6px 11px;max-height:260px;overflow-y:auto;overflow-x:hidden;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;outline:none;cursor:text;caret-color:var(--fg);user-select:text;-webkit-user-select:text}
+  #qkvOverlay .qkv-ro.qkv-nowrap{white-space:pre;overflow-wrap:normal;word-break:normal;overflow-x:auto}
+  #qkvOverlay .qkv-ro.qkv-ro-code,#qkvOverlay .qkv-ro.qkv-ro-hex{padding:0;overflow:auto;white-space:normal}
+  #qkvOverlay .qkv-code{margin:0;padding:8px 11px;font-family:var(--font-mono);font-size:var(--fs-2);line-height:1.55;white-space:pre;word-break:normal;tab-size:2}
+  #qkvOverlay .qkv-code.wrap{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+  #qkvOverlay .qkv-code.has-ln{padding:6px 0}
+  #qkvOverlay .qkv-ln-row{display:flex;align-items:flex-start;padding:0 11px 0 0}
+  #qkvOverlay .qkv-ln-row:hover{background:var(--bg2)}
+  #qkvOverlay .qkv-ln-no{flex:0 0 34px;text-align:right;padding-right:10px;color:var(--k-ln);font-size:var(--fs-1);font-variant-numeric:tabular-nums;user-select:none;-webkit-user-select:none}
+  #qkvOverlay .qkv-ln-no::before{content:attr(data-ln)}
+  #qkvOverlay .qkv-ln-txt{flex:1;min-width:0}
+  #qkvOverlay .qkv-hex{padding:4px 0 6px;font-family:var(--font-mono);font-size:var(--fs-1);line-height:1.6}
+  #qkvOverlay .qkv-hex-head{display:flex;padding:3px 11px 5px;color:var(--fg3);border-bottom:1px solid var(--divider);font-size:var(--fs-0);user-select:none;-webkit-user-select:none;white-space:pre}
+  #qkvOverlay .qkv-hx-off-lbl,#qkvOverlay .qkv-hx-off{flex:0 0 74px;color:var(--k-ln);user-select:none;-webkit-user-select:none}
+  #qkvOverlay .qkv-hx-off::before{content:attr(data-off)}
+  #qkvOverlay .qkv-hx-bytes-lbl,#qkvOverlay .qkv-hx-bytes{flex:0 0 374px}
+  #qkvOverlay .qkv-hx-row{display:flex;padding:0 11px;white-space:pre}
+  #qkvOverlay .qkv-hx-row:hover{background:var(--bg2)}
+  #qkvOverlay .qkv-hx-bytes{color:var(--fg)}
+  #qkvOverlay .qkv-hx-ascii{color:var(--hl-string,var(--fg2))}
+  #qkvOverlay .qkv-empty{padding:10px 12px;font-family:var(--font-ui);font-size:var(--fs-1);color:var(--fg3);user-select:none;-webkit-user-select:none}
+  #qkvFmtMenu{position:fixed;z-index:var(--z-menu-top);min-width:172px}
+  #qkvFmtMenu .qkv-m-ico{width:15px;height:15px;display:inline-flex;align-items:center;justify-content:center;color:var(--fg2);flex:none}
+  #qkvFmtMenu .qkv-m-ico svg{width:14px;height:14px;display:block}
+  #qkvFmtMenu .item.is-checked .qkv-m-ico{color:var(--accent-text)}
   #qkvOverlay .qkv-meta{padding:4px 11px 6px;display:flex;flex-wrap:wrap;gap:4px;user-select:none;-webkit-user-select:none}
   #qkvOverlay .qkv-ta{display:block;width:100%;margin:0;padding:6px 11px;border:0;outline:none;resize:none;background:transparent;color:var(--fg);caret-color:var(--fg);font-family:var(--font-mono);font-size:var(--fs-2);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box;overflow-y:auto;user-select:text;-webkit-user-select:text}
   .kvtable .mp-ftype{color:var(--fg3);font-size:var(--fs-1);flex:none}
