@@ -50,6 +50,7 @@
   "desktop.menu.proxy.auto_enable": "Auto Enable",
   "desktop.menu.proxy.edit_port": "Change Port",
   "desktop.menu.proxy.loopback": "Bypass Loopback",
+  "desktop.menu.proxy.reset_direct": "Reset System Proxy (Direct)",
   "desktop.menu.proxy.rules": "Proxy Rules",
   "desktop.menu.proxy.socks": "SOCKS Proxy",
   "desktop.menu.proxy.system": "System Proxy",

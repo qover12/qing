@@ -119,11 +119,38 @@
       "web"
     ]
   },
+  "desktop.df.kv_auto_fmt": {
+    "desc": "数值查看浮层格式菜单中的自动格式化开关"
+  },
+  "desktop.df.kv_auto_wrap": {
+    "desc": "数值查看浮层格式菜单中的自动换行开关"
+  },
+  "desktop.df.kv_copy_view": {
+    "desc": "数值查看浮层顶栏复制按钮悬停提示"
+  },
+  "desktop.df.kv_empty": {
+    "desc": "数值查看浮层在字段值为空时的占位提示"
+  },
   "desktop.df.kv_find_limit": {
     "desc": "Group 2D: 共 {total} 项，正文内查找只覆盖前 {shown} 项（可用「复制为 JSON」拿全部）",
     "platforms": [
       "web"
     ]
+  },
+  "desktop.df.kv_fmt_tip": {
+    "desc": "数值查看浮层顶栏格式切换按钮悬停提示"
+  },
+  "desktop.df.kv_key_prefix": {
+    "desc": "数值查看浮层打开键名列时的标题格式"
+  },
+  "desktop.df.kv_large_clip": {
+    "desc": "数值查看浮层超大内容截断预览提示"
+  },
+  "desktop.df.kv_save_file": {
+    "desc": "数值查看浮层顶栏保存按钮悬停提示"
+  },
+  "desktop.df.kv_viewer_aria": {
+    "desc": "键值单元格数值查看浮层无障碍标签"
   },
   "desktop.df.load_req_body_fail": {
     "desc": "Group 2D: 加载请求体失败：{msg}",

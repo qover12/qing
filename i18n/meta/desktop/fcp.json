@@ -257,6 +257,12 @@
       "web"
     ]
   },
+  "desktop.fcp.sp_external_tip": {
+    "desc": "系统代理被外部程序占用时地球图标的悬停提示",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.fcp.sp_off": {
     "desc": "系统代理未设置",
     "platforms": [

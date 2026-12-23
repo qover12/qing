@@ -140,8 +140,14 @@ export interface I18nParams {
   'bp.enabled_n': { n: string | number };
   'bp.save_fail_http': { status: string | number };
   'bp.save_fail_msg': { msg: string | number };
+  'cap.port_conflict_confirm': { port: string | number; suggest: string | number };
+  'cap.port_conflict_switch_btn': { suggest: string | number };
+  'cap.port_switched_ok': { port: string | number };
   'cap.started_listen': { addr: string | number };
+  'cap.sysproxy_external_hint': { addr: string | number };
   'cap.sysproxy_fail_msg': { msg: string | number };
+  'cap.sysproxy_reset_fail': { msg: string | number };
+  'cap.sysproxy_reset_still_active': { addr: string | number };
   'cert.export_fail_msg': { msg: string | number };
   'cert.info_unavailable': { msg: string | number };
   'cert.info_unavailable_paren': { msg: string | number };
@@ -205,6 +211,9 @@ export interface I18nParams {
   'detail.decode_failed_msg': { msg: string | number };
   'detail.hex_truncated': { shown: string | number; total: string | number };
   'df.kv_find_limit': { shown: string | number; total: string | number };
+  'df.kv_key_prefix': { name: string | number };
+  'df.kv_large_clip': { shown: string | number };
+  'df.kv_save_file': { ext: string | number };
   'df.load_req_body_fail': { msg: string | number };
   'df.no_match_total': { total: string | number };
   'di.copy_img_fail': { msg: string | number };
@@ -325,6 +334,7 @@ export interface I18nParams {
   'fcp.qr_loopback_only': { ip: string | number };
   'fcp.rule_switched': { name: string | number };
   'fcp.set_fail': { msg: string | number };
+  'fcp.sp_external_tip': { addr: string | number };
   'fcp.th_on_tip': { mode: string | number };
   'fcp.up_disabled_saved_tip': { url: string | number };
   'fcp.up_fallback_n': { n: string | number };

@@ -152,6 +152,12 @@
   "desktop.menu.proxy.loopback": {
     "desc": "菜单：配置回环"
   },
+  "desktop.menu.proxy.reset_direct": {
+    "desc": "系统代理右键菜单中强制重置为直连的菜单项",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.menu.proxy.rules": {
     "desc": "菜单：代理规则"
   },

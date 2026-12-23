@@ -42,6 +42,7 @@
   "desktop.fcp.set_fail": "Failed to apply: {msg}",
   "desktop.fcp.socks_auth_dis": "Unavailable when proxy auth is enabled",
   "desktop.fcp.socks_proxy_on": "Switched to SOCKS system proxy",
+  "desktop.fcp.sp_external_tip": "System proxy held externally: {addr} (right-click to reset)",
   "desktop.fcp.sp_off": "System proxy not set",
   "desktop.fcp.sp_on": "System proxy set",
   "desktop.fcp.ssl_disable_btn": "Disable SSL Decryption",

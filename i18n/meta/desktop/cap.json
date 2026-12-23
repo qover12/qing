@@ -20,6 +20,24 @@
   "desktop.cap.paused_released": {
     "desc": "已暂停抓包端口释放"
   },
+  "desktop.cap.port_conflict_confirm": {
+    "desc": "监听端口冲突时询问是否切换到相邻空闲端口的确认弹窗文本",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.cap.port_conflict_switch_btn": {
+    "desc": "端口冲突确认弹窗的主确认按钮文案",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.cap.port_switched_ok": {
+    "desc": "切换监听端口并启动成功后的提示",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.cap.started_listen": {
     "desc": "已开始调试抓包监听地址"
   },
@@ -28,6 +46,12 @@
   },
   "desktop.cap.sysproxy_auto_web": {
     "desc": "代理认证自动切换 Web 代理"
+  },
+  "desktop.cap.sysproxy_external_hint": {
+    "desc": "关闭系统代理时检测到外部程序占用代理的引导提示",
+    "platforms": [
+      "web"
+    ]
   },
   "desktop.cap.sysproxy_fail": {
     "desc": "系统代理设置失败"
@@ -40,6 +64,18 @@
   },
   "desktop.cap.sysproxy_on": {
     "desc": "系统代理已开启"
+  },
+  "desktop.cap.sysproxy_reset_fail": {
+    "desc": "强制重置系统代理失败时的提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.cap.sysproxy_reset_ok": {
+    "desc": "强制重置系统代理并恢复直连成功后的提示",
+    "platforms": [
+      "web"
+    ]
   },
   "desktop.cap.tip_pause": {
     "desc": "暂停抓包提示"

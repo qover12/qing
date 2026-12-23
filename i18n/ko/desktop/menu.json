@@ -50,6 +50,7 @@
   "desktop.menu.proxy.auto_enable": "자동 활성화",
   "desktop.menu.proxy.edit_port": "포트 변경",
   "desktop.menu.proxy.loopback": "루프백 설정",
+  "desktop.menu.proxy.reset_direct": "시스템 프록시 재설정 (직접 연결)",
   "desktop.menu.proxy.rules": "프록시 규칙",
   "desktop.menu.proxy.socks": "SOCKS 프록시",
   "desktop.menu.proxy.system": "시스템 프록시",

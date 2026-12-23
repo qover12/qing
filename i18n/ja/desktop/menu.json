@@ -50,6 +50,7 @@
   "desktop.menu.proxy.auto_enable": "自動有効化",
   "desktop.menu.proxy.edit_port": "ポート番号を変更",
   "desktop.menu.proxy.loopback": "ループバック設定",
+  "desktop.menu.proxy.reset_direct": "システムプロキシをリセット（直接接続）",
   "desktop.menu.proxy.rules": "プロキシルール",
   "desktop.menu.proxy.socks": "SOCKS プロキシ",
   "desktop.menu.proxy.system": "システムプロキシ",

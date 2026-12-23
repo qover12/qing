@@ -14,6 +14,9 @@
   "desktop.io.export_desktop_only": {
     "desc": "仅桌面版支持导出"
   },
+  "desktop.io.external_open_view_only": {
+    "desc": "Toast shown on cold start via external file open when auto-capture was suppressed for this launch"
+  },
   "desktop.io.file_empty": {
     "desc": "文件为空提示"
   },

@@ -8,7 +8,7 @@
   "shell.dialog.err_unavailable": "系统文件对话框不可用，请手动输入文件路径",
   "shell.dialog.err_write": "写入 {path} 失败: {err}",
   "shell.dialog.filter_all": "所有文件 (*.*)",
-  "shell.dialog.filter_capture": "抓包文件 (*.har;*.flow;*.json)",
+  "shell.dialog.filter_capture": "抓包文件 (*.har;*.flow;*.saz;*.chlsj;*.json)",
   "shell.dialog.filter_ext": "{exts} 文件 ({globs})",
   "shell.dialog.filter_sessions": "会话文件",
   "shell.dialog.filter_single_ext": "文件 (*.{ext})",

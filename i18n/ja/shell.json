@@ -8,7 +8,7 @@
   "shell.dialog.err_unavailable": "システムファイルダイアログを利用できません。ファイルパスを手動で入力してください。",
   "shell.dialog.err_write": "{path} の書き込みに失敗しました: {err}",
   "shell.dialog.filter_all": "すべてのファイル (*.*)",
-  "shell.dialog.filter_capture": "キャプチャファイル (*.har;*.flow;*.json)",
+  "shell.dialog.filter_capture": "キャプチャファイル (*.har;*.flow;*.saz;*.chlsj;*.json)",
   "shell.dialog.filter_ext": "{exts} ファイル ({globs})",
   "shell.dialog.filter_sessions": "セッションファイル",
   "shell.dialog.filter_single_ext": "ファイル (*.{ext})",

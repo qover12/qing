@@ -50,6 +50,7 @@
   "desktop.menu.proxy.auto_enable": "自动启用",
   "desktop.menu.proxy.edit_port": "修改端口号",
   "desktop.menu.proxy.loopback": "配置回环",
+  "desktop.menu.proxy.reset_direct": "重置系统代理（恢复直连）",
   "desktop.menu.proxy.rules": "代理规则",
   "desktop.menu.proxy.socks": "Socks代理",
   "desktop.menu.proxy.system": "系统代理",

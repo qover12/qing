@@ -1193,6 +1193,9 @@
   "core.imp.not_json": {
     "desc": "导入内容不是合法 JSON"
   },
+  "core.imp.saz_encrypted": {
+    "desc": "Error shown when user attempts to open a password-encrypted Fiddler .saz archive"
+  },
   "core.imp.unrecognized": {
     "desc": "无法识别会话文件内容"
   },
@@ -1306,6 +1309,18 @@
   },
   "core.proxy_api.listen_rolled_back": {
     "desc": "切换监听配置失败并回滚提示"
+  },
+  "core.proxy_api.port_in_use": {
+    "desc": "代理监听端口被其他程序占用时的报错提示",
+    "platforms": [
+      "go"
+    ]
+  },
+  "core.proxy_api.port_in_use_suggest": {
+    "desc": "代理监听端口被占用并给出相邻空闲端口建议时的提示",
+    "platforms": [
+      "go"
+    ]
   },
   "core.proxy_api.save_rules_fail": {
     "desc": "保存规则失败"

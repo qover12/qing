@@ -42,6 +42,7 @@
   "desktop.fcp.set_fail": "設定失敗：{msg}",
   "desktop.fcp.socks_auth_dis": "プロキシ認証が有効なため使用不可",
   "desktop.fcp.socks_proxy_on": "SOCKS システムプロキシに切り替えました",
+  "desktop.fcp.sp_external_tip": "外部プロキシが有効：{addr}（右クリックでリセット可）",
   "desktop.fcp.sp_off": "システムプロキシ未設定",
   "desktop.fcp.sp_on": "システムプロキシ設定済み",
   "desktop.fcp.ssl_disable_btn": "SSL 復号を無効化",

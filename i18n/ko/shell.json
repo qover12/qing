@@ -8,7 +8,7 @@
   "shell.dialog.err_unavailable": "시스템 파일 대화상자를 사용할 수 없습니다. 파일 경로를 직접 입력하세요.",
   "shell.dialog.err_write": "{path} 쓰기 실패: {err}",
   "shell.dialog.filter_all": "모든 파일 (*.*)",
-  "shell.dialog.filter_capture": "캡처 파일 (*.har;*.flow;*.json)",
+  "shell.dialog.filter_capture": "캡처 파일 (*.har;*.flow;*.saz;*.chlsj;*.json)",
   "shell.dialog.filter_ext": "{exts} 파일 ({globs})",
   "shell.dialog.filter_sessions": "세션 파일",
   "shell.dialog.filter_single_ext": "파일 (*.{ext})",

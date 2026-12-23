@@ -42,6 +42,7 @@
   "desktop.fcp.set_fail": "설정 실패: {msg}",
   "desktop.fcp.socks_auth_dis": "프록시 인증 활성화 시 사용 불가",
   "desktop.fcp.socks_proxy_on": "SOCKS 시스템 프록시로 전환됨",
+  "desktop.fcp.sp_external_tip": "외부 프록시 사용 중: {addr} (우클릭하여 재설정)",
   "desktop.fcp.sp_off": "시스템 프록시 미설정",
   "desktop.fcp.sp_on": "시스템 프록시 설정됨",
   "desktop.fcp.ssl_disable_btn": "SSL 복호화 비활성화",

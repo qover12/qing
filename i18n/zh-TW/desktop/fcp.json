@@ -42,6 +42,7 @@
   "desktop.fcp.set_fail": "設定失敗：{msg}",
   "desktop.fcp.socks_auth_dis": "開啟代理驗證時不可用",
   "desktop.fcp.socks_proxy_on": "已切換為 Socks 系統代理",
+  "desktop.fcp.sp_external_tip": "系統代理被外部佔用：{addr}（右鍵可重設為直連）",
   "desktop.fcp.sp_off": "系統代理未設定",
   "desktop.fcp.sp_on": "系統代理已設定",
   "desktop.fcp.ssl_disable_btn": "停用 SSL 解密",

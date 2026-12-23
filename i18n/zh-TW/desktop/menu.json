@@ -50,6 +50,7 @@
   "desktop.menu.proxy.auto_enable": "自動啟用",
   "desktop.menu.proxy.edit_port": "修改連接埠",
   "desktop.menu.proxy.loopback": "設定回環",
+  "desktop.menu.proxy.reset_direct": "重設系統代理（恢復直連）",
   "desktop.menu.proxy.rules": "代理規則",
   "desktop.menu.proxy.socks": "Socks 代理",
   "desktop.menu.proxy.system": "系統代理",
