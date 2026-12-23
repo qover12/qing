@@ -12,6 +12,7 @@
   "desktop.sc.copy_code": "复制代码",
   "desktop.sc.copy_suffix_dash": "- 复制",
   "desktop.sc.copy_to_mine": "复制到我的模板",
+  "desktop.sc.create_fail": "新建失败：{msg}",
   "desktop.sc.del_fail": "删除失败：{msg}",
   "desktop.sc.del_folder_scripts": "确定删除文件夹「{name}」及其下的 {n} 条脚本？删除后无法恢复。",
   "desktop.sc.del_n_scripts": "确定删除选中的 {n} 条脚本规则？删除后无法恢复。",

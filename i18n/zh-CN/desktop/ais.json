@@ -39,6 +39,7 @@
   "desktop.ais.mi_no_levels": "（无档位）",
   "desktop.ais.mi_reasoning": "思考档位 {val}",
   "desktop.ais.mi_tools": "工具调用 {val}",
+  "desktop.ais.mi_unknown_allow": "未知（默认放行）",
   "desktop.ais.model_info_none": "（未获取模型信息）",
   "desktop.ais.models_empty": "暂无模型（可直接在下面添加，或从上游获取）",
   "desktop.ais.n_models": "{n} 个模型",
@@ -61,5 +62,11 @@
   "desktop.ais.testing": "测试中…",
   "desktop.ais.total_n": "共 {n} 个",
   "desktop.ais.unnamed_paren": "(未命名)",
-  "desktop.ais.unsupported": "不支持"
+  "desktop.ais.unsupported": "不支持",
+  "desktop.ais.vision_auto": "图片·自动",
+  "desktop.ais.vision_auto_no": "图片·自动(✗)",
+  "desktop.ais.vision_auto_yes": "图片·自动(✓)",
+  "desktop.ais.vision_off": "图片 ✗",
+  "desktop.ais.vision_on": "图片 ✓",
+  "desktop.ais.vision_toggle_tip": "点击切换图片支持：自动检测 / 强制支持 / 强制不支持"
 }

@@ -48,6 +48,7 @@
   "desktop.det.size_split": "{total}（ヘッダー {hdr} + ボディ {body}）",
   "desktop.det.smart_decode_aria": "スマートデコード結果",
   "desktop.det.tls_cert_warn": "証明書警告",
+  "desktop.det.tls_verify_note": "証明書検証",
   "desktop.det.ts_detail": "ローカル時刻：{local}\nUTC 時刻：{utc}",
   "desktop.det.ts_ms_title": "Unix タイムスタンプ（ミリ秒）",
   "desktop.det.ts_sec_title": "Unix タイムスタンプ（秒）",

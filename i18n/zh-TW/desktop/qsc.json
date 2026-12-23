@@ -20,6 +20,8 @@
   "desktop.qsc.e.dbg_cap_d": "切換核心擷取封包執行狀態",
   "desktop.qsc.e.dbg_cap_l": "開始 / 暫停擷取封包",
   "desktop.qsc.e.dbg_incog_d": "不儲存歷史紀錄",
+  "desktop.qsc.e.dbg_sslabwin_d": "開啟 SSL 自動繞行視窗",
+  "desktop.qsc.e.dbg_sslabwin_l": "SSL 自動繞行視窗",
   "desktop.qsc.e.dbg_ssltgl_d": "開關 HTTPS 自動解密",
   "desktop.qsc.e.dbg_ssltgl_l": "切換 SSL 自動解密",
   "desktop.qsc.e.dbg_sslwin_d": "開啟 SSL 解密策略視窗",

@@ -53,7 +53,7 @@
   "desktop.dw.msgpack_note": "msgpack 自带类型信息，已完整还原",
   "desktop.dw.new_msg_title": "发送新消息",
   "desktop.dw.no_msg_frames": "（无消息帧）",
-  "desktop.dw.op_fail_offline": "操作失败（内核未响应）",
+  "desktop.dw.op_fail_offline": "操作失败：内核未响应",
   "desktop.dw.pb_bad_wt": "不支持的 wire type {wt}（group 已废弃）",
   "desktop.dw.pb_field_zero": "字段号为 0，不是合法 protobuf",
   "desktop.dw.pb_fixed32_oob": "fixed32 越界",

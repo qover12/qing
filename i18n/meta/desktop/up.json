@@ -173,6 +173,30 @@
       "web"
     ]
   },
+  "desktop.up.dns_cache_clear_fail": {
+    "desc": "清空 DNS 缓存失败提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.up.dns_cache_cleared": {
+    "desc": "已清空 DNS 缓存",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.up.dns_cache_off": {
+    "desc": "DNS 缓存已关闭并清空",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.up.dns_cache_on": {
+    "desc": "DNS 缓存已开启",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.up.duplicated": {
     "desc": "已复制副本",
     "platforms": [

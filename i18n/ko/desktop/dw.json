@@ -53,7 +53,7 @@
   "desktop.dw.msgpack_note": "msgpack 유형 정보로 완전 복원",
   "desktop.dw.new_msg_title": "새 메시지 보내기",
   "desktop.dw.no_msg_frames": "(메시지 프레임 없음)",
-  "desktop.dw.op_fail_offline": "작업 실패(코어 응답 없음)",
+  "desktop.dw.op_fail_offline": "작업 실패: 코어 응답 없음",
   "desktop.dw.pb_bad_wt": "지원되지 않는 wire type {wt}(group 사용 중단됨)",
   "desktop.dw.pb_field_zero": "필드 번호 0은 유효한 protobuf가 아님",
   "desktop.dw.pb_fixed32_oob": "fixed32 범위 초과",

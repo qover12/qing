@@ -16,9 +16,7 @@
 //   2. 写请求过代理不被 CSRF 拦（boot-mark / 主题 POST；负对照：直连内核带同
 //      一 Origin 必须是 403，证明改写 Origin 是必要的、且内核真的在拦）；
 //   3. /api/flows/stream 不缓冲：经内核代理端口造一条真实会话后，SSE 事件
-//      在 5s 内到达（连接全程不断开）；/api/mcp/approval/stream 与直连内核
-//      行为一致（内核这一路在首条审批事件前不发响应头，而事件要运行中的
-//      MCP 调用才产生——透明直传即可验，两路共用同一份不缓冲代理配置）。
+//      在 5s 内到达（连接全程不断开）。
 // ============================================================
 import http from 'node:http';
 import os from 'node:os';
@@ -243,34 +241,6 @@ try {
   }
 } catch (e) {
   fail(`flows/stream 冒烟失败：${e.message}`);
-}
-
-// 3b. /api/mcp/approval/stream：内核这一路在首条审批事件前不发响应头
-// （handleMCPApprovalStream 没有 handleStream 那样的「先写头+Flush」），
-// 而真实审批事件需要运行中的 MCP 调用、公开 API 造不出来。
-// 所以验「经代理 == 直连内核」：两边同时打开、保持同等时长（3s）都不出错也不提前
-// 收尾，说明代理对这一路是透明直传（与 flows/stream 共用同一份不缓冲配置）。
-try {
-  const through = openSSE(`${DEV}/api/mcp/approval/stream`, { headMs: 4_000 });
-  const direct = openSSE(`${KERNEL}/api/mcp/approval/stream`, { headMs: 4_000 });
-  const settled = await Promise.allSettled([through, direct]);
-  const states = settled.map((r) => (r.status === 'fulfilled' ? 'open' : 'timeout'));
-  const same = states[0] === states[1];
-  if (settled[0].status === 'fulfilled') {
-    await settled[0].value.reader.cancel().catch(() => {});
-    settled[0].value.ctl.abort();
-  }
-  if (settled[1].status === 'fulfilled') {
-    await settled[1].value.reader.cancel().catch(() => {});
-    settled[1].value.ctl.abort();
-  }
-  if (same) {
-    pass(`approval/stream 经代理与直连内核行为一致（${states[0]}——内核首条事件前不发头，代理透明直传）`);
-  } else {
-    fail(`approval/stream 经代理与直连内核行为不一致：${states.join(' vs ')}`);
-  }
-} catch (e) {
-  fail(`approval/stream 冒烟失败：${e.message}`);
 }
 
 // ---- 汇总 ----

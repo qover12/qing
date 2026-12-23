@@ -25,7 +25,7 @@
   "desktop.wp.csv_up": "上行位元組",
   "desktop.wp.csv_window": "視窗ms",
   "desktop.wp.del_folder_confirm": "確定永久刪除資料夾 {name} ？",
-  "desktop.wp.del_history_confirm": "確定刪除選取的歷史紀錄？刪除後將無法復原！",
+  "desktop.wp.del_history_confirm": "確定刪除選取的歷史紀錄？刪除後將無法復原。",
   "desktop.wp.delete_others": "刪除其他",
   "desktop.wp.device_alias": "裝置別名",
   "desktop.wp.domain_merged": "此網域已存在，已自動合併",

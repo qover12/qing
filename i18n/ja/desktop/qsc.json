@@ -20,6 +20,8 @@
   "desktop.qsc.e.dbg_cap_d": "コアキャプチャの動作状態を切り替え",
   "desktop.qsc.e.dbg_cap_l": "キャプチャの開始 / 一時停止",
   "desktop.qsc.e.dbg_incog_d": "履歴を保存しない",
+  "desktop.qsc.e.dbg_sslabwin_d": "SSL 自動バイパスウィンドウを開く",
+  "desktop.qsc.e.dbg_sslabwin_l": "SSL 自動バイパスウィンドウ",
   "desktop.qsc.e.dbg_ssltgl_d": "HTTPS 自動復号の有効/無効を切り替え",
   "desktop.qsc.e.dbg_ssltgl_l": "SSL 自動復号を切替",
   "desktop.qsc.e.dbg_sslwin_d": "SSL 復号ポリシーウィンドウを開く",

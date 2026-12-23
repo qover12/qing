@@ -239,6 +239,12 @@
       "web"
     ]
   },
+  "desktop.ais.mi_unknown_allow": {
+    "desc": "Capability hint when upstream does not declare image support",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.ais.model_info_none": {
     "desc": "（未获取模型信息）",
     "platforms": [
@@ -373,6 +379,42 @@
   },
   "desktop.ais.unsupported": {
     "desc": "不支持",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.ais.vision_auto": {
+    "desc": "Model row vision override button in auto mode when model capability is unknown",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.ais.vision_auto_no": {
+    "desc": "Model row vision override button in auto mode when model is detected as non-vision",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.ais.vision_auto_yes": {
+    "desc": "Model row vision override button in auto mode when model is detected as vision-capable",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.ais.vision_off": {
+    "desc": "Model row vision override button forced disabled",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.ais.vision_on": {
+    "desc": "Model row vision override button forced enabled",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.ais.vision_toggle_tip": {
+    "desc": "Tooltip for cycling per-model image/vision support override",
     "platforms": [
       "web"
     ]

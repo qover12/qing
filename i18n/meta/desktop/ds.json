@@ -1,4 +1,46 @@
 {
+  "desktop.ds.chip_evicted": {
+    "desc": "正文工具栏告警胶囊文案：文件已清理",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.ds.chip_load_fail": {
+    "desc": "正文工具栏告警胶囊文案：加载失败",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.ds.chip_multi": {
+    "desc": "正文工具栏告警胶囊文案：多条提示数量",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.ds.chip_omitted": {
+    "desc": "正文工具栏告警胶囊文案：未保留",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.ds.chip_rule_skipped": {
+    "desc": "正文工具栏告警胶囊文案：改写未生效",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.ds.chip_spool_fail": {
+    "desc": "正文工具栏告警胶囊文案：落盘失败",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.ds.chip_truncated": {
+    "desc": "正文工具栏告警胶囊文案：已截断",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.ds.conn_closed": {
     "desc": "Group 2E-2: 连接已断开",
     "platforms": [
@@ -67,6 +109,24 @@
   },
   "desktop.ds.ov_stream": {
     "desc": "Group 2E-2: 流",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.ds.pop_open_console": {
+    "desc": "正文提示浮层底部快捷跳转控制台按钮文案",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.ds.pop_req_title": {
+    "desc": "请求体提示浮层标题",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.ds.pop_resp_title": {
+    "desc": "响应体提示浮层标题",
     "platforms": [
       "web"
     ]

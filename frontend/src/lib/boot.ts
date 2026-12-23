@@ -51,14 +51,43 @@ export function bootMarkFirstPaintAndFlush(): void {
   }
 }
 
+let childWinReadyNotified = false;
+
+function notifyChildWinReady(): void {
+  if (childWinReadyNotified) return;
+  childWinReadyNotified = true;
+  try {
+    const fn = (window as unknown as { childWinReady?: () => void }).childWinReady;
+    if (typeof fn === 'function') fn();
+  } catch {
+    /* ignore */
+  }
+}
+
 /**
  * 淡出启动遮罩并结束「启动中」状态（与旧前端 hideBootMask 同构）：
- * ① 加 .hide（透明度过渡淡出）；② 过渡结束后 display:none 移出渲染树；
- * ③ 淡出已开始的下一帧移除 body.booting（启动期动画抑制到此为止；
- *   遮罩自身已被 boot.css 的 :not(#bootMask) 排除，淡出照常播）。
+ * - 桌面壳独立子窗（存在 window.childWinReady）此刻处于隐藏态：直接撤掉遮罩、移除 body.booting
+ *   并立即回调 childWinReady()，不走 rAF（隐藏 HWND 下 Chromium 会节流 rAF 导致触发 350ms 兜底）；
+ * - 其余场景：① 加 .hide（透明度过渡淡出）；② 过渡结束后 display:none 移出渲染树；
+ *   ③ 淡出已开始的下一帧移除 body.booting。
  */
 export function hideBootMask(): void {
   const m = document.getElementById('bootMask');
+  const hasChildWinReady =
+    typeof (window as unknown as { childWinReady?: () => void }).childWinReady === 'function';
+  if (hasChildWinReady) {
+    if (m) {
+      m.classList.add('hide');
+      m.style.display = 'none';
+    }
+    try {
+      document.body.classList.remove('booting');
+    } catch {
+      /* ignore */
+    }
+    notifyChildWinReady();
+    return;
+  }
   if (m) {
     m.classList.add('hide');
     window.setTimeout(() => {

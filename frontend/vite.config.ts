@@ -11,9 +11,9 @@
 //   （地址：环境变量 QING_DEV_KERNEL，默认 http://127.0.0.1:9001 = cmd/core -api 的默认值）。
 //   两个必须项：① onProxyReq 改写 Origin —— csrfGuard 要求带 Origin 的写请求与 Host
 //   同源（middleware.go originIsSelfUI），changeOrigin 只改 Host 不改 Origin，不改写必 403；
-//   ② SSE 两路（/api/flows/stream、/api/mcp/approval/stream）不缓冲、不设代理超时——
-//   内核两路都是纯 SSE（GET + Flush，非 WebSocket，见 flows_api.go handleStream /
-//   mcp_bridge.go handleMCPApprovalStream），所以 ws:false。
+//   ② SSE 流（/api/flows/stream）不缓冲、不设代理超时——
+//   内核这一路是纯 SSE（GET + Flush，非 WebSocket，见 flows_api.go handleStream），
+//   所以 ws:false。
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin, type ProxyOptions, type UserConfig } from 'vite';
@@ -34,7 +34,7 @@ function proxyToKernel(sse: boolean): ProxyOptions {
   return {
     target: KERNEL_ORIGIN,
     changeOrigin: true,
-    ws: false, // 内核两路 SSE 都是纯 HTTP 流，不是 WebSocket
+    ws: false, // 内核 SSE 是纯 HTTP 流，不是 WebSocket
     // 长连接（SSE 无事件时可能长期静默）：不设代理层超时
     timeout: sse ? 0 : undefined,
     proxyTimeout: sse ? 0 : undefined,
@@ -79,9 +79,8 @@ export default defineConfig({
       allow: ['..'],
     },
     proxy: {
-      // SSE 两路必须排在 '/api' 之前（前缀匹配先到先得），拿到不缓冲、零超时的专用配置
+      // SSE 路由必须排在 '/api' 之前（前缀匹配先到先得），拿到不缓冲、零超时的专用配置
       '/api/flows/stream': proxyToKernel(true),
-      '/api/mcp/approval/stream': proxyToKernel(true),
       '/api': proxyToKernel(false),
       // Dev 页面（无壳自验）需要的其余内核资源：字体单一来源 + 图标 + 多语言词典
       '/fonts': proxyToKernel(false),

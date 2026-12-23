@@ -46,7 +46,7 @@
   "desktop.tm.open_in_mcp": "MCP 창에서 보기",
   "desktop.tm.pin_always": "고정(항상 표시)",
   "desktop.tm.pin_fail": "고정 실패",
-  "desktop.tm.read_cfg_retry": "설정 로드 실패, 다시 시도하세요",
+  "desktop.tm.read_cfg_retry": "설정 로드 실패: 다시 시도하세요",
   "desktop.tm.refresh_fail": "새로 고침 실패",
   "desktop.tm.refreshed_devs": "현재 캡처 목록으로 새로 고침됨",
   "desktop.tm.refreshing": "새로 고치는 중…",

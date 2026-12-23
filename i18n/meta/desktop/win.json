@@ -44,6 +44,9 @@
   "desktop.win.title.devtoolswin": {
     "desc": "子窗标题：开发小工具"
   },
+  "desktop.win.title.diffwin": {
+    "desc": "Title bar label for session diff window"
+  },
   "desktop.win.title.dynassistwin": {
     "desc": "子窗标题：变量助手"
   },
@@ -100,6 +103,9 @@
   },
   "desktop.win.title.shortcutswin": {
     "desc": "子窗标题：快捷键"
+  },
+  "desktop.win.title.sslabwin": {
+    "desc": "SSL 自动绕行子窗口自绘标题栏名称"
   },
   "desktop.win.title.sslwin": {
     "desc": "子窗标题：SSL代理"

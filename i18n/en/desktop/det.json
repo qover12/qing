@@ -48,6 +48,7 @@
   "desktop.det.size_split": "{total} (Headers {hdr} + Body {body})",
   "desktop.det.smart_decode_aria": "Smart Decode Result",
   "desktop.det.tls_cert_warn": "Certificate Warning",
+  "desktop.det.tls_verify_note": "Certificate Verification",
   "desktop.det.ts_detail": "Local Time: {local}\nUTC Time: {utc}",
   "desktop.det.ts_ms_title": "Unix Timestamp (ms)",
   "desktop.det.ts_sec_title": "Unix Timestamp (s)",

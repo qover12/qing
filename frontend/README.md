@@ -116,8 +116,8 @@ cd frontend && npm ci && npm run dev
     （`middleware.go originIsSelfUI`，且只认回环主机——所以 dev 代理只能指向本机内核）；
     `changeOrigin` 只改 Host 不改 Origin，浏览器对一切写请求都带 Dev Server 的 Origin，
     不改写必 403。`onProxyReq` 里把 Origin 改写为即将发往内核的 Host。
-  - **SSE 不缓冲**（必须项②）：`/api/flows/stream`、`/api/mcp/approval/stream` 用不缓冲、
-    零代理超时的配置（`ws: false`——内核两路都是纯 SSE，非 WebSocket）。
+  - **SSE 不缓冲**（必须项②）：`/api/flows/stream` 用不缓冲、
+    零代理超时的配置（`ws: false`——内核这一路是纯 SSE，非 WebSocket）。
 - 写请求头由请求封装层统一保证（`Content-Type: application/json`，否则内核 415）。
 
 **冒烟（可复现，不靠肉眼）：**
@@ -130,8 +130,7 @@ cd frontend && npm run dev:smoke -- \
 
 检查：入口可达、写请求过代理不被 CSRF 拦（boot-mark / 切主题 POST；含负对照——同一 Origin
 直连内核必须 403，证明改写是必要的）、`/api/flows/stream` 在经内核代理端口造出真实会话后
-5s 内收到 SSE 事件、`/api/mcp/approval/stream` 与直连内核行为一致（内核这一路在首条审批
-事件前不发响应头，事件需运行中的 MCP 调用才能产生，公开 API 造不出来）。任一失败非零退出。
+5s 内收到 SSE 事件。任一失败非零退出。
 地址参数同 `QING_DEV_KERNEL` / `QING_DEV_URL` / `QING_DEV_PROXY` 环境变量。
 
 **边界（重要）**：Dev 页面里没有桌面壳——只能验证**无壳行为**（接口、令牌、共享原语）；

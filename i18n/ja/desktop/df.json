@@ -29,7 +29,7 @@
   "desktop.df.no_match_total": "一致なし（全 {total} 件）",
   "desktop.df.preview_no_bytes": "プレビュー不可: 生バイトが未取得です",
   "desktop.df.read_raw_fail": "生ボディの読み取りに失敗しました",
-  "desktop.df.read_raw_fail_cleaned": "生ボディの読み取りに失敗しました（削除済みの可能性）",
+  "desktop.df.read_raw_fail_cleaned": "生ボディの読み取りに失敗しました：削除済みの可能性があります",
   "desktop.df.save_as_txt": "TXTとして保存",
   "desktop.df.save_no_bytes": "生バイトが未取得のため保存できません",
   "desktop.df.sort_asc": "並び替え: 名前昇順",

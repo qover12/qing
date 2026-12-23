@@ -53,7 +53,7 @@
   "desktop.dw.msgpack_note": "msgpack 自帶類型資訊，已完整還原",
   "desktop.dw.new_msg_title": "傳送新訊息",
   "desktop.dw.no_msg_frames": "（無訊息影格）",
-  "desktop.dw.op_fail_offline": "操作失敗（核心未回應）",
+  "desktop.dw.op_fail_offline": "操作失敗：核心未回應",
   "desktop.dw.pb_bad_wt": "不支援的 wire type {wt}（group 已棄用）",
   "desktop.dw.pb_field_zero": "欄位編號為 0，不是合法 protobuf",
   "desktop.dw.pb_fixed32_oob": "fixed32 越界",

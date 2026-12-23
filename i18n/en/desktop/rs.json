@@ -151,7 +151,7 @@
   "desktop.rs.ok_btn": "OK",
   "desktop.rs.open_env_pane": "Open Environments Panel ({key})",
   "desktop.rs.open_new_tab": "Open in New Tab",
-  "desktop.rs.parse_fail": "Parse failed; check format",
+  "desktop.rs.parse_fail": "Parse failed: check format",
   "desktop.rs.read_flow_fail": "Failed to read session data",
   "desktop.rs.reset_cur_req": "Reset Request",
   "desktop.rs.reset_edits": "Reset Changes",

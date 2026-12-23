@@ -39,6 +39,7 @@
   "desktop.ais.mi_no_levels": "（なし）",
   "desktop.ais.mi_reasoning": "思考レベル {val}",
   "desktop.ais.mi_tools": "ツール {val}",
+  "desktop.ais.mi_unknown_allow": "不明（既定で許可）",
   "desktop.ais.model_info_none": "（モデル情報未取得）",
   "desktop.ais.models_empty": "モデルなし（下から追加または取得）",
   "desktop.ais.n_models": "{n} モデル",
@@ -61,5 +62,11 @@
   "desktop.ais.testing": "テスト中…",
   "desktop.ais.total_n": "計 {n} 件",
   "desktop.ais.unnamed_paren": "(名称未設定)",
-  "desktop.ais.unsupported": "非対応"
+  "desktop.ais.unsupported": "非対応",
+  "desktop.ais.vision_auto": "画像・自動",
+  "desktop.ais.vision_auto_no": "画像・自動(✗)",
+  "desktop.ais.vision_auto_yes": "画像・自動(✓)",
+  "desktop.ais.vision_off": "画像 ✗",
+  "desktop.ais.vision_on": "画像 ✓",
+  "desktop.ais.vision_toggle_tip": "クリックして画像入力対応を切替：自動検出 / 対応 / 非対応"
 }

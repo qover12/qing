@@ -39,6 +39,7 @@
   "desktop.ais.mi_no_levels": "(없음)",
   "desktop.ais.mi_reasoning": "추론 수준 {val}",
   "desktop.ais.mi_tools": "도구 {val}",
+  "desktop.ais.mi_unknown_allow": "알 수 없음(기본 허용)",
   "desktop.ais.model_info_none": "(모델 정보 없음)",
   "desktop.ais.models_empty": "모델 없음 (아래에서 추가하거나 가져오기)",
   "desktop.ais.n_models": "모델 {n}개",
@@ -61,5 +62,11 @@
   "desktop.ais.testing": "테스트 중…",
   "desktop.ais.total_n": "총 {n}개",
   "desktop.ais.unnamed_paren": "(이름 없음)",
-  "desktop.ais.unsupported": "미지원"
+  "desktop.ais.unsupported": "미지원",
+  "desktop.ais.vision_auto": "이미지·자동",
+  "desktop.ais.vision_auto_no": "이미지·자동(✗)",
+  "desktop.ais.vision_auto_yes": "이미지·자동(✓)",
+  "desktop.ais.vision_off": "이미지 ✗",
+  "desktop.ais.vision_on": "이미지 ✓",
+  "desktop.ais.vision_toggle_tip": "클릭하여 이미지 지원 전환: 자동 감지 / 지원 / 미지원"
 }

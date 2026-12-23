@@ -197,11 +197,47 @@
       "web"
     ]
   },
+  "desktop.fx.diff_base_cleared": {
+    "desc": "Toast when diff base is cleared"
+  },
+  "desktop.fx.diff_base_set": {
+    "desc": "Toast when diff base is set"
+  },
+  "desktop.fx.diff_clear_base": {
+    "desc": "Context menu action to clear pinned diff base"
+  },
+  "desktop.fx.diff_max_two": {
+    "desc": "Disabled reason when more than two flows are selected"
+  },
+  "desktop.fx.diff_no_base": {
+    "desc": "Disabled reason when no diff base is pinned"
+  },
+  "desktop.fx.diff_no_prev": {
+    "desc": "Disabled reason when no earlier same-endpoint flow exists"
+  },
+  "desktop.fx.diff_pick_same": {
+    "desc": "Context menu item to pick same-endpoint session for diff"
+  },
+  "desktop.fx.diff_same_as_base": {
+    "desc": "Disabled reason when selected flow is already the diff base"
+  },
+  "desktop.fx.diff_set_base": {
+    "desc": "Context menu action to pin flow as left diff base"
+  },
   "desktop.fx.diff_todo": {
     "desc": "flow_context: 对比功能暂未支持",
     "platforms": [
       "web"
     ]
+  },
+  "desktop.fx.diff_with_base": {
+    "desc": "Context menu action to compare current flow with pinned base"
+  },
+  "desktop.fx.diff_with_base_named": {
+    "desc": "Context menu action showing pinned base target"
+  },
+  "desktop.fx.diff_with_prev": {
+    "desc": "Context menu action to compare with previous flow of same endpoint"
   },
   "desktop.fx.domain": {
     "desc": "flow_context: 域名",

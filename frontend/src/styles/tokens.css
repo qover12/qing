@@ -141,7 +141,7 @@
     /* 深色下强调色本身已达标，文字直接沿用（启动后由 applyAccent 重算） */
     --accent-text:#fcb334;
     --green:#3fb950; --green-icon:#3fb950; --red:#f85149; --orange:#e3902f; --purple:#a371f7;
-    --cyan:#39c5cf; --yellow:#d29922;
+    --cyan:#39c5cf; --yellow:#d29922; --blue:#58a6ff;
     /* 窗口关闭按钮与状态点语义令牌（语义令牌收口） */
     --win-close-hover-bg:#e81123; --win-close-hover-fg:#ffffff;
     --win-close-active-bg:#f1707a; --win-close-active-fg:#000000;
@@ -194,6 +194,15 @@
     /* 见 SPEC/ref §10 */
     --k-method:#c678dd; --k-path:#61afef; --k-proto:#56b6c2;
     --k-ln:#616876; --k-binary:#616876;
+    /* AI 对话文档流与表格语义令牌 */
+    --ai-user-bg:rgba(255,255,255,.065); --ai-user-bd:rgba(255,255,255,.09);
+    --ai-inline-code-bg:rgba(255,255,255,.085); --ai-inline-code-fg:#e8e9ec;
+    --ai-sel-bg:color-mix(in srgb, var(--accent) 30%, transparent);
+    --ai-table-row-line:rgba(255,255,255,.09); --ai-table-head-line:rgba(255,255,255,.13);
+    --ai-table-more-bg:rgba(255,255,255,.075); --ai-table-more-hover:rgba(255,255,255,.13);
+    --ai-code-bg:var(--k-bg); --ai-code-bar-bg:rgba(255,255,255,.035); --ai-code-bd:var(--k-bd);
+    --ai-quote-bg:rgba(255,255,255,.025); --ai-quote-bar:rgba(255,255,255,.22);
+    --ai-card-bg:rgba(255,255,255,.028);
     /* 原生控件配色随主题（滚动条等） */
     color-scheme:dark;
   }
@@ -264,7 +273,7 @@
     /* 强调色当文字色：宽松保原色自适应（>=2.55:1 原色直出，过浅才做保色相轻调，启动后由 applyAccent 重算） */
     --accent-text:#e29000;
     --green:#15803d; --green-icon:#3fb950; --red:#cf222e; --orange:#bc4c00; --purple:#8250df;
-    --cyan:#0d7d8a; --yellow:#9a6700;
+    --cyan:#0d7d8a; --yellow:#9a6700; --blue:#2563eb;
     /* 浅色白底高对比列表行高亮 6 色（避免亮黄等色值在白底近乎隐形） */
     --hl-row-red:#c62828; --hl-row-yellow:#9a6700; --hl-row-green:#15803d;
     --hl-row-blue:#1d4ed8; --hl-row-teal:#0f766e; --hl-row-strike:#6b7280;
@@ -319,6 +328,15 @@
     --qdrag-grip-fg:var(--fg3); --qdrag-grip-fg-hover:var(--fg); --qdrag-grip-fg-active:var(--accent-text);
     --qdrag-grip-bg-hover:rgba(15,23,42,.06); --qdrag-grip-bg-active:var(--accent-a15);
     --qdrag-row-bd:var(--accent); --qdrag-row-bg:var(--accent-a10); --qdrag-drop-line:var(--accent);
+    /* AI 对话文档流与表格语义令牌（浅色对称版） */
+    --ai-user-bg:#f3f4f6; --ai-user-bd:rgba(15,23,42,.07);
+    --ai-inline-code-bg:rgba(15,23,42,.058); --ai-inline-code-fg:#1f2328;
+    --ai-sel-bg:color-mix(in srgb, var(--accent) 26%, transparent);
+    --ai-table-row-line:rgba(15,23,42,.085); --ai-table-head-line:rgba(15,23,42,.11);
+    --ai-table-more-bg:rgba(15,23,42,.055); --ai-table-more-hover:rgba(15,23,42,.10);
+    --ai-code-bg:#f7f8fa; --ai-code-bar-bg:#eff1f4; --ai-code-bd:rgba(15,23,42,.09);
+    --ai-quote-bg:rgba(15,23,42,.024); --ai-quote-bar:rgba(15,23,42,.18);
+    --ai-card-bg:#f8f9fb;
   }
 
   /* ===== 浮层质感双档（solid 实体档与按钮双档自适应） ===== */

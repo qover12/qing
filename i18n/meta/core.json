@@ -644,6 +644,9 @@
       "go"
     ]
   },
+  "core.err.ai_conv_title_empty": {
+    "desc": "AI 对话标题为空"
+  },
   "core.err.ai_msg_empty": {
     "desc": "message 不能为空（或至少附一张图片）",
     "platforms": [
@@ -673,6 +676,21 @@
     "platforms": [
       "go"
     ]
+  },
+  "core.err.ai_project_dir_inaccessible": {
+    "desc": "AI 项目目录不存在或不可访问"
+  },
+  "core.err.ai_project_name_empty": {
+    "desc": "AI 项目名称为空"
+  },
+  "core.err.ai_project_not_dir": {
+    "desc": "AI 项目路径不是文件夹"
+  },
+  "core.err.ai_project_not_found": {
+    "desc": "目标 AI 项目不存在"
+  },
+  "core.err.ai_project_path_empty": {
+    "desc": "AI 项目目录路径为空"
   },
   "core.err.approval_expired": {
     "desc": "该审批已失效",
@@ -1279,6 +1297,9 @@
   },
   "core.proxy_api.capture_first": {
     "desc": "开启系统代理前需先开启抓包"
+  },
+  "core.proxy_api.dns_cache_ttl_range": {
+    "desc": "后端校验：DNS 缓存 TTL 范围非法"
   },
   "core.proxy_api.listen_not_running": {
     "desc": "抓包监听未运行阻止开启系统代理"

@@ -60,5 +60,6 @@
   "desktop.fa.tunnel_no_resend": "未解密通道工作階段沒有可重送的請求",
   "desktop.fa.unknown_error": "未知錯誤",
   "desktop.fa.unsaved_label": "未儲存",
+  "desktop.fa.url_scheme_invalid": "URL 必須以 http:// 或 https:// 開頭",
   "desktop.fa.ws_no_resend": "WebSocket 工作階段暫不支援重送"
 }

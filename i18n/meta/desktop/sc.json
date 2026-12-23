@@ -65,6 +65,12 @@
       "web"
     ]
   },
+  "desktop.sc.create_fail": {
+    "desc": "脚本文件夹创建失败提示",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.sc.del_fail": {
     "desc": "Group 3C-1: 删除失败：{msg}",
     "platforms": [

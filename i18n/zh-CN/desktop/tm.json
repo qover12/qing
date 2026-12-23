@@ -46,7 +46,7 @@
   "desktop.tm.open_in_mcp": "在 MCP 窗口查看",
   "desktop.tm.pin_always": "固定（始终显示）",
   "desktop.tm.pin_fail": "固定失败",
-  "desktop.tm.read_cfg_retry": "读取配置失败，请重试",
+  "desktop.tm.read_cfg_retry": "读取配置失败：请重试",
   "desktop.tm.refresh_fail": "刷新失败",
   "desktop.tm.refreshed_devs": "已按当前抓包列表刷新",
   "desktop.tm.refreshing": "刷新中…",

@@ -365,6 +365,9 @@
       "web"
     ]
   },
+  "desktop.fa.url_scheme_invalid": {
+    "desc": "编辑并重发窗口 URL 协议校验失败 Toast 提示"
+  },
   "desktop.fa.ws_no_resend": {
     "desc": "flow_actions: WebSocket 会话暂不支持重发",
     "platforms": [

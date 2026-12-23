@@ -12,6 +12,7 @@
   "desktop.sc.copy_code": "코드 복사",
   "desktop.sc.copy_suffix_dash": "- 복사본",
   "desktop.sc.copy_to_mine": "내 템플릿으로 복사",
+  "desktop.sc.create_fail": "생성 실패: {msg}",
   "desktop.sc.del_fail": "삭제 실패: {msg}",
   "desktop.sc.del_folder_scripts": "폴더 「{name}」과(와) 스크립트 {n}개를 삭제하시겠습니까?",
   "desktop.sc.del_n_scripts": "선택한 스크립트 {n}개를 삭제하시겠습니까?",

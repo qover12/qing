@@ -151,7 +151,7 @@
   "desktop.rs.ok_btn": "确定",
   "desktop.rs.open_env_pane": "打开环境变量面板 ({key})",
   "desktop.rs.open_new_tab": "在新标签页打开",
-  "desktop.rs.parse_fail": "解析失败，请检查格式",
+  "desktop.rs.parse_fail": "解析失败：请检查格式",
   "desktop.rs.read_flow_fail": "读取会话数据失败",
   "desktop.rs.reset_cur_req": "重置当前请求",
   "desktop.rs.reset_edits": "重置修改",

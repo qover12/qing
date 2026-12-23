@@ -46,7 +46,7 @@
   "desktop.tm.open_in_mcp": "MCPウィンドウで確認",
   "desktop.tm.pin_always": "ピン留め（常時表示）",
   "desktop.tm.pin_fail": "ピン留め失敗",
-  "desktop.tm.read_cfg_retry": "設定読込失敗。再試行してください",
+  "desktop.tm.read_cfg_retry": "設定読込失敗：再試行してください",
   "desktop.tm.refresh_fail": "更新失敗",
   "desktop.tm.refreshed_devs": "リストから更新しました",
   "desktop.tm.refreshing": "更新中…",

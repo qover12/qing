@@ -20,6 +20,8 @@
   "desktop.qsc.e.dbg_cap_d": "切换核心抓包运行状态",
   "desktop.qsc.e.dbg_cap_l": "开始 / 暂停抓包",
   "desktop.qsc.e.dbg_incog_d": "不保存历史记录",
+  "desktop.qsc.e.dbg_sslabwin_d": "打开 SSL 自动绕行窗口",
+  "desktop.qsc.e.dbg_sslabwin_l": "SSL 自动绕行窗口",
   "desktop.qsc.e.dbg_ssltgl_d": "开关 HTTPS 自动解密",
   "desktop.qsc.e.dbg_ssltgl_l": "切换 SSL 自动解密",
   "desktop.qsc.e.dbg_sslwin_d": "打开 SSL 解密策略窗口",

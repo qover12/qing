@@ -77,6 +77,18 @@
       "web"
     ]
   },
+  "desktop.rl.del_folder_subfolders": {
+    "desc": "删除含子文件夹的空规则文件夹确认文案",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.rl.del_folder_tree": {
+    "desc": "删除含子文件夹与规则的文件夹确认文案",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.rl.del_n_confirm": {
     "desc": "Group 3A-1: 确定永久删除选中的 {n} 条规则？",
     "platforms": [
@@ -113,6 +125,12 @@
       "web"
     ]
   },
+  "desktop.rl.disabled_folder_n": {
+    "desc": "停用整个文件夹及子文件夹规则后的提示",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.rl.disabled_n": {
     "desc": "Group 3A-1: 已停用 {n} 条规则",
     "platforms": [
@@ -133,6 +151,12 @@
   },
   "desktop.rl.enable": {
     "desc": "Group 3A-1: 启用",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.rl.enabled_folder_n": {
+    "desc": "启用整个文件夹及子文件夹规则后的提示",
     "platforms": [
       "web"
     ]
@@ -167,6 +191,12 @@
       "web"
     ]
   },
+  "desktop.rl.folder_no_slash": {
+    "desc": "新建或重命名文件夹时名称包含斜杠的提示",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.rl.import": {
     "desc": "Group 3A-1: 导入",
     "platforms": [
@@ -197,8 +227,20 @@
       "web"
     ]
   },
+  "desktop.rl.move_self_descendant": {
+    "desc": "禁止将文件夹移动到自身或子文件夹的提示",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.rl.move_to": {
     "desc": "Group 3A-1: 移动到",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.rl.move_to_root": {
+    "desc": "移动规则或文件夹到根目录的选项文案",
     "platforms": [
       "web"
     ]
@@ -253,6 +295,12 @@
   },
   "desktop.rl.new_rule": {
     "desc": "Group 3A-1: 新建规则",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.rl.new_subfolder": {
+    "desc": "规则列表右键：在当前文件夹下新建子文件夹",
     "platforms": [
       "web"
     ]
@@ -313,6 +361,12 @@
   },
   "desktop.rl.no_multi_edit": {
     "desc": "Group 3A-1: 多选时不支持编辑",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.rl.no_multi_move": {
+    "desc": "多选文件夹时禁止同时移动的提示",
     "platforms": [
       "web"
     ]

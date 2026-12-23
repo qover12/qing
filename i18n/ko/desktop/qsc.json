@@ -20,6 +20,8 @@
   "desktop.qsc.e.dbg_cap_d": "코어 캡처 실행 상태 전환",
   "desktop.qsc.e.dbg_cap_l": "캡처 시작 / 일시정지",
   "desktop.qsc.e.dbg_incog_d": "기록을 저장하지 않음",
+  "desktop.qsc.e.dbg_sslabwin_d": "SSL 자동 우회 창 열기",
+  "desktop.qsc.e.dbg_sslabwin_l": "SSL 자동 우회 창",
   "desktop.qsc.e.dbg_ssltgl_d": "HTTPS 자동 복호화 전환",
   "desktop.qsc.e.dbg_ssltgl_l": "SSL 자동 복호화 전환",
   "desktop.qsc.e.dbg_sslwin_d": "SSL 복호화 정책 창 열기",

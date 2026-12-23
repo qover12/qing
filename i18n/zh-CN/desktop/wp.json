@@ -25,7 +25,7 @@
   "desktop.wp.csv_up": "上行字节",
   "desktop.wp.csv_window": "窗口ms",
   "desktop.wp.del_folder_confirm": "确定永久删除文件夹 {name} ？",
-  "desktop.wp.del_history_confirm": "确定删除选中的历史记录？删除后将无法恢复！",
+  "desktop.wp.del_history_confirm": "确定删除选中的历史记录？删除后将无法恢复。",
   "desktop.wp.delete_others": "删除其他",
   "desktop.wp.device_alias": "设备别名",
   "desktop.wp.domain_merged": "该域名已存在，已自动合并",

@@ -39,6 +39,7 @@
   "desktop.ais.mi_no_levels": "(none)",
   "desktop.ais.mi_reasoning": "Reasoning {val}",
   "desktop.ais.mi_tools": "Tools {val}",
+  "desktop.ais.mi_unknown_allow": "Unknown (allowed)",
   "desktop.ais.model_info_none": "(No model info)",
   "desktop.ais.models_empty": "No models yet (add below or fetch from upstream)",
   "desktop.ais.n_models": "{n} model(s)",
@@ -61,5 +62,11 @@
   "desktop.ais.testing": "Testing…",
   "desktop.ais.total_n": "{n} total",
   "desktop.ais.unnamed_paren": "(Unnamed)",
-  "desktop.ais.unsupported": "Unsupported"
+  "desktop.ais.unsupported": "Unsupported",
+  "desktop.ais.vision_auto": "Images: Auto",
+  "desktop.ais.vision_auto_no": "Images: Auto (✗)",
+  "desktop.ais.vision_auto_yes": "Images: Auto (✓)",
+  "desktop.ais.vision_off": "Images ✗",
+  "desktop.ais.vision_on": "Images ✓",
+  "desktop.ais.vision_toggle_tip": "Click to cycle image support: Auto / Supported / Unsupported"
 }

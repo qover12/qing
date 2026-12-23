@@ -48,6 +48,7 @@
   "desktop.det.size_split": "{total} (헤더 {hdr} + 본문 {body})",
   "desktop.det.smart_decode_aria": "스마트 디코드 결과",
   "desktop.det.tls_cert_warn": "인증서 경고",
+  "desktop.det.tls_verify_note": "인증서 검증",
   "desktop.det.ts_detail": "로컬 시간: {local}\nUTC 시간: {utc}",
   "desktop.det.ts_ms_title": "Unix 타임스탬프(밀리초)",
   "desktop.det.ts_sec_title": "Unix 타임스탬프(초)",

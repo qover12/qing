@@ -1,0 +1,311 @@
+{
+  "desktop.diff.base_badge": {
+    "desc": "Base session badge in picker"
+  },
+  "desktop.diff.binary_banner": {
+    "desc": "Banner for binary body diff with 4KB hex preview"
+  },
+  "desktop.diff.binary_only_summary": {
+    "desc": "Placeholder when binary raw bytes unavailable"
+  },
+  "desktop.diff.both_empty": {
+    "desc": "Notice when both sides are empty"
+  },
+  "desktop.diff.collapsed_lines": {
+    "desc": "Button text to expand collapsed unchanged lines"
+  },
+  "desktop.diff.copied_url": {
+    "desc": "Toast after copying URL in diff header"
+  },
+  "desktop.diff.copy_url": {
+    "desc": "Tooltip to copy session URL in diff header"
+  },
+  "desktop.diff.ct_label": {
+    "desc": "Content-Type label in summary card"
+  },
+  "desktop.diff.current_side_tag": {
+    "desc": "Current side indicator in switch picker"
+  },
+  "desktop.diff.delta_dur_tip": {
+    "desc": "Tooltip for duration delta badge"
+  },
+  "desktop.diff.delta_size_tip": {
+    "desc": "Tooltip for response size delta badge"
+  },
+  "desktop.diff.delta_status_tip": {
+    "desc": "Tooltip for status code change badge"
+  },
+  "desktop.diff.empty_sub": {
+    "desc": "Empty state instructions in diff window"
+  },
+  "desktop.diff.empty_title": {
+    "desc": "Empty state title in diff window"
+  },
+  "desktop.diff.enable_relax_path": {
+    "desc": "Button to enable path parameter normalization"
+  },
+  "desktop.diff.find_next": {
+    "desc": "Next match button tooltip in diff find bar"
+  },
+  "desktop.diff.find_ph": {
+    "desc": "Placeholder for in-diff find input"
+  },
+  "desktop.diff.find_prev": {
+    "desc": "Previous match button tooltip in diff find bar"
+  },
+  "desktop.diff.find_tip": {
+    "desc": "Find button tooltip in diff toolbar"
+  },
+  "desktop.diff.hash_diff": {
+    "desc": "Digest comparison badge when SHA-256 differs"
+  },
+  "desktop.diff.hash_same": {
+    "desc": "Digest comparison badge when SHA-256 matches"
+  },
+  "desktop.diff.hex_preview_title": {
+    "desc": "Hex preview section heading"
+  },
+  "desktop.diff.hunks_count": {
+    "desc": "Diff hunk count suffix in stats subbar"
+  },
+  "desktop.diff.identical": {
+    "desc": "Notice when both sides are identical"
+  },
+  "desktop.diff.ignore_noise": {
+    "desc": "Toggle button to ignore volatile noise fields"
+  },
+  "desktop.diff.ignore_noise_tip": {
+    "desc": "Tooltip for ignore volatile noise toggle"
+  },
+  "desktop.diff.json_fmt": {
+    "desc": "Toggle JSON formatting and key sorting"
+  },
+  "desktop.diff.json_fmt_tip": {
+    "desc": "Tooltip for JSON format toggle"
+  },
+  "desktop.diff.large_line_only": {
+    "desc": "Banner when >256KB disables char-level diff"
+  },
+  "desktop.diff.left_tag": {
+    "desc": "Left side badge in diff header"
+  },
+  "desktop.diff.load_partial": {
+    "desc": "Warning when one side fell back to summary"
+  },
+  "desktop.diff.loading": {
+    "desc": "Loading indicator in diff window"
+  },
+  "desktop.diff.minimap_tip": {
+    "desc": "Tooltip for right-side diff minimap"
+  },
+  "desktop.diff.next_hunk": {
+    "desc": "Jump to next diff hunk tooltip"
+  },
+  "desktop.diff.no_hunks": {
+    "desc": "Disabled reason when current tab has no diff hunks"
+  },
+  "desktop.diff.noise_add_btn": {
+    "desc": "Add button in noise fields popover"
+  },
+  "desktop.diff.noise_add_ph": {
+    "desc": "Input placeholder for adding custom noise field"
+  },
+  "desktop.diff.noise_cfg_tip": {
+    "desc": "Tooltip for noise config button"
+  },
+  "desktop.diff.noise_ignored_badge": {
+    "desc": "Badge showing count of ignored noise lines"
+  },
+  "desktop.diff.noise_line_tip": {
+    "desc": "Tooltip for a dimmed volatile noise line"
+  },
+  "desktop.diff.noise_pop_desc": {
+    "desc": "Description in noise fields popover"
+  },
+  "desktop.diff.noise_pop_title": {
+    "desc": "Title of noise fields configuration popover"
+  },
+  "desktop.diff.only_changes": {
+    "desc": "Toggle showing only changed hunks"
+  },
+  "desktop.diff.only_changes_tip": {
+    "desc": "Tooltip for show-changes-only toggle"
+  },
+  "desktop.diff.other_side_busy": {
+    "desc": "Toast when picking a session already active on the other side"
+  },
+  "desktop.diff.other_side_tag": {
+    "desc": "Tag marking session currently used on the opposite side"
+  },
+  "desktop.diff.ov_client_ip": {
+    "desc": "Overview field: Client IP"
+  },
+  "desktop.diff.ov_duration": {
+    "desc": "Overview field: Duration"
+  },
+  "desktop.diff.ov_host": {
+    "desc": "Overview field: Host"
+  },
+  "desktop.diff.ov_method": {
+    "desc": "Overview field: Method"
+  },
+  "desktop.diff.ov_path": {
+    "desc": "Overview field: Path"
+  },
+  "desktop.diff.ov_protocol": {
+    "desc": "Overview field: Protocol"
+  },
+  "desktop.diff.ov_query": {
+    "desc": "Overview field: Query"
+  },
+  "desktop.diff.ov_req_ct": {
+    "desc": "Overview field: Request Content-Type"
+  },
+  "desktop.diff.ov_req_size": {
+    "desc": "Overview field: Request Size"
+  },
+  "desktop.diff.ov_resp_ct": {
+    "desc": "Overview field: Response Content-Type"
+  },
+  "desktop.diff.ov_resp_size": {
+    "desc": "Overview field: Response Size"
+  },
+  "desktop.diff.ov_server_ip": {
+    "desc": "Overview field: Server IP"
+  },
+  "desktop.diff.ov_source": {
+    "desc": "Overview field: Data Source"
+  },
+  "desktop.diff.ov_status": {
+    "desc": "Overview field: Status"
+  },
+  "desktop.diff.ov_url": {
+    "desc": "Overview field: URL"
+  },
+  "desktop.diff.picker_empty_relax_hint": {
+    "desc": "Hint when strict same-endpoint is empty but relaxed match finds items"
+  },
+  "desktop.diff.picker_empty_strict_title": {
+    "desc": "Title when strict same-endpoint picker is empty"
+  },
+  "desktop.diff.picker_empty_sub": {
+    "desc": "Guidance when no same-endpoint session exists"
+  },
+  "desktop.diff.picker_empty_title": {
+    "desc": "Title when no other same-endpoint session exists"
+  },
+  "desktop.diff.picker_no_match": {
+    "desc": "Empty search result in session picker"
+  },
+  "desktop.diff.picker_same_title": {
+    "desc": "Header title of same-endpoint session picker"
+  },
+  "desktop.diff.picker_search_ph": {
+    "desc": "Search placeholder in session picker"
+  },
+  "desktop.diff.prev_hunk": {
+    "desc": "Jump to previous diff hunk tooltip"
+  },
+  "desktop.diff.refresh": {
+    "desc": "Reload both sessions button"
+  },
+  "desktop.diff.relax_path": {
+    "desc": "Checkbox label for path parameter normalization"
+  },
+  "desktop.diff.relax_path_tip": {
+    "desc": "Tooltip explaining path parameter normalization"
+  },
+  "desktop.diff.right_tag": {
+    "desc": "Right side badge in diff header"
+  },
+  "desktop.diff.same_flow_warn": {
+    "desc": "Toast when left and right sides are the exact same session"
+  },
+  "desktop.diff.same_pair_banner": {
+    "desc": "Warning banner when both diff sides refer to the same session"
+  },
+  "desktop.diff.shortcut_hint": {
+    "desc": "Shortcut hint in diff stats subbar"
+  },
+  "desktop.diff.show_all_lines": {
+    "desc": "Button to show all lines when identical in only-changes mode"
+  },
+  "desktop.diff.size_label": {
+    "desc": "Size label in summary card"
+  },
+  "desktop.diff.split": {
+    "desc": "Split side-by-side diff view mode"
+  },
+  "desktop.diff.src_fav": {
+    "desc": "Source badge for favorites"
+  },
+  "desktop.diff.src_file": {
+    "desc": "Source badge for imported file tab"
+  },
+  "desktop.diff.src_history": {
+    "desc": "Source badge for history batch"
+  },
+  "desktop.diff.src_live": {
+    "desc": "Source badge for live capture"
+  },
+  "desktop.diff.stats_fmt": {
+    "desc": "Diff summary stats line"
+  },
+  "desktop.diff.summary_only_hint": {
+    "desc": "Notice when flow only has summary metadata"
+  },
+  "desktop.diff.swap": {
+    "desc": "Swap left and right sessions button"
+  },
+  "desktop.diff.switch_all_sec": {
+    "desc": "Section heading for other sessions in diff switch popover"
+  },
+  "desktop.diff.switch_flow": {
+    "desc": "Button to switch session on a diff card"
+  },
+  "desktop.diff.switch_flow_tip": {
+    "desc": "Tooltip for switch session button on diff card"
+  },
+  "desktop.diff.switch_left_title": {
+    "desc": "Title of switch popover for left base side"
+  },
+  "desktop.diff.switch_right_title": {
+    "desc": "Title of switch popover for right target side"
+  },
+  "desktop.diff.switch_same_empty": {
+    "desc": "Empty notice for same-endpoint group in diff switch popover"
+  },
+  "desktop.diff.switch_same_sec": {
+    "desc": "Section heading for same-endpoint sessions in switch popover"
+  },
+  "desktop.diff.sync_scroll_hint": {
+    "desc": "Hint for linked horizontal scroll in split view"
+  },
+  "desktop.diff.tab_overview": {
+    "desc": "Overview diff tab"
+  },
+  "desktop.diff.tab_req_body": {
+    "desc": "Request body diff tab"
+  },
+  "desktop.diff.tab_req_headers": {
+    "desc": "Request headers diff tab"
+  },
+  "desktop.diff.tab_resp_body": {
+    "desc": "Response body diff tab"
+  },
+  "desktop.diff.tab_resp_headers": {
+    "desc": "Response headers diff tab"
+  },
+  "desktop.diff.too_large_banner": {
+    "desc": "Banner when >2MB skips full text diff"
+  },
+  "desktop.diff.unified": {
+    "desc": "Unified inline diff view mode"
+  },
+  "desktop.diff.wrap": {
+    "desc": "Toggle line wrapping in diff viewer"
+  },
+  "desktop.diff.wrap_tip": {
+    "desc": "Tooltip for word wrap toggle in diff viewer"
+  }
+}

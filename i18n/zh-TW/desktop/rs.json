@@ -151,7 +151,7 @@
   "desktop.rs.ok_btn": "確定",
   "desktop.rs.open_env_pane": "開啟環境變數面板 ({key})",
   "desktop.rs.open_new_tab": "在新分頁開啟",
-  "desktop.rs.parse_fail": "解析失敗，請檢查格式",
+  "desktop.rs.parse_fail": "解析失敗：請檢查格式",
   "desktop.rs.read_flow_fail": "讀取工作階段資料失敗",
   "desktop.rs.reset_cur_req": "重設目前請求",
   "desktop.rs.reset_edits": "重設修改",

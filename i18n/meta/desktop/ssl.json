@@ -47,6 +47,9 @@
       "web"
     ]
   },
+  "desktop.ssl.ab_help_text": {
+    "desc": "SSL 自动绕行窗口更多菜单使用说明 toast"
+  },
   "desktop.ssl.ab_removed": {
     "desc": "已移除临时绕行：{host}（本次运行不再自动绕行）",
     "platforms": [
@@ -64,6 +67,9 @@
     "platforms": [
       "web"
     ]
+  },
+  "desktop.ssl.ab_win_title": {
+    "desc": "SSL 自动绕行窗口 document.title"
   },
   "desktop.ssl.added_bypass_batch": {
     "desc": "已将 {n} 个域名加入「{name}」{skip}（不再解密）",

@@ -35,8 +35,107 @@
       "web"
     ]
   },
+  "desktop.aic.add_proj_path_ph": {
+    "desc": "手动输入项目目录路径占位符"
+  },
+  "desktop.aic.add_proj_path_title": {
+    "desc": "手动输入项目目录路径弹窗标题"
+  },
+  "desktop.aic.add_project": {
+    "desc": "AI 侧栏添加本地项目目录按钮"
+  },
+  "desktop.aic.ask_custom_opt": {
+    "desc": "其他（自定义输入）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.ask_custom_ph": {
+    "desc": "输入自定义内容…",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.aic.ask_hint": {
     "desc": "直接提问，或先选几条会话",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.ask_next": {
+    "desc": "下一步",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.ask_prev": {
+    "desc": "上一步",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.ask_recommended": {
+    "desc": "推荐",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.ask_skip": {
+    "desc": "跳过",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.ask_skipped_note": {
+    "desc": "已跳过提问，按默认方案继续",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.ask_status_answered": {
+    "desc": "已回答",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.ask_status_skipped": {
+    "desc": "已跳过",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.ask_submit": {
+    "desc": "提交答复",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.ask_text_ph": {
+    "desc": "输入你的回复…",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.ask_title": {
+    "desc": "需要你的确认",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.ask_unanswered": {
+    "desc": "未填写",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.ask_user_answered_msg": {
+    "desc": "（已提交提问答复）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.ask_user_skipped_msg": {
+    "desc": "（跳过提问，按默认继续）",
     "platforms": [
       "web"
     ]
@@ -83,6 +182,75 @@
       "web"
     ]
   },
+  "desktop.aic.cmd_cleared": {
+    "desc": "已清空当前对话上下文",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.code_lines_n": {
+    "desc": "长代码块顶栏行数标识",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.collapse_code": {
+    "desc": "已展开长代码块底部收起按钮文案",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.conv_deleted": {
+    "desc": "删除对话成功提示"
+  },
+  "desktop.aic.conv_load_fail": {
+    "desc": "读取历史对话失败提示"
+  },
+  "desktop.aic.conv_moved": {
+    "desc": "移动对话到项目成功提示"
+  },
+  "desktop.aic.conv_renamed": {
+    "desc": "重命名成功提示"
+  },
+  "desktop.aic.copied_table_md": {
+    "desc": "复制表格 Markdown 成功轻提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.copied_table_tsv": {
+    "desc": "复制表格 TSV 成功轻提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.copy_code": {
+    "desc": "复制代码块按钮提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.copy_msg": {
+    "desc": "复制对话消息按钮提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.copy_table_md": {
+    "desc": "表格更多菜单中的复制 Markdown 项",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.copy_table_tsv": {
+    "desc": "表格更多菜单中的复制为 TSV 项",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.del_conv_cfm": {
+    "desc": "删除单条对话确认弹窗文案"
+  },
   "desktop.aic.del_hist_cfm": {
     "desc": "删除这条历史记录？",
     "platforms": [
@@ -91,6 +259,18 @@
   },
   "desktop.aic.del_this_rec": {
     "desc": "删除这条记录",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.dir_exists": {
+    "desc": "已扫描",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.dir_missing": {
+    "desc": "未创建",
     "platforms": [
       "web"
     ]
@@ -131,8 +311,26 @@
       "web"
     ]
   },
+  "desktop.aic.expand_code_n": {
+    "desc": "收起的长代码块底部展开按钮文案",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.flow_snapshot_badge": {
+    "desc": "重启后失活实时抓包会话芯片的快照标签"
+  },
+  "desktop.aic.flow_snapshot_tip": {
+    "desc": "失活实时抓包会话芯片的悬停说明"
+  },
   "desktop.aic.flows_n": {
     "desc": "会话 {n}",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.fold_code": {
+    "desc": "展开或收起长代码块按钮提示",
     "platforms": [
       "web"
     ]
@@ -142,6 +340,15 @@
     "platforms": [
       "web"
     ]
+  },
+  "desktop.aic.grp_pinned": {
+    "desc": "AI 侧栏置顶分组标题"
+  },
+  "desktop.aic.grp_tasks": {
+    "desc": "AI 侧栏定时任务分组标题"
+  },
+  "desktop.aic.grp_ungrouped": {
+    "desc": "AI 侧栏未分组默认区域标题"
   },
   "desktop.aic.hist_day_empty": {
     "desc": "这一天暂无记录。",
@@ -173,17 +380,47 @@
       "web"
     ]
   },
+  "desktop.aic.img_only": {
+    "desc": "AI 助手仅允许添加图片文件时的 Toast 提示"
+  },
   "desktop.aic.img_too_big": {
     "desc": "图片太大（>5MB）：{name}",
     "platforms": [
       "web"
     ]
   },
+  "desktop.aic.mem_only_hint": {
+    "desc": "对话历史保存关闭时的侧栏轻提示"
+  },
+  "desktop.aic.menu_move_to": {
+    "desc": "AI 侧栏右键菜单移动到项目"
+  },
+  "desktop.aic.menu_new_in_proj": {
+    "desc": "AI 侧栏在指定项目下新建对话按钮提示"
+  },
+  "desktop.aic.menu_open_dir": {
+    "desc": "AI 侧栏项目右键菜单打开目录"
+  },
+  "desktop.aic.menu_pin": {
+    "desc": "AI 侧栏右键菜单置顶"
+  },
+  "desktop.aic.menu_remove_proj": {
+    "desc": "AI 侧栏项目右键菜单移除项目"
+  },
+  "desktop.aic.menu_rename": {
+    "desc": "AI 侧栏右键菜单重命名"
+  },
+  "desktop.aic.menu_unpin": {
+    "desc": "AI 侧栏右键菜单取消置顶"
+  },
   "desktop.aic.n_steps": {
     "desc": "{n} 步",
     "platforms": [
       "web"
     ]
+  },
+  "desktop.aic.name_empty_err": {
+    "desc": "名称为空校验错误"
   },
   "desktop.aic.new_chat_btn": {
     "desc": "新建对话",
@@ -196,6 +433,15 @@
     "platforms": [
       "web"
     ]
+  },
+  "desktop.aic.new_conv_title": {
+    "desc": "新对话默认标题"
+  },
+  "desktop.aic.no_convs_yet": {
+    "desc": "AI 侧栏无历史对话空态文案"
+  },
+  "desktop.aic.no_matching_convs": {
+    "desc": "AI 侧栏搜索无匹配对话空态文案"
   },
   "desktop.aic.no_matching_model": {
     "desc": "没有匹配的模型",
@@ -220,6 +466,18 @@
     "platforms": [
       "web"
     ]
+  },
+  "desktop.aic.on": {
+    "desc": "已开启",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.op_fail": {
+    "desc": "通用操作失败提示"
+  },
+  "desktop.aic.path_empty_err": {
+    "desc": "目录路径为空校验错误"
   },
   "desktop.aic.ph_assembling": {
     "desc": "组装上下文",
@@ -257,8 +515,149 @@
       "web"
     ]
   },
+  "desktop.aic.pick_flows_apply": {
+    "desc": "Confirm button in AI flow picker dialog",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_batch_lbl": {
+    "desc": "Label for history batch dropdown in AI flow picker dialog",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_btn": {
+    "desc": "Button in AI context bar to open capture flow picker dialog",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_clear_sel": {
+    "desc": "Button in AI flow picker footer to clear all selected capture entries",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_empty_hist": {
+    "desc": "Empty state when history has no batches or entries",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_empty_live": {
+    "desc": "Empty state when live capture list has no flows",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_empty_match": {
+    "desc": "Empty state when search filter matches no capture entries",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_empty_sel": {
+    "desc": "Empty state or disabled reason when no capture entries are selected in AI flow picker",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_hist_badge": {
+    "desc": "Short badge indicating a flow came from history batch",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_load_more": {
+    "desc": "Button to load next page of history batch flows in AI flow picker",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_load_more_rem": {
+    "desc": "Button with remaining count to load more history batch flows in AI flow picker",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_loading": {
+    "desc": "Loading state inside AI flow picker list",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_loading_more": {
+    "desc": "Loading label while fetching next page of history batch flows in AI flow picker",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_max_reached": {
+    "desc": "Toast when reaching maximum selected capture entries in AI chat",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_menu": {
+    "desc": "Plus menu item in AI chat composer to select capture entries",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_only_sel": {
+    "desc": "Toggle button in AI flow picker footer to show only selected capture entries",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_search_ph": {
+    "desc": "Search input placeholder in AI flow picker dialog",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_sel_all_aria": {
+    "desc": "Accessible label for checkbox column header in AI flow picker table",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_sel_count": {
+    "desc": "Selected entry counter in AI flow picker footer",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_tab_hist": {
+    "desc": "Tab label for history capture batches in AI flow picker dialog",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_tab_live": {
+    "desc": "Tab label for live capture list in AI flow picker dialog",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_flows_title": {
+    "desc": "Dialog title for picking live or history capture flows into AI chat context",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.aic.pick_model": {
     "desc": "选择模型",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.pick_proj_dir": {
+    "desc": "原生目录选择框标题：选择项目目录"
+  },
+  "desktop.aic.plan_dirty_sync": {
+    "desc": "已手动调整 · 下轮同步",
     "platforms": [
       "web"
     ]
@@ -269,11 +668,74 @@
       "web"
     ]
   },
+  "desktop.aic.plan_menu_tip": {
+    "desc": "点击或右键切换五态",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.plan_mode_chip": {
+    "desc": "计划模式",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.aic.plan_prog": {
     "desc": "{done}/{total} 已完成",
     "platforms": [
       "web"
     ]
+  },
+  "desktop.aic.plan_st_doing": {
+    "desc": "进行中",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.plan_st_done": {
+    "desc": "已完成",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.plan_st_failed": {
+    "desc": "已失败",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.plan_st_pending": {
+    "desc": "待开始",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.plan_st_skipped": {
+    "desc": "已跳过",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.plan_toggle_tip": {
+    "desc": "点击快速切换完成状态",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.proj_add_fail": {
+    "desc": "添加项目失败提示"
+  },
+  "desktop.aic.proj_added": {
+    "desc": "成功添加项目提示"
+  },
+  "desktop.aic.proj_exists": {
+    "desc": "重复添加同路径项目提示"
+  },
+  "desktop.aic.proj_remove_fail": {
+    "desc": "移除项目失败提示"
+  },
+  "desktop.aic.proj_removed": {
+    "desc": "成功移除项目提示"
   },
   "desktop.aic.pull_upstream": {
     "desc": "拉取上游",
@@ -305,6 +767,30 @@
       "web"
     ]
   },
+  "desktop.aic.refreshing_upstream": {
+    "desc": "刷新上游模型进行中提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.remove_proj_cfm": {
+    "desc": "移除项目确认弹窗文案"
+  },
+  "desktop.aic.remove_proj_del_convs": {
+    "desc": "移除项目确认按钮：同时删除对话"
+  },
+  "desktop.aic.remove_proj_keep": {
+    "desc": "移除项目确认按钮：仅移除项目"
+  },
+  "desktop.aic.rename_conv_title": {
+    "desc": "重命名对话弹窗标题"
+  },
+  "desktop.aic.rename_proj_title": {
+    "desc": "重命名项目弹窗标题"
+  },
+  "desktop.aic.search_convs_ph": {
+    "desc": "AI 侧栏搜索对话或项目输入框占位符"
+  },
   "desktop.aic.selected_n_flows": {
     "desc": "已选 {n} 条会话",
     "platforms": [
@@ -313,6 +799,102 @@
   },
   "desktop.aic.settings_desktop_only": {
     "desc": "设置窗口需要在桌面端打开",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.show_less": {
+    "desc": "AI 侧栏项目组收起超出对话按钮"
+  },
+  "desktop.aic.show_more_n": {
+    "desc": "AI 侧栏项目组展开更多对话按钮"
+  },
+  "desktop.aic.sidebar_resize_aria": {
+    "desc": "AI 对话侧栏分隔条无障碍标签"
+  },
+  "desktop.aic.sidebar_toggle": {
+    "desc": "AI 窗口顶栏切换对话侧栏按钮提示"
+  },
+  "desktop.aic.skill_aux_files": {
+    "desc": "附属文件",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.skill_dir_opened": {
+    "desc": "已打开技能目录",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.skill_saved": {
+    "desc": "已更新技能状态",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.skill_src_builtin": {
+    "desc": "内置",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.skill_src_compat": {
+    "desc": "兼容目录",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.skill_src_user": {
+    "desc": "用户",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.skill_src_workspace": {
+    "desc": "工作区",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.skills_empty": {
+    "desc": "暂未发现可用技能",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.skills_open_user": {
+    "desc": "用户目录",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.skills_open_ws": {
+    "desc": "工作区目录",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.skills_refresh": {
+    "desc": "刷新",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.status_approval": {
+    "desc": "AI 侧栏对话等待审批状态徽标"
+  },
+  "desktop.aic.status_question": {
+    "desc": "待回答",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.status_running": {
+    "desc": "AI 侧栏对话正在后台运行状态徽标"
+  },
+  "desktop.aic.table_actions": {
+    "desc": "AI Markdown 表格左下角更多操作按钮提示",
     "platforms": [
       "web"
     ]
@@ -359,6 +941,18 @@
       "web"
     ]
   },
+  "desktop.aic.tool_mutating": {
+    "desc": "写",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.tool_readonly": {
+    "desc": "读",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.aic.tools_n": {
     "desc": "工具 {n}",
     "platforms": [
@@ -367,6 +961,117 @@
   },
   "desktop.aic.tpl_fallback": {
     "desc": "模板",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.trig_empty": {
+    "desc": "没有匹配的候选项",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.trig_grp_cmd": {
+    "desc": "快捷指令",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.trig_grp_file": {
+    "desc": "工作区文件",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.trig_grp_flow": {
+    "desc": "抓包会话",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.trig_grp_skill": {
+    "desc": "技能",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.trig_grp_tool": {
+    "desc": "内置工具",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.trig_pop_aria": {
+    "desc": "快捷指令与引用",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.trig_tab_all": {
+    "desc": "全部",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.trig_tab_file": {
+    "desc": "文件",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.trig_tab_flow": {
+    "desc": "抓包",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.trig_tab_tool": {
+    "desc": "工具",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.upstream_refresh_all_fail": {
+    "desc": "批量刷新上游模型全部失败提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.upstream_refresh_empty": {
+    "desc": "无接入点时点击刷新上游模型提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.upstream_refresh_ep_fail": {
+    "desc": "单个接入点拉取上游模型失败提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.upstream_refresh_partial": {
+    "desc": "批量刷新上游模型部分失败提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.upstream_refreshed_latest": {
+    "desc": "刷新上游模型成功且已是最新提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.upstream_refreshed_new": {
+    "desc": "刷新上游模型成功且有可添加模型提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.aic.workdir_badge": {
+    "desc": "顶栏当前项目工作目录提示"
+  },
+  "desktop.aic.wrap_code": {
+    "desc": "切换代码块自动换行按钮提示",
     "platforms": [
       "web"
     ]

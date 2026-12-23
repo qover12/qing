@@ -53,7 +53,7 @@
   "desktop.dw.msgpack_note": "msgpackの型情報により完全復元",
   "desktop.dw.new_msg_title": "新規メッセージ送信",
   "desktop.dw.no_msg_frames": "（メッセージフレームなし）",
-  "desktop.dw.op_fail_offline": "操作失敗（コア無応答）",
+  "desktop.dw.op_fail_offline": "操作失敗：コア無応答",
   "desktop.dw.pb_bad_wt": "非対応のwire type {wt}（groupは廃止）",
   "desktop.dw.pb_field_zero": "フィールド番号0は無効なprotobufです",
   "desktop.dw.pb_fixed32_oob": "fixed32が範囲外です",

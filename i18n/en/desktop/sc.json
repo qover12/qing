@@ -12,6 +12,7 @@
   "desktop.sc.copy_code": "Copy Code",
   "desktop.sc.copy_suffix_dash": "- Copy",
   "desktop.sc.copy_to_mine": "Copy to My Templates",
+  "desktop.sc.create_fail": "Create failed: {msg}",
   "desktop.sc.del_fail": "Delete failed: {msg}",
   "desktop.sc.del_folder_scripts": "Delete folder \"{name}\" and {n} scripts?",
   "desktop.sc.del_n_scripts": "Delete {n} selected scripts?",

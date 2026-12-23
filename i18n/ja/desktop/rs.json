@@ -151,7 +151,7 @@
   "desktop.rs.ok_btn": "OK",
   "desktop.rs.open_env_pane": "環境変数パネルを開く ({key})",
   "desktop.rs.open_new_tab": "新しいタブで開く",
-  "desktop.rs.parse_fail": "解析失敗。形式を確認してください",
+  "desktop.rs.parse_fail": "解析失敗：形式を確認してください",
   "desktop.rs.read_flow_fail": "セッションデータの読み込みに失敗しました",
   "desktop.rs.reset_cur_req": "リクエストをリセット",
   "desktop.rs.reset_edits": "変更をリセット",

@@ -39,6 +39,7 @@
   "desktop.ais.mi_no_levels": "（無檔位）",
   "desktop.ais.mi_reasoning": "思考檔位 {val}",
   "desktop.ais.mi_tools": "工具呼叫 {val}",
+  "desktop.ais.mi_unknown_allow": "未知（預設放行）",
   "desktop.ais.model_info_none": "（未取得模型資訊）",
   "desktop.ais.models_empty": "暫無模型（可直接在下面新增，或從上游取得）",
   "desktop.ais.n_models": "{n} 個模型",
@@ -61,5 +62,11 @@
   "desktop.ais.testing": "測試中…",
   "desktop.ais.total_n": "共 {n} 個",
   "desktop.ais.unnamed_paren": "(未命名)",
-  "desktop.ais.unsupported": "不支援"
+  "desktop.ais.unsupported": "不支援",
+  "desktop.ais.vision_auto": "圖片·自動",
+  "desktop.ais.vision_auto_no": "圖片·自動(✗)",
+  "desktop.ais.vision_auto_yes": "圖片·自動(✓)",
+  "desktop.ais.vision_off": "圖片 ✗",
+  "desktop.ais.vision_on": "圖片 ✓",
+  "desktop.ais.vision_toggle_tip": "點擊切換圖片支援：自動偵測 / 強制支援 / 強制不支援"
 }

@@ -46,7 +46,7 @@
   "desktop.tm.open_in_mcp": "View in MCP window",
   "desktop.tm.pin_always": "Pin (always show)",
   "desktop.tm.pin_fail": "Pin failed",
-  "desktop.tm.read_cfg_retry": "Failed to load config; retry",
+  "desktop.tm.read_cfg_retry": "Failed to load config: please retry",
   "desktop.tm.refresh_fail": "Refresh failed",
   "desktop.tm.refreshed_devs": "Refreshed from capture list",
   "desktop.tm.refreshing": "Refreshing…",

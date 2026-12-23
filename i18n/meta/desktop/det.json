@@ -146,6 +146,12 @@
   "desktop.det.tls_cert_warn": {
     "desc": "TLS 字段：证书告警"
   },
+  "desktop.det.tls_verify_note": {
+    "desc": "总览 TLS 区块中展示 IP 无 SNI 跳过域名校验说明的键名",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.det.ts_detail": {
     "desc": "时间戳解码后的本地与 UTC 时间详情"
   },

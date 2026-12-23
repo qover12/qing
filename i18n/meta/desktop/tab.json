@@ -2,6 +2,12 @@
   "desktop.tab.cannot_close": {
     "desc": "当前标签不可关闭"
   },
+  "desktop.tab.close_all": {
+    "desc": "标签右键菜单：关闭全部可关闭标签",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.tab.close_all_btn": {
     "desc": "关闭全部 Tab 确认框的确认按钮文案"
   },
@@ -19,6 +25,24 @@
   },
   "desktop.tab.close_batch_confirm_ws": {
     "desc": "Confirm closing right/other tabs when active WS connections or unsaved tabs exist"
+  },
+  "desktop.tab.close_left": {
+    "desc": "标签右键菜单：关闭左侧全部可关闭标签",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.tab.close_other": {
+    "desc": "标签右键菜单：关闭除当前外其他可关闭标签",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.tab.close_right": {
+    "desc": "标签右键菜单：关闭右侧全部可关闭标签",
+    "platforms": [
+      "web"
+    ]
   },
   "desktop.tab.none_to_close": {
     "desc": "没有可关闭的标签"

@@ -743,6 +743,12 @@
   "desktop.htmlui.set_ai_grp_search": {
     "desc": "index.html static UI: Search Provider"
   },
+  "desktop.htmlui.set_ai_grp_skills": {
+    "desc": "技能管理",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.htmlui.set_ai_grp_tasks": {
     "desc": "index.html static UI: Task List"
   },
@@ -841,6 +847,30 @@
   },
   "desktop.htmlui.set_ai_show_think_title": {
     "desc": "index.html static UI: Show Reasoning Process"
+  },
+  "desktop.htmlui.set_ai_skills_list_desc": {
+    "desc": "在输入框键入 / 可单轮激活已启用技能；同名技能按工作区 > 用户目录 > 兼容目录 > 内置优先级覆盖。",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.htmlui.set_ai_skills_list_title": {
+    "desc": "可用技能与扫描目录",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.htmlui.set_ai_skills_short": {
+    "desc": "技能",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.htmlui.set_ai_skills_title": {
+    "desc": "AI · 技能",
+    "platforms": [
+      "web"
+    ]
   },
   "desktop.htmlui.set_ai_subbar_aria": {
     "desc": "index.html static UI: AI Settings Sections"
@@ -982,6 +1012,15 @@
   },
   "desktop.htmlui.set_code_theme_title": {
     "desc": "index.html static UI: Code Theme"
+  },
+  "desktop.htmlui.set_dns_cache_clear": {
+    "desc": "设置页：清空 DNS 缓存按钮"
+  },
+  "desktop.htmlui.set_dns_cache_desc": {
+    "desc": "设置页：DNS 缓存说明"
+  },
+  "desktop.htmlui.set_dns_cache_title": {
+    "desc": "设置页：DNS 缓存标题"
   },
   "desktop.htmlui.set_flow_bytes_desc": {
     "desc": "index.html static UI: Works alongside max sessions; evicts oldest records when exc"
@@ -1148,6 +1187,9 @@
   "desktop.htmlui.set_open_ssl": {
     "desc": "index.html static UI: Open SSL Settings…"
   },
+  "desktop.htmlui.set_open_ssl_ab": {
+    "desc": "设置页 HTTPS 与安全分类：打开自动绕行按钮"
+  },
   "desktop.htmlui.set_search_empty": {
     "desc": "index.html static UI: No matching settings found"
   },
@@ -1171,6 +1213,12 @@
   },
   "desktop.htmlui.set_spool_total_title": {
     "desc": "index.html static UI: Total Body Spool Limit"
+  },
+  "desktop.htmlui.set_ssl_ab_desc": {
+    "desc": "设置页 HTTPS 与安全分类：SSL 自动绕行说明"
+  },
+  "desktop.htmlui.set_ssl_ab_title": {
+    "desc": "设置页 HTTPS 与安全分类：SSL 自动绕行标题"
   },
   "desktop.htmlui.set_ssl_rules_desc": {
     "desc": "index.html static UI: Configure per-domain decrypt (include) or bypass (exclude) r"
@@ -1286,14 +1334,20 @@
   "desktop.htmlui.socks_proxy": {
     "desc": "index.html static UI: SOCKS Proxy"
   },
-  "desktop.htmlui.ssl_ab_enable": {
-    "desc": "index.html static UI: Auto-Bypass Handshake-Failed Hosts"
+  "desktop.htmlui.ssl_ab_enable_ssl_now": {
+    "desc": "全局 SSL 关闭提示条内一键开启按钮"
   },
   "desktop.htmlui.ssl_ab_master_tip": {
     "desc": "index.html static UI: Off by default; auto-bypasses only when the client explicitl"
   },
+  "desktop.htmlui.ssl_ab_short_enable": {
+    "desc": "SSL 自动绕行窗口顶栏启用开关文案"
+  },
   "desktop.htmlui.ssl_ab_silent_tip": {
     "desc": "index.html static UI: Off by default (requires Auto Bypass): treats 3 consecutive"
+  },
+  "desktop.htmlui.ssl_ab_ssl_off_tip": {
+    "desc": "全局 SSL 关闭时自动绕行窗顶部提示文案"
   },
   "desktop.htmlui.ssl_enable": {
     "desc": "index.html static UI: Enable SSL"
@@ -1303,6 +1357,9 @@
   },
   "desktop.htmlui.ssl_mode_req": {
     "desc": "index.html static UI: Mode *"
+  },
+  "desktop.htmlui.ssl_open_autobypass_ellipsis": {
+    "desc": "SSL 代理窗口更多菜单跳转至 SSL 自动绕行"
   },
   "desktop.htmlui.ssl_rules_hint": {
     "desc": "index.html static UI: One domain or IP per line. Include = decrypt only matched ho"
@@ -1315,15 +1372,6 @@
   },
   "desktop.htmlui.ssl_settings_ellipsis": {
     "desc": "index.html static UI: SSL Settings…"
-  },
-  "desktop.htmlui.ssl_tab_autobypass": {
-    "desc": "index.html static UI: Auto Bypass"
-  },
-  "desktop.htmlui.ssl_tab_policies": {
-    "desc": "index.html static UI: Policies"
-  },
-  "desktop.htmlui.ssl_views_aria": {
-    "desc": "index.html static UI: SSL Proxying Views"
   },
   "desktop.htmlui.stop_lbl": {
     "desc": "index.html static UI: Stop"

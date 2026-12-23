@@ -29,7 +29,7 @@
   "desktop.df.no_match_total": "일치 항목 없음(총 {total}개)",
   "desktop.df.preview_no_bytes": "미리보기 불가: 원본 바이트가 캡처되지 않음",
   "desktop.df.read_raw_fail": "원본 본문 읽기 실패",
-  "desktop.df.read_raw_fail_cleaned": "원본 본문 읽기 실패(파일이 정리되었을 수 있음)",
+  "desktop.df.read_raw_fail_cleaned": "원본 본문 읽기 실패: 파일이 정리되었을 수 있습니다",
   "desktop.df.save_as_txt": "TXT로 저장",
   "desktop.df.save_no_bytes": "원본 바이트가 캡처되지 않아 파일을 저장할 수 없음",
   "desktop.df.sort_asc": "정렬: 이름 오름차순",

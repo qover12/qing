@@ -172,8 +172,12 @@ installShellI18nBridge();
 
 export async function bootLocale(): Promise<SupportedLocale> {
   installShellI18nBridge();
+  const ssrEff =
+    typeof document !== 'undefined' && document.documentElement?.dataset?.ssrLocale
+      ? normalizeLocale(document.documentElement.dataset.ssrLocale)
+      : '';
   const localMode = normalizeMode(localeModeSignal.get());
-  const localEff = normalizeLocale(localeEffSignal.get()) || resolveLocale(localMode);
+  const localEff = ssrEff || normalizeLocale(localeEffSignal.get()) || resolveLocale(localMode);
   await applyResolved(localMode, localEff, false);
   try {
     const resp = await getJSON<{ ok?: boolean; mode?: string; locale?: string }>('/api/locale');

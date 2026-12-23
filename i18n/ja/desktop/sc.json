@@ -12,6 +12,7 @@
   "desktop.sc.copy_code": "コードをコピー",
   "desktop.sc.copy_suffix_dash": "- コピー",
   "desktop.sc.copy_to_mine": "マイテンプレートへ複製",
+  "desktop.sc.create_fail": "作成に失敗しました：{msg}",
   "desktop.sc.del_fail": "削除失敗: {msg}",
   "desktop.sc.del_folder_scripts": "フォルダー「{name}」と {n} 件を削除しますか？",
   "desktop.sc.del_n_scripts": "選択した {n} 件を削除しますか？",

@@ -12,6 +12,7 @@
   "desktop.sc.copy_code": "複製程式碼",
   "desktop.sc.copy_suffix_dash": "- 複製",
   "desktop.sc.copy_to_mine": "複製至我的範本",
+  "desktop.sc.create_fail": "新增失敗：{msg}",
   "desktop.sc.del_fail": "刪除失敗：{msg}",
   "desktop.sc.del_folder_scripts": "確定刪除資料夾「{name}」及 {n} 個指令碼？",
   "desktop.sc.del_n_scripts": "確定刪除選取的 {n} 個指令碼？",

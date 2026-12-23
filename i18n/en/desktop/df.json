@@ -29,7 +29,7 @@
   "desktop.df.no_match_total": "No matches ({total} total)",
   "desktop.df.preview_no_bytes": "Preview unavailable: raw bytes not captured",
   "desktop.df.read_raw_fail": "Failed to read raw body",
-  "desktop.df.read_raw_fail_cleaned": "Failed to read raw body (file may have been cleaned)",
+  "desktop.df.read_raw_fail_cleaned": "Failed to read raw body: file may have been cleaned",
   "desktop.df.save_as_txt": "Save as TXT",
   "desktop.df.save_no_bytes": "Raw bytes not captured; cannot save file",
   "desktop.df.sort_asc": "Sort: Name (A–Z)",

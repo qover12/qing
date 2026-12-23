@@ -47,7 +47,7 @@ async function boot(): Promise<void> {
   bindMotionSync(); // 档位跨窗口实时跟随（#29）
   await bootLocale();
   const bootText = document.getElementById('bootText');
-  if (bootText) bootText.textContent = t('boot.starting');
+  if (bootText) bootText.textContent = t('boot.loading');
   bindLocaleSync();
   await bootTheme();
   bindThemeSync(); // 启动序列完成后再接管主题 / 强调色 / 配色 / 字体的实时同步（#29）

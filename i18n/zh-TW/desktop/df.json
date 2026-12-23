@@ -29,7 +29,7 @@
   "desktop.df.no_match_total": "無符合項（共 {total} 筆）",
   "desktop.df.preview_no_bytes": "預覽無法使用：未擷取到此檔案的原始位元組",
   "desktop.df.read_raw_fail": "讀取原始主體失敗",
-  "desktop.df.read_raw_fail_cleaned": "讀取原始主體失敗（檔案可能已被清理）",
+  "desktop.df.read_raw_fail_cleaned": "讀取原始主體失敗：檔案可能已被清理",
   "desktop.df.save_as_txt": "儲存為 TXT",
   "desktop.df.save_no_bytes": "未擷取到此檔案的原始位元組，無法儲存",
   "desktop.df.sort_asc": "排序：依名稱遞增",

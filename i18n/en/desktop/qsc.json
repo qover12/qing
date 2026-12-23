@@ -20,6 +20,8 @@
   "desktop.qsc.e.dbg_cap_d": "Toggle core Capture state",
   "desktop.qsc.e.dbg_cap_l": "Start / Pause Capture",
   "desktop.qsc.e.dbg_incog_d": "Do not save History",
+  "desktop.qsc.e.dbg_sslabwin_d": "Open the SSL Auto-Bypass window",
+  "desktop.qsc.e.dbg_sslabwin_l": "SSL Auto-Bypass Window",
   "desktop.qsc.e.dbg_ssltgl_d": "Enable or disable HTTPS Auto Decrypt",
   "desktop.qsc.e.dbg_ssltgl_l": "Toggle SSL Auto Decrypt",
   "desktop.qsc.e.dbg_sslwin_d": "Open SSL decryption policy window",

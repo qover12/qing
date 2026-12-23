@@ -1,4 +1,7 @@
 {
+  "shell.boot.exiting": {
+    "desc": "Windows 主窗退出时遮罩兜底文案"
+  },
   "shell.boot.starting": {
     "desc": "Windows 启动画面状态文案"
   },
@@ -155,6 +158,9 @@
   "shell.menu.cert.ssl": {
     "desc": "macOS 证书菜单：SSL 代理"
   },
+  "shell.menu.cert.ssl_autobypass": {
+    "desc": "macOS 原生证书菜单：SSL 自动绕行"
+  },
   "shell.menu.codec.html_entity": {
     "desc": "macOS 编解码菜单：HTML 实体"
   },
@@ -218,8 +224,11 @@
   "shell.menu.debug.dns_cache": {
     "desc": "macOS 调试菜单：DNS 缓存"
   },
-  "shell.menu.debug.dns_cache_why": {
-    "desc": "macOS 调试菜单：DNS 缓存禁用提示"
+  "shell.menu.debug.dns_cache_clear": {
+    "desc": "macOS 调试菜单：清空 DNS 缓存"
+  },
+  "shell.menu.debug.dns_cache_enable": {
+    "desc": "macOS 调试菜单：启用 DNS 缓存"
   },
   "shell.menu.debug.incognito": {
     "desc": "macOS 调试菜单：无痕模式"
@@ -235,6 +244,9 @@
   },
   "shell.menu.debug.ssl": {
     "desc": "macOS 调试菜单：SSL 代理"
+  },
+  "shell.menu.debug.ssl_autobypass": {
+    "desc": "macOS 原生调试菜单：SSL 自动绕行"
   },
   "shell.menu.debug.turbo": {
     "desc": "macOS 调试菜单：极速模式"
@@ -554,6 +566,9 @@
   "shell.title.devtools": {
     "desc": "开发小工具子窗标题"
   },
+  "shell.title.diff": {
+    "desc": "Native window title for session diff window"
+  },
   "shell.title.dyn_assist": {
     "desc": "变量助手子窗标题"
   },
@@ -616,6 +631,9 @@
   },
   "shell.title.ssl": {
     "desc": "SSL 代理子窗标题"
+  },
+  "shell.title.ssl_autobypass": {
+    "desc": "SSL 自动绕行独立子窗口标题"
   },
   "shell.title.terminal": {
     "desc": "代理终端子窗标题"

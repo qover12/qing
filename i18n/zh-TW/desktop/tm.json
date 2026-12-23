@@ -46,7 +46,7 @@
   "desktop.tm.open_in_mcp": "在 MCP 視窗檢視",
   "desktop.tm.pin_always": "釘選（始終顯示）",
   "desktop.tm.pin_fail": "釘選失敗",
-  "desktop.tm.read_cfg_retry": "讀取設定失敗，請重試",
+  "desktop.tm.read_cfg_retry": "讀取設定失敗：請重試",
   "desktop.tm.refresh_fail": "重新整理失敗",
   "desktop.tm.refreshed_devs": "已依清單重新整理",
   "desktop.tm.refreshing": "重新整理中…",

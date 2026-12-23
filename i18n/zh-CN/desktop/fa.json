@@ -60,5 +60,6 @@
   "desktop.fa.tunnel_no_resend": "未解密隧道会话没有可重发的请求",
   "desktop.fa.unknown_error": "未知错误",
   "desktop.fa.unsaved_label": "未保存",
+  "desktop.fa.url_scheme_invalid": "URL 必须以 http:// 或 https:// 开头",
   "desktop.fa.ws_no_resend": "WebSocket 会话暂不支持重发"
 }

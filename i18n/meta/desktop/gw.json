@@ -212,6 +212,15 @@
   "desktop.gw.ph_ip": {
     "desc": "网关规则弹窗中 IP/CIDR 规则匹配项的输入框占位符"
   },
+  "desktop.gw.pick_target_confirm": {
+    "desc": "Primary button label in the gateway rule target picker dialog to append the app to the selected rule."
+  },
+  "desktop.gw.pick_target_sub": {
+    "desc": "Dialog subtitle explaining that multiple app bypass gateway rules were found and asking which rule to append the target app to."
+  },
+  "desktop.gw.pick_target_title": {
+    "desc": "Dialog title when multiple application bypass gateway rules exist and the user must choose which rule to append the app to."
+  },
   "desktop.gw.prefilled": {
     "desc": "Group 3B: 已按当前会话预填网关匹配条件",
     "platforms": [
@@ -223,6 +232,9 @@
   },
   "desktop.gw.prefilled_exists": {
     "desc": "网关新建弹窗已包含相同匹配值时再次右键预填的提示"
+  },
+  "desktop.gw.prefilled_exists_disabled": {
+    "desc": "Toast shown when right-clicking an app in workbench to create a gateway rule, and the matched app bypass rule already contains the app but the rule or matcher item is disabled."
   },
   "desktop.gw.rule_off_suffix": {
     "desc": "Group 3B:  已禁用",

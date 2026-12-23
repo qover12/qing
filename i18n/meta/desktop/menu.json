@@ -44,6 +44,9 @@
   "desktop.menu.cert.ssl": {
     "desc": "SSL证书"
   },
+  "desktop.menu.cert.ssl_autobypass": {
+    "desc": "Web 顶栏证书菜单：SSL 自动绕行"
+  },
   "desktop.menu.debug": {
     "desc": "顶栏菜单：调试"
   },
@@ -53,8 +56,11 @@
   "desktop.menu.debug.dns_cache": {
     "desc": "菜单：DNS缓存"
   },
-  "desktop.menu.debug.dns_cache_why": {
-    "desc": "DNS缓存禁用原因"
+  "desktop.menu.debug.dns_cache_clear": {
+    "desc": "菜单：清空 DNS 缓存"
+  },
+  "desktop.menu.debug.dns_cache_enable": {
+    "desc": "菜单：启用 DNS 缓存"
   },
   "desktop.menu.debug.incognito": {
     "desc": "菜单：无痕模式"
@@ -70,6 +76,9 @@
   },
   "desktop.menu.debug.ssl": {
     "desc": "菜单：SSL代理"
+  },
+  "desktop.menu.debug.ssl_autobypass": {
+    "desc": "Web 顶栏调试菜单：SSL 自动绕行"
   },
   "desktop.menu.debug.turbo": {
     "desc": "菜单：极速模式"

@@ -48,6 +48,7 @@
   "desktop.det.size_split": "{total}（標頭 {hdr} + 主體 {body}）",
   "desktop.det.smart_decode_aria": "智慧解碼結果",
   "desktop.det.tls_cert_warn": "憑證告警",
+  "desktop.det.tls_verify_note": "憑證驗證說明",
   "desktop.det.ts_detail": "本地時間：{local}\nUTC 時間：{utc}",
   "desktop.det.ts_ms_title": "Unix 時間戳記（毫秒）",
   "desktop.det.ts_sec_title": "Unix 時間戳記（秒）",

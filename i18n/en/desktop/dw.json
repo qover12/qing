@@ -53,7 +53,7 @@
   "desktop.dw.msgpack_note": "msgpack includes type info; fully decoded",
   "desktop.dw.new_msg_title": "Send New Message",
   "desktop.dw.no_msg_frames": "(No message frames)",
-  "desktop.dw.op_fail_offline": "Operation failed (core unresponsive)",
+  "desktop.dw.op_fail_offline": "Operation failed: core unresponsive",
   "desktop.dw.pb_bad_wt": "Unsupported wire type {wt} (deprecated group)",
   "desktop.dw.pb_field_zero": "Field number 0 is invalid in protobuf",
   "desktop.dw.pb_fixed32_oob": "fixed32 out of bounds",
