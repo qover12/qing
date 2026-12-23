@@ -13,17 +13,17 @@ export default defineConfig({
   // 单 worker：内核是共享被测对象（抓包开关/规则/主题是全局态），串行最稳
   workers: 1,
   fullyParallel: false,
-  timeout: isCloudCI ? 90_000 : 45_000,
-  expect: { timeout: isCloudCI ? 15_000 : 7_000 },
+  timeout: 45_000,
+  expect: { timeout: isCloudCI ? 8_000 : 7_000 },
   forbidOnly: isCloudCI,
-  retries: isCloudCI ? 2 : 0,
+  retries: isCloudCI ? 1 : 0,
   reporter: [['list']],
   use: {
     headless: true,
     locale: 'zh-CN',
     viewport: { width: 1440, height: 900 },
-    actionTimeout: isCloudCI ? 20_000 : 10_000,
-    navigationTimeout: isCloudCI ? 35_000 : 20_000,
+    actionTimeout: isCloudCI ? 15_000 : 10_000,
+    navigationTimeout: isCloudCI ? 25_000 : 20_000,
     trace: 'retain-on-failure',
   },
   projects: [

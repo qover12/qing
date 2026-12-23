@@ -193,8 +193,8 @@ jobs:
           GOOS=linux CGO_ENABLED=1 go vet -tags http2legacy
           ./cmd/desktop
 
-  frontend:
-    # 前端与双引擎 E2E 门禁（覆盖新前端产物存在态，与无 Node 的 test job 互补）
+  frontend-check:
+    # 前端静态检查、产物构建与 uisrv 单测（产物上传供双引擎 E2E 并行复用）
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -208,16 +208,10 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: |
-            frontend/package-lock.json
-            tests/e2e/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
 
       - name: npm ci（frontend）
         working-directory: frontend
-        run: npm ci
-
-      - name: npm ci（e2e）
-        working-directory: tests/e2e
         run: npm ci
 
       - name: icons check（SVG Sprite 双真源校验）
@@ -254,12 +248,62 @@ jobs:
           CGO_ENABLED: "0"
         run: go test -tags http2legacy ./internal/uisrv/...
 
-      - name: playwright install（chromium + webkit 及系统依赖）
-        working-directory: tests/e2e
-        run: npx playwright install --with-deps chromium webkit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          retention-days: 1
+          path: src/core/internal/uisrv/dist/app
+          if-no-files-found: error
 
-      - name: playwright test（chromium + webkit 双引擎）
+  e2e:
+    # Chromium 与 WebKit 双引擎并行全量 E2E（缓存浏览器二进制 + 复用前端构建产物）
+    needs: frontend-check
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+          cache-dependency-path: src/core/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: src/core/internal/uisrv/dist/app
+
+      - name: npm ci（e2e）
+        working-directory: tests/e2e
+        run: npm ci
+
+      - name: 缓存 Playwright 浏览器（${{ matrix.browser }}）
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-pw-${{ matrix.browser }}-${{ hashFiles('tests/e2e/package-lock.json') }}
+
+      - name: 安装 Playwright 浏览器与系统依赖（${{ matrix.browser }}）
+        working-directory: tests/e2e
+        run: |
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps ${{ matrix.browser }}
+          else
+            npx playwright install --with-deps ${{ matrix.browser }}
+          fi
+
+      - name: playwright test（${{ matrix.browser }}）
         working-directory: tests/e2e
         env:
           QING_SKIP_FRONTEND_BUILD: "1"
-        run: npx playwright test
+        run: npx playwright test --project=${{ matrix.browser }}

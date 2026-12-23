@@ -10,8 +10,8 @@ test.describe('设置入口回退与子路由', () => {
     await gotoBooted(page, '/');
     const shell = await hasShellBridge(page);
     await page.locator('#toolSettings').click();
-    // 无论有无壳，主页面的设置面板都不得以抽屉形态打开
-    await expect(page.locator('#setDrawer')).not.toHaveClass(/show/);
+    // 主窗已通过 trimMainWindowUnused 彻底裁剪 #setDrawer，无论有无壳都不应存在该抽屉 DOM
+    await expect(page.locator('#setDrawer')).toHaveCount(0);
     const toastSeen = await waitToast(page, '设置窗口需要在桌面端打开');
     if (shell) {
       expect(toastSeen, '壳模式下设置入口由桥接管，不应出现无壳回退提示').toBe(false);

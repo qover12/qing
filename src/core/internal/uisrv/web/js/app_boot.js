@@ -316,19 +316,19 @@
     }
   }
 
-  // 全局引导与各可选业务模块的启动调用统一收口于此，避免子路由按需裁剪业务脚本时误删 init()。
-  runBootStep('init', typeof init === 'function' ? init : null);
-  runBootStep('bindMcpIcon', typeof bindMcpIcon === 'function' ? bindMcpIcon : null);
-  runBootStep('bindMcpWin', typeof bindMcpWin === 'function' ? bindMcpWin : null);
-  runBootStep('thInit', typeof thInit === 'function' ? thInit : null);
-  runBootStep('hostsInit', typeof hostsInit === 'function' ? hostsInit : null);
-  runBootStep('bindTokenSettings', typeof bindTokenSettings === 'function' ? bindTokenSettings : null);
-
   function qlistBootAll(){
     if(typeof initTableResizers === 'function') initTableResizers();
     if(window.QLIST) QLIST.boot();
   }
   function afterDomReady(){
+    // 全局引导与各可选业务模块的启动调用统一收口于 DOM 就绪后执行，
+    // 避免 app_boot.js 位于页面中部时先于后续子窗容器（如 #qwPage）执行。
+    runBootStep('init', typeof init === 'function' ? init : null);
+    runBootStep('bindMcpIcon', typeof bindMcpIcon === 'function' ? bindMcpIcon : null);
+    runBootStep('bindMcpWin', typeof bindMcpWin === 'function' ? bindMcpWin : null);
+    runBootStep('thInit', typeof thInit === 'function' ? thInit : null);
+    runBootStep('hostsInit', typeof hostsInit === 'function' ? hostsInit : null);
+    runBootStep('bindTokenSettings', typeof bindTokenSettings === 'function' ? bindTokenSettings : null);
     try{ if(typeof qsEnhance === 'function') qsEnhance(document); }catch(e){}
     qlistBootAll();
     if(window.QI18N && typeof window.QI18N.syncSelectControl === 'function'){

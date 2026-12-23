@@ -176,9 +176,8 @@ test.describe('macOS 快捷键提示格式化与全应用展示', () => {
     const tipK = page.locator('#rcTip span').last();
     await expect(tipK).toHaveText(`⇧${S}⌘${S}R`);
 
-    // 静态 HTML 属性与文案（darwin）
+    // 主窗静态 HTML 属性与文案（darwin）
     expect(await page.locator('#reClose').getAttribute('data-tip')).toContain('⎋');
-    expect(await page.locator('#aiInput').getAttribute('placeholder')).toContain(`↩ 发送 / ⇧${S}↩ 换行`);
     expect(await page.locator('[data-sc-text]').textContent()).toContain(`⌘${S}↩ 执行。`);
     const setKeysMac = await page.locator('[data-sc-keys] b').allTextContents();
     expect(setKeysMac).toEqual([`⌘${S}F`, `⌘${S}A`, '⌫', `⇧${S}⌘${S}R`]);
@@ -188,10 +187,20 @@ test.describe('macOS 快捷键提示格式化与全应用展示', () => {
       (window as unknown as { QPLAT: QPlatApi }).QPLAT.setOS('windows');
     });
     expect(await page.locator('#reClose').getAttribute('data-tip')).toContain('Esc');
-    expect(await page.locator('#aiInput').getAttribute('placeholder')).toContain('Enter 发送 / Shift+Enter 换行');
     expect(await page.locator('[data-sc-text]').textContent()).toContain('Ctrl+Enter 执行。');
     const setKeysWin = await page.locator('[data-sc-keys] b').allTextContents();
     expect(setKeysWin).toEqual(['Ctrl+F', 'Ctrl+A', 'Del', 'Ctrl+Shift+R']);
+
+    // /ai 独立窗口中验证 #aiInput placeholder 在 darwin 与 windows 间同步
+    await gotoBooted(page, '/ai');
+    await page.evaluate(() => {
+      (window as unknown as { QPLAT: QPlatApi }).QPLAT.setOS('darwin');
+    });
+    expect(await page.locator('#aiInput').getAttribute('placeholder')).toContain(`↩ 发送 / ⇧${S}↩ 换行`);
+    await page.evaluate(() => {
+      (window as unknown as { QPLAT: QPlatApi }).QPLAT.setOS('windows');
+    });
+    expect(await page.locator('#aiInput').getAttribute('placeholder')).toContain('Enter 发送 / Shift+Enter 换行');
   });
 
   test('/shortcuts 页面：默认 ⇧\u2009⌘\u2009R、高亮切换 ⌥↔⌘、物理 Control 录制显示 ⌃', async ({ page }) => {

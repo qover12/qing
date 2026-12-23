@@ -112,7 +112,7 @@ jobs:
       - name: Verify Magisk ZIP matches source
         run: python3 scripts/build-magisk-zip.py --check
 
-  verify-frontend-e2e:
+  verify-frontend:
     needs: meta
     runs-on: ubuntu-latest
     steps:
@@ -129,14 +129,11 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: |
-            frontend/package-lock.json
-            tests/e2e/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
 
-      - name: Install npm dependencies
-        run: |
-          cd frontend && npm ci && cd ..
-          cd tests/e2e && npm ci && cd ..
+      - name: Install frontend npm dependencies
+        working-directory: frontend
+        run: npm ci
 
       - name: Frontend static checks & build
         working-directory: frontend
@@ -155,19 +152,20 @@ jobs:
           CGO_ENABLED: "0"
         run: go test -tags http2legacy ./internal/uisrv/...
 
-      - name: Install Playwright browsers (chromium & webkit)
-        working-directory: tests/e2e
-        run: npx playwright install --with-deps chromium webkit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          retention-days: 1
+          path: src/core/internal/uisrv/dist/app
+          if-no-files-found: error
 
-      - name: Run Playwright E2E tests
-        working-directory: tests/e2e
-        env:
-          QING_SKIP_FRONTEND_BUILD: "1"
-        run: npx playwright test
-
-  build-windows:
-    needs: [meta, verify-go, verify-frontend-e2e]
+  verify-e2e:
+    needs: [meta, verify-frontend]
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -182,7 +180,56 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: tests/e2e/package-lock.json
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: src/core/internal/uisrv/dist/app
+
+      - name: Install e2e npm dependencies
+        working-directory: tests/e2e
+        run: npm ci
+
+      - name: Cache Playwright browser (${{ matrix.browser }})
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-pw-${{ matrix.browser }}-${{ hashFiles('tests/e2e/package-lock.json') }}
+
+      - name: Install Playwright browser & deps (${{ matrix.browser }})
+        working-directory: tests/e2e
+        run: |
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps ${{ matrix.browser }}
+          else
+            npx playwright install --with-deps ${{ matrix.browser }}
+          fi
+
+      - name: Run Playwright E2E tests (${{ matrix.browser }})
+        working-directory: tests/e2e
+        env:
+          QING_SKIP_FRONTEND_BUILD: "1"
+        run: npx playwright test --project=${{ matrix.browser }}
+
+  build-windows:
+    needs: [meta, verify-frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.tag }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+          cache-dependency-path: src/core/go.sum
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: src/core/internal/uisrv/dist/app
 
       - name: Install MinGW-w64 & EventToken.h
         run: |
@@ -197,11 +244,6 @@ jobs:
           #endif
           EOF
           fi
-
-      - name: Build progressive frontend
-        run: |
-          cd frontend && npm ci && cd ..
-          bash scripts/build-frontend.sh
 
       - name: Compile Windows resources & desktop binary
         env:
@@ -227,7 +269,7 @@ jobs:
           if-no-files-found: error
 
   build-macos:
-    needs: [meta, verify-go, verify-frontend-e2e]
+    needs: [meta, verify-frontend]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -239,16 +281,10 @@ jobs:
           go-version: "1.27.x"
           cache-dependency-path: src/core/go.sum
 
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Build progressive frontend
-        run: |
-          cd frontend && npm ci && cd ..
-          bash scripts/build-frontend.sh
+          name: frontend-dist
+          path: src/core/internal/uisrv/dist/app
 
       - name: Cross-compile darwin arm64 & amd64 (.app bundles)
         env:
@@ -271,7 +307,7 @@ jobs:
           if-no-files-found: error
 
   build-android:
-    needs: [meta, verify-go, verify-frontend-e2e]
+    needs: [meta]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -399,7 +435,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [meta, build-windows, build-macos, build-android]
+    needs: [meta, verify-go, verify-frontend, verify-e2e, build-windows, build-macos, build-android]
     permissions:
       contents: write
     runs-on: ubuntu-latest
