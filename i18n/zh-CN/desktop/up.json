@@ -8,6 +8,8 @@
   "desktop.up.autodebug_on": "已开启自动调试：下次启动自动开始抓包",
   "desktop.up.bypass_local_off": "已关闭本地回环绕行",
   "desktop.up.bypass_local_on": "已开启：本地回环绕行二级代理",
+  "desktop.up.bypass_remote_off": "已关闭远程设备绕行",
+  "desktop.up.bypass_remote_on": "已开启：远程设备流量绕行二级代理",
   "desktop.up.check_fail": "检测失败：{msg}",
   "desktop.up.collab_ctrl": "协同控制",
   "desktop.up.confirm_del_n": "确定删除选中的 {n} 条二级代理规则？",

@@ -8,6 +8,8 @@
   "desktop.up.autodebug_on": "自動デバッグ有効：次回起動時に自動キャプチャ",
   "desktop.up.bypass_local_off": "ローカルループバックバイパスを無効化しました",
   "desktop.up.bypass_local_on": "有効：ローカルループバックはバイパス",
+  "desktop.up.bypass_remote_off": "リモート端末のバイパスを無効化しました",
+  "desktop.up.bypass_remote_on": "有効化：リモート端末の通信は上位プロキシをバイパスします",
   "desktop.up.check_fail": "テスト失敗：{msg}",
   "desktop.up.collab_ctrl": "コラボ制御",
   "desktop.up.confirm_del_n": "選択した {n} 件の上位プロキシルールを削除しますか？",

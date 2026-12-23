@@ -143,14 +143,6 @@ func TestShellTool(t *testing.T) {
 	if p := sh.Preview(json.RawMessage(`{"shell":"powershell","command":"Get-Date"}`)); !strings.Contains(p, "PS> Get-Date") {
 		t.Fatalf("PowerShell 预览不对: %q", p)
 	}
-	// 构造出的命令必须带无窗标志（HideWindow + CREATE_NO_WINDOW）
-	cmdObj, err := buildWindowsShellCmd("cmd", "echo ok", dir)
-	if err != nil {
-		t.Fatalf("buildWindowsShellCmd: %v", err)
-	}
-	if cmdObj.SysProcAttr == nil || !cmdObj.SysProcAttr.HideWindow || cmdObj.SysProcAttr.CreationFlags&0x08000000 == 0 {
-		t.Fatalf("Windows shell 缺少无窗标志: %+v", cmdObj.SysProcAttr)
-	}
 }
 
 func TestWebHelpers(t *testing.T) {

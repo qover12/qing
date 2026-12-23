@@ -8,6 +8,8 @@
   "desktop.up.autodebug_on": "已開啟自動偵錯：下次啟動自動開始抓包",
   "desktop.up.bypass_local_off": "已關閉本機迴環繞行",
   "desktop.up.bypass_local_on": "已開啟：本機迴環繞行二級代理",
+  "desktop.up.bypass_remote_off": "已關閉遠端裝置繞行",
+  "desktop.up.bypass_remote_on": "已開啟：遠端裝置流量繞行二級代理",
   "desktop.up.check_fail": "檢測失敗：{msg}",
   "desktop.up.collab_ctrl": "協同控制",
   "desktop.up.confirm_del_n": "確定刪除選取的 {n} 條二級代理規則？",

@@ -877,7 +877,7 @@ window.QRFOLDER = (() => {
               badgeEl.className = 'qrf-drag-badge';
               badgeEl.textContent = (window.QI18N && typeof QI18N.t === 'function')
                 ? QI18N.t('ms.n_items', { n: dragInfo.ids.length })
-                : (dragInfo.ids.length + ' 项');
+                : String(dragInfo.ids.length);
               nm.appendChild(badgeEl);
             }
           } else if(dragInfo.kind === 'folder'){

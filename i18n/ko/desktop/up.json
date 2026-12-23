@@ -8,6 +8,8 @@
   "desktop.up.autodebug_on": "자동 디버그 켜짐: 다음 실행 시 자동 캡처",
   "desktop.up.bypass_local_off": "로컬 루프백 우회 비활성화됨",
   "desktop.up.bypass_local_on": "켜짐: 로컬 루프백 상위 프록시 우회",
+  "desktop.up.bypass_remote_off": "원격 기기 우회가 비활성화되었습니다",
+  "desktop.up.bypass_remote_on": "활성화됨: 원격 기기 트래픽은 상위 프록시를 우회합니다",
   "desktop.up.check_fail": "확인 실패: {msg}",
   "desktop.up.collab_ctrl": "협업 제어",
   "desktop.up.confirm_del_n": "선택한 상위 프록시 규칙 {n}개를 삭제하시겠습니까?",

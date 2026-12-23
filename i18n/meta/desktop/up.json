@@ -53,6 +53,18 @@
       "web"
     ]
   },
+  "desktop.up.bypass_remote_off": {
+    "desc": "关闭二级代理绕行远程设备提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.up.bypass_remote_on": {
+    "desc": "开启二级代理绕行远程设备提示",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.up.check_fail": {
     "desc": "检测失败：{msg}",
     "platforms": [

@@ -1286,8 +1286,38 @@
   "desktop.htmlui.set_tun_adv_summary": {
     "desc": "index.html static UI: Collapsible advanced options summary in TUN panel"
   },
+  "desktop.htmlui.set_tun_bypass_all": {
+    "desc": "出站绕过第三方 TUN 选项：全部流量",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.htmlui.set_tun_bypass_cidr_ph": {
     "desc": "index.html static UI: Bypass CIDRs input placeholder"
+  },
+  "desktop.htmlui.set_tun_bypass_desc": {
+    "desc": "设置项：出站绕过第三方 TUN 描述",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.htmlui.set_tun_bypass_off": {
+    "desc": "出站绕过第三方 TUN 选项：关闭",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.htmlui.set_tun_bypass_remote": {
+    "desc": "出站绕过第三方 TUN 选项：仅远程设备",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.htmlui.set_tun_bypass_title": {
+    "desc": "设置项：出站绕过第三方 TUN 标题",
+    "platforms": [
+      "web"
+    ]
   },
   "desktop.htmlui.set_tun_desc": {
     "desc": "index.html static UI: Windows TUN description with built-in wintun.dll and on-demand UAC"
@@ -1438,6 +1468,18 @@
   },
   "desktop.htmlui.up_bypass_local_tip": {
     "desc": "index.html static UI: Access localhost / 127.0.0.1 / ::1 directly without upstream"
+  },
+  "desktop.htmlui.up_bypass_remote_lbl": {
+    "desc": "二级代理窗口绕行远程设备复选框标签",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.htmlui.up_bypass_remote_tip": {
+    "desc": "二级代理窗口绕行远程设备提示说明",
+    "platforms": [
+      "web"
+    ]
   },
   "desktop.htmlui.up_detect_again": {
     "desc": "index.html static UI: Detect Again"

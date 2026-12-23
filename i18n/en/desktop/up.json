@@ -8,6 +8,8 @@
   "desktop.up.autodebug_on": "Auto-debug on: capture starts automatically on next launch",
   "desktop.up.bypass_local_off": "Disabled loopback bypass",
   "desktop.up.bypass_local_on": "Enabled: loopback bypasses upstream proxy",
+  "desktop.up.bypass_remote_off": "Disabled remote device bypass",
+  "desktop.up.bypass_remote_on": "Enabled: remote device traffic bypasses upstream proxy",
   "desktop.up.check_fail": "Check failed: {msg}",
   "desktop.up.collab_ctrl": "Collaboration Control",
   "desktop.up.confirm_del_n": "Delete {n} selected upstream proxy rule(s)?",

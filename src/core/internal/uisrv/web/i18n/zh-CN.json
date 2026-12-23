@@ -2719,6 +2719,8 @@
   "htmlui.up_auth_opt": "身份认证（可选）",
   "htmlui.up_bypass_local_lbl": "绕行本地回环",
   "htmlui.up_bypass_local_tip": "localhost / 127.0.0.1 / ::1 直接访问，不走二级代理",
+  "htmlui.up_bypass_remote_lbl": "绕行远程设备",
+  "htmlui.up_bypass_remote_tip": "手机等局域网远程设备的流量直接访问，不走二级代理（本机流量仍走二级代理）",
   "htmlui.up_detect_again": "重新探测",
   "htmlui.up_detect_local": "探测本机",
   "htmlui.up_detect_title": "探测本机代理",
@@ -4904,6 +4906,8 @@
   "up.autodebug_on": "已开启自动调试：下次启动自动开始抓包",
   "up.bypass_local_off": "已关闭本地回环绕行",
   "up.bypass_local_on": "已开启：本地回环绕行二级代理",
+  "up.bypass_remote_off": "已关闭远程设备绕行",
+  "up.bypass_remote_on": "已开启：远程设备流量绕行二级代理",
   "up.check_fail": "检测失败：{msg}",
   "up.collab_ctrl": "协同控制",
   "up.confirm_del_n": "确定删除选中的 {n} 条二级代理规则？",
@@ -5168,11 +5172,5 @@
   "wt.phone_ip": "手机 {ip}",
   "wt.removed_from_fav": "已从「{name}」移除 {n} 条",
   "wt.struct_group": "结构",
-  "wt.toggle_expand_aria": "展开或收起",
-  "htmlui.up_bypass_remote_lbl": "绕行远程设备",
-  "htmlui.up_bypass_remote_tip": "手机等局域网远程设备的流量直接访问，不走二级代理（本机流量仍走二级代理）",
-  "up.bypass_remote_on": "已开启：远程设备绕行二级代理（仅本机走二级代理）",
-  "up.bypass_remote_off": "已关闭远程设备绕行",
-  "htmlui.set_tun_bypass_conflict_remote": "提示：当前已启用二级代理（{url}），远程设备流量会优先转发给二级代理；若需远程设备经物理网卡直连，请在「二级代理」窗口勾选「绕行远程设备」或关闭二级代理。",
-  "htmlui.set_tun_bypass_conflict_all": "提示：当前已启用二级代理（{url}），命中二级代理规则的流量会优先转发给二级代理，不会走物理网卡直连。"
+  "wt.toggle_expand_aria": "展开或收起"
 }

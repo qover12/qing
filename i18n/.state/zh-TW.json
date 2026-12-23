@@ -8283,5 +8283,14 @@
   "desktop.htmlui.set_dns_cache_clear": "615609e14428",
   "core.proxy_api.dns_cache_ttl_range": "1657af339120",
   "desktop.aic.img_only": "b136a890d027",
-  "desktop.fa.url_scheme_invalid": "8e4ce002c7eb"
+  "desktop.fa.url_scheme_invalid": "8e4ce002c7eb",
+  "desktop.up.bypass_remote_on": "a608a5094ce6",
+  "desktop.up.bypass_remote_off": "985df193dfd1",
+  "desktop.htmlui.up_bypass_remote_lbl": "bb52572a22bd",
+  "desktop.htmlui.up_bypass_remote_tip": "f6a8f24c9224",
+  "desktop.htmlui.set_tun_bypass_title": "852c54614184",
+  "desktop.htmlui.set_tun_bypass_desc": "b9ed869e9b86",
+  "desktop.htmlui.set_tun_bypass_off": "977fd12ce023",
+  "desktop.htmlui.set_tun_bypass_remote": "fa8584a278db",
+  "desktop.htmlui.set_tun_bypass_all": "08956585611f"
 }
