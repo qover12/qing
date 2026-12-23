@@ -11,11 +11,15 @@ package uisrv
 
 import (
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
+	"qing/core/internal/sysnet"
 	"qing/core/internal/sysops"
 )
 
@@ -371,5 +375,181 @@ func TestProxyConfig_WritesDoNotWipeProxyRecord(t *testing.T) {
 	srv.cfgMu.Unlock()
 	if got != marked {
 		t.Fatalf("记账值被客户端写入了：%q（应为 %q）", got, marked)
+	}
+}
+
+func TestCapturingGet_ReflectsLiveStatus(t *testing.T) {
+	srv := newTestServerWithProxy(t)
+	srv.cfgMu.Lock()
+	srv.cfg.Capturing = true // 配置态声称开启，但底层 listener 未运行
+	srv.cfgMu.Unlock()
+
+	rec := jsonReq(t, srv, http.MethodGet, "/api/capturing", "")
+	if rec.Code != 200 {
+		t.Fatalf("GET /api/capturing code=%d", rec.Code)
+	}
+	var capBody map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &capBody); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+	if capBody["capturing"] != false || capBody["liveRunning"] != false {
+		t.Fatalf("监听未运行时 /api/capturing 应返回 false，实得 %v", capBody)
+	}
+
+	cfgRec := jsonReq(t, srv, http.MethodGet, "/api/proxy/config", "")
+	if cfgRec.Code != 200 {
+		t.Fatalf("GET /api/proxy/config code=%d", cfgRec.Code)
+	}
+	var cfgBody map[string]any
+	if err := json.Unmarshal(cfgRec.Body.Bytes(), &cfgBody); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+	if cfgBody["capturing"] != false || cfgBody["liveRunning"] != false {
+		t.Fatalf("监听未运行时 /api/proxy/config 应返回 capturing=false/liveRunning=false，实得 capturing=%v liveRunning=%v",
+			cfgBody["capturing"], cfgBody["liveRunning"])
+	}
+}
+
+func TestIsPortConflictErr(t *testing.T) {
+	if !isPortConflictErr(syscall.EADDRINUSE) {
+		t.Error("syscall.EADDRINUSE 应判为端口冲突")
+	}
+	if !isPortConflictErr(syscall.Errno(10048)) {
+		t.Error("WSAEADDRINUSE(10048) 应判为端口冲突")
+	}
+	if !isPortConflictErr(syscall.Errno(10013)) {
+		t.Error("WSAEACCES(10013) 应判为端口冲突")
+	}
+	if !isPortConflictErr(errors.New("bind: An attempt was made to access a socket in a way forbidden by its access permissions")) {
+		t.Error("Windows 权限冲突英文文本应判为端口冲突")
+	}
+	if isPortConflictErr(errors.New("invalid listen address")) {
+		t.Error("无关错误不应判为端口冲突")
+	}
+}
+
+func TestSuggestAvailablePort(t *testing.T) {
+	ln, err := sysnet.ListenTCP("127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen failed: %v", err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+	got := suggestAvailablePort("127.0.0.1", port)
+	if got <= 0 || got == port {
+		t.Fatalf("suggestAvailablePort(127.0.0.1, %d) = %d, want valid port != %d", port, got, port)
+	}
+}
+
+func TestSystemProxy_AutoStartAndPortConflict(t *testing.T) {
+	oldSet := setSystemProxyEx
+	oldInfo := systemProxyInfoFunc
+	oldPts := systemProxyPointsToFunc
+	defer func() {
+		setSystemProxyEx = oldSet
+		systemProxyInfoFunc = oldInfo
+		systemProxyPointsToFunc = oldPts
+	}()
+
+	var written sysops.ProxyOptions
+	setSystemProxyEx = func(o sysops.ProxyOptions) error {
+		written = o
+		return nil
+	}
+	systemProxyInfoFunc = func() sysops.SystemProxyStatus { return sysops.SystemProxyStatus{} }
+	systemProxyPointsToFunc = func(string, int) bool { return false }
+
+	// ① 端口冲突：先独占绑定一个端口，再请求开启系统代理（autoStart=true）与开启抓包
+	ln, err := sysnet.ListenTCP("127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen failed: %v", err)
+	}
+	defer ln.Close()
+	busyPort := ln.Addr().(*net.TCPAddr).Port
+
+	srv := newTestServerWithProxy(t)
+	defer srv.srv.Stop()
+	forceCapturingOff(t, srv)
+	srv.cfgMu.Lock()
+	srv.cfg.ListenIP = "127.0.0.1"
+	srv.cfg.Port = busyPort
+	srv.cfgMu.Unlock()
+
+	rec := jsonReq(t, srv, http.MethodPost, "/api/systemproxy", `{"enable":true,"autoStart":true}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("端口冲突时 autoStart 开启系统代理应返回 409，实得 %d: %s", rec.Code, rec.Body.String())
+	}
+	var conflictBody map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &conflictBody); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+	if conflictBody["portConflict"] != true || int(conflictBody["conflictPort"].(float64)) != busyPort {
+		t.Fatalf("冲突响应缺少预期字段: %v", conflictBody)
+	}
+	suggest := int(conflictBody["suggestedPort"].(float64))
+	if suggest <= 0 || suggest == busyPort {
+		t.Fatalf("应返回有效空闲推荐端口，实得 %d", suggest)
+	}
+
+	capRec := jsonReq(t, srv, http.MethodPost, "/api/capturing", `{"enable":true}`)
+	if capRec.Code != http.StatusConflict {
+		t.Fatalf("端口冲突时 POST /api/capturing 应返回 409，实得 %d: %s", capRec.Code, capRec.Body.String())
+	}
+
+	// ② 切换到空闲端口后，暂停态下发 autoStart=true 应一步拉起监听并开启系统代理
+	srv.cfgMu.Lock()
+	srv.cfg.Port = suggest
+	srv.cfgMu.Unlock()
+	okRec := jsonReq(t, srv, http.MethodPost, "/api/systemproxy", `{"enable":true,"autoStart":true}`)
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("空闲端口 autoStart 应成功，实得 %d: %s", okRec.Code, okRec.Body.String())
+	}
+	var okBody map[string]any
+	_ = json.Unmarshal(okRec.Body.Bytes(), &okBody)
+	if okBody["autoStartedCapture"] != true {
+		t.Fatalf("应标记 autoStartedCapture=true，实得 %v", okBody)
+	}
+	if written.Server == "" {
+		t.Fatal("应已通过 setSystemProxyEx 写入系统代理")
+	}
+}
+
+func TestSystemProxyReset_ForceClearsAndResetsBookkeeping(t *testing.T) {
+	oldReset := forceResetSystemProxy
+	defer func() { forceResetSystemProxy = oldReset }()
+
+	srv := newTestServerWithProxy(t)
+	forceCapturingOff(t, srv)
+	srv.cfgMu.Lock()
+	srv.cfg.SystemProxy = true
+	srv.cfg.SysProxyWritten = "127.0.0.1:8888"
+	srv.cfgMu.Unlock()
+	srv.sysProxyWasOn.Store(true)
+
+	// 失败路径：不误清空记账并返回 500
+	forceResetSystemProxy = func() error { return errors.New("reset failed") }
+	recFail := jsonReq(t, srv, http.MethodPost, "/api/systemproxy/reset", "")
+	if recFail.Code != http.StatusInternalServerError {
+		t.Fatalf("重置失败应返回 500，实得 %d", recFail.Code)
+	}
+
+	// 成功路径：清空记账与 sysProxyWasOn
+	called := false
+	forceResetSystemProxy = func() error {
+		called = true
+		return nil
+	}
+	recOK := jsonReq(t, srv, http.MethodPost, "/api/systemproxy/reset", "")
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("重置成功应返回 200，实得 %d: %s", recOK.Code, recOK.Body.String())
+	}
+	if !called {
+		t.Fatal("应调用 forceResetSystemProxy")
+	}
+	srv.cfgMu.Lock()
+	held, rec := srv.cfg.SystemProxy, srv.cfg.SysProxyWritten
+	srv.cfgMu.Unlock()
+	if held || rec != "" || srv.sysProxyWasOn.Load() {
+		t.Fatalf("重置后记账应全部复位，实得 held=%v rec=%q wasOn=%v", held, rec, srv.sysProxyWasOn.Load())
 	}
 }

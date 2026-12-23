@@ -17,8 +17,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"qing/core/internal/testutil"
 )
@@ -420,5 +422,201 @@ func TestWinHTTP_WaitTimeoutThenImmediateReuse(t *testing.T) {
 	}
 	if !WaitWinHTTP(testutil.RelaxUpper(2 * time.Second)) {
 		t.Fatal("放行后 WaitWinHTTP 应全部排空并返回 true")
+	}
+}
+
+func TestWinINETPerConnStructLayout(t *testing.T) {
+	if unsafe.Sizeof(uintptr(0)) == 8 {
+		if got := unsafe.Sizeof(internetPerConnOption{}); got != 16 {
+			t.Fatalf("64位下 internetPerConnOption 大小应为 16 字节，实得 %d", got)
+		}
+		if got := unsafe.Sizeof(internetPerConnOptionList{}); got != 32 {
+			t.Fatalf("64位下 internetPerConnOptionList 大小应为 32 字节，实得 %d", got)
+		}
+	} else {
+		if got := unsafe.Sizeof(internetPerConnOption{}); got != 12 {
+			t.Fatalf("32位下 internetPerConnOption 大小应为 12 字节，实得 %d", got)
+		}
+		if got := unsafe.Sizeof(internetPerConnOptionList{}); got != 20 {
+			t.Fatalf("32位下 internetPerConnOptionList 大小应为 20 字节，实得 %d", got)
+		}
+	}
+
+	if _, ok := parseDefaultConnectionFlags([]byte{1, 2, 3}); ok {
+		t.Fatal("短字节切片不应解析成功")
+	}
+	raw := make([]byte, 16)
+	raw[8] = 0x0b // DIRECT(1) | PROXY(2) | AUTO_DETECT(8)
+	flags, ok := parseDefaultConnectionFlags(raw)
+	if !ok || flags != (proxyTypeDirect|proxyTypeProxy|proxyTypeAutoDetect) {
+		t.Fatalf("parseDefaultConnectionFlags=%#x ok=%v, want 0xb true", flags, ok)
+	}
+}
+
+func TestSetSystemProxyEx_UsesPerConnAPIAndFallback(t *testing.T) {
+	origPerConn := applyWinINETPerConnFunc
+	origWriteStr := regWriteStringFunc
+	origWriteDword := regWriteDWORDFunc
+	origDel := regDeleteValueFunc
+	origNotify := notifyProxyChangedFunc
+	origWinHTTP := runNetshWinHTTP
+	defer func() {
+		WaitWinHTTP(testutil.RelaxUpper(2 * time.Second))
+		applyWinINETPerConnFunc = origPerConn
+		regWriteStringFunc = origWriteStr
+		regWriteDWORDFunc = origWriteDword
+		regDeleteValueFunc = origDel
+		notifyProxyChangedFunc = origNotify
+		runNetshWinHTTP = origWinHTTP
+	}()
+
+	runNetshWinHTTP = func(args ...string) error { return nil }
+	notified := 0
+	notifyProxyChangedFunc = func() { notified++ }
+
+	// ① 正常路径：走 WinINET 每连接原子 API，清空残留 PAC，并触发通知
+	var captured []internetPerConnOption
+	var deletedKeys []string
+	applyWinINETPerConnFunc = func(opts []internetPerConnOption, _ ...any) error {
+		captured = append([]internetPerConnOption(nil), opts...)
+		return nil
+	}
+	regDeleteValueFunc = func(name string) error {
+		deletedKeys = append(deletedKeys, name)
+		return nil
+	}
+	regWriteStringFunc = func(name, v string) error {
+		t.Fatalf("每连接 API 成功时不应走散键直写 %s=%q", name, v)
+		return nil
+	}
+	regWriteDWORDFunc = func(name string, v uint32) error {
+		t.Fatalf("每连接 API 成功时不应走散键直写 %s=%d", name, v)
+		return nil
+	}
+
+	if err := SetSystemProxyEx(ProxyOptions{Server: "127.0.0.1:8899", Rule: 1, Loopback: true}); err != nil {
+		t.Fatalf("SetSystemProxyEx failed: %v", err)
+	}
+	if len(captured) != 4 {
+		t.Fatalf("每连接选项数量=%d, want 4", len(captured))
+	}
+	if captured[0].option != internetPerConnFlags || captured[0].value != (proxyTypeDirect|proxyTypeProxy) {
+		t.Fatalf("flags 选项异常: %+v", captured[0])
+	}
+	if captured[1].option != internetPerConnProxyServer || captured[2].option != internetPerConnProxyBypass || captured[3].option != internetPerConnAutoConfigURL {
+		t.Fatalf("每连接选项顺序/类型异常: %+v", captured)
+	}
+	if !reflect.DeepEqual(deletedKeys, []string{"AutoConfigURL"}) {
+		t.Fatalf("应清理残留 AutoConfigURL，实际删除=%v", deletedKeys)
+	}
+	if notified != 1 {
+		t.Fatalf("notifyProxyChanged 次数=%d, want 1", notified)
+	}
+
+	// ② 降级路径：每连接 API 失败时回退到注册表散键写入并删 AutoConfigURL
+	applyWinINETPerConnFunc = func(_ []internetPerConnOption, _ ...any) error {
+		return syscall.EACCES
+	}
+	writtenStr := map[string]string{}
+	writtenDword := map[string]uint32{}
+	deletedKeys = nil
+	regWriteStringFunc = func(name, v string) error {
+		writtenStr[name] = v
+		return nil
+	}
+	regWriteDWORDFunc = func(name string, v uint32) error {
+		writtenDword[name] = v
+		return nil
+	}
+	if err := SetSystemProxyEx(ProxyOptions{Server: "127.0.0.1:8899", Rule: 1, Loopback: false}); err != nil {
+		t.Fatalf("降级路径 SetSystemProxyEx failed: %v", err)
+	}
+	if writtenStr["ProxyServer"] != "127.0.0.1:8899" || writtenStr["ProxyOverride"] != "<local>" || writtenDword["ProxyEnable"] != 1 {
+		t.Fatalf("降级散键写入异常: str=%v dword=%v", writtenStr, writtenDword)
+	}
+	if !reflect.DeepEqual(deletedKeys, []string{"AutoConfigURL"}) {
+		t.Fatalf("降级路径也应清理 AutoConfigURL，实得 %v", deletedKeys)
+	}
+}
+
+func TestClearAndForceResetSystemProxy_Hooked(t *testing.T) {
+	origPerConn := applyWinINETPerConnFunc
+	origWriteDword := regWriteDWORDFunc
+	origDel := regDeleteValueFunc
+	origNotify := notifyProxyChangedFunc
+	origFlags := readDefaultConnFlagsFn
+	origWinHTTP := runNetshWinHTTP
+	defer func() {
+		WaitWinHTTP(testutil.RelaxUpper(2 * time.Second))
+		applyWinINETPerConnFunc = origPerConn
+		regWriteDWORDFunc = origWriteDword
+		regDeleteValueFunc = origDel
+		notifyProxyChangedFunc = origNotify
+		readDefaultConnFlagsFn = origFlags
+		runNetshWinHTTP = origWinHTTP
+	}()
+
+	var winhttpCalls []string
+	var whMu sync.Mutex
+	runNetshWinHTTP = func(args ...string) error {
+		whMu.Lock()
+		winhttpCalls = append(winhttpCalls, strings.Join(args, " "))
+		whMu.Unlock()
+		return nil
+	}
+	notified := 0
+	notifyProxyChangedFunc = func() { notified++ }
+
+	// ① 常规 ClearSystemProxy：只清 PROXY_TYPE_PROXY 位，保留 AutoDetect 位
+	readDefaultConnFlagsFn = func() (uint32, bool) {
+		return proxyTypeDirect | proxyTypeProxy | proxyTypeAutoDetect, true
+	}
+	var gotOpts []internetPerConnOption
+	applyWinINETPerConnFunc = func(opts []internetPerConnOption, _ ...any) error {
+		gotOpts = append([]internetPerConnOption(nil), opts...)
+		return nil
+	}
+	if err := ClearSystemProxy(); err != nil {
+		t.Fatalf("ClearSystemProxy failed: %v", err)
+	}
+	if len(gotOpts) != 1 || gotOpts[0].value != (proxyTypeDirect|proxyTypeAutoDetect) {
+		t.Fatalf("ClearSystemProxy 应仅移除 PROXY_TYPE_PROXY 位，实得 %+v", gotOpts)
+	}
+
+	// ② 强制 ForceResetSystemProxy：清为纯 PROXY_TYPE_DIRECT + 清空全部字符串项与散键
+	gotOpts = nil
+	regEnable := uint32(99)
+	deleted := false
+	regWriteDWORDFunc = func(name string, v uint32) error {
+		if name == "ProxyEnable" {
+			regEnable = v
+		}
+		return nil
+	}
+	regDeleteValueFunc = func(name string) error {
+		if name == "AutoConfigURL" {
+			deleted = true
+		}
+		return nil
+	}
+	if err := ForceResetSystemProxy(); err != nil {
+		t.Fatalf("ForceResetSystemProxy failed: %v", err)
+	}
+	if len(gotOpts) != 4 || gotOpts[0].value != proxyTypeDirect {
+		t.Fatalf("ForceResetSystemProxy 应写入纯 PROXY_TYPE_DIRECT + 3 个空串项，实得 %+v", gotOpts)
+	}
+	if regEnable != 0 || !deleted {
+		t.Fatalf("ForceResetSystemProxy 应同步置 ProxyEnable=0 并删 AutoConfigURL，实得 enable=%d deleted=%v", regEnable, deleted)
+	}
+	if notified != 2 {
+		t.Fatalf("notifyProxyChanged 次数=%d, want 2", notified)
+	}
+	if !WaitWinHTTP(testutil.RelaxUpper(2 * time.Second)) {
+		t.Fatal("WaitWinHTTP 超时")
+	}
+	whMu.Lock()
+	defer whMu.Unlock()
+	if len(winhttpCalls) == 0 || winhttpCalls[len(winhttpCalls)-1] != "reset proxy" {
+		t.Fatalf("WinHTTP 应执行 reset proxy，实得 %v", winhttpCalls)
 	}
 }

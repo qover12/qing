@@ -36,6 +36,7 @@ func DeleteRootCerts([]string) (int, error)                 { return 0, errUnsup
 func SetSystemProxy(string) error                           { return errUnsupported }
 func SetSystemProxyEx(ProxyOptions) error                   { return errUnsupported }
 func ClearSystemProxy() error                               { return errUnsupported }
+func ForceResetSystemProxy() error                          { return errUnsupported }
 func ResetLocalSystemProxy() error                          { return errUnsupported }
 func ResetOwnedSystemProxy(int) error                       { return errUnsupported }
 
@@ -58,6 +59,9 @@ func (o ProxyOptions) ProxyServerValue() string { return o.Server }
 
 // SystemProxyServer 与 Windows 版签名一致（非 Windows 读不到，返回空串）。
 func SystemProxyServer() string { return "" }
+
+// SystemProxyInfo 与 Windows 版签名一致（非 Windows 返回空状态）。
+func SystemProxyInfo() SystemProxyStatus { return SystemProxyStatus{} }
 
 // ClearOwnedSystemProxyExact 与 Windows 版签名一致（非 Windows 无实际作用）。
 func ClearOwnedSystemProxyExact(string) (bool, error) { return false, nil }

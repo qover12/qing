@@ -392,15 +392,23 @@ function refreshQuickIcons(){
       upBtn.dataset.tip = st.url ? QI18N.t('fcp.up_disabled_saved_tip', { url: st.url }) : QI18N.t('fcp.up_unset_tip');
     }
   }
-  // 系统代理：未设置时地球带小叉角标；已设置时变绿无角标
+  // 系统代理：未设置时地球带小叉角标；已设置时变绿无角标；被外部代理/PAC 占用时给警示色与占用提示
   const sp = $('#tbSysproxy');
   if(sp){
     const on = !!sysProxyOn;
+    const ext = !on && typeof sysProxyMeta !== 'undefined' && sysProxyMeta && !!sysProxyMeta.external;
     sp.classList.toggle('on', on);
+    sp.classList.toggle('warn', ext);
     sp.classList.toggle('badge-x', !on);
     const spPath = document.getElementById('tbSysproxyPath');
     if(spPath && typeof qSetIcon === 'function') qSetIcon(spPath, on ? 'ic_state_network_on' : 'ic_state_network_off');
-    sp.dataset.tip = QI18N.t(on ? 'fcp.sp_on' : 'fcp.sp_off');
+    if(on){
+      sp.dataset.tip = QI18N.t('fcp.sp_on');
+    }else if(ext){
+      sp.dataset.tip = QI18N.t('fcp.sp_external_tip', { addr: sysProxyMeta.server || sysProxyMeta.pac || '' });
+    }else{
+      sp.dataset.tip = QI18N.t('fcp.sp_off');
+    }
   }
   // SSL 自动解密（兼顾未安装根证书警示与当前自动绕行域名数量角标）
   const ss = $('#tbSsl');
@@ -548,6 +556,7 @@ function spmRepaint(){
       ruleItem.previousElementSibling.hidden = isMacPlat;
     }
     ruleItem.classList.toggle('disabled', isSocks);
+    ruleItem.dataset.tip = isSocks ? QI18N.t('fcp.rule_socks_dis') : '';
   }
   sub.querySelectorAll('.item').forEach(it=>{
     it.classList.toggle('disabled', isSocks);
@@ -625,6 +634,10 @@ function bindSysProxyMenu(){
         toast(QI18N.t(v ? 'fcp.loopback_on' : 'fcp.loopback_off'));
         break;
       }
+      case 'reset':
+        spmClose();
+        if(typeof resetSystemProxyDirect === 'function') await resetSystemProxyDirect();
+        break;
     }
     if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
     // ⚠ 这里**绝不能**无条件调 syncSettingsDrawer。

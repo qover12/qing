@@ -37,6 +37,19 @@ type InstalledRootCert struct {
 	Stale      bool   `json:"stale"` // 已过期或指纹与当前生效 CA 不一致
 }
 
+// SystemProxyStatus 描述操作系统当前系统代理的只读快照。
+type SystemProxyStatus struct {
+	Enabled       bool   `json:"enabled"`
+	Server        string `json:"server,omitempty"`
+	AutoConfigURL string `json:"autoConfigUrl,omitempty"`
+	AutoDetect    bool   `json:"autoDetect,omitempty"`
+}
+
+// Active 报告当前操作系统是否存在任意生效中的代理设置（手动代理或 PAC 自动配置）。
+func (s SystemProxyStatus) Active() bool {
+	return (s.Enabled && strings.TrimSpace(s.Server) != "") || strings.TrimSpace(s.AutoConfigURL) != ""
+}
+
 // certSHA1 读取 PEM 或 DER 格式证书文件并计算其 SHA-1 指纹（20 字节）。
 func certSHA1(certPath string) ([20]byte, error) {
 	var zero [20]byte

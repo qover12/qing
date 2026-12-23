@@ -534,6 +534,8 @@ func (a *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	defer a.unsubscribeAppMeta(metaCh)
 	cfgCh := a.subscribeConfigChanged()
 	defer a.unsubscribeConfigChanged(cfgCh)
+	extOpenCh := subscribeExternalOpen()
+	defer unsubscribeExternalOpen(extOpenCh)
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -617,6 +619,16 @@ func (a *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			}
 			if b, err := json.Marshal(ev); err == nil {
 				if _, err := fmt.Fprintf(w, "event: config_changed\ndata: %s\n\n", b); err != nil {
+					return
+				}
+				fl.Flush()
+			}
+		case ev, ok := <-extOpenCh:
+			if !ok {
+				return
+			}
+			if b, err := json.Marshal(ev); err == nil {
+				if _, err := fmt.Fprintf(w, "event: open-file\ndata: %s\n\n", b); err != nil {
 					return
 				}
 				fl.Flush()

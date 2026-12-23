@@ -19,19 +19,47 @@ func (a *Server) handleNetwork(w http.ResponseWriter, r *http.Request) {
 	a.cfgMu.Lock()
 	cfg := a.cfg
 	a.cfgMu.Unlock()
+	snap := a.sysProxyStatusSnapshot(cfg)
+	cfg.Capturing = snap.LiveRunning
 	resp := map[string]any{
 		"ips":    sysnet.ListLocalIPs(),
 		"config": cfg,
 		// 设置面板打开时也要拿到真实状态，否则「自动启用」生效后开关仍显示关闭。
-		"systemProxyActual": sysProxyActualOf(cfg),
-		// P2-1：系统代理是否已被其他程序改写（详见 sysProxyDriftOf）
-		"systemProxyDrift": sysProxyDriftOf(cfg),
+		"systemProxyActual":   snap.Actual,
+		"systemProxyDrift":    snap.Drift,
+		"systemProxyExternal": snap.External,
+		"systemProxyServer":   snap.CurrentServer,
+		"systemProxyPac":      snap.PacURL,
+		"liveRunning":         snap.LiveRunning,
+		"listenError":         snap.ListenError,
 	}
 	// 仅对本机回环来源下发协同配对令牌，供桌面端生成带授权码的配对二维码。
 	if isLoopbackRemote(r.RemoteAddr) {
 		resp["pairToken"] = a.collabPairToken()
 	}
 	writeJSON(w, 200, resp)
+}
+
+func (a *Server) writeListenError(w http.ResponseWriter, r *http.Request, cfg Config, lerr error) {
+	if isPortConflictErr(lerr) {
+		suggest := suggestAvailablePort(cfg.ListenIP, cfg.Port)
+		var msg string
+		if suggest > 0 {
+			msg = a.tReq(r, i18n.KeyCoreProxyApiPortInUseSuggest,
+				"port", strconv.Itoa(cfg.Port), "suggest", strconv.Itoa(suggest))
+		} else {
+			msg = a.tReq(r, i18n.KeyCoreProxyApiPortInUse, "port", strconv.Itoa(cfg.Port))
+		}
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"ok":            false,
+			"error":         msg,
+			"portConflict":  true,
+			"conflictPort":  cfg.Port,
+			"suggestedPort": suggest,
+		})
+		return
+	}
+	writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": lerr.Error()})
 }
 
 // handleSystemProxy 开关系统代理。
@@ -41,36 +69,61 @@ func (a *Server) handleSystemProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Enable bool `json:"enable"`
+		Enable    bool `json:"enable"`
+		AutoStart bool `json:"autoStart"`
 	}
 	json.NewDecoder(r.Body).Decode(&in)
 
-	// 抓包未开启时不允许打开系统代理（否则会让整机断网）
 	a.cfgMu.Lock()
 	capturing := a.cfg.Capturing
 	proxyType := a.cfg.ProxyType
 	cfg0 := a.cfg
 	a.cfgMu.Unlock()
-	if in.Enable && !capturing {
-		writeJSON(w, 400, map[string]any{"ok": false, "error": a.tReq(r, i18n.KeyCoreProxyApiCaptureFirst)})
-		return
-	}
-	// P2-3：不能只信 cfg.Capturing —— 那是**配置态**，不代表监听还活着。
-	// 监听可能已经死了（accept 循环退出、句柄被外部关掉、绑的地址随网卡消失），
-	// 此时打开系统代理就是把整机流量指向一个死端口，而界面上两个开关都显示"开"。
+
+	autoStartedCapture := false
 	if in.Enable {
 		running, liveAddr := a.srv.Status()
 		if !systemProxyReadyForEnable(running, liveAddr, listenAddr(cfg0)) {
-			writeJSON(w, 400, map[string]any{
-				"ok":    false,
-				"error": a.tReq(r, i18n.KeyCoreProxyApiListenNotRunning),
-			})
-			return
+			if !in.AutoStart {
+				// 兼容既有严格语义：调用方未声明 autoStart 时，未开启抓包或监听未运行直接拒绝，防止指向死端口。
+				if !capturing {
+					writeJSON(w, 400, map[string]any{"ok": false, "error": a.tReq(r, i18n.KeyCoreProxyApiCaptureFirst)})
+					return
+				}
+				writeJSON(w, 400, map[string]any{
+					"ok":    false,
+					"error": a.tReq(r, i18n.KeyCoreProxyApiListenNotRunning),
+				})
+				return
+			}
+			// 前端点击系统代理按钮时，若当前暂停或监听尚未启动，自动尝试拉起抓包监听；
+			// 若遇到端口占用则给出冲突详情与推荐空闲端口，供前端一键切换确认。
+			a.cfgMu.Lock()
+			a.cfg.Capturing = true
+			a.capturingExplicit = true
+			a.cfgMu.Unlock()
+			if _, lerr := a.applyListenEx(true, false); lerr != nil {
+				a.cfgMu.Lock()
+				a.cfg.Capturing = false
+				a.cfg.SystemProxy = false
+				a.cfgMu.Unlock()
+				a.saveConfig()
+				a.writeListenError(w, r, cfg0, lerr)
+				return
+			}
+			autoStartedCapture = true
+			running, liveAddr = a.srv.Status()
+			if !systemProxyReadyForEnable(running, liveAddr, listenAddr(cfg0)) {
+				writeJSON(w, 400, map[string]any{
+					"ok":    false,
+					"error": a.tReq(r, i18n.KeyCoreProxyApiListenNotRunning),
+				})
+				return
+			}
 		}
 	}
 
-	// ：开启代理认证时，Windows 的 SOCKS4 系统代理无法携带认证 ⇒ 整机断网。
-	// 用户定板：自动切回 Web，并在响应里告知前端。
+	// 开启代理认证时，Windows 的 SOCKS4 系统代理无法携带认证，自动切回 Web 并在响应里告知前端。
 	autoSwitchedWeb := false
 	if in.Enable {
 		if t := effectiveSystemProxyType(Config{ProxyType: proxyType}, a.proxyAuthConfigured()); t != proxyType {
@@ -90,25 +143,79 @@ func (a *Server) handleSystemProxy(w http.ResponseWriter, r *http.Request) {
 	a.cfgMu.Unlock()
 	addr := listenAddr(cfg)
 
+	externalProxy := false
+	currentServer := ""
+	pacURL := ""
 	if in.Enable {
 		if err := a.setSysProxyAndRecord(cfg, addr); err != nil {
 			a.cfgMu.Lock()
-			a.cfg.SystemProxy = prevSysProxy // 失败回滚，避免「配置说开着、注册表实际没开」
+			a.cfg.SystemProxy = prevSysProxy // 失败回滚，避免「配置说开着、系统实际没开」
 			a.cfgMu.Unlock()
 			writeJSON(w, 500, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
 	} else {
-		// 只有「本程序此前确实持有」或「注册表里就是我们上次写的那一串」时才去关，
-		// 避免误清用户自己的代理（Clash / 公司代理）。
-		a.clearOwnedSystemProxy(func() bool {
+		// 只有「本程序此前确实持有」或「系统代理里就是我们上次写的那一串」时才去关，
+		// 避免误清用户自己的外部代理。
+		cleared := a.clearOwnedSystemProxy(func() bool {
 			return prevSysProxy && proxyOwnedByUs(cfg) && sysops.ClearSystemProxy() == nil
 		})
+		if !cleared {
+			snap := a.sysProxyStatusSnapshot(cfg)
+			if snap.External {
+				externalProxy = true
+				currentServer = snap.CurrentServer
+				pacURL = snap.PacURL
+			}
+		}
 	}
 	a.saveConfig()
 	writeJSON(w, 200, map[string]any{
-		"ok": true, "enable": in.Enable, "listen": addr,
-		"autoSwitchedWeb": autoSwitchedWeb,
+		"ok":                 true,
+		"enable":             in.Enable,
+		"listen":             addr,
+		"autoSwitchedWeb":    autoSwitchedWeb,
+		"autoStartedCapture": autoStartedCapture,
+		"externalProxy":      externalProxy,
+		"currentServer":      currentServer,
+		"pacUrl":             pacURL,
+	})
+}
+
+// handleSystemProxyReset 响应用户主动发起的「重置系统代理」救场操作。
+// 与常规关闭不同，它不检查归属权，会强制清空手动代理、PAC 与 WinHTTP；
+// 完成后立即复核系统代理真实状态，防止外部程序回写或策略锁定时误报已恢复直连。
+func (a *Server) handleSystemProxyReset(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if err := forceResetSystemProxy(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"ok":    false,
+			"error": err.Error(),
+		})
+		return
+	}
+	a.sysProxyWasOn.Store(false)
+	a.cfgMu.Lock()
+	a.cfg.SystemProxy = false
+	a.cfg.SysProxyWritten = ""
+	a.cfgMu.Unlock()
+	a.saveConfig()
+	info := systemProxyInfoFunc()
+	stillActive := info.Active()
+	curServer := ""
+	if info.Enabled {
+		curServer = strings.TrimSpace(info.Server)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                true,
+		"systemProxyActual": false,
+		"stillActive":       stillActive,
+		"currentServer":     curServer,
+		"pacUrl":            strings.TrimSpace(info.AutoConfigURL),
+		"autoDetect":        info.AutoDetect,
 	})
 }
 
@@ -118,15 +225,14 @@ func (a *Server) handleCapturing(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		a.cfgMu.Lock()
-		on := a.cfg.Capturing
+		cfg := a.cfg
 		a.cfgMu.Unlock()
-		if !on {
-			// 兼容：内部运行状态为准
-			if running, _ := a.srv.Status(); running {
-				on = true
-			}
-		}
-		writeJSON(w, 200, map[string]any{"capturing": on})
+		snap := a.sysProxyStatusSnapshot(cfg)
+		writeJSON(w, 200, map[string]any{
+			"capturing":   snap.LiveRunning,
+			"liveRunning": snap.LiveRunning,
+			"listenError": snap.ListenError,
+		})
 	case http.MethodPost:
 		var in struct {
 			Enable bool `json:"enable"`
@@ -135,12 +241,7 @@ func (a *Server) handleCapturing(w http.ResponseWriter, r *http.Request) {
 		a.cfgMu.Lock()
 		a.cfg.Capturing = in.Enable
 		a.capturingExplicit = true
-		// 注意：这里**不要**提前把 SystemProxy 置为 false。
-		// applyListenEx 需要读到「关闭抓包之前本程序是否开着系统代理」这个真实状态，
-		// 才能判断该不该清注册表、以及「暂停 → 继续」时要不要恢复。
-		// 清理动作与状态回写都在 applyListenEx 内完成，随后由本函数 saveConfig 落盘。
-		// （此前在这里提前置 false，导致 applyListenEx 里的 sysProxyWasOn 永远记录不到，
-		// 「暂停后继续」不会恢复系统代理 —— 一并修正。）
+		cfgBefore := a.cfg
 		a.cfgMu.Unlock()
 		addr, err := a.applyListenEx(in.Enable, true) // 抓包开关路径：开启时恢复此前的系统代理
 		if err != nil {
@@ -149,7 +250,8 @@ func (a *Server) handleCapturing(w http.ResponseWriter, r *http.Request) {
 			a.cfg.Capturing = false
 			a.cfg.SystemProxy = false
 			a.cfgMu.Unlock()
-			writeJSON(w, 500, map[string]any{"ok": false, "error": err.Error()})
+			a.saveConfig()
+			a.writeListenError(w, r, cfgBefore, err)
 			return
 		}
 		a.saveConfig()
@@ -166,19 +268,32 @@ func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 		a.cfgMu.Lock()
 		cfg := a.cfg
 		a.cfgMu.Unlock()
-		// 配置值是“本程序自认为持有”，systemProxyActual 才是 Windows 当前真实状态。
+		snap := a.sysProxyStatusSnapshot(cfg)
+		cfg.Capturing = snap.LiveRunning
 		// 使用匿名嵌入保持旧接口的所有字段仍在顶层，避免其它调用方失兼容。
-		// effectiveStoragePath：保存路径为空时**实际用哪个目录**。
-		// 前端把它显示在输入框下方 —— 否则「留空 = 默认」用户永远不知道默认是哪。
-		// ⚠ 不放进 Config：Config 是要落盘的，这个字段每次读都会变（跟进程相关）。
 		writeJSON(w, 200, struct {
 			Config
 			SystemProxyActual    bool                 `json:"systemProxyActual"`
 			SystemProxyDrift     bool                 `json:"systemProxyDrift"`
+			SystemProxyExternal  bool                 `json:"systemProxyExternal"`
+			SystemProxyServer    string               `json:"systemProxyServer,omitempty"`
+			SystemProxyPac       string               `json:"systemProxyPac,omitempty"`
+			LiveRunning          bool                 `json:"liveRunning"`
+			ListenError          string               `json:"listenError,omitempty"`
 			EffectiveStoragePath string               `json:"effectiveStoragePath"`
 			UpstreamStatus       proxy.UpstreamStatus `json:"upstreamStatus"`
-		}{Config: cfg, SystemProxyActual: sysProxyActualOf(cfg), SystemProxyDrift: sysProxyDriftOf(cfg),
-			EffectiveStoragePath: a.effectiveStorageRoot(cfg), UpstreamStatus: a.srv.UpstreamStatus()})
+		}{
+			Config:               cfg,
+			SystemProxyActual:    snap.Actual,
+			SystemProxyDrift:     snap.Drift,
+			SystemProxyExternal:  snap.External,
+			SystemProxyServer:    snap.CurrentServer,
+			SystemProxyPac:       snap.PacURL,
+			LiveRunning:          snap.LiveRunning,
+			ListenError:          snap.ListenError,
+			EffectiveStoragePath: a.effectiveStorageRoot(cfg),
+			UpstreamStatus:       a.srv.UpstreamStatus(),
+		})
 	case http.MethodPost:
 		// 用"原始 map + 结构体"双读：结构体拿类型化字段，map 判断某字段是否真的出现过，
 		// 从而正确区分"请求里没带这个字段"与"显式传了 false/零值"。
@@ -607,6 +722,24 @@ func (a *Server) handleProxyConfig(w http.ResponseWriter, r *http.Request) {
 				}
 				a.cfgMu.Unlock()
 				a.saveConfig()
+				if isPortConflictErr(lerr) {
+					suggest := suggestAvailablePort(in.ListenIP, in.Port)
+					var msg string
+					if suggest > 0 {
+						msg = a.tReq(r, i18n.KeyCoreProxyApiPortInUseSuggest,
+							"port", strconv.Itoa(in.Port), "suggest", strconv.Itoa(suggest))
+					} else {
+						msg = a.tReq(r, i18n.KeyCoreProxyApiPortInUse, "port", strconv.Itoa(in.Port))
+					}
+					writeJSON(w, http.StatusInternalServerError, map[string]any{
+						"ok":            false,
+						"error":         msg,
+						"portConflict":  true,
+						"conflictPort":  in.Port,
+						"suggestedPort": suggest,
+					})
+					return
+				}
 				writeJSON(w, 500, map[string]any{
 					"ok":    false,
 					"error": a.tReq(r, i18n.KeyCoreProxyApiListenRolledBack, "err", lerr.Error()),

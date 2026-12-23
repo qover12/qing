@@ -8,9 +8,11 @@
 package sysops
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,12 +26,39 @@ import (
 	"qing/core/internal/sysproc"
 )
 
-// WinINET 选项常量：直接改注册表后必须广播，否则已运行的浏览器/WebView2/
-// 其他 WinINET 应用会继续使用缓存的旧代理（表现为注册表已关闭代理但仍全网断网）。
+// WinINET 选项与每连接配置常量：通过 INTERNET_OPTION_PER_CONNECTION_OPTION
+// 原子更新 DefaultConnectionSettings 与注册表散键，避免外部残留 PAC 或旧连接标志
+// 覆盖手动代理设置，并在变更后广播让浏览器与 WebView2 立即丢弃旧缓存。
 const (
-	internetOptionSettingsChanged = 39
-	internetOptionRefresh         = 37
+	internetOptionRefresh             = 37
+	internetOptionSettingsChanged     = 39
+	internetOptionPerConnectionOption = 75
+
+	internetPerConnFlags         = 1
+	internetPerConnProxyServer   = 2
+	internetPerConnProxyBypass   = 3
+	internetPerConnAutoConfigURL = 4
+
+	proxyTypeDirect       = 0x00000001
+	proxyTypeProxy        = 0x00000002
+	proxyTypeAutoProxyURL = 0x00000004
+	proxyTypeAutoDetect   = 0x00000008
 )
+
+// internetPerConnOption 对应 Win32 INTERNET_PER_CONN_OPTIONW（64 位下为 16 字节，32 位下为 12 字节）。
+type internetPerConnOption struct {
+	option uint32
+	value  uint64
+}
+
+// internetPerConnOptionList 对应 Win32 INTERNET_PER_CONN_OPTION_LISTW（64 位下为 32 字节，32 位下为 20 字节）。
+type internetPerConnOptionList struct {
+	size        uint32
+	connection  *uint16
+	optionCount uint32
+	optionError uint32
+	options     *internetPerConnOption
+}
 
 var (
 	modWinInet             = syscall.NewLazyDLL("wininet.dll")
@@ -43,11 +72,172 @@ var (
 )
 
 // notifyProxyChanged 通知系统代理设置已变化，强制所有 WinINET 客户端立即重读。
-// 必须在写完 ProxyEnable/ProxyServer/ProxyOverride 注册表键之后调用。
+// 必须在写完代理设置之后调用。
 func notifyProxyChanged() {
-	// hInternet=0 表示全局设置；dwBufferLength=0、lpBuffer=NULL。
-	procInternetSetOptionW.Call(0, internetOptionSettingsChanged, 0, 0)
-	procInternetSetOptionW.Call(0, internetOptionRefresh, 0, 0)
+	notifyProxyChangedFunc()
+}
+
+var (
+	notifyProxyChangedFunc = func() {
+		// hInternet=0 表示全局设置；dwBufferLength=0、lpBuffer=NULL。
+		procInternetSetOptionW.Call(0, internetOptionSettingsChanged, 0, 0)
+		procInternetSetOptionW.Call(0, internetOptionRefresh, 0, 0)
+	}
+	applyWinINETPerConnFunc = applyWinINETPerConnReal
+	regWriteDWORDFunc       = regWriteDWORD
+	regWriteStringFunc      = regWriteString
+	regDeleteValueFunc      = regDeleteValue
+	regCmdSetFunc           = regCmdSet
+	readDefaultConnFlagsFn  = readDefaultConnectionFlags
+)
+
+// applyWinINETPerConnReal 通过 WinINET 官方每连接接口原子应用代理选项，
+// 同步维护 DefaultConnectionSettings 二进制结构与注册表键值。
+func applyWinINETPerConnReal(opts []internetPerConnOption, keepAlive ...any) error {
+	return applyWinINETPerConnNamed("", opts, keepAlive...)
+}
+
+// applyWinINETPerConnNamed 对指定 WinINET 连接（空串表示默认局域网连接）原子应用代理选项。
+func applyWinINETPerConnNamed(connName string, opts []internetPerConnOption, keepAlive ...any) error {
+	if len(opts) == 0 {
+		return nil
+	}
+	var connPtr *uint16
+	if name := strings.TrimSpace(connName); name != "" {
+		ptr, err := syscall.UTF16PtrFromString(name)
+		if err != nil {
+			return err
+		}
+		connPtr = ptr
+	}
+	list := internetPerConnOptionList{
+		size:        uint32(unsafe.Sizeof(internetPerConnOptionList{})),
+		connection:  connPtr,
+		optionCount: uint32(len(opts)),
+		options:     &opts[0],
+	}
+	r1, _, callErr := procInternetSetOptionW.Call(
+		0,
+		internetOptionPerConnectionOption,
+		uintptr(unsafe.Pointer(&list)),
+		uintptr(list.size),
+	)
+	runtime.KeepAlive(opts)
+	runtime.KeepAlive(connPtr)
+	runtime.KeepAlive(keepAlive)
+	if r1 == 0 {
+		if callErr != nil && callErr != syscall.Errno(0) {
+			return callErr
+		}
+		return fmt.Errorf("InternetSetOptionW(PER_CONNECTION_OPTION) failed (optionError=%d)", list.optionError)
+	}
+	return nil
+}
+
+// listWinINETConnectionNames 枚举注册表中除默认/历史备份外的拨号与 VPN 连接名。
+func listWinINETConnectionNames() []string {
+	k, err := registry.OpenKey(registry.CURRENT_USER, inetConnectionsKey, registry.QUERY_VALUE)
+	if err != nil {
+		return nil
+	}
+	defer k.Close()
+	names, err := k.ReadValueNames(0)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, name := range names {
+		if name == "DefaultConnectionSettings" || name == "SavedLegacySettings" {
+			continue
+		}
+		if strings.TrimSpace(name) == "" {
+			continue
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+func buildWinINETManualProxyOptions(server, bypass string) ([]internetPerConnOption, []*uint16, error) {
+	srvPtr, err := syscall.UTF16PtrFromString(server)
+	if err != nil {
+		return nil, nil, err
+	}
+	bypassPtr, err := syscall.UTF16PtrFromString(bypass)
+	if err != nil {
+		return nil, nil, err
+	}
+	emptyPtr, err := syscall.UTF16PtrFromString("")
+	if err != nil {
+		return nil, nil, err
+	}
+	opts := []internetPerConnOption{
+		{option: internetPerConnFlags, value: proxyTypeDirect | proxyTypeProxy},
+		{option: internetPerConnProxyServer, value: uint64(uintptr(unsafe.Pointer(srvPtr)))},
+		{option: internetPerConnProxyBypass, value: uint64(uintptr(unsafe.Pointer(bypassPtr)))},
+		// 开启手动代理时同步清空残留 PAC，避免外部自动配置脚本覆盖当前手动代理。
+		{option: internetPerConnAutoConfigURL, value: uint64(uintptr(unsafe.Pointer(emptyPtr)))},
+	}
+	return opts, []*uint16{srvPtr, bypassPtr, emptyPtr}, nil
+}
+
+func buildWinINETDirectOptions(clearAll bool) ([]internetPerConnOption, []*uint16, error) {
+	if !clearAll {
+		flags := uint32(proxyTypeDirect)
+		if curFlags, ok := readDefaultConnFlagsFn(); ok {
+			flags = (curFlags &^ proxyTypeProxy) | proxyTypeDirect
+		}
+		return []internetPerConnOption{
+			{option: internetPerConnFlags, value: uint64(flags)},
+		}, nil, nil
+	}
+	emptyPtr, err := syscall.UTF16PtrFromString("")
+	if err != nil {
+		return nil, nil, err
+	}
+	opts := []internetPerConnOption{
+		{option: internetPerConnFlags, value: proxyTypeDirect},
+		{option: internetPerConnProxyServer, value: uint64(uintptr(unsafe.Pointer(emptyPtr)))},
+		{option: internetPerConnProxyBypass, value: uint64(uintptr(unsafe.Pointer(emptyPtr)))},
+		{option: internetPerConnAutoConfigURL, value: uint64(uintptr(unsafe.Pointer(emptyPtr)))},
+	}
+	return opts, []*uint16{emptyPtr}, nil
+}
+
+const inetConnectionsKey = `Software\Microsoft\Windows\CurrentVersion\Internet Settings\Connections`
+
+// parseDefaultConnectionFlags 从 WinINET DefaultConnectionSettings 二进制头解析 flags（offset 8, uint32 LE）。
+func parseDefaultConnectionFlags(raw []byte) (uint32, bool) {
+	if len(raw) < 12 {
+		return 0, false
+	}
+	return binary.LittleEndian.Uint32(raw[8:12]), true
+}
+
+func readDefaultConnectionFlags() (uint32, bool) {
+	k, err := registry.OpenKey(registry.CURRENT_USER, inetConnectionsKey, registry.QUERY_VALUE)
+	if err != nil {
+		return 0, false
+	}
+	defer k.Close()
+	raw, _, err := k.GetBinaryValue("DefaultConnectionSettings")
+	if err != nil {
+		return 0, false
+	}
+	return parseDefaultConnectionFlags(raw)
+}
+
+func regDeleteValue(name string) error {
+	k, err := openInetSettings(true)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	err = k.DeleteValue(name)
+	if err == registry.ErrNotExist {
+		return nil
+	}
+	return err
 }
 
 // ---- 系统代理读写----
@@ -497,32 +687,44 @@ func SetSystemProxy(server string) error {
 
 // SetSystemProxyEx 开启系统代理。
 //
-// ：WinINET 改为**直写注册表**（golang.org/x/sys/windows/registry），
-// 不再一次起 4 个 reg.exe 子进程 —— 本机实测一次 reg.exe 13–26ms，
-// 叠加 netsh 后开关要几百 ms 到 1s+，界面看起来"点了没反应"。
-// 写失败时退回原来的 reg.exe 路径（极少数注册表 ACL 异常的老机器）。
+// 优先通过 WinINET 官方每连接接口（INTERNET_OPTION_PER_CONNECTION_OPTION）原子更新
+// DefaultConnectionSettings 与注册表散键，并清除残留 PAC 标志；仅在策略受限或 API 失败时
+// 回退到直写注册表与 reg.exe 兜底路径。
 //
 // WinHTTP 只影响系统服务（且 netsh 需要管理员），一律放后台，绝不挡开关；
 // 用 winhttpMu 串行化，保证「先关后开」的调用顺序不会被异步执行颠倒。
 func SetSystemProxyEx(opts ProxyOptions) error {
-	// 先写地址再开开关：反过来的话，ProxyServer 写失败会留下「开关=1 + 旧地址」的坏状态。
 	server := opts.buildProxyServer()
-	if err := regWriteString("ProxyServer", server); err != nil {
-		if e2 := regCmdSet("ProxyServer", server, "REG_SZ"); e2 != nil {
-			return fmt.Errorf("%s: %w", i18n.TActive(i18n.KeyCoreSysopsProxySetFail, "err", err), err)
-		}
-	}
-	if err := regWriteDWORD("ProxyEnable", 1); err != nil {
-		if e2 := regCmdSet("ProxyEnable", "1", "REG_DWORD"); e2 != nil {
-			return fmt.Errorf("%s: %w", i18n.TActive(i18n.KeyCoreSysopsProxyOnFail, "err", err), err)
-		}
-	}
 	// 配置回环：勾选 <-loopback>（回环也走代理）；不勾选 <local>（绕过本机）
 	bypass := "<local>"
 	if opts.Loopback {
 		bypass = "<-loopback>"
 	}
-	_ = regWriteString("ProxyOverride", bypass)
+	perConnOpts, keepAlive, buildErr := buildWinINETManualProxyOptions(server, bypass)
+	appliedByAPI := false
+	if buildErr == nil {
+		if err := applyWinINETPerConnFunc(perConnOpts, keepAlive); err == nil {
+			appliedByAPI = true
+		}
+	}
+	if !appliedByAPI {
+		// 先写地址再开开关：反过来的话，ProxyServer 写失败会留下「开关=1 + 旧地址」的坏状态。
+		if err := regWriteStringFunc("ProxyServer", server); err != nil {
+			if e2 := regCmdSetFunc("ProxyServer", server, "REG_SZ"); e2 != nil {
+				return fmt.Errorf("%s: %w", i18n.TActive(i18n.KeyCoreSysopsProxySetFail, "err", err), err)
+			}
+		}
+		if err := regWriteDWORDFunc("ProxyEnable", 1); err != nil {
+			if e2 := regCmdSetFunc("ProxyEnable", "1", "REG_DWORD"); e2 != nil {
+				return fmt.Errorf("%s: %w", i18n.TActive(i18n.KeyCoreSysopsProxyOnFail, "err", err), err)
+			}
+		}
+		_ = regWriteStringFunc("ProxyOverride", bypass)
+		_ = regDeleteValueFunc("AutoConfigURL")
+	} else {
+		// 同步兜底删除可能残留的 AutoConfigURL 空键，避免旧组件读取到异常 PAC 项。
+		_ = regDeleteValueFunc("AutoConfigURL")
+	}
 	// 广播代理变更：让已运行的浏览器/WebView2/各应用立即放弃缓存的旧代理
 	notifyProxyChanged()
 	// WinHTTP 仅支持单一 host:port；Socks 与按协议拆分规则不适用。
@@ -570,11 +772,19 @@ func setWinHTTPProxy(opts ProxyOptions, seq uint64) {
 	_ = runNetshWinHTTP("reset", "proxy")
 }
 
-// ClearSystemProxy 关闭系统代理。
+// ClearSystemProxy 关闭手动系统代理。
 func ClearSystemProxy() error {
-	if err := regWriteDWORD("ProxyEnable", 0); err != nil {
-		if e2 := regCmdSet("ProxyEnable", "0", "REG_DWORD"); e2 != nil {
-			return fmt.Errorf("%s: %w", i18n.TActive(i18n.KeyCoreSysopsProxyOffFail, "err", err), err)
+	appliedByAPI := false
+	if perConnOpts, keepAlive, err := buildWinINETDirectOptions(false); err == nil {
+		if err := applyWinINETPerConnFunc(perConnOpts, keepAlive); err == nil {
+			appliedByAPI = true
+		}
+	}
+	if !appliedByAPI {
+		if err := regWriteDWORDFunc("ProxyEnable", 0); err != nil {
+			if e2 := regCmdSetFunc("ProxyEnable", "0", "REG_DWORD"); e2 != nil {
+				return fmt.Errorf("%s: %w", i18n.TActive(i18n.KeyCoreSysopsProxyOffFail, "err", err), err)
+			}
 		}
 	}
 	// WinHTTP 层异步清理（需管理员；失败静默）；退出路径会通过 WaitWinHTTP 等待其落盘。
@@ -582,6 +792,57 @@ func ClearSystemProxy() error {
 	// 广播代理变更：不通知的话，已运行的应用仍按缓存里的死端口代理发流量 → 全网断网
 	notifyProxyChanged()
 	return nil
+}
+
+// ForceResetSystemProxy 强制将系统代理重置为直连：清除默认连接及拨号/VPN 连接的
+// 手动代理、PAC（AutoConfigURL）与自动检测标志，同步清理注册表散键并重置 WinHTTP。
+// 仅用于用户主动触发的“重置系统代理”救场操作，与常规退出/暂停的归属权保护路径隔离。
+func ForceResetSystemProxy() error {
+	var apiErr error
+	if perConnOpts, keepAlive, err := buildWinINETDirectOptions(true); err == nil {
+		apiErr = applyWinINETPerConnFunc(perConnOpts, keepAlive)
+		// 同步清理非默认连接（如 VPN/拨号连接），避免切换网络后旧代理仍残留。
+		for _, connName := range listWinINETConnectionNames() {
+			_ = applyWinINETPerConnNamed(connName, perConnOpts, keepAlive)
+		}
+	} else {
+		apiErr = err
+	}
+	// 无论每连接 API 是否成功，均同步确保注册表散键已清空，防止异常状态下残留旧地址、绕过表或 PAC。
+	regErr := regWriteDWORDFunc("ProxyEnable", 0)
+	if regErr != nil {
+		if e2 := regCmdSetFunc("ProxyEnable", "0", "REG_DWORD"); e2 == nil {
+			regErr = nil
+		}
+	}
+	_ = regDeleteValueFunc("AutoConfigURL")
+	_ = regDeleteValueFunc("ProxyServer")
+	_ = regDeleteValueFunc("ProxyOverride")
+	if apiErr != nil && regErr != nil {
+		return fmt.Errorf("%s: %w", i18n.TActive(i18n.KeyCoreSysopsProxyOffFail, "err", regErr), regErr)
+	}
+	enqueueWinHTTPReset()
+	notifyProxyChanged()
+	return nil
+}
+
+// SystemProxyInfo 返回当前 Windows 系统代理的只读状态（含手动代理、PAC 与自动检测标志）。
+func SystemProxyInfo() SystemProxyStatus {
+	st := SystemProxyStatus{
+		Enabled: SystemProxyEnabled(),
+		Server:  SystemProxyServer(),
+	}
+	if pac, err := regReadString("AutoConfigURL"); err == nil {
+		st.AutoConfigURL = strings.TrimSpace(pac)
+	}
+	if flags, ok := readDefaultConnFlagsFn(); ok {
+		st.AutoDetect = (flags & proxyTypeAutoDetect) != 0
+		if (flags & proxyTypeAutoProxyURL) == 0 {
+			// DefaultConnectionSettings 明确未启用 PAC 时，不把遗留空壳字符串报为生效 PAC。
+			st.AutoConfigURL = ""
+		}
+	}
+	return st
 }
 
 // ResetLocalSystemProxy 仅当系统代理指向本机（回环或本机任意网卡 IP，

@@ -1,13 +1,140 @@
 package uisrv
 
 import (
+	"errors"
 	"log"
 	"net"
+	"os"
+	"qing/core/internal/sysnet"
 	"qing/core/internal/sysops"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
+
+// sysProxyStateView 汇总系统代理与抓包监听的实时真值，供多个 API 复用。
+type sysProxyStateView struct {
+	LiveRunning   bool
+	LiveAddr      string
+	ListenError   string
+	Actual        bool
+	Drift         bool
+	External      bool
+	CurrentServer string
+	PacURL        string
+	AutoDetect    bool
+}
+
+var (
+	forceResetSystemProxy   = sysops.ForceResetSystemProxy
+	systemProxyInfoFunc     = sysops.SystemProxyInfo
+	systemProxyPointsToFunc = sysops.SystemProxyPointsTo
+)
+
+// sysProxyStatusSnapshot 读取监听存活态与操作系统代理快照，统一输出给前端。
+func (a *Server) sysProxyStatusSnapshot(cfg Config) sysProxyStateView {
+	liveRunning, liveAddr := a.srv.Status()
+	a.cfgMu.Lock()
+	listenErr := a.lastListenErr
+	a.cfgMu.Unlock()
+	if liveRunning {
+		listenErr = ""
+	}
+	info := systemProxyInfoFunc()
+	actual := liveRunning && info.Enabled && systemProxyPointsToFunc(cfg.ListenIP, cfg.Port)
+	drift := sysProxyDrift(info.Server, cfg)
+	curServer := ""
+	if info.Enabled {
+		curServer = strings.TrimSpace(info.Server)
+	}
+	return sysProxyStateView{
+		LiveRunning:   liveRunning,
+		LiveAddr:      liveAddr,
+		ListenError:   listenErr,
+		Actual:        actual,
+		Drift:         drift,
+		External:      !actual && info.Active(),
+		CurrentServer: curServer,
+		PacURL:        strings.TrimSpace(info.AutoConfigURL),
+		AutoDetect:    info.AutoDetect,
+	}
+}
+
+func (a *Server) setLastListenErr(err error) {
+	msg := ""
+	if err != nil {
+		msg = strings.TrimSpace(err.Error())
+	}
+	a.cfgMu.Lock()
+	a.lastListenErr = msg
+	a.cfgMu.Unlock()
+}
+
+// isPortConflictErr 判断监听绑定失败是否由端口冲突引起。
+// Windows 下启用 SO_EXCLUSIVEADDRUSE 后，端口被占可能返回 WSAEACCES(10013) 或 WSAEADDRINUSE(10048)。
+func isPortConflictErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return true
+	}
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		// 10048 = WSAEADDRINUSE, 10013 = WSAEACCES（Windows 独占绑定与已有 0.0.0.0:port 冲突时触发）
+		if errno == 10048 || errno == 10013 {
+			return true
+		}
+	}
+	var sysErr *os.SyscallError
+	if errors.As(err, &sysErr) {
+		if e, ok := sysErr.Err.(syscall.Errno); ok && (e == 10048 || e == 10013) {
+			return true
+		}
+	}
+	msg := strings.ToLower(err.Error())
+	for _, kw := range []string{
+		"address already in use",
+		"only one usage of each socket address",
+		"access a socket in a way forbidden by its access permissions",
+	} {
+		if strings.Contains(msg, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// suggestAvailablePort 从 fromPort 之后顺延探测第一个可独占绑定的空闲 TCP 端口。
+// 仅探测并立即关闭，不修改任何运行配置，由前端弹窗确认后再切换。
+func suggestAvailablePort(listenIP string, fromPort int) int {
+	host := strings.TrimSpace(listenIP)
+	if host == "" {
+		host = "0.0.0.0"
+	}
+	start := fromPort + 1
+	if start < 1024 || start >= 65535 {
+		start = 8889
+	}
+	const maxScan = 64
+	for i := 0; i < maxScan; i++ {
+		p := start + i
+		if p > 65534 {
+			p = 18000 + (p - 65535)
+		}
+		if p == fromPort || p < 1024 || p > 65534 {
+			continue
+		}
+		ln, err := sysnet.ListenTCP(net.JoinHostPort(host, strconv.Itoa(p)))
+		if err == nil {
+			_ = ln.Close()
+			return p
+		}
+	}
+	return 0
+}
 
 // sysProxyActualOf 返回系统代理的「真实状态」：注册表已开启、且确实指向本程序的监听地址。
 //
@@ -112,6 +239,7 @@ func (a *Server) applyListenEx(enable bool, restoreSysProxy bool) (string, error
 	if !enable {
 		a.srv.Stop()    // 停 HTTP，释放端口
 		a.socks.Close() // 停 SOCKS5
+		a.setLastListenErr(nil)
 		// 关闭抓包时必须清掉「本程序设置的」系统代理，否则 Windows 全局代理仍指向
 		// 已停掉的端口 → 浏览器/其他程序全部断网，界面自身也会断连。
 		//
@@ -144,8 +272,10 @@ func (a *Server) applyListenEx(enable bool, restoreSysProxy bool) (string, error
 	a.srv.Stop()    // 先关旧监听，避免重复绑定同地址（幂等）
 	a.socks.Close() // 独立 SOCKS 监听已废弃；保留调用以清掉旧实例
 	if err := a.srv.StartBackground(addr); err != nil {
+		a.setLastListenErr(err)
 		return addr, err
 	}
+	a.setLastListenErr(nil)
 	// 抓包开关路径恢复系统代理：此前手动开过（暂停→继续），或勾选了「自动启用」。
 	// 此时新监听已确认在接收连接，重设系统代理不会指向死端口。
 	// ：Socks 系统代理已放开（Windows 只实现 SOCKS4，界面会提示限制）。
@@ -180,6 +310,15 @@ func (a *Server) applyListenEx(enable bool, restoreSysProxy bool) (string, error
 func (a *Server) ApplyInitialListen() string {
 	cfg := a.CurrentConfig()
 	addr := listenAddr(cfg)
+	if ConsumeSuppressAutoDebug() {
+		if cfg.Capturing {
+			a.autoDebugSuppressed.Store(true)
+			a.cfgMu.Lock()
+			a.cfg.Capturing = false
+			a.cfgMu.Unlock()
+		}
+		return addr
+	}
 	if cfg.Capturing {
 		// restoreSysProxy=true：勾了「自动启用」就该在启动时把系统代理指向刚起来的监听端口。
 		// 原先这里传 false ⇒ 菜单里的「自动启用」只在本次进程内切换抓包时有效，

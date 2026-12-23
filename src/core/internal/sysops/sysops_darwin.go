@@ -142,6 +142,24 @@ func ClearSystemProxy() error {
 	return nil
 }
 
+// ForceResetSystemProxy 强制将活跃及受管网络服务恢复为直连（关闭手动代理、PAC 与自动发现）。
+func ForceResetSystemProxy() error {
+	svc, err := activeService()
+	targets := targetServices(svc)
+	if err != nil && len(targets) == 0 {
+		return err
+	}
+	for _, s := range targets {
+		for _, kind := range []string{"web", "secureweb", "socks"} {
+			disableProxyKind(kind, s)
+		}
+		_ = runCmdStatus(5*time.Second, "networksetup", "-setautoproxystate", s, "off")
+		_ = runCmdStatus(5*time.Second, "networksetup", "-setproxyautodiscovery", s, "off")
+	}
+	proxyInvalidate()
+	return nil
+}
+
 // ResetLocalSystemProxy 只在「代理指向本机且端口已死」时关闭。
 func ResetLocalSystemProxy() error {
 	svc, states, err := proxySnapshot()
@@ -264,6 +282,24 @@ func SystemProxyEnabled() bool {
 		}
 	}
 	return false
+}
+
+// SystemProxyInfo 返回当前 macOS 活跃网络服务的只读代理状态。
+func SystemProxyInfo() SystemProxyStatus {
+	_, states, err := proxySnapshot()
+	if err != nil {
+		return SystemProxyStatus{}
+	}
+	st := SystemProxyStatus{
+		Server: formatDarwinProxyServer(states),
+	}
+	for _, item := range states {
+		if item.enabled {
+			st.Enabled = true
+			break
+		}
+	}
+	return st
 }
 
 // SystemProxyPointsTo 当前代理是否指向本机（含 ownedHost 与所有本地地址）的指定端口。

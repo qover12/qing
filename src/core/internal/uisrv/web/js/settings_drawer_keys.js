@@ -953,6 +953,7 @@ function updateCaptureUI(capturing, addr){
 // 该开关已随设置面板「系统代理」一节一并移除，于是把状态提到模块变量。
 // 写入点 = /api/proxy/config 的三处回填、setSystemProxy 的乐观更新，以及紧接着用注册表真实值做的一次校准。
 let sysProxyOn = false;
+let sysProxyMeta = { external: false, server: '', pac: '', listenError: '', liveRunning: false };
 let _sysProxySyncAt = 0;
 async function syncSysProxyState(force){
   const now = Date.now();
@@ -964,22 +965,112 @@ async function syncSysProxyState(force){
     const payload = await r.json();
     const cfg = payload.config || payload;
     const actual = typeof payload.systemProxyActual === 'boolean' ? payload.systemProxyActual : !!cfg.systemProxy;
-    // （需求1A）：设置面板的「系统代理」整节已移除，原「被其他程序改写」的
-    // 漂移提示条随之下线（它原先只在设置面板里显示）。真实开关状态改存模块变量 sysProxyOn ——
-    // 顶栏地球图标、「代理」菜单都从这里取，不再依赖设置里的 checkbox。
-    // 注：后端仍会返回 systemProxyDrift，只是界面不再呈现。
     sysProxyOn = !!actual;
+    sysProxyMeta = {
+      external: !!payload.systemProxyExternal,
+      server: payload.systemProxyServer || '',
+      pac: payload.systemProxyPac || '',
+      listenError: payload.listenError || '',
+      liveRunning: typeof payload.liveRunning === 'boolean' ? payload.liveRunning : !!cfg.capturing
+    };
+    if(typeof payload.liveRunning === 'boolean'){
+      const addr = (cfg.listenIP && cfg.port) ? (cfg.listenIP + ':' + cfg.port) : '';
+      updateCaptureUI(payload.liveRunning, addr);
+      try{ state.capturing = payload.liveRunning; }catch(e){}
+      try{ if(_menuCfg) _menuCfg.capturing = payload.liveRunning; }catch(e){}
+    }
     if(typeof window.__qingScheduleMacMenuStateSync === 'function') window.__qingScheduleMacMenuStateSync();
     if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
     return actual;
   }catch(e){ return undefined; }
 }
 
+// 端口冲突一键切换确认弹窗：不静默改端口（避免手机端代理地址失配），由用户确认后切换到推荐空闲端口。
+async function promptPortConflictSwitch(d, enableSysProxyAfter){
+  const conflictPort = d && d.conflictPort;
+  const suggest = d && d.suggestedPort;
+  if(!(suggest > 0) || typeof openConfirm !== 'function'){
+    toast((d && d.error) || t('cap.op_failed'));
+    return false;
+  }
+  const ok = await openConfirm({
+    text: t('cap.port_conflict_confirm', { port: conflictPort || '', suggest }),
+    okText: t('cap.port_conflict_switch_btn', { suggest }),
+    okVariant: 'primary'
+  });
+  if(!ok) return false;
+  try{
+    const r = await coreFetch(CORE + '/api/proxy/config', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ port: suggest })
+    });
+    const res = await r.json().catch(()=>({}));
+    if(!res || !res.ok){
+      toast((res && res.error) || t('cap.op_failed'));
+      return false;
+    }
+    const started = await setCapturing(true, { silent: true });
+    if(!started) return false;
+    if(enableSysProxyAfter){
+      await setSystemProxy(true);
+    }else{
+      toast(t('cap.port_switched_ok', { port: suggest }));
+    }
+    if(typeof syncSysProxyState === 'function') await syncSysProxyState(true);
+    const setPanel = document.getElementById('setDrawer');
+    if(setPanel && setPanel.classList.contains('show') && typeof window.syncSettingsDrawer === 'function'){
+      window.syncSettingsDrawer();
+    }
+    return true;
+  }catch(e){
+    toast(t('cap.sysproxy_fail_msg', { msg: coreErrText(e) }));
+    return false;
+  }
+}
+
+// 强制重置系统代理并恢复直连：用于外部程序残留坏代理/PAC 导致断网时一键救场。
+async function resetSystemProxyDirect(){
+  let reportedStillActive = false;
+  let resetOk = false;
+  try{
+    const res = await coreFetch(CORE + '/api/systemproxy/reset', { method:'POST' });
+    const d = await res.json().catch(()=>({}));
+    if(d && d.ok){
+      resetOk = true;
+      sysProxyOn = false;
+      if(d.stillActive){
+        reportedStillActive = true;
+        const addr = d.currentServer || d.pacUrl || '';
+        sysProxyMeta = Object.assign({}, sysProxyMeta, {
+          external: true,
+          server: d.currentServer || '',
+          pac: d.pacUrl || ''
+        });
+        toast(t('cap.sysproxy_reset_still_active', { addr }));
+      }else{
+        sysProxyMeta = Object.assign({}, sysProxyMeta, { external: false, server: '', pac: '' });
+        toast(t('cap.sysproxy_reset_ok'));
+      }
+    }else{
+      toast(t('cap.sysproxy_reset_fail', { msg: (d && d.error) || t('cap.op_failed') }));
+    }
+  }catch(e){
+    toast(t('cap.sysproxy_reset_fail', { msg: coreErrText(e) }));
+  }
+  if(typeof window.__qingScheduleMacMenuStateSync === 'function') window.__qingScheduleMacMenuStateSync();
+  if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
+  if(typeof syncSysProxyState === 'function') await syncSysProxyState(true);
+  if(resetOk && !reportedStillActive && sysProxyMeta && sysProxyMeta.external){
+    const addr = sysProxyMeta.server || sysProxyMeta.pac || '';
+    toast(t('cap.sysproxy_reset_still_active', { addr }));
+  }
+  if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+}
+
 // setCapturing 统一的抓包启停入口（顶栏胶囊 / 右上角「▶ 调试」/ 设置「自动调试」都走这里）
 async function setCapturing(enable, opts){
   const silent = opts && opts.silent;
-  // ：先切 UI 再发请求；历史保存改到「暂停成功之后」后台静默进行。
-  // 以前先 await saveCurrentBatch（逐条 fsync + 复制正文文件），几千条会话会让暂停卡好几秒。
+  // 先切 UI 再发请求；历史保存改到「暂停成功之后」后台静默进行。
   updateCaptureUI(enable, $('#captureAddr') ? $('#captureAddr').textContent : '');
   if(!enable) setListTab('flows');
   try{
@@ -1004,13 +1095,8 @@ async function setCapturing(enable, opts){
         histState.sessionStart = Date.now();
         histState.savedCount = 0;
       }
-      // 开关抓包会联动系统代理（自动启用 / 恢复上次设置 / 暂停时清理），
-      // ：把新状态回写进菜单缓存。
-      // 不回写的后果：「点菜单『运行』→ 再开菜单」看到的还是旧勾 ——
-      // 因为 menuCfgRefresh 只在开菜单时拉，而重绘用的还是 _menuCfg 的旧值。
       try{ if(_menuCfg) _menuCfg.capturing = !!enable; }catch(e){}
       try{ state.capturing = !!enable; }catch(e){}
-      // 这里立刻按注册表真实状态校准界面，否则开关会停在旧状态。
       syncSysProxyState(true);
       // 状态切换后立刻探测一次，恢复可能被系统代理中断的连接
       setTimeout(probeOnline, 600);
@@ -1018,6 +1104,9 @@ async function setCapturing(enable, opts){
     }
     updateCaptureUI(!enable, $('#captureAddr') ? $('#captureAddr').textContent : ''); // 回滚
     syncSysProxyState(true);
+    if(enable && !silent && d && d.portConflict && d.suggestedPort > 0){
+      return await promptPortConflictSwitch(d, false);
+    }
     if(!silent) toast(d.error || t('cap.op_failed'));
     return false;
   }catch(e){
@@ -1030,23 +1119,35 @@ async function setCapturing(enable, opts){
 }
 
 // setSystemProxy 统一的系统代理开关（顶栏地球按钮 / 「代理」菜单都走这里）
-// （需求1）：设置面板里的系统代理开关已移除，状态存模块变量 sysProxyOn。
 async function setSystemProxy(enable){
-  // （需求1）：系统代理开关已不在设置面板里，状态改由模块变量 sysProxyOn 承载。
   const prev = sysProxyOn;
   sysProxyOn = !!enable;
   if(typeof window.__qingScheduleMacMenuStateSync === 'function') window.__qingScheduleMacMenuStateSync();
   try{
     const res = await coreFetch(CORE + '/api/systemproxy', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ enable })
+      body: JSON.stringify({ enable, autoStart: !!enable })
     });
     const d = await res.json().catch(()=>({}));
     if(d.ok){
-      toast(enable ? t(d.autoSwitchedWeb ? 'cap.sysproxy_auto_web' : 'cap.sysproxy_on') : t('cap.sysproxy_off'));
+      if(d.autoStartedCapture){
+        updateCaptureUI(true, d.listen);
+        try{ state.capturing = true; }catch(e){}
+        try{ if(_menuCfg) _menuCfg.capturing = true; }catch(e){}
+      }
+      if(!enable && d.externalProxy){
+        toast(t('cap.sysproxy_external_hint', { addr: d.currentServer || d.pacUrl || '' }));
+      }else{
+        toast(enable ? t(d.autoSwitchedWeb ? 'cap.sysproxy_auto_web' : 'cap.sysproxy_on') : t('cap.sysproxy_off'));
+      }
     } else {
       sysProxyOn = prev;
       if(typeof window.__qingScheduleMacMenuStateSync === 'function') window.__qingScheduleMacMenuStateSync();
+      if(enable && d && d.portConflict && d.suggestedPort > 0){
+        if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
+        await promptPortConflictSwitch(d, true);
+        return;
+      }
       toast(d.error || t('cap.sysproxy_fail'));
     }
   }catch(e){
@@ -1055,11 +1156,6 @@ async function setSystemProxy(enable){
     toast(t('cap.sysproxy_fail_msg', { msg: coreErrText(e) }));
   }
   if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
-  // （需求1）：批31③ 原先把「改完立刻按注册表真实值校准 + 通知其它窗口」挂在
-  // 设置面板那个已被删除的系统代理开关上。开关没了，但这套动作的**目的**与控件在哪无关 ——
-  // 顶栏地球按钮 / 「代理」菜单现在是唯二入口，把口径搬到这里。
-  // 而且现在更需要：设置面板不再显示系统代理，地球图标是全应用**唯一**的指示，
-  // 只靠乐观更新的话，被别的程序改写注册表后界面不会自愈（要等失焦再聚焦）。
   if(typeof syncSysProxyState === 'function') await syncSysProxyState(true);
   if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
 }
