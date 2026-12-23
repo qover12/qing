@@ -162,7 +162,18 @@ func (s *importTabStore) OpenMemory(text, nameHint, kindHint string) (*importTab
 	if strings.TrimSpace(text) == "" {
 		return nil, fmt.Errorf("%s", i18n.TActive(i18n.KeyCoreImpNoContent))
 	}
-	flows, kind, warnings, err := parseImportContent([]byte(text), strings.TrimSpace(kindHint))
+	return s.OpenMemoryBytes([]byte(text), nameHint, kindHint)
+}
+
+// OpenMemoryBytes 把界面直接送来的原始字节（支持二进制 .saz 与文本格式）挂成内存标签。
+func (s *importTabStore) OpenMemoryBytes(raw []byte, nameHint, kindHint string) (*importTab, error) {
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("%s", i18n.TActive(i18n.KeyCoreImpNoContent))
+	}
+	if int64(len(raw)) > importFileMax {
+		return nil, fmt.Errorf("%s", i18n.TActive(i18n.KeyCoreImpFileTooBig, "mb", importFileMax>>20))
+	}
+	flows, kind, warnings, err := parseImportContent(raw, strings.TrimSpace(kindHint))
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +186,8 @@ func (s *importTabStore) OpenMemory(text, nameHint, kindHint string) (*importTab
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	base := "file:mem-" + importIDHex("mem:"+text)
+	sum := sha1.Sum(append([]byte("mem:"), raw...))
+	base := "file:mem-" + hex.EncodeToString(sum[:6])
 	id := base
 	for n := 2; ; n++ {
 		if _, exists := s.tabs[id]; !exists {
@@ -387,9 +399,16 @@ func assignImportFlowIDs(flows []*proxy.Flow) {
 	}
 }
 
-// parseImportContent 按内容嗅探 HAR / qing .flow；hint 为界面明确告知的类型时优先按它解析。
+// parseImportContent 按内容嗅探 HAR / .saz / .chlsj / qing .flow；hint 为界面明确告知的类型时优先按它解析。
 func parseImportContent(raw []byte, hint string) ([]*proxy.Flow, string, []string, error) {
-	if hint == "har" {
+	switch hint {
+	case "saz":
+		flows, warns, err := parseSAZBytes(raw)
+		return flows, "saz", warns, err
+	case "chlsj":
+		flows, warns, err := parseCHLSJBytes(raw)
+		return flows, "chlsj", warns, err
+	case "har":
 		var hf harFile
 		if err := json.Unmarshal(raw, &hf); err != nil {
 			return nil, "", nil, fmt.Errorf("%s", i18n.TActive(i18n.KeyCoreImpNotJson, "err", err))
@@ -399,13 +418,25 @@ func parseImportContent(raw []byte, hint string) ([]*proxy.Flow, string, []strin
 		}
 		flows, warns := harToFlows(&hf)
 		return flows, "har", warns, nil
-	}
-	if hint == "flow" {
+	case "flow":
 		flows, err := flowFileToFlows(raw)
 		if err != nil {
 			return nil, "", nil, err
 		}
 		return flows, "flow", []string{}, nil
+	}
+	if looksLikeSAZ(raw) {
+		flows, warns, err := parseSAZBytes(raw)
+		if err != nil {
+			return nil, "", nil, err
+		}
+		return flows, "saz", warns, nil
+	}
+	if looksLikeCHLSJ(raw) {
+		flows, warns, err := parseCHLSJBytes(raw)
+		if err == nil && len(flows) > 0 {
+			return flows, "chlsj", warns, nil
+		}
 	}
 	var hf harFile
 	if err := json.Unmarshal(raw, &hf); err == nil && len(hf.Log.Entries) > 0 {
@@ -439,11 +470,12 @@ func liteFlows(flows []*proxy.Flow) []*proxy.Flow {
 // ---- HTTP 端点 ----
 
 type importTabOpenReq struct {
-	ID   string `json:"id"`
-	Path string `json:"path"`
-	Name string `json:"name"`
-	Text string `json:"text"`
-	Kind string `json:"kind"`
+	ID         string `json:"id"`
+	Path       string `json:"path"`
+	Name       string `json:"name"`
+	Text       string `json:"text"`
+	DataBase64 string `json:"dataBase64"`
+	Kind       string `json:"kind"`
 }
 
 func (a *Server) handleImportTabOpen(w http.ResponseWriter, r *http.Request) {
@@ -452,7 +484,8 @@ func (a *Server) handleImportTabOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in importTabOpenReq
-	if !decodeJSONBody(w, r, importFileMax, &in) {
+	// 允许 base64 编码带来的约 1/3 体积膨胀；解码后再按 importFileMax 严格校核原始文件大小。
+	if !decodeJSONBody(w, r, importFileMax+(importFileMax>>1), &in) {
 		return
 	}
 	if a.importTabs == nil {
@@ -472,6 +505,13 @@ func (a *Server) handleImportTabOpen(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+	} else if strings.TrimSpace(in.DataBase64) != "" {
+		raw, decErr := base64.StdEncoding.DecodeString(strings.TrimSpace(in.DataBase64))
+		if decErr != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": decErr.Error()})
+			return
+		}
+		tab, err = a.importTabs.OpenMemoryBytes(raw, in.Name, in.Kind)
 	} else {
 		tab, err = a.importTabs.OpenMemory(in.Text, in.Name, in.Kind)
 	}

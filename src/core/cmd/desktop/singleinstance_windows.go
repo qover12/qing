@@ -34,6 +34,8 @@ import (
 const (
 	// errorAlreadyExists = ERROR_ALREADY_EXISTS（CreateMutexW 的 LastError）
 	errorAlreadyExists = 183
+	// errorAccessDenied = ERROR_ACCESS_DENIED（高权限首实例持有对象时低权限次实例打开被拒）
+	errorAccessDenied = 5
 	// mbIconInformation / mbSetForeground（MessageBoxW 的 uType 位）
 	mbIconInformation = 0x00000040
 	mbSetForeground   = 0x00010000
@@ -72,9 +74,13 @@ func singleInstanceAlreadyRunning() bool {
 		return false
 	}
 	const mutexSynchronize = 0x00100000
-	h, _, _ := procOpenMutexW.Call(mutexSynchronize, 0, uintptr(unsafe.Pointer(name)))
+	h, _, lastErr := procOpenMutexW.Call(mutexSynchronize, 0, uintptr(unsafe.Pointer(name)))
 	runtime.KeepAlive(name)
 	if h == 0 {
+		// 被高完整性级别首实例占位时 OpenMutexW 返回 ERROR_ACCESS_DENIED，同样表明已有实例运行。
+		if errno, ok := lastErr.(syscall.Errno); ok && errno == errorAccessDenied {
+			return true
+		}
 		return false
 	}
 	_ = syscall.CloseHandle(syscall.Handle(h))
@@ -95,10 +101,30 @@ func singleInstanceTaken() bool {
 	if err != nil {
 		return false
 	}
-	h, _, lastErr := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(name)))
+	sa := currentUserMediumSecurityAttributes()
+	var saPtr uintptr
+	if sa != nil {
+		saPtr = uintptr(unsafe.Pointer(sa))
+	}
+	h, _, lastErr := procCreateMutexW.Call(saPtr, 0, uintptr(unsafe.Pointer(name)))
+	runtime.KeepAlive(sa)
 	runtime.KeepAlive(name)
 	if h == 0 {
-		return false
+		if errno, ok := lastErr.(syscall.Errno); ok && errno == errorAccessDenied {
+			return true
+		}
+		if sa != nil {
+			h, _, lastErr = procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(name)))
+			runtime.KeepAlive(name)
+			if h == 0 {
+				if errno, ok := lastErr.(syscall.Errno); ok && errno == errorAccessDenied {
+					return true
+				}
+				return false
+			}
+		} else {
+			return false
+		}
 	}
 	// 已经存在同名互斥体时 CreateMutexW **仍然返回有效句柄**（我们只是多持一份引用），
 	// 靠 LastError == ERROR_ALREADY_EXISTS 区分。
@@ -113,10 +139,12 @@ func singleInstanceTaken() bool {
 
 // notifyAlreadyRunning 告知用户「已经有一个实例在跑了」。
 //
-// 优先把既有主窗口带到前台：窗口自己跳出来就是最清楚的反馈（Chrome 就是这么做的），
-// 此时不再弹框，免得在人家窗口上盖一层毫无信息量的提示。
-// 只有在**找不到**那个窗口时才弹说明框 —— 否则用户看到的是「双击了，什么都没发生」。
+// 优先通知首实例经 Named Pipe 自行置前（可绕开 Medium IL → High IL 的 UIPI 拦截）；
+// 若管道尚未就绪则退回直接置前既有主窗；只有在找不到窗口时才弹说明框。
 func notifyAlreadyRunning() {
+	if requestPrimaryWindowFocus() {
+		return
+	}
 	if focusRunningMainWindow() {
 		return
 	}

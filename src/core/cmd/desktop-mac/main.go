@@ -24,6 +24,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -41,6 +43,8 @@ func main() {
 	addr := flag.String("addr", ":9000", "MITM 代理监听地址")
 	apiAddr := flag.String("api", ":9001", "UI/API 监听地址")
 	flag.Parse()
+	extPaths := parseExternalOpenArgs(flag.Args())
+	extSockPath := defaultExternalOpenSocketPath()
 
 	ensureMacPATH()
 
@@ -51,10 +55,35 @@ func main() {
 
 	release, ok := acquireSingleInstance()
 	if !ok {
+		if len(extPaths) > 0 {
+			_ = forwardExternalOpenPaths(extSockPath, extPaths)
+		}
 		log.Println("qing 已有一个实例在运行（用菜单栏或 Dock 切回去）")
 		return
 	}
 	defer release()
+
+	var (
+		reopenMu sync.Mutex
+		reopenFn func()
+	)
+	triggerReopen := func() {
+		reopenMu.Lock()
+		fn := reopenFn
+		reopenMu.Unlock()
+		if fn != nil {
+			go fn()
+		}
+	}
+	stopExtSock := startExternalOpenSocketServer(extSockPath, func(paths []string) {
+		uisrv.EnqueueExternalOpenFiles(paths)
+		triggerReopen()
+	})
+	defer stopExtSock()
+	if len(extPaths) > 0 {
+		uisrv.SuppressAutoDebugOnNextLaunch()
+		uisrv.EnqueueExternalOpenFiles(extPaths)
+	}
 
 	uisrv.InitCrashLog()
 	uisrv.ApplyDefaultMemLimit()
@@ -126,6 +155,9 @@ func main() {
 	startupMainGeom, startupMainGeomOK := loadMainGeom()
 	platform := newWinPlatform(app, localAPI, token, startupMainGeom, startupMainGeomOK,
 		api.EffectiveThemeOrDefault)
+	reopenMu.Lock()
+	reopenFn = platform.reopenMainWindow
+	reopenMu.Unlock()
 	mgr := winmgr.New(winmgr.Config{
 		Platform:    platform,
 		MainGeom:    platform.mainGeometry,
@@ -166,6 +198,15 @@ func main() {
 	})
 	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(_ *application.ApplicationEvent) {
 		go platform.reopenMainWindow()
+	})
+	app.Event.OnApplicationEvent(events.Common.ApplicationOpenedWithFile, func(ev *application.ApplicationEvent) {
+		if ev == nil {
+			return
+		}
+		if p := strings.TrimSpace(ev.Context().Filename()); p != "" {
+			uisrv.EnqueueExternalOpenFiles([]string{p})
+			go platform.reopenMainWindow()
+		}
 	})
 
 	// 退出链（工单 #12，与 Windows 壳退出链 notes §6 等价）：主窗红绿灯关闭与

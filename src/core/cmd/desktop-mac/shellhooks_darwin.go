@@ -91,7 +91,7 @@ func newOpenFileHook(app *application.App, activeWin activeWinProvider, localeFn
 			SetMessage(title).
 			CanChooseFiles(true).
 			CanChooseDirectories(false).
-			AddFilter(i18n.T(loc, i18n.KeyShellDialogFilterSessions), "*.har;*.flow;*.json").
+			AddFilter(i18n.T(loc, i18n.KeyShellDialogFilterSessions), "*.har;*.flow;*.saz;*.chlsj;*.json").
 			AllowsOtherFileTypes(true)
 		if d := validExistingDir(req.Dir); d != "" {
 			dlg.SetDirectory(d)

@@ -70,6 +70,7 @@ type Server struct {
 
 	cfgMu          sync.Mutex
 	cfg            Config
+	lastListenErr  string // 最近一次启动抓包监听失败原因，供前端诊断（受 cfgMu 保护，不落盘）
 	configPath     string // 配置文件路径；非空时设置会自动持久化
 	onLocaleChange func(effective string)
 	// capturingExplicit 记录配置文件里是否显式保存过 capturing 字段。
@@ -79,6 +80,10 @@ type Server struct {
 	// autoDebugExplicit 记录配置文件里是否显式保存过 autoDebug 字段（需求3）。
 	// 老配置没有该字段时，沿用旧的"启动即抓包"行为，避免升级后行为突变。
 	autoDebugExplicit bool
+
+	// autoDebugSuppressed 标记本次冷启动因外部文件打开而抑制了原本开启的自动调试，
+	// 由首屏 GET /api/import/open-pending 一次性消费并提示用户（不改写持久化配置）。
+	autoDebugSuppressed atomic.Bool
 
 	// incognitoExplicit 记录配置里是否显式写过 incognito。
 	// 与 autoDebug / capturing 同理：bool 零值是 false，不能拿零值当「缺省」，
@@ -425,8 +430,15 @@ func New(httpSrv *proxy.Server, cm *certmgr.Manager, initial Config) *Server {
 	// ① autoDebug 显式存在 → 它就是启动态的唯一真源（需求3 / SPEC §1.5）
 	// ② autoDebug 缺省 + capturing 显式存在 → 尊重上次落盘的 capturing（老配置兼容）
 	// ③ 两个都缺省（极老配置）→ 沿用「启动即抓包」的历史行为
-	a.cfg.Capturing = startupCapturing(a.autoDebugExplicit, a.cfg.AutoDebug,
+	wantCap := startupCapturing(a.autoDebugExplicit, a.cfg.AutoDebug,
 		a.capturingExplicit, a.cfg.Capturing)
+	if ConsumeSuppressAutoDebug() {
+		if wantCap {
+			a.autoDebugSuppressed.Store(true)
+		}
+		wantCap = false
+	}
+	a.cfg.Capturing = wantCap
 	a.socks = socks5.New(listenAddr(a.cfg), cm, httpSrv)
 	// ：单端口协议复用 + SOCKS 隧道接管。
 	// HTTP 监听器遇到 0x04/0x05 交给 SOCKS；SOCKS CONNECT 成功后交给 proxy 的 MITM 主流程。
@@ -607,6 +619,7 @@ func (a *Server) routes() {
 	// 文件标签：打开 HAR/.flow 后常驻内存，供列表/搜索/正文/AI 共用（见 import_tabs.go）。
 	a.mux.HandleFunc("/api/import/tab/open", a.handleImportTabOpen)
 	a.mux.HandleFunc("/api/import/tab/", a.handleImportTab)
+	a.mux.HandleFunc("/api/import/open-pending", a.handleExternalOpenPending)
 	a.mux.HandleFunc("/api/openfile", a.handleOpenFile)
 	a.mux.HandleFunc("/api/rules", a.handleRules)
 	// 重写总开关与文件夹：与规则数组分开，走局部更新契约。
@@ -673,6 +686,7 @@ func (a *Server) routes() {
 	a.mux.HandleFunc("/api/tun/stop", a.handleTUNStop)
 	a.mux.HandleFunc("/api/tun/recover", a.handleTUNRecover)
 	a.mux.HandleFunc("/api/systemproxy", a.handleSystemProxy)
+	a.mux.HandleFunc("/api/systemproxy/reset", a.handleSystemProxyReset)
 	a.mux.HandleFunc("/api/autodecrypt", a.handleAutoDecrypt)        // 自动解密开关
 	a.mux.HandleFunc("/api/capturing", a.handleCapturing)            // 抓包总开关
 	a.mux.HandleFunc("/api/theme", a.handleTheme)                    // 主题（深色/浅色）
@@ -689,6 +703,7 @@ func (a *Server) routes() {
 		if strings.TrimSpace(hostArch) == "" {
 			hostArch = runtime.GOARCH
 		}
+		liveRunning, liveAddr := a.srv.Status()
 		writeJSON(w, 200, map[string]any{
 			"status":        "ok",
 			"instanceId":    a.serverInstanceID(),
@@ -702,6 +717,8 @@ func (a *Server) routes() {
 			"license":       appver.License,
 			"uncaptured":    proxy.UncapturedCount(),
 			"nativeDialogs": NativeDialogsAvailable(),
+			"capturing":     liveRunning,
+			"listenAddr":    liveAddr,
 		})
 	})
 	a.mux.HandleFunc("/api/update/check", a.handleUpdateCheck)

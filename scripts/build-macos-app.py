@@ -69,6 +69,32 @@ def build_info_plist(version: str) -> dict:
         # 这里显式声明本地网络许可与 macOS 15+ 本地网络权限说明。
         "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
         "NSLocalNetworkUsageDescription": "qing 需要访问本地网络以支持手机扫码下载证书及局域网协同抓包。",
+        "CFBundleDocumentTypes": [
+            {
+                "CFBundleTypeName": "HAR Capture",
+                "CFBundleTypeRole": "Viewer",
+                "LSHandlerRank": "Alternate",
+                "CFBundleTypeExtensions": ["har"],
+            },
+            {
+                "CFBundleTypeName": "qing Flow Capture",
+                "CFBundleTypeRole": "Editor",
+                "LSHandlerRank": "Owner",
+                "CFBundleTypeExtensions": ["flow"],
+            },
+            {
+                "CFBundleTypeName": "Fiddler SAZ Capture",
+                "CFBundleTypeRole": "Viewer",
+                "LSHandlerRank": "Alternate",
+                "CFBundleTypeExtensions": ["saz"],
+            },
+            {
+                "CFBundleTypeName": "Charles JSON Capture",
+                "CFBundleTypeRole": "Viewer",
+                "LSHandlerRank": "Alternate",
+                "CFBundleTypeExtensions": ["chlsj"],
+            },
+        ],
     }
 
 

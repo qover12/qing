@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -52,6 +53,9 @@ var mainWebView webview.WebView
 // （例如子窗口之间互开时现取当前主题）。在 main 里、任何窗口 Bind 之前赋值。
 var uiServerRef *uisrv.Server
 
+// mainWindowHwnd 记录主窗口原生句柄，供外部文件热启动 Named Pipe 回调主动恢复并置前主窗。
+var mainWindowHwnd atomic.Uintptr
+
 // currentDarkTheme 返回当前生效主题是否为深色。
 // fallback 用于 Server 还没就绪的极端早期路径，保持调用方原来的判断结果。
 func currentDarkTheme(fallback bool) bool {
@@ -78,9 +82,14 @@ func main() {
 	if bootLocale := initialEffectiveLocale(certsDir()); bootLocale != "" {
 		i18n.SetActiveLocale(bootLocale)
 	}
-	// 重复双击快速探活：如果已有实例运行，直接把旧主窗带到前台并退出，
-	// 避免再走一遍 AppModel COM 激活接力。
+	// 提前解析外部传入的抓包文件路径（资源管理器「打开方式」/ CLI）。
+	extPaths := parseExternalOpenArgs(os.Args[1:])
+	// 重复双击快速探活：如果已有实例运行，先经 Named Pipe 转发外部文件路径（如有），
+	// 再把旧主窗带到前台并退出，避免再走一遍 AppModel COM 激活接力。
 	if singleInstanceAlreadyRunning() {
+		if len(extPaths) > 0 && forwardExternalOpenPaths(extPaths) {
+			return
+		}
 		notifyAlreadyRunning()
 		return
 	}
@@ -98,8 +107,26 @@ func main() {
 	// 第二个实例自己起不来却会照常走完启动流程，并在退出时把第一个实例设好的
 	// 系统代理清掉（用户表现为「关掉多出来的窗口，抓包就断了」）。
 	if singleInstanceTaken() {
+		if len(extPaths) > 0 && forwardExternalOpenPaths(extPaths) {
+			return
+		}
 		notifyAlreadyRunning()
 		return
+	}
+	// 首实例拿到互斥体后立刻开启 Named Pipe 监听（早于 WebView2 初始化），
+	// 接住资源管理器多选文件并发拉起的次实例路径或跨权限置前请求，并由首实例自行置前主窗。
+	stopExtPipe := startExternalOpenPipeServer(func(paths []string) {
+		if len(paths) > 0 {
+			uisrv.StartupLog("ext-open", "n", len(paths))
+			uisrv.EnqueueExternalOpenFiles(paths)
+		}
+		bringMainWindowToFront(mainWindowHwnd.Load())
+	})
+	defer stopExtPipe()
+	// 携带外部文件冷启动：本次强制抑制自动调试（不改持久化配置），路径先入队待前端消费。
+	if len(extPaths) > 0 {
+		uisrv.SuppressAutoDebugOnNextLaunch()
+		uisrv.EnqueueExternalOpenFiles(extPaths)
 	}
 	// 单实例检查通过后再接管崩溃输出，避免重复实例抢写或误报 crash-prev。
 	uisrv.InitCrashLog()
@@ -333,6 +360,7 @@ func main() {
 		"pinchOff", btPre&16 != 0, "swipeOff", btPre&32 != 0)
 	defer w.Destroy()
 	hwnd := uintptr(w.Window())
+	mainWindowHwnd.Store(hwnd)
 
 	// ============ 汇合后端 ============
 	// webview.New 返回后等待后端 goroutine 结束；错误统一在主线程 fatal（先销毁窗口）。

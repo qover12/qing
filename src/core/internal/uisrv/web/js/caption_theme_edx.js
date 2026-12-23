@@ -247,20 +247,42 @@ async function importFlowsFile(kind){
     importFlowsFromInput(kind);
   }
 }
-// importFlowsFromInput 浏览器兜底：没有原生路径权限，只能读文本挂成内存标签。
+function arrayBufferToBase64(buf){
+  const bytes = new Uint8Array(buf);
+  const chunk = 0x8000;
+  let binary = '';
+  for(let i = 0; i < bytes.length; i += chunk){
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+function isBinarySazFile(file, kind){
+  const name = String((file && file.name) || '').toLowerCase();
+  return kind === 'saz' || name.endsWith('.saz');
+}
+// importFlowsFromInput 浏览器兜底：没有原生路径权限，按文本或二进制 base64 挂成内存标签。
 function importFlowsFromInput(kind){
   const inp = document.createElement('input');
   inp.type = 'file';
   const auto = (kind === 'auto');
-  inp.accept = auto ? '.har,.flow,.json,application/json'
-    : ((kind === 'har') ? '.har,application/json' : '.flow,application/json');
+  inp.accept = auto ? '.har,.flow,.saz,.chlsj,.json,application/json,application/zip'
+    : ((kind === 'har') ? '.har,application/json'
+    : ((kind === 'saz') ? '.saz,application/zip'
+    : ((kind === 'chlsj') ? '.chlsj,application/json' : '.flow,application/json')));
   inp.onchange = async () => {
     const file = inp.files && inp.files[0];
     if(!file) return;
+    if(isBinarySazFile(file, auto ? '' : kind)){
+      let buf = null;
+      try{ buf = await file.arrayBuffer(); }catch(e){ toast(t('io.read_failed')); return; }
+      if(!buf || !buf.byteLength){ toast(t('io.file_empty')); return; }
+      await openMemoryBinaryFileTab(buf, file.name, 'saz');
+      return;
+    }
     let text = '';
     try{ text = await file.text(); }catch(e){ toast(t('io.read_failed')); return; }
     if(!text.trim()){ toast(t('io.file_empty')); return; }
-    await openMemoryFileTab(text, file.name, auto ? sniffImportKind(text) : kind);
+    await openMemoryFileTab(text, file.name, auto ? sniffImportKind(text, file.name) : kind);
   };
   inp.click();
 }
@@ -345,7 +367,7 @@ async function importDroppedFiles(files){
   const valid = [];
   for(const file of files){
     const name = String((file && file.name) || '').toLowerCase();
-    if(!(name.endsWith('.har') || name.endsWith('.flow') || name.endsWith('.json'))){
+    if(!(name.endsWith('.har') || name.endsWith('.flow') || name.endsWith('.saz') || name.endsWith('.chlsj') || name.endsWith('.json'))){
       toast(t('io.drop_ext_only', { name: name }));
       continue;
     }
@@ -358,18 +380,74 @@ async function importDroppedFiles(files){
     return;
   }
   for(const file of valid){
+    if(isBinarySazFile(file, '')){
+      let buf = null;
+      try{ buf = await file.arrayBuffer(); }catch(err){ toast(t('io.read_failed_name', { name: file.name })); continue; }
+      if(!buf || !buf.byteLength){ toast(t('io.file_empty')); continue; }
+      await openMemoryBinaryFileTab(buf, file.name, 'saz');
+      continue;
+    }
     let text = '';
     try{ text = await file.text(); }catch(err){ toast(t('io.read_failed_name', { name: file.name })); continue; }
-    await openMemoryFileTab(text, file.name, sniffImportKind(text));
+    await openMemoryFileTab(text, file.name, sniffImportKind(text, file.name));
   }
 }
-function sniffImportKind(text){
+function isNativeChlsjArray(arr){
+  if(!Array.isArray(arr) || !arr.length) return false;
+  for(let i = 0; i < arr.length && i < 5; i++){
+    const it = arr[i];
+    if(!it || typeof it !== 'object') continue;
+    if('reqHeaders' in it || 'respHeaders' in it || 'statusCode' in it) return false;
+    let score = 0;
+    if('protocolVersion' in it) score++;
+    if('actualPort' in it) score++;
+    if('times' in it) score++;
+    if('durations' in it) score++;
+    if('request' in it) score++;
+    if('response' in it) score++;
+    if('remoteAddress' in it) score++;
+    if(score >= 2) return true;
+  }
+  return false;
+}
+function sniffImportKind(text, fileName){
+  const lower = String(fileName || '').toLowerCase();
+  if(lower.endsWith('.saz')) return 'saz';
+  if(lower.endsWith('.chlsj')) return 'chlsj';
   try{
     const d = JSON.parse(text);
     if(d && d.log && d.log.entries) return 'har';
+    if(d && Array.isArray(d.sessions)) return 'chlsj';
+    if(isNativeChlsjArray(d)) return 'chlsj';
     if(d && Array.isArray(d.flows)) return 'flow';
   }catch(e){}
   return 'har';
+}
+let _extOpenChain = Promise.resolve();
+function enqueueExternalOpenPathsQueue(paths){
+  const list = Array.isArray(paths) ? paths.map(p => String(p || '').trim()).filter(Boolean) : [];
+  if(!list.length) return _extOpenChain;
+  _extOpenChain = _extOpenChain.then(async ()=>{
+    for(const p of list){
+      try{ await openFileTabByPath(p); }catch(e){}
+    }
+  });
+  return _extOpenChain;
+}
+async function consumePendingExternalOpenFiles(){
+  if(!state.coreOnline) return;
+  try{
+    const res = await fetch(CORE + '/api/import/open-pending', { cache:'no-store' });
+    if(!res.ok) return;
+    const d = await res.json().catch(()=>null);
+    if(!d || !d.ok) return;
+    if(d.autoDebugSuppressed){
+      toast(t('io.external_open_view_only'));
+    }
+    if(Array.isArray(d.paths) && d.paths.length){
+      await enqueueExternalOpenPathsQueue(d.paths);
+    }
+  }catch(e){}
 }
 // openFileTabByPath 按真实路径打开一个文件标签（同一路径复用服务端 id）。
 async function openFileTabByPath(path, opts){
@@ -459,6 +537,29 @@ async function ensureFileTabLoaded(id, force){
     return tab;
   })();
   return tab._loadP;
+}
+// openMemoryBinaryFileTab 把二进制抓包文件（如 .saz）经 base64 挂成内存标签，供浏览器/无路径拖拽兜底。
+async function openMemoryBinaryFileTab(buf, name, kind){
+  if(!buf || !buf.byteLength){ toast(t('io.nothing_to_import')); return false; }
+  if(!state.coreOnline){ toast(t('io.offline_import')); return false; }
+  try{
+    const b64 = arrayBufferToBase64(buf);
+    const res = await coreFetch(CORE + '/api/import/tab/open', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ dataBase64:b64, name:name || t('io.import_default_name'), kind:kind || 'saz' }),
+    });
+    const d = await res.json().catch(function(){ return {}; });
+    if(!res.ok || !d.ok){ toast((d && d.error) || t('io.import_failed')); return false; }
+    const flows = Array.isArray(d.flows) ? d.flows : [];
+    fileTabs.set(d.id, { id:d.id, path:'', name:d.name || name || '', kind:d.kind || kind || '',
+      memoryOnly:true, flows:flows, count:Number(d.count) || flows.length,
+      _loading:false, _loadErr:'', _missing:false, _missingPath:'' });
+    state.openTabs = state.openTabs || [];
+    if(state.openTabs.indexOf(d.id) < 0) state.openTabs.push(d.id);
+    setActiveListTab('batch:' + d.id);
+    if(d.warnings && d.warnings.length) toast(t('io.degrade_warn', { n: d.warnings.length, msg: d.warnings[0] }));
+    return true;
+  }catch(e){ toast(t('io.import_failed_msg', { msg: coreErrText(e) })); return false; }
 }
 // openMemoryFileTab 把一段文本（剪贴板 / 浏览器文件输入）挂成内存标签，不落盘、不写抓包历史。
 async function openMemoryFileTab(text, name, kind){
