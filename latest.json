@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "tag": "v1.3.0",
-  "name": "qing v1.3.0",
-  "publishedAt": "2026-12-23T08:12:09Z",
-  "notes": "## 更新内容（v1.3.0）\n\n### 协议、代理与网络核心\n\n- **gRPC 客户端与 Protobuf 反射/解码**：内置 gRPC 调试客户端，支持服务端反射（Server Reflection）、`.proto` Schema 管理与二进制 Protobuf 抓包报文自动解码展示。\n- **REST 客户端新增 WebSocket 调试支持**：内置 REST 工作台原生支持 WebSocket 连接管理、实时消息收发、帧检视与自动重连策略。\n- **Windows TUN 提权路由守卫与内嵌 `wintun`**：内嵌 `wintun` 驱动免手动下载，增强提权启动、路由表保护与异常退出自动回滚机制。\n- **智能绕过本机第三方 TUN（不破坏内网与 VPN）**：新增 `tun_bypass` 公网出口直连控制，仅对公网单播流量绑定物理网卡绕过第三方代理 TUN，保留私网、回环与常见组网 VPN 路由连通性；REST 客户端同步复用该能力。\n- **可配置内存 DNS 缓存**：代理核心与 REST 客户端新增正向域名解析缓存（支持 5~3600 秒自定义 TTL，默认 60 秒），在修改 Hosts、网络切换或菜单一键清空时自动失效。\n- **SSL 自动绕行独立管理窗口**：新增 `/ssl-autobypass` 管理界面及菜单/设置/快捷键统一入口，支持握手失败域名自动临时直通（重启清空）并一键转为永久绕行策略。\n\n### 桌面端功能与原生体验\n\n- **独立「会话对比（Diff）」窗口**：全新 `/diff` 对比窗口，支持总览 / 请求头 / 请求体 / 响应头 / 响应体 5 维度页签与差异计数角标、并排/统一视图、设为基准对比、同接口快速对比，以及二进制正文体积/SHA-256 摘要与前 4 KB 十六进制对比。\n- **多级规则文件夹与全站实时拖拽排序**：重写/网关等规则全面支持任意深度嵌套文件夹分组、子树级联启停/删改与级联菜单（同步适配 macOS 原生菜单）；新增共享 Pointer Events 实时拖拽排序引擎，带来实体浮起、FLIP 滑让与边缘自动滚动手感。\n- **macOS 原生体验全面升级**：将自定义菜单迁移至 macOS 原生系统菜单栏并接入 5 语种国际化；统一 macOS 快捷键符号（`⌘/⌥/⇧/⌃`）与原生字体排版；首次启动自动配置原生保存弹窗默认展开态（保留用户后续手动折叠偏好）。\n- **跨平台窗口尺寸与交互增强**：统一 Windows / macOS 各主子窗口最小尺寸与几何适配；新增标签页右键批量关闭（关闭其他/左侧/右侧/全部）、全站 `Ctrl+A` 作用域全选、会话详情状态提示条（截断/落盘失败/改写未生效等），以及网关应用绕行多规则追加选择。\n\n### AI 助手与调试工具\n\n- **多对话并发与本地项目工作区侧边栏**：AI 助手升级左侧对话与项目分组侧边栏，支持绑定本地项目目录、多对话并发运行、历史对话搜索，以及从实时/历史批次多选会话快照作为上下文。\n- **技能（Skills）管理与 `/` 触发、`@` 文件引用**：新增 AI 技能管理页，支持工作区 / 用户目录 / 兼容目录 / 内置多级优先级覆盖；输入框支持 `/` 单轮激活技能与 `@` 检索引用工作区文件。\n- **交互式提问卡片与多模态开关**：支持 AI 发起结构化交互式提问卡片（单选/多选/推荐项/自定义输入）；接入点模型配置新增图片（Vision）支持度切换（自动检测 / 强制支持 / 强制不支持）。\n- **纯 Go 内置解码与增强分析工具**：新增免审批、零外部进程的纯 Go 数据解码工具（Base64 / JWT / 时间戳 / 压缩流毫秒级解析），并扩展 Protobuf/流式报文读取与全量搜索工具。\n\n### Android 移动端\n\n- **液态玻璃导航栏与设置页优化**：升级移动端底部导航栏视觉与交互体验，完善设置页与相关组件回归测试。\n- **TUN 桥接稳定性与原生诊断加固**：为包名反查增加并发上限与超时兜底，防止高并发或系统 Binder 瞬时阻塞拖慢 TCP SYN-ACK 握手；异常诊断日志改为限流直写原生 Android `logcat`。\n\n### 跨端应用内更新与多语言体系\n\n- **跨端应用内直接下载与多源镜像清单**：桌面端与 Android 端新增应用内直接下载更新包并支持失败自动回退镜像源；发布流水线自动生成 `latest.json` 版本清单并同步镜像分发节点。\n- **5 语种国际化全量同步**：全面补齐新增模块在 **简体中文、繁體中文、English、日本語、한국어** 下的词典条目、引用扫描与多端生成产物。\n\n### 体验与性能优化\n\n- **桌面端独立子窗「常驻秒开」加固**：优化隐藏 WebView 空壳预热池（预注入 45 项通用绑定、显窗前直撤启动遮罩、服务端直出 SSR i18n 版本哈希命中强缓存），显著降低首次打开子窗延迟。\n- **TLS 叶子证书私钥预生成池**：新增懒启动、零空转的后台 RSA-2048 叶子私钥预生成池，显著加快首次 HTTPS 建连签发速度。\n- **内嵌前端压缩与系统调用静默化**：支持内嵌前端资源 Gzip 压缩；Windows 拉起控制台子进程统一启用 `CREATE_NO_WINDOW` 避免黑框闪烁；WinHTTP 系统代理异步调用串行化并增加优雅退出等待，防止退出竞态覆盖。\n\n### 问题修复\n\n- **HTTP/1.0 普通响应截断修复**：修复 `dechunkReader` 遇到非 chunked 响应语法回退时误置 `done=true` 导致标准 HTTP/1.0 无 `Content-Length` 响应被静默截断为首行的问题。\n- **更新下载响应头超时回退修复**：修复应用内更新下载单源响应头超时误触发 `context.Canceled` 被判定为用户取消、导致中断后续镜像源自动回退的问题。\n- **REST WebSocket 自动重连上限修复**：修复 REST WebSocket 客户端在重连持续失败时漏检 `ReconnectMaxAttempts` 导致无限重连、以及重连成功后未重置重连计数的问题。\n- **cURL 长参数导出表单修复**：修复 REST 客户端以长参数导出 `x-www-form-urlencoded` 表单时误用 `--data-urlencode` 导致双重编码与多字段损坏的问题。\n- **多端测试与门禁修复**：修复英文 CI 环境断言、macOS 快捷键/Protobuf/i18n/主题 E2E 定位器与断言，并移除发布流程对官网 Pages 的自动触发。\n\n## 下载与安装说明\n\n- **Windows (`*-windows-amd64.zip`)**：解压后运行 `qing.exe`（需要 WebView2 运行时，Windows 10/11 通常已预装）。\n- **macOS (`*-mac-arm64.zip` / `*-mac-amd64.zip`)**：解压后将 `qing.app` 拖入 `/Applications`。当前为未公证的开源 CI 构建，首次打开若 Gatekeeper 提示「已损坏」或「无法验证开发者」，请先在终端执行：\n  ```bash\n  xattr -cr /Applications/qing.app\n  ```\n  然后再打开应用。\n- **Android (`*-android-arm64-v8a.apk` / `*-android-x86_64.apk`)**：正式签名发布包（真机通常选择 `arm64-v8a`，模拟器选择 `x86_64`）。\n  - 签名证书 `SHA-256` 指纹：`64:16:72:44:A9:84:13:E7:9E:DD:3F:B1:AA:C4:17:4C:5B:5B:FE:1F:9B:54:01:C3:8C:10:D4:60:FF:3E:19:BD`\n- **完整性校验**：可下载 `SHA256SUMS.txt` 校验压缩包与安装包哈希。\n\n> 目前功能仍在持续完善中，如遇问题或有建议欢迎提交 Issue。\n\n**Full Changelog**: https://github.com/qover12/qing/compare/v1.2.0...v1.3.0",
-  "htmlUrl": "https://github.com/qover12/qing/releases/tag/v1.3.0",
+  "tag": "v1.3.1",
+  "name": "qing v1.3.1",
+  "publishedAt": "2026-12-24T01:02:53Z",
+  "notes": "## 更新内容（v1.3.1）\n\n### 桌面端功能与体验\n\n- **外部双击打开文件与抓包导入**：支持通过命令行/外部双击将文件单实例转发至已运行窗口，并支持导入 SAZ 与 CHLSJ 抓包会话文件。\n- **详情视图与交互细节优化**：增强详情页 KV 表单自动格式化与复制视图，优化图片查看器、状态提示栏、重写/镜像/网关/上游代理弹窗与通用浮层样式。\n- **WinINET 系统代理生命周期加固**：支持直接重置系统代理并增加端口冲突提示，降低退出与异常场景下的代理残留风险。\n\n### 跨端协同、内核与 Android 移动端\n\n- **协作链路与设备发现增强**：完善桌面端与移动端协作 API、发现机制与 `tunbridge` 协同拨号/协议嗅探，新增跨平台机器标识（Windows / macOS / 其他平台）与桌面端分组能力。\n- **Android 证书安装、VPN 与应用过滤升级**：重构证书管理与进度提示弹窗、错误文案映射，优化 `QingVpnService`、`NetworkMonitor`、`AppScanner` 与协作目标选择抽屉，升级应用过滤、协作、设置与外观页面。\n- **动效体系与移动端回归测试**：新增 `qing_motion` 动效工具，补齐证书进度遮罩、协作身份、桌面分组、动效与升级、设置页等单元测试。\n\n### 多语言与工程流程\n\n- **5 语种国际化同步**：同步更新桌面端、内核、Android 与 Flutter 端的多语言词典、元信息与生成产物。\n- **CI/CD 与预检精简加速**：优化 `crosscheck`、`macos` 与 `release` 工作流，移除冗余 E2E 与 GitHub Pages 流程，完善 `preflight.py` 门禁。\n\n### 问题修复\n\n- **隔离更新检查单测的系统代理环境变量**：清理单测中的 `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` 环境变量，避免本机代理干扰 `update_check_test.go`。\n\n## 下载与安装说明\n\n- **Windows (`*-windows-amd64.zip`)**：解压后运行 `qing.exe`（需要 WebView2 运行时，Windows 10/11 通常已预装）。\n- **macOS (`*-mac-arm64.zip` / `*-mac-amd64.zip`)**：解压后将 `qing.app` 拖入 `/Applications`。当前为未公证的开源 CI 构建，首次打开若 Gatekeeper 提示「已损坏」或「无法验证开发者」，请先在终端执行：\n  ```bash\n  xattr -cr /Applications/qing.app\n  ```\n  然后再打开应用。\n- **Android (`*-android-arm64-v8a.apk` / `*-android-x86_64.apk`)**：正式签名发布包（真机通常选择 `arm64-v8a`，模拟器选择 `x86_64`）。\n  - 签名证书 `SHA-256` 指纹：`64:16:72:44:A9:84:13:E7:9E:DD:3F:B1:AA:C4:17:4C:5B:5B:FE:1F:9B:54:01:C3:8C:10:D4:60:FF:3E:19:BD`\n- **完整性校验**：可下载 `SHA256SUMS.txt` 校验压缩包与安装包哈希。\n\n> 目前功能仍在持续完善中，如遇问题或有建议欢迎提交 Issue。\n\n**Full Changelog**: https://github.com/qover12/qing/compare/v1.3.0...v1.3.1",
+  "htmlUrl": "https://github.com/qover12/qing/releases/tag/v1.3.1",
   "releasesUrl": "https://github.com/qover12/qing/releases",
   "mirrors": [
     "https://ghfast.top/",
@@ -16,49 +16,49 @@
       "name": "LICENSE",
       "size": 1061,
       "sha256": "0d42d865776a4b3b570bc472f8d9dd575933e3636db1782f76834aec6363868e",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.0/LICENSE"
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.1/LICENSE"
     },
     {
       "name": "SHA256SUMS.txt",
       "size": 638,
-      "sha256": "67fc9800d0a109c2faef4a8b4e29778edb6aea7dbdf311b543ae554db5c5cd1e",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.0/SHA256SUMS.txt"
+      "sha256": "d73a2c4a3593dbce08ee75dbd7b7fd6322c70ee83d5e22932e9ad73b3c5f8983",
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.1/SHA256SUMS.txt"
     },
     {
       "name": "THIRD_PARTY_NOTICES.md",
       "size": 34253,
       "sha256": "a9961d020e6f1ea781c8813dbe644e4e97e6609786d600b4316c8ee9f7ac7f7a",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.0/THIRD_PARTY_NOTICES.md"
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.1/THIRD_PARTY_NOTICES.md"
     },
     {
-      "name": "qing-1.3.0-mac-amd64.zip",
-      "size": 45490234,
-      "sha256": "a932f18cf159b753659b321456028a614a6cb07b406239de5b7d744979dda680",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.0/qing-1.3.0-mac-amd64.zip"
+      "name": "qing-1.3.1-mac-amd64.zip",
+      "size": 45703217,
+      "sha256": "e60b744a5f80a3c5c9965f2184357dd7c88d6194c79d56a29cd94ed10021189b",
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.1/qing-1.3.1-mac-amd64.zip"
     },
     {
-      "name": "qing-1.3.0-mac-arm64.zip",
-      "size": 43622972,
-      "sha256": "92c04b372b30cdfef89d26847be9d4341e81eb1a220c7fb0c3ec3260f77522b6",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.0/qing-1.3.0-mac-arm64.zip"
+      "name": "qing-1.3.1-mac-arm64.zip",
+      "size": 43825171,
+      "sha256": "ec62e7a703d91dbdc1e91da67a916bbbdc1e8d948a6e051764c9d99d4a93e72b",
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.1/qing-1.3.1-mac-arm64.zip"
     },
     {
-      "name": "qing-v1.3.0-android-arm64-v8a.apk",
-      "size": 24838529,
-      "sha256": "ef0d66f0d9c27896f86bf7da129775b9b97c1b1c2cb2f97a3951d934091df4d8",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.0/qing-v1.3.0-android-arm64-v8a.apk"
+      "name": "qing-v1.3.1-android-arm64-v8a.apk",
+      "size": 25107733,
+      "sha256": "69229381a43a7a08a69d9b8c06c6ff38a86edb0e5fc976c981221c5225c17cf7",
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.1/qing-v1.3.1-android-arm64-v8a.apk"
     },
     {
-      "name": "qing-v1.3.0-android-x86_64.apk",
-      "size": 26181785,
-      "sha256": "33509e01d0c8cb144a900cca203dd4d388636f2eef055942782249042339d6ae",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.0/qing-v1.3.0-android-x86_64.apk"
+      "name": "qing-v1.3.1-android-x86_64.apk",
+      "size": 26459989,
+      "sha256": "a5291350c686e7e41e027d4066a28127d416422cdfd1516f45b482be080d7176",
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.1/qing-v1.3.1-android-x86_64.apk"
     },
     {
-      "name": "qing-v1.3.0-windows-amd64.zip",
-      "size": 14148048,
-      "sha256": "54247c2c9919015848a93b22224136204234292b54083edae42fa84147560ae4",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.0/qing-v1.3.0-windows-amd64.zip"
+      "name": "qing-v1.3.1-windows-amd64.zip",
+      "size": 14271375,
+      "sha256": "0ef34b45c9db78fdc7c67ebb4e94b4452215f6d14a32286f54f7f34fbbc79269",
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.1/qing-v1.3.1-windows-amd64.zip"
     }
   ]
 }
