@@ -329,7 +329,7 @@ func TestCollabStartCaptureRebindsStaleListenIP(t *testing.T) {
 	t.Run("rebind_wildcard", func(t *testing.T) {
 		testutil.RequireWildcardBind(t)
 		tok := s.collabPairToken()
-		req := httptest.NewRequest(http.MethodPost, "http://100.125.221.124:9001/qing/collab/start-capture", bytes.NewBufferString(`{}`))
+		req := httptest.NewRequest(http.MethodPost, "http://100.125.221.124:9001/qing/collab/start-capture", bytes.NewBufferString(`{"manual":true}`))
 		req.RemoteAddr = "100.125.221.55:50003"
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Qing-Collab-Token", tok)
@@ -415,6 +415,81 @@ func TestCollabRewriteAssistEndpoints(t *testing.T) {
 	var prevResp map[string]any
 	if err := json.Unmarshal(modPrevRec.Body.Bytes(), &prevResp); err != nil || prevResp["bodyChanged"] != true {
 		t.Fatalf("collab modify/preview invalid: %v %s", err, modPrevRec.Body.String())
+	}
+}
+
+func TestCollabStartCapture_BlockedInViewOnlyColdStart(t *testing.T) {
+	s := newCollabTestServer(t)
+	s.bootSuppressAutoDebug = true
+	s.viewOnlyActive.Store(true)
+	tok := s.collabPairToken()
+
+	req := httptest.NewRequest(http.MethodPost, "http://192.168.1.10:9001/qing/collab/start-capture", bytes.NewBufferString(`{}`))
+	req.RemoteAddr = "192.168.1.50:50020"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Qing-Collab-Token", tok)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("start-capture in view-only = %d, want 409, body=%s", rec.Code, rec.Body.String())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body["ok"] != false || body["viewOnly"] != true || body["capturing"] != false {
+		t.Fatalf("unexpected view-only response: %+v", body)
+	}
+	if running, _ := s.srv.Status(); running {
+		t.Fatalf("expected proxy listener to stay stopped in view-only mode")
+	}
+	if s.CurrentConfig().Capturing {
+		t.Fatalf("expected Capturing=false in view-only mode")
+	}
+}
+
+func TestCollabStartCapture_BlockedWhenPausedUnlessManual(t *testing.T) {
+	s := newCollabTestServer(t)
+	s.cfgMu.Lock()
+	s.cfg.ListenIP = "127.0.0.1"
+	s.cfg.Port = 0
+	s.cfg.Capturing = false
+	s.cfgMu.Unlock()
+	tok := s.collabPairToken()
+
+	// 非 manual（旧版 APK 或后台自愈）在桌面暂停态必须被拒绝 409
+	reqAuto := httptest.NewRequest(http.MethodPost, "http://192.168.1.10:9001/qing/collab/start-capture", bytes.NewBufferString(`{}`))
+	reqAuto.RemoteAddr = "192.168.1.50:50021"
+	reqAuto.Header.Set("Content-Type", "application/json")
+	reqAuto.Header.Set("X-Qing-Collab-Token", tok)
+	recAuto := httptest.NewRecorder()
+	s.Handler().ServeHTTP(recAuto, reqAuto)
+	if recAuto.Code != http.StatusConflict {
+		t.Fatalf("non-manual start-capture while paused = %d, want 409, body=%s", recAuto.Code, recAuto.Body.String())
+	}
+	var bodyAuto map[string]any
+	if err := json.Unmarshal(recAuto.Body.Bytes(), &bodyAuto); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if bodyAuto["ok"] != false || bodyAuto["paused"] != true || bodyAuto["capturing"] != false {
+		t.Fatalf("unexpected paused response: %+v", bodyAuto)
+	}
+	if running, _ := s.srv.Status(); running {
+		t.Fatalf("expected proxy listener to stay stopped on non-manual start-capture")
+	}
+
+	// 显式 manual:true 时允许用户从手机主动唤醒桌面抓包
+	reqManual := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9001/qing/collab/start-capture", bytes.NewBufferString(`{"manual":true}`))
+	reqManual.RemoteAddr = "127.0.0.1:50022"
+	reqManual.Header.Set("Content-Type", "application/json")
+	reqManual.Header.Set("X-Qing-Collab-Token", tok)
+	recManual := httptest.NewRecorder()
+	s.Handler().ServeHTTP(recManual, reqManual)
+	if recManual.Code != http.StatusOK {
+		t.Fatalf("manual start-capture while paused = %d, want 200, body=%s", recManual.Code, recManual.Body.String())
+	}
+	if !s.CurrentConfig().Capturing {
+		t.Fatalf("expected Capturing=true after manual start-capture")
 	}
 }
 

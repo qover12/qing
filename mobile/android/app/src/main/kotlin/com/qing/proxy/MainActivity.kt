@@ -819,6 +819,7 @@ class MainActivity : FlutterActivity() {
                         token = token,
                         targetProfileId = targetProfileId.ifBlank { active?.id.orEmpty() },
                         expectedDesktopId = expectedDesktopId.ifBlank { active?.desktopId.orEmpty() },
+                        manual = true,
                     )
                     val updatedProxyAddr = QingPrefs.getCollabAddr(applicationContext)
                     val updatedControlAddr = QingPrefs.getCollabApiAddr(applicationContext)
@@ -923,7 +924,7 @@ class MainActivity : FlutterActivity() {
                     if (reconnect) {
                         val ctrl = updated.effectiveControlAddr
                         if (ctrl.isNotEmpty()) {
-                            CollabControlClient.requestDesktopStartCapture(ctrl, updated.token, applicationContext)
+                            CollabControlClient.requestDesktopStartCapture(ctrl, updated.token, applicationContext, manual = true)
                         }
                     }
                     if (QingVpnService.running.get()) {

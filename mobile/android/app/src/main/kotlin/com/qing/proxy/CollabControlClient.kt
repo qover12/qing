@@ -90,7 +90,12 @@ object CollabControlClient {
         return if (host.contains(':')) "[$host]:$port" else "$host:$port"
     }
 
-    fun requestDesktopStartCapture(controlAddr: String, token: String = "", ctx: Context? = null): WakeupResult {
+    fun requestDesktopStartCapture(
+        controlAddr: String,
+        token: String = "",
+        ctx: Context? = null,
+        manual: Boolean = false,
+    ): WakeupResult {
         val clean = controlAddr.trim()
             .removePrefix("http://")
             .removePrefix("https://")
@@ -121,7 +126,8 @@ object CollabControlClient {
                 if (cleanToken.isNotEmpty()) {
                     conn.setRequestProperty("X-Qing-Collab-Token", cleanToken)
                 }
-                conn.outputStream.use { it.write("{}".toByteArray(Charsets.UTF_8)) }
+                val payload = if (manual) """{"manual":true}""" else """{"manual":false}"""
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
                 val c = conn.responseCode
                 val b = (if (c in 200..299) conn.inputStream else conn.errorStream)
                     ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
@@ -269,6 +275,7 @@ object CollabControlClient {
         token: String,
         targetProfileId: String = "",
         expectedDesktopId: String = "",
+        manual: Boolean = false,
     ): WakeupResult {
         val appCtx = ctx.applicationContext
         NetworkMonitor.start(appCtx)
@@ -308,7 +315,7 @@ object CollabControlClient {
         }
 
         val first = try {
-            requestDesktopStartCapture(controlAddr, token, ctx)
+            requestDesktopStartCapture(controlAddr, token, ctx, manual = manual)
         } finally {
             hedgeTask?.cancel(false)
         }
@@ -429,6 +436,7 @@ object CollabControlClient {
                     token = token,
                     targetProfileId = active?.id.orEmpty(),
                     expectedDesktopId = active?.desktopId.orEmpty(),
+                    manual = true,
                 )
                 if (res.ok) {
                     QingVpnService.clearCollabAlertNotification(appCtx)

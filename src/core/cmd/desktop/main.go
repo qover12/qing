@@ -125,6 +125,7 @@ func main() {
 	defer stopExtPipe()
 	// 携带外部文件冷启动：本次强制抑制自动调试（不改持久化配置），路径先入队待前端消费。
 	if len(extPaths) > 0 {
+		uisrv.StartupLog("ext-open", "mode", "cold", "n", len(extPaths))
 		uisrv.SuppressAutoDebugOnNextLaunch()
 		uisrv.EnqueueExternalOpenFiles(extPaths)
 	}

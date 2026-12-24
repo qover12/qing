@@ -840,25 +840,12 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
         var collabAddr = QingPrefs.getCollabAddr(this)
         var collabApiAddr = cachedCollabApiAddr
 
-        // 系统重建（START_STICKY）时仅针对 Qing 桌面端软尝试校准同主机监听端口（绝不静默改写 IP）
+        // 系统重建（START_STICKY）时仅刷新本地缓存的桌面目标地址，不再后台自动唤起桌面端抓包。
         val activeDesk = QingPrefs.getActiveDesktop(this)
         if (isStickyRestart && mode == QingPrefs.MODE_COLLABORATIVE && (activeDesk == null || activeDesk.isQingDesktop)) {
-            val token = QingPrefs.getCollabToken(this)
-            val ctrl = collabApiAddr.ifBlank { CollabControlClient.replacePort(collabAddr, 9001) }
-            if (ctrl.isNotBlank()) {
-                val res = CollabControlClient.requestDesktopStartCaptureWithRediscover(
-                    ctx = this,
-                    controlAddr = ctrl,
-                    token = token,
-                    targetProfileId = activeDesk?.id.orEmpty(),
-                    expectedDesktopId = activeDesk?.desktopId.orEmpty(),
-                )
-                if (res.ok) {
-                    refreshRuntimeTargetCache(this)
-                    collabAddr = QingPrefs.getCollabAddr(this)
-                    collabApiAddr = cachedCollabApiAddr
-                }
-            }
+            refreshRuntimeTargetCache(this)
+            collabAddr = QingPrefs.getCollabAddr(this)
+            collabApiAddr = cachedCollabApiAddr
         }
 
         val userDns = QingPrefs.getDnsServer(this)
@@ -1216,6 +1203,7 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                     token = token,
                     targetProfileId = targetId,
                     expectedDesktopId = targetDesktopId,
+                    manual = true,
                 )
                 if (!isStillSameTarget()) return 3_000L
                 if (wake.ok) {
@@ -1362,23 +1350,9 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                     }
                 }
 
-                // 若桌面端在线但未抓包：区分「桌面端刚重启」vs「用户在电脑上手动关了抓包」
+                // 桌面端在线但未开启抓包时，绝不后台静默自动唤起（避免干扰桌面端暂停或纯看包冷启动）；
+                // 仅更新提示态，保持手机协同 VPN 运行，待用户在桌面端手动开启调试或手机端主动点重连。
                 if (!deskCapturing) {
-                    val desktopRestarted = lastDesktopInstanceId.isNotEmpty() &&
-                        deskInstanceId.isNotEmpty() &&
-                        lastDesktopInstanceId != deskInstanceId
-                    if (desktopRestarted || !lastDesktopCapturingSeen) {
-                        val wake = CollabControlClient.requestDesktopStartCapture(ctrlAddr, token)
-                        if (wake.ok) {
-                            val nextProxy = if (wake.proxyPort > 0) {
-                                CollabControlClient.replacePort(ctrlAddr, wake.proxyPort)
-                            } else {
-                                QingPrefs.getCollabAddr(ctx)
-                            }
-                            applyRecoveredDesktopTarget(ctx, nextProxy, ctrlAddr, wake.instanceId.ifEmpty { deskInstanceId })
-                            return 8_000L
-                        }
-                    }
                     if (deskInstanceId.isNotEmpty()) {
                         lastDesktopInstanceId = deskInstanceId
                     }
@@ -1393,18 +1367,8 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                     return 6_000L
                 }
 
-                // 桌面端处于抓包中，但代理数据口连续转发失败 >= 3 次：多为桌面监听绑在了回环或旧网卡，自动发一次 start-capture 修正为全网卡！
+                // 桌面端处于抓包中，但代理数据口连续转发失败 >= 3 次：仅告警提示，不再后台自动发 start-capture。
                 if (consecFailures >= 3) {
-                    val repair = CollabControlClient.requestDesktopStartCapture(ctrlAddr, token)
-                    if (repair.ok) {
-                        val nextProxy = if (repair.proxyPort > 0) {
-                            CollabControlClient.replacePort(ctrlAddr, repair.proxyPort)
-                        } else {
-                            QingPrefs.getCollabAddr(ctx)
-                        }
-                        applyRecoveredDesktopTarget(ctx, nextProxy, ctrlAddr, repair.instanceId.ifEmpty { deskInstanceId })
-                        return 5_000L
-                    }
                     val detail = if (tunLastErr.isNotEmpty()) "（$tunLastErr）" else ""
                     updateCollabAlert(
                         state = "unreachable",

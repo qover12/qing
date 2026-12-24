@@ -382,4 +382,69 @@ func TestSuppressAutoDebugOnExternalLaunch_DoesNotMutatePersistedConfig(t *testi
 	if !srv.autoDebugSuppressed.Load() {
 		t.Fatalf("expected autoDebugSuppressed=true when original AutoDebug was true")
 	}
+	if !srv.bootSuppressAutoDebug {
+		t.Fatalf("expected bootSuppressAutoDebug=true when suppressed on external file launch")
+	}
+}
+
+func TestSuppressAutoDebugOnExternalLaunch_SkipsInitialListenAndReportsStopped(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("QING_CONFIG_DIR", cfgDir)
+	cfgPath := filepath.Join(cfgDir, "config.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"autoDebug":true,"capturing":true,"systemProxy":true,"sysProxyAuto":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	certDir := t.TempDir()
+	cm, err := certmgr.NewManager(certDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pSrv := proxy.New("127.0.0.1:0", cm)
+
+	SuppressAutoDebugOnNextLaunch()
+	srv := New(pSrv, cm, Config{
+		ProxyType: "http",
+		ListenIP:  "127.0.0.1",
+		Port:      0,
+		AutoDebug: false,
+		Capturing: false,
+	})
+	srv.ApplyInitialListen()
+
+	if running, _ := pSrv.Status(); running {
+		t.Fatalf("expected proxy listener stopped when cold-launched with external file")
+	}
+
+	// 消费一次性 toast 标记后，再次调用 ApplyInitialListen 仍不得误启监听。
+	pendRec := httptest.NewRecorder()
+	srv.handleExternalOpenPending(pendRec, httptest.NewRequest(http.MethodGet, "/api/import/open-pending", nil))
+	var pend struct {
+		AutoDebugSuppressed bool `json:"autoDebugSuppressed"`
+	}
+	if err := json.Unmarshal(pendRec.Body.Bytes(), &pend); err != nil {
+		t.Fatalf("decode open-pending: %v", err)
+	}
+	if !pend.AutoDebugSuppressed {
+		t.Fatalf("expected first open-pending to report autoDebugSuppressed=true")
+	}
+	srv.cfgMu.Lock()
+	srv.cfg.Capturing = true
+	srv.cfgMu.Unlock()
+	srv.ApplyInitialListen()
+	if running, _ := pSrv.Status(); running {
+		t.Fatalf("expected proxy listener to stay stopped even after open-pending consumed")
+	}
+
+	capRec := httptest.NewRecorder()
+	srv.handleCapturing(capRec, httptest.NewRequest(http.MethodGet, "/api/capturing", nil))
+	var capBody struct {
+		Capturing   bool `json:"capturing"`
+		LiveRunning bool `json:"liveRunning"`
+	}
+	if err := json.Unmarshal(capRec.Body.Bytes(), &capBody); err != nil {
+		t.Fatalf("decode /api/capturing: %v", err)
+	}
+	if capBody.Capturing || capBody.LiveRunning {
+		t.Fatalf("expected /api/capturing false, got %+v", capBody)
+	}
 }

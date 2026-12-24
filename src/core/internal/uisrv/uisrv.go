@@ -85,6 +85,14 @@ type Server struct {
 	// 由首屏 GET /api/import/open-pending 一次性消费并提示用户（不改写持久化配置）。
 	autoDebugSuppressed atomic.Bool
 
+	// bootSuppressAutoDebug 是本次进程启动时定格的抑制标记，永不被前端轮询消费，
+	// 确保 ApplyInitialListen 在任何时序下都不会因外部文件冷启动误开监听或写系统代理。
+	bootSuppressAutoDebug bool
+
+	// viewOnlyActive 标记当前仍处于「外部文件冷启动纯看包」状态：
+	// 在用户在桌面端手动点击「调试」开启抓包之前，拒绝协同端自动唤起监听。
+	viewOnlyActive atomic.Bool
+
 	// incognitoExplicit 记录配置里是否显式写过 incognito。
 	// 与 autoDebug / capturing 同理：bool 零值是 false，不能拿零值当「缺省」，
 	// 否则「用户显式关掉无痕」和「老配置没这个键」会被混为一谈。
@@ -432,15 +440,21 @@ func New(httpSrv *proxy.Server, cm *certmgr.Manager, initial Config) *Server {
 	// ① autoDebug 显式存在 → 它就是启动态的唯一真源（需求3 / SPEC §1.5）
 	// ② autoDebug 缺省 + capturing 显式存在 → 尊重上次落盘的 capturing（老配置兼容）
 	// ③ 两个都缺省（极老配置）→ 沿用「启动即抓包」的历史行为
-	wantCap := startupCapturing(a.autoDebugExplicit, a.cfg.AutoDebug,
+	origWantCap := startupCapturing(a.autoDebugExplicit, a.cfg.AutoDebug,
 		a.capturingExplicit, a.cfg.Capturing)
+	wantCap := origWantCap
 	if ConsumeSuppressAutoDebug() {
-		if wantCap {
+		a.bootSuppressAutoDebug = true
+		a.viewOnlyActive.Store(true)
+		if origWantCap {
 			a.autoDebugSuppressed.Store(true)
 		}
 		wantCap = false
 	}
 	a.cfg.Capturing = wantCap
+	if a.bootSuppressAutoDebug || origWantCap {
+		StartupLog("boot", "ev", "startup-cap", "origWant", origWantCap, "finalCap", wantCap, "suppressed", a.bootSuppressAutoDebug, "autoDebug", a.cfg.AutoDebug)
+	}
 	a.socks = socks5.New(listenAddr(a.cfg), cm, httpSrv)
 	// ：单端口协议复用 + SOCKS 隧道接管。
 	// HTTP 监听器遇到 0x04/0x05 交给 SOCKS；SOCKS CONNECT 成功后交给 proxy 的 MITM 主流程。

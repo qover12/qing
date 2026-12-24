@@ -310,15 +310,24 @@ func (a *Server) applyListenEx(enable bool, restoreSysProxy bool) (string, error
 func (a *Server) ApplyInitialListen() string {
 	cfg := a.CurrentConfig()
 	addr := listenAddr(cfg)
+	suppressed := a.bootSuppressAutoDebug
 	if ConsumeSuppressAutoDebug() {
+		suppressed = true
+		a.bootSuppressAutoDebug = true
 		if cfg.Capturing {
 			a.autoDebugSuppressed.Store(true)
+		}
+	}
+	if suppressed {
+		if cfg.Capturing {
 			a.cfgMu.Lock()
 			a.cfg.Capturing = false
 			a.cfgMu.Unlock()
 		}
+		StartupLog("boot", "ev", "apply-initial-listen", "skip", true, "suppressed", true, "addr", addr)
 		return addr
 	}
+	StartupLog("boot", "ev", "apply-initial-listen", "skip", !cfg.Capturing, "suppressed", false, "addr", addr)
 	if cfg.Capturing {
 		// restoreSysProxy=true：勾了「自动启用」就该在启动时把系统代理指向刚起来的监听端口。
 		// 原先这里传 false ⇒ 菜单里的「自动启用」只在本次进程内切换抓包时有效，

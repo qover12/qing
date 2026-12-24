@@ -112,6 +112,8 @@ func (a *Server) handleSystemProxy(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			autoStartedCapture = true
+			a.viewOnlyActive.Store(false)
+			StartupLog("capture", "src", "systemproxy", "enable", true)
 			running, liveAddr = a.srv.Status()
 			if !systemProxyReadyForEnable(running, liveAddr, listenAddr(cfg0)) {
 				writeJSON(w, 400, map[string]any{
@@ -255,6 +257,10 @@ func (a *Server) handleCapturing(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.saveConfig()
+		if in.Enable {
+			a.viewOnlyActive.Store(false)
+		}
+		StartupLog("capture", "src", "api", "enable", in.Enable, "addr", addr)
 		writeJSON(w, 200, map[string]any{"ok": true, "capturing": in.Enable, "listen": addr})
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

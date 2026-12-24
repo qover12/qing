@@ -393,7 +393,9 @@ func shouldSwitchListenIPForCollab(listenIP, reqHost string) bool {
 	return false
 }
 
-// handleCollabStartCapture 允许已配对的手机在协同点击「开始抓包」时自动唤起桌面端开启抓包监听。
+// handleCollabStartCapture 允许已配对的手机在协同模式下请求开启桌面端抓包监听。
+// 当桌面端处于纯看包态或未抓包（暂停）态时，默认拒绝未显式标记 manual:true 的后台自动唤起，
+// 防止手机端后台自愈在用户关闭/暂停桌面端后悄悄重新拉起监听。
 func (a *Server) handleCollabStartCapture(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -402,14 +404,41 @@ func (a *Server) handleCollabStartCapture(w http.ResponseWriter, r *http.Request
 	if !a.checkCollabAccess(w, r, true) {
 		return
 	}
+	var in struct {
+		Manual bool `json:"manual"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in)
+
+	if a.viewOnlyActive.Load() && !in.Manual {
+		StartupLog("capture", "src", "collab", "blocked", "view-only")
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"ok":        false,
+			"capturing": false,
+			"viewOnly":  true,
+			"error":     "desktop is in view-only mode",
+		})
+		return
+	}
 	a.cfgMu.Lock()
 	wasCapturing := a.cfg.Capturing
 	port := a.cfg.Port
 	listenIP := strings.TrimSpace(a.cfg.ListenIP)
 	a.cfgMu.Unlock()
 
+	running, liveAddr := a.srv.Status()
+	if (!running || !wasCapturing) && !in.Manual {
+		StartupLog("capture", "src", "collab", "blocked", "paused")
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"ok":        false,
+			"capturing": false,
+			"paused":    true,
+			"error":     "desktop capture is paused",
+		})
+		return
+	}
+
 	needSwitchListen := shouldSwitchListenIPForCollab(listenIP, r.Host)
-	if running, liveAddr := a.srv.Status(); running && wasCapturing && !needSwitchListen {
+	if running && wasCapturing && !needSwitchListen {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":         true,
 			"capturing":  true,
@@ -443,7 +472,11 @@ func (a *Server) handleCollabStartCapture(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	if in.Manual {
+		a.viewOnlyActive.Store(false)
+	}
 	a.saveConfig()
+	StartupLog("capture", "src", "collab", "enable", true, "manual", in.Manual, "addr", addr)
 	a.cfgMu.Lock()
 	port = a.cfg.Port
 	a.cfgMu.Unlock()
