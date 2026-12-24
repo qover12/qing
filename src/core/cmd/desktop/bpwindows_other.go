@@ -22,6 +22,7 @@ func closeGatewayWindowNow()                                                    
 func closeBreakpointWindowsNow()                                                    {}
 func activateBreakpointExec() bool                                                  { return false }
 func activateBreakpointResp() bool                                                  { return false }
+func notifyBreakpointHit(webview.WebView, uintptr, string, string, int)             {}
 func scheduleStartupBreakpointPrewarm(webview.WebView, uintptr, string, bool, bool) {}
 func syncBreakpointPrewarm(webview.WebView, uintptr, string, bool, bool)            {}
 

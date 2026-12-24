@@ -1080,8 +1080,8 @@ async function setCapturing(enable, opts){
     });
     const d = await res.json();
     if(d.ok){
-      // 暂停成功后再后台补存历史（静默：成功失败都不弹，失败下一轮自动重试）
-      if(!enable) saveCurrentBatch(t('cap.autosave_reason'), true);
+      // 暂停成功后再后台补存历史并立即刷新历史列表与已打开的批次页签（不弹 toast）
+      if(!enable) saveCurrentBatch(t('cap.autosave_reason'), true, { refreshUI: true });
       updateCaptureUI(enable, d.listen);
       if(!silent){
         if(enable && sslEnabled && certVerified && certInstalled === false){

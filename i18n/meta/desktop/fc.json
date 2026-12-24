@@ -29,6 +29,126 @@
       "web"
     ]
   },
+  "desktop.fc.bp_note_body_limit": {
+    "desc": "断点未拦截原因：正文超过整读上限或长度未知",
+    "platforms": [
+      "d",
+      "e",
+      "s",
+      "k",
+      "t",
+      "o",
+      "p"
+    ]
+  },
+  "desktop.fc.bp_note_draft_dirty": {
+    "desc": "断点超时补充原因：用户改过草稿但超时自动放行未生效",
+    "platforms": [
+      "d",
+      "e",
+      "s",
+      "k",
+      "t",
+      "o",
+      "p"
+    ]
+  },
+  "desktop.fc.bp_note_headers_only": {
+    "desc": "断点部分拦截原因：响应体未整读或超内存，仅拦截头与状态码",
+    "platforms": [
+      "d",
+      "e",
+      "s",
+      "k",
+      "t",
+      "o",
+      "p"
+    ]
+  },
+  "desktop.fc.bp_note_mem_limit": {
+    "desc": "断点限制原因：所有挂起项总字节超256MB上限",
+    "platforms": [
+      "d",
+      "e",
+      "s",
+      "k",
+      "t",
+      "o",
+      "p"
+    ]
+  },
+  "desktop.fc.bp_st_aborted": {
+    "desc": "断点状态：用户中止了该请求或响应",
+    "platforms": [
+      "d",
+      "e",
+      "s",
+      "k",
+      "t",
+      "o",
+      "p"
+    ]
+  },
+  "desktop.fc.bp_st_bypassed": {
+    "desc": "断点状态：命中规则但因限制未实际拦截挂起",
+    "platforms": [
+      "d",
+      "e",
+      "s",
+      "k",
+      "t",
+      "o",
+      "p"
+    ]
+  },
+  "desktop.fc.bp_st_modified": {
+    "desc": "断点状态：报文经过实际修改后放行",
+    "platforms": [
+      "d",
+      "e",
+      "s",
+      "k",
+      "t",
+      "o",
+      "p"
+    ]
+  },
+  "desktop.fc.bp_st_passthrough": {
+    "desc": "断点状态：未做实际改动原样放行",
+    "platforms": [
+      "d",
+      "e",
+      "s",
+      "k",
+      "t",
+      "o",
+      "p"
+    ]
+  },
+  "desktop.fc.bp_st_pending": {
+    "desc": "断点状态：请求/响应当前正在等待用户处置",
+    "platforms": [
+      "d",
+      "e",
+      "s",
+      "k",
+      "t",
+      "o",
+      "p"
+    ]
+  },
+  "desktop.fc.bp_st_timeout": {
+    "desc": "断点状态：等待超时后自动原样放行",
+    "platforms": [
+      "d",
+      "e",
+      "s",
+      "k",
+      "t",
+      "o",
+      "p"
+    ]
+  },
   "desktop.fc.client_ip": {
     "desc": "Group 2A: 本机IP",
     "platforms": [

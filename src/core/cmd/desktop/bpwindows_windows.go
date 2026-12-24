@@ -22,6 +22,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"qing/core/internal/i18n"
 	"qing/core/internal/shellapi"
@@ -610,6 +611,92 @@ func activateBreakpointExec() bool {
 // 晚修复：原先此处「只置前、不创建」，正是「响应命中不弹窗」的回归点。
 func activateBreakpointResp() bool {
 	return bpRespWin.bringToFront()
+}
+
+var (
+	procFlashWindowEx = user32.NewProc("FlashWindowEx")
+	bpFlashMu         sync.Mutex
+	bpLastFlashAt     = map[string]time.Time{}
+)
+
+const (
+	flashWTray      = 0x00000002
+	flashWTimerNoFG = 0x0000000C
+	bpFlashThrottle = 2 * time.Second
+)
+
+type flashWInfo struct {
+	cbSize    uint32
+	hwnd      uintptr
+	dwFlags   uint32
+	uCount    uint32
+	dwTimeout uint32
+}
+
+// flashWindowIfBackground 在目标窗口不处于前台时闪烁其任务栏图标，避免连续命中刷屏。
+func flashWindowIfBackground(phase string, hwnd uintptr) {
+	if hwnd == 0 {
+		return
+	}
+	if fg, _, _ := procGetForegroundWindow.Call(); fg == hwnd {
+		return
+	}
+	bpFlashMu.Lock()
+	now := time.Now()
+	if last, ok := bpLastFlashAt[phase]; ok && now.Sub(last) < bpFlashThrottle {
+		bpFlashMu.Unlock()
+		return
+	}
+	bpLastFlashAt[phase] = now
+	bpFlashMu.Unlock()
+
+	fi := flashWInfo{
+		cbSize:  uint32(unsafe.Sizeof(flashWInfo{})),
+		hwnd:    hwnd,
+		dwFlags: flashWTray | flashWTimerNoFG,
+		uCount:  3,
+	}
+	procFlashWindowEx.Call(uintptr(unsafe.Pointer(&fi)))
+}
+
+// notifyBreakpointHit 在内核新增断点挂起项时直接提醒（不依赖主窗前端是否可见或轮询）。
+// 优先置前/弹出对应阶段执行器窗口；若系统限制抢焦点导致窗口仍在后台，则闪烁任务栏提醒。
+func notifyBreakpointHit(mainWin webview.WebView, mainHwnd uintptr, uiURL, phase string, count int) {
+	if count <= 0 {
+		return
+	}
+	dark := currentDarkTheme(true)
+	isResp := phase == "response"
+	target := &bpExecWin
+	if isResp {
+		target = &bpRespWin
+	}
+	var opened bool
+	if isResp {
+		opened = activateBreakpointResp()
+		if !opened {
+			opened = openBreakpointRespWindow(mainWin, mainHwnd, uiURL, dark)
+		}
+	} else {
+		opened = activateBreakpointExec()
+		if !opened {
+			opened = openBreakpointExecWindow(mainWin, mainHwnd, uiURL, dark)
+		}
+	}
+	uisrv.StartupLog("bp-notify", "phase", phase, "count", count, "ok", opened)
+
+	flashFn := func() {
+		_, h := target.handle()
+		if h == 0 {
+			h = mainHwnd
+		}
+		flashWindowIfBackground(phase, h)
+	}
+	if mainWin != nil {
+		mainWin.Dispatch(flashFn)
+	} else {
+		flashFn()
+	}
 }
 
 // ---------- 二维码窗口----------

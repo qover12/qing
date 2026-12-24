@@ -234,19 +234,73 @@ function histApplyBatchMeta(target, meta){
   return target;
 }
 
-async function histReloadBatches(){
+// 将服务端批次列表原地合并到 histState.batches，保留已加载的 flows 与在途加载状态，
+// 避免列表刷新/删单条/静默同步把当前浏览中的批次清空成「正在加载历史详情…」。
+function histMergeServerBatches(serverList, keepLocalOnly){
+  const prevById = new Map();
+  (histState.batches || []).forEach(b => { if(b && b.id) prevById.set(b.id, b); });
+  let changed = false;
+  const next = sanitizeBatches(serverList || []).map(b => {
+    const old = b && b.id ? prevById.get(b.id) : null;
+    if(!old){ changed = true; return b; }
+    const oldCount = Number(old.count || 0);
+    const oldLen = Array.isArray(old.flows) ? old.flows.length : oldCount;
+    const oldMetaSig = [old.count, old.endedAt, old.startedAt, old.name || '', old.star ? 1 : 0, old.reason || ''].join('|');
+    histApplyBatchMeta(old, b);
+    const newMetaSig = [old.count, old.endedAt, old.startedAt, old.name || '', old.star ? 1 : 0, old.reason || ''].join('|');
+    if(oldMetaSig !== newMetaSig) changed = true;
+    const srvCount = Number(b.count || 0);
+    if(Array.isArray(old.flows) && srvCount > oldLen){
+      old._needsRefresh = true;
+    }
+    return old;
+  });
+  const srvIds = new Set(next.map(b => b && b.id));
+  const localOnly = keepLocalOnly
+    ? (histState.batches || []).filter(b => b && b.id && !srvIds.has(b.id))
+    : [];
+  if(!keepLocalOnly && prevById.size !== srvIds.size) changed = true;
+  const prevOrder = (histState.batches || []).map(b => b && b.id).join(',');
+  const merged = sanitizeBatches(next.concat(localOnly));
+  if(merged.map(b => b && b.id).join(',') !== prevOrder) changed = true;
+  histState.batches = merged;
+  return changed;
+}
+
+async function histReloadBatches(opts){
+  const silent = !!(opts && opts.silent);
   try{
     const d = await histApi('/batches');
-    histState.batches = sanitizeBatches(d.batches || []);
+    let changed = histMergeServerBatches(d.batches || [], false);
     histState.loaded = true; histState.loadErr = '';   // 主动刷新过后不再算「未加载」
-    if(histState.open) renderHistory();
-    if(typeof renderListTabs === 'function') renderListTabs();
-    // 列表回来只带元信息 ⇒ 当前打开的批次要重新拉一次明细
+    if(histState.activeId && !histFindBatch(histState.activeId)){
+      histState.activeId = null;
+      changed = true;
+    }
+    if(!silent || changed){
+      if(histState.open) renderHistory();
+      if(typeof renderListTabs === 'function') renderListTabs();
+    }
+    // 列表回来只带元信息 ⇒ 原地合并后仅在未加载或服务端有新增时补拉/静默刷新
     try{
       const _cb = (typeof currentBatchId === 'function') ? currentBatchId() : '';
-      if(_cb && !isFavTabId(_cb)) ensureBatchFlows(_cb);
+      if(_cb && !isFavTabId(_cb) && !isFileTabId(_cb)){
+        const cur = histFindBatch(_cb);
+        if(cur && !Array.isArray(cur.flows)) ensureBatchFlows(_cb);
+        else if(cur && cur._needsRefresh && !cur._silentSyncing) refreshBatchFlowsSilent(_cb);
+      }
     }catch(e){}
-  }catch(e){}
+    return changed;
+  }catch(e){
+    return false;
+  }
+}
+
+let _histSyncP = null;
+function histSyncBatchesSilent(){
+  if(_histSyncP) return _histSyncP;
+  _histSyncP = histReloadBatches({ silent: true }).finally(() => { _histSyncP = null; });
+  return _histSyncP;
 }
 function saveBatchFlowMeta(flows, patch, source){
   const bid = source == null ? currentBatchId() : source;
@@ -288,21 +342,7 @@ async function loadHistory(){
 
   try{
     const d = await histApi('/batches');
-    const prevById = new Map();
-    (histState.batches || []).forEach(b => { if(b && b.id) prevById.set(b.id, b); });
-    const srv = sanitizeBatches(d.batches || []).map(b => {
-      const old = b && b.id ? prevById.get(b.id) : null;
-      if(!old) return b;
-      const oldLen = Array.isArray(old.flows) ? old.flows.length : Number(old.count || 0);
-      histApplyBatchMeta(old, b);
-      if(Array.isArray(old.flows) && Number(b.count || 0) > oldLen){
-        old._needsRefresh = true;
-      }
-      return old;
-    });
-    const srvIds = new Set(srv.map(b => b && b.id));
-    const localOnly = (histState.batches || []).filter(b => b && b.id && !srvIds.has(b.id));
-    histState.batches = sanitizeBatches(srv.concat(localOnly));
+    histMergeServerBatches(d.batches || [], true);
   }catch(e){
     // 没有本地兜底时如实抛错（界面给「点击重试」），不把「读取失败」伪装成「没有历史」
     if(!legacy.length) throw e;
@@ -638,12 +678,13 @@ function startHistAutoSave(){
     try{ saveCurrentBatch(QI18N.t('hw.autosave'), true); }catch(e){}
   }, 30000);
 }
-function saveCurrentBatch(reason, silent){
+function saveCurrentBatch(reason, silent, opts){
+  const refreshUI = (opts && typeof opts.refreshUI === 'boolean') ? opts.refreshUI : !silent;
   if(_histSaving){
-    // 关窗时可能正巧有一次自动保存在写：**不能直接丢掉**（那几十条就丢了），
-    // 等它写完后补一次增量。自动保存自己撞上就跳过，等下一轮。
-    if(silent) return 0;
-    return Promise.resolve(_histLast).catch(()=>{}).then(()=>saveCurrentBatch(reason, false));
+    // 关窗或暂停时可能正巧有一次自动保存在写：**不能直接丢掉**，
+    // 等它写完后补一次增量并刷新界面。自动保存自己撞上就跳过，等下一轮。
+    if(silent && !refreshUI) return 0;
+    return Promise.resolve(_histLast).catch(()=>{}).then(()=>saveCurrentBatch(reason, silent, opts));
   }
   const flows = Array.isArray(state.flows) ? state.flows : [];
   const candidates = flows.filter(f => {
@@ -657,10 +698,11 @@ function saveCurrentBatch(reason, silent){
   const ids = candidates.map(f => f.id);
   const wsSnap = candidates.filter(f => f.isWebSocket).map(f => [f.id, !!f.wsClosed, histWSSig(f)]);
   if(!ids.length){
-    // 没有流量 → 不保存；顺带清理历史里可能残留的空批次（保持旧行为，同步返回 0）。
+    // 没有待落盘新流量 → 不保存；顺带清理历史里可能残留的空批次。
+    // 若暂停触发了 refreshUI（例如此前 30s 自动保存刚落盘但未重绘），这里补齐刷新。
     const before = histState.batches.length;
     histState.batches = sanitizeBatches(histState.batches);
-    if(histState.batches.length !== before){
+    if(refreshUI || histState.batches.length !== before){
       if(histState.open) renderHistory();
       if(typeof renderListTabs === 'function') renderListTabs();
     }
@@ -708,10 +750,10 @@ function saveCurrentBatch(reason, silent){
         if(!silent) histState.activeId = batch.id;
       }
       if(!silent) histState.savedCount = d.added || 0;
-      // 自动保存不重绘历史面板（每 30 秒重建一次会打断用户滚动/展开）；
-      // 数据已写进 histState.batches，用户下次打开面板或退出保存时自然刷新。
-      if(!silent && histState.open) renderHistory();
-      if(!silent && typeof renderListTabs === 'function') renderListTabs();
+      // 30 秒自动保存（silent 且未要求 refreshUI）不重绘历史面板，跟随暂停或退出/重开合并展示；
+      // 暂停抓包等显式传 refreshUI:true 时，走原地 diff 刷新面板与已打开批次页签。
+      if(refreshUI && histState.open) renderHistory();
+      if(refreshUI && typeof renderListTabs === 'function') renderListTabs();
       return d.added || 0;
     }catch(e){
       // 自动保存失败不打扰用户（下一轮会重试）；手动保存照旧提示。
@@ -806,65 +848,148 @@ function sealCurrentBatch(){
   if(b) b.reason = QI18N.t('hw.manual_fav');
 }
 
-// 渲染历史列表（图4样式：主标题 + 右侧方法/状态 + 时间，条目间细线）
-// j版：同一份 HTML 同时渲染到左侧窄面板与会话区宽视图，状态（展开/选中）共享。
+function histBatchDurTxt(b){
+  const sec = b.endedAt ? Math.max(0, (b.endedAt - b.startedAt) / 1000) : 0;
+  if(sec >= 3600) return (sec / 3600).toFixed(2) + ' h';
+  if(sec >= 60)   return (sec / 60).toFixed(2) + ' m';
+  return sec.toFixed(2) + ' s';
+}
+
+function histBatchCardFields(b){
+  const timeTxt = fmtBatchLabel(b);
+  const nameTxt = histBatchName(b);
+  const star = !!b.star;
+  const metaTxt = QI18N.t('hw.meta_line', { count: String(b.count || 0), dur: histBatchDurTxt(b) }) +
+    (nameTxt === timeTxt ? '' : ` · ${timeTxt}`);
+  const tipTxt = star ? QI18N.t('hw.unstar') : QI18N.t('hw.star');
+  return {
+    active: b.id === histState.activeId,
+    nameTxt,
+    metaTxt,
+    star,
+    tipTxt,
+  };
+}
+
+function histBuildBatchCardHTML(b){
+  const cf = histBatchCardFields(b);
+  // 历史面板只列批次头，不渲染会话行；记录在「调试」区看。
+  return `<div class="hist-batch${cf.active ? ' active' : ''}" data-bid="${esc(b.id)}">` +
+           `<div class="hist-bhead">` +
+             `<div class="hb-lines">` +
+               `<div class="hb-title">${esc(cf.nameTxt)}</div>` +
+               `<div class="hb-meta">${esc(cf.metaTxt)}</div>` +
+             `</div>` +
+             `<button class="hb-star${cf.star ? ' on' : ''}" type="button" data-star="${esc(b.id)}" data-tip="${esc(cf.tipTxt)}" aria-label="${esc(cf.tipTxt)}">${cf.star ? HIST_STAR_FILL : HIST_STAR_LINE}</button>` +
+           `</div>` +
+         `</div>`;
+}
+
+function histPatchBatchCardEl(el, b){
+  const cf = histBatchCardFields(b);
+  if(el.classList.contains('active') !== cf.active) el.classList.toggle('active', cf.active);
+  const titleEl = el.querySelector('.hb-title');
+  if(titleEl && titleEl.textContent !== cf.nameTxt) titleEl.textContent = cf.nameTxt;
+  const metaEl = el.querySelector('.hb-meta');
+  if(metaEl && metaEl.textContent !== cf.metaTxt) metaEl.textContent = cf.metaTxt;
+  const starEl = el.querySelector('.hb-star');
+  if(starEl){
+    if(starEl.dataset.star !== b.id) starEl.dataset.star = b.id;
+    const wasOn = starEl.classList.contains('on');
+    if(wasOn !== cf.star){
+      starEl.classList.toggle('on', cf.star);
+      starEl.innerHTML = cf.star ? HIST_STAR_FILL : HIST_STAR_LINE;
+    }
+    if(starEl.getAttribute('data-tip') !== cf.tipTxt) starEl.setAttribute('data-tip', cf.tipTxt);
+    if(starEl.getAttribute('aria-label') !== cf.tipTxt) starEl.setAttribute('aria-label', cf.tipTxt);
+  }
+}
+
+// 渲染历史列表（主标题 + 右侧星标 + 时间/条数副行，条目间细线）。
+// 已渲染过批次列表时原地 diff 复用 DOM 节点，保留滚动位置与悬停状态，
+// 仅在新增/移除批次时复用全局 .wb-enter / .wb-leave 动效。
 function renderHistory(){
   if(window.QRest && typeof window.QRest.isApiHistoryMode === 'function' && window.QRest.isApiHistoryMode()){ window.QRest.renderApiHistory(); return; }
-  const batches = histState.batches;
+  const batches = histState.batches || [];
   const totalItems = batches.reduce((s,b)=> s + (b.count||0), 0);
   const cnt = $('#histCount');
   // 只有加载完成后才显示计数：未加载时顶部已经有「正在加载历史…」，
-  // 这时再报「1 批 · 1 条」会让人以为历史只剩这一批（复核 G4'）。
+  // 这时再报「1 批 · 1 条」会让人以为历史只剩这一批。
   if(cnt) cnt.textContent = histState.loaded ? QI18N.t('hw.batch_cnt', { batches: batches.length, items: totalItems }) : '';
-  const html = buildHistoryHTML(batches);
   // 只渲染左侧窄面板；#histViewList 归「批次 tab」的 renderBatchView 管，两者不要互相覆盖
   const box = $('#histList');
   if(!box) return;
   const hp = $('#histPane');
   const canAnim = hp && !hp.hidden && !window.__qingLangSwitching && !isMotionReduced() && box.__histReady;
-  let prevIds = null, prevClones = null;
-  if(canAnim){
-    prevIds = []; prevClones = new Map();
-    box.querySelectorAll('.hist-batch[data-bid]:not(.wb-ghost)').forEach(el => {
+  const canPatch = !!(box.__histReady && histState.loaded && batches.length && !window.__qingLangSwitching && !box.querySelector('.hist-empty'));
+  if(canPatch){
+    // 先清理上一轮未完成的退场占位节点，避免重复增删时叠加残留
+    box.querySelectorAll('.wb-ghost').forEach(g => g.remove());
+    const prevEls = Array.from(box.querySelectorAll(':scope > .hist-batch[data-bid]'));
+    const prevMap = new Map();
+    const prevIds = [];
+    prevEls.forEach(el => {
       const id = el.dataset.bid;
+      if(!id) return;
+      prevMap.set(id, el);
       prevIds.push(id);
-      const c = el.cloneNode(true);
-      c.removeAttribute('data-bid'); c.classList.add('wb-ghost');
-      prevClones.set(id, c);
     });
-  }
-  box.innerHTML = html;
-  box.__histReady = true;
-  if(canAnim && prevIds){
-    const prevSet = new Set(prevIds);
-    const curEls = Array.from(box.querySelectorAll('.hist-batch[data-bid]'));
-    const curSet = new Set(curEls.map(el => el.dataset.bid));
-    const added = curEls.filter(el => !prevSet.has(el.dataset.bid));
-    if(added.length && added.length <= 6){
-      added.forEach(el => {
+    const nextIds = batches.map(b => b.id);
+    const nextSet = new Set(nextIds);
+    const removedIds = prevIds.filter(id => !nextSet.has(id));
+    const addedIds = nextIds.filter(id => !prevMap.has(id));
+    const animRemove = canAnim && removedIds.length > 0 && removedIds.length <= 6;
+    const animAdd = canAnim && addedIds.length > 0 && addedIds.length <= 6;
+
+    // 1. 移除已不存在的节点（可动画时原地留 ghost 播退场）
+    removedIds.forEach(id => {
+      const el = prevMap.get(id);
+      if(!el) return;
+      prevMap.delete(id);
+      if(animRemove){
+        el.removeAttribute('data-bid');
+        el.classList.add('wb-ghost', 'wb-leave');
+        const rm = () => el.remove();
+        el.addEventListener('animationend', rm, { once: true });
+        setTimeout(rm, 240);
+      } else {
+        el.remove();
+      }
+    });
+
+    // 2. 按最新顺序原地更新或插入新增卡片
+    let cursor = box.firstElementChild;
+    const skipGhost = () => {
+      while(cursor && cursor.classList.contains('wb-ghost')) cursor = cursor.nextElementSibling;
+    };
+    const tpl = document.createElement('template');
+    batches.forEach(b => {
+      let el = prevMap.get(b.id);
+      const isNew = !el;
+      if(isNew){
+        tpl.innerHTML = histBuildBatchCardHTML(b);
+        el = tpl.content.firstElementChild;
+      } else {
+        histPatchBatchCardEl(el, b);
+      }
+      skipGhost();
+      if(el === cursor){
+        cursor = cursor.nextElementSibling;
+      } else {
+        box.insertBefore(el, cursor || null);
+      }
+      if(isNew && animAdd){
         el.classList.add('wb-enter');
         const done = () => el.classList.remove('wb-enter');
         el.addEventListener('animationend', done, { once: true });
         setTimeout(done, 280);
-      });
-    }
-    const removed = prevIds.filter(id => !curSet.has(id));
-    if(removed.length && removed.length <= 6 && curEls.length){
-      removed.forEach(id => {
-        const g = prevClones.get(id); if(!g) return;
-        const idx = prevIds.indexOf(id);
-        let anchor = null;
-        for(let j = idx + 1; j < prevIds.length; j++){
-          if(curSet.has(prevIds[j])){ anchor = curEls.find(el => el.dataset.bid === prevIds[j]); break; }
-        }
-        if(anchor) anchor.before(g); else box.appendChild(g);
-        g.classList.add('wb-leave');
-        const rm = () => g.remove();
-        g.addEventListener('animationend', rm, { once: true });
-        setTimeout(rm, 240);
-      });
-    }
+      }
+    });
+    return;
   }
+
+  box.innerHTML = buildHistoryHTML(batches);
+  box.__histReady = true;
 }
 
 function buildHistoryHTML(batches){
@@ -877,32 +1002,7 @@ function buildHistoryHTML(batches){
   if(!batches.length){
     return '<div class="hist-empty">' + QI18N.t('hw.empty_html') + '</div>';
   }
-  // 批次卡片：头部显示时间范围 / 条数 / 来源，展开后列出该批会话
-  const durTxt = (b) => {
-    const sec = b.endedAt ? Math.max(0, (b.endedAt - b.startedAt) / 1000) : 0;
-    if(sec >= 3600) return (sec / 3600).toFixed(2) + ' h';
-    if(sec >= 60)   return (sec / 60).toFixed(2) + ' m';
-    return sec.toFixed(2) + ' s';
-  };
-  return batches.map(b => {
-    const active = b.id === histState.activeId ? ' active' : '';
-    const timeTxt = fmtBatchLabel(b);
-    const nameTxt = histBatchName(b);            // 重命名后第一行显示自定义名
-    const star = !!b.star;
-    // 历史面板只列批次头，不渲染会话行；记录在「调试」区看。
-    return `<div class="hist-batch${active}" data-bid="${esc(b.id)}">` +
-             `<div class="hist-bhead">` +
-               `<div class="hb-lines">` +
-                 `<div class="hb-title">${esc(nameTxt)}</div>` +
-                 // GAP-3：重命名后 .hist-bhead 的 title 已删，时间会彻底丢失 ⇒ 并进副行。
-                 // 未命名批次的标题本身就是时间，不重复。
-                 `<div class="hb-meta">${esc(QI18N.t('hw.meta_line', { count: String(b.count||0), dur: durTxt(b) }))}` +
-                 (nameTxt === timeTxt ? '' : ` · ${esc(timeTxt)}`) + `</div>` +
-               `</div>` +
-               `<button class="hb-star${star ? ' on' : ''}" type="button" data-star="${esc(b.id)}" data-tip="${esc(star ? QI18N.t('hw.unstar') : QI18N.t('hw.star'))}" aria-label="${esc(star ? QI18N.t('hw.unstar') : QI18N.t('hw.star'))}">${star ? HIST_STAR_FILL : HIST_STAR_LINE}</button>` +
-             `</div>` +
-           `</div>`;
-  }).join('');
+  return batches.map(histBuildBatchCardHTML).join('');
 }
 
 // 展开/收起 左侧窄历史面板（工具轨图标）。
@@ -917,7 +1017,10 @@ function toggleHistoryPane(force){
     const prev = captureSideOpenContext(hp);
     closeAllSidePanes('history');
     openSidePaneAnimated(hp, prev);
-    if(typeof ensureHistoryLoaded === 'function') ensureHistoryLoaded();
+    if(typeof ensureHistoryLoaded === 'function'){
+      if(histState.loaded && typeof histSyncBatchesSilent === 'function') histSyncBatchesSilent();
+      else ensureHistoryLoaded();
+    }
     renderHistory();
   } else {
     hideSidePaneAnimated(hp);
@@ -1029,8 +1132,8 @@ function fmtBatchLabel(b){
   const p = n => String(n).padStart(2, '0');
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
-const TAB_CLOCK_SVG = qSvg('ic_history', '', 'width="12" height="12"');
-const TAB_FILE_SVG = qSvg('ic_tab_file', '', 'width="12" height="12"');
+const TAB_CLOCK_SVG = qSvg('ic_history', '', 'width="14" height="14"');
+const TAB_FILE_SVG = qSvg('ic_tab_file', '', 'width="14" height="14"');
 
 let _listTabAnim = false;
 let _tabDragSuppressClick = false;

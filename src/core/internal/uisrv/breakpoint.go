@@ -35,6 +35,14 @@ func SetBreakpointPrewarmHook(fn func(wantReq, wantResp bool)) {
 	bpPrewarmHookMu.Unlock()
 }
 
+// SetBreakpointPendingHook 注册新增断点挂起项时的提醒回调（供桌面壳在后台直接置前/闪烁提醒）。
+func (a *Server) SetBreakpointPendingHook(fn func(phase string, count int, flowID, ruleName string)) {
+	if a == nil || a.srv == nil {
+		return
+	}
+	a.srv.SetBreakpointPendingHook(fn)
+}
+
 // BreakpointPrewarmNeeds 返回当前配置下是否需要预热请求断点窗（/bpexec）与响应断点窗（/bpresp）。
 // 仅当断点总开关开启且存在至少一条对应阶段的启用规则时返回 true。
 func (a *Server) BreakpointPrewarmNeeds() (wantReq, wantResp bool) {

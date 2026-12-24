@@ -612,15 +612,46 @@ function interceptorKindLabel(kind){
 // 连字面量都没有、只能走设置 API。按钮能点却什么都不发生，比明说「没有入口」更糟。
 const INTERCEPTOR_NO_EDITOR = { gate: 1, mapLocal: 1 };
 
+const BP_STATUS_I18N_KEY = {
+  pending: 'fc.bp_st_pending',
+  modified: 'fc.bp_st_modified',
+  passthrough: 'fc.bp_st_passthrough',
+  timeout: 'fc.bp_st_timeout',
+  aborted: 'fc.bp_st_aborted',
+  bypassed: 'fc.bp_st_bypassed',
+};
+const BP_NOTE_I18N_KEY = {
+  body_limit: 'fc.bp_note_body_limit',
+  mem_limit: 'fc.bp_note_mem_limit',
+  headers_only: 'fc.bp_note_headers_only',
+  draft_dirty: 'fc.bp_note_draft_dirty',
+};
+function bpHitStatusHTML(h, side){
+  if(!h || h.kind !== 'breakpoint') return '';
+  const st = String(side === 'resp' ? (h.respStatus || '') : (h.reqStatus || '')).trim();
+  const key = BP_STATUS_I18N_KEY[st];
+  if(!key) return '';
+  const noteRaw = String(side === 'resp' ? (h.respStatusNote || '') : (h.reqStatusNote || '')).trim();
+  const notes = noteRaw
+    ? noteRaw.split(',').map(k => k.trim()).filter(Boolean).map(k => BP_NOTE_I18N_KEY[k] ? QI18N.t(BP_NOTE_I18N_KEY[k]) : k)
+    : [];
+  const label = QI18N.t(key);
+  const tip = notes.length ? (label + ' · ' + notes.join(' · ')) : label;
+  const cls = 'itc-bp-st st-' + st;
+  const noteHtml = notes.length ? `<span class="itc-bp-note">${esc(notes.join(' · '))}</span>` : '';
+  return `<span class="${cls}" data-tip="${esc(tip)}">${esc(label)}</span>${noteHtml}`;
+}
+
 function renderInterceptorPanel(f, side){
-  // ：按方向分侧 —— 只列本侧命中的规则（老存档无方向时 interceptorHitSideCount 会兜底两侧都算）
-  const hits = interceptorSideHits(f, side === 'resp' ? 'resp' : 'req');
+  const normSide = side === 'resp' ? 'resp' : 'req';
+  const hits = interceptorSideHits(f, normSide);
   if(!hits.length) return '<div class="det-scroll"><div class="empty-hdr">' + esc(QI18N.t('fc.itc_none_hit')) + '</div></div>';
   const rows = hits.map(h => {
     const label = interceptorKindLabel(h.kind);
     const name = h.name || label || QI18N.t('fc.unnamed');
     const kind = String(h.kind || '');
     const id = String(h.id || '');
+    const statusHtml = bpHitStatusHTML(h, normSide);
     let btn;
     if(INTERCEPTOR_NO_EDITOR[kind]){
       btn = `<button class="itc-open dis" disabled data-tip="${esc(QI18N.t('fc.itc_no_ui_tip', { label: label }))}">${esc(QI18N.t('fc.open'))}</button>`;
@@ -632,7 +663,8 @@ function renderInterceptorPanel(f, side){
     return `<div class="itc-hit">
       <span class="itc-hit-kind" data-tip="${esc(QI18N.t('fc.itc_kind_tip'))}">${esc(label)}</span>
       <span class="itc-hit-name">${esc(name)}</span>
-      <span class="itc-hit-cnt">${esc(QI18N.t('fc.itc_hits_cnt', { count: interceptorHitSideCount(h, side === 'resp' ? 'resp' : 'req') }))}</span>
+      ${statusHtml}
+      <span class="itc-hit-cnt">${esc(QI18N.t('fc.itc_hits_cnt', { count: interceptorHitSideCount(h, normSide) }))}</span>
       <span class="itc-hit-sp"></span>
       ${btn}
     </div>`;

@@ -72,6 +72,7 @@ body.zen #histSplitter{display:none}
   .win-btn:active{background:var(--bar-active)}
   .win-btn.win-close:hover{background:var(--win-close-hover-bg);color:var(--win-close-hover-fg)}
   .win-btn.win-close:active{background:var(--win-close-active-bg);color:var(--win-close-active-fg)}
+  .win-btn svg{width:12px;height:12px;display:block;flex:0 0 auto}
   #winMax svg[hidden]{display:none}
   .menuitem{
     background:transparent;border:none;color:var(--fg2);font-size:var(--fs-2);
@@ -91,6 +92,14 @@ body.zen #histSplitter{display:none}
 .itc-hit{display:flex;align-items:center;gap:8px;padding:4px 8px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--bg2)}
 .itc-hit-kind{flex:0 0 auto;font-size:var(--fs-1);padding:1px 6px;border-radius:3px;background:var(--bg3);color:var(--fg2)}
 .itc-hit-name{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.itc-bp-st{flex:0 0 auto;font-size:var(--fs-1);line-height:1.35;padding:1px 6px;border-radius:var(--r-xs);background:var(--bg3);color:var(--fg2);white-space:nowrap}
+.itc-bp-st.st-pending{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
+.itc-bp-st.st-modified{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.itc-bp-st.st-passthrough{background:var(--bg3);color:var(--fg2)}
+.itc-bp-st.st-timeout{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.itc-bp-st.st-aborted{background:color-mix(in srgb,var(--err) 16%,transparent);color:var(--err)}
+.itc-bp-st.st-bypassed{background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--fg2)}
+.itc-bp-note{flex:0 0 auto;font-size:var(--fs-1);color:var(--fg3);white-space:nowrap}
 .itc-hit-cnt{flex:0 0 auto;color:var(--fg3);font-size:var(--fs-1)}
 .itc-hit-sp{flex:0 0 auto;width:4px}
 .itc-open{display:inline-flex;align-items:center;justify-content:center;line-height:1.35;flex:0 0 auto;cursor:pointer;font-size:var(--fs-1);padding:1px 10px;border:1px solid var(--line);border-radius:var(--r-xs);background:var(--bg3);color:var(--fg)}
@@ -499,15 +508,17 @@ body.zen #histSplitter{display:none}
     border-top-color:var(--accent);
   }
   .listtabs .ltab .lt-ico{flex:none;display:flex;align-items:center;color:var(--fg3)}
+  .listtabs .ltab .lt-ico svg{width:var(--ico-xs);height:var(--ico-xs);display:block;flex:none}
   .listtabs .ltab.active .lt-ico{color:var(--accent-text)}
   /* 关闭按钮：**位置一直占着**，只在悬停该 tab 时显现 ——
      用 visibility 而不是 display，否则鼠标移上去 tab 会突然变宽（用户反馈"多出一段宽度"）。
      点它只关标签，不删历史数据。 */
   .listtabs .ltab .lt-x{
     flex:none;display:flex;align-items:center;justify-content:center;
-    width:14px;height:14px;border-radius:3px;color:var(--fg3);font-size:var(--fs-1);line-height:1;
+    width:16px;height:16px;border-radius:3px;color:var(--fg3);font-size:var(--fs-1);line-height:1;
     visibility:hidden;
   }
+  .listtabs .ltab .lt-x .qi{width:18px;height:18px;display:block;vertical-align:0;flex:none}
   .listtabs .ltab:hover .lt-x,.listtabs .ltab:focus-within .lt-x{visibility:visible}
   .listtabs .ltab .lt-x:hover{color:var(--red);background:var(--hover)}
   .listtabs .lt-count{margin-left:auto;font-size:var(--fs-1);color:var(--accent-text);font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}

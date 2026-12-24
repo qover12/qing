@@ -77,8 +77,9 @@ type Server struct {
 	pendMu      sync.Mutex
 	pendings    map[string]*PendingBreakpoint
 	pendBodies  map[string]*pendingBodies // 挂起项的原始字节（不进 JSON，见 breakpoint_body.go）
-	pendSeq     uint64
-	resolutions []*BreakpointResolution // 最近若干条处置记录（供前端提示「已超时放行」）
+	pendSeq       uint64
+	resolutions   []*BreakpointResolution // 最近若干条处置记录（供前端提示「已超时放行」）
+	bpPendingHook func(phase string, count int, flowID, ruleName string)
 	// bpTimeoutMs 是断点挂起的最长等待时间（毫秒）；0 = 用包级默认值 breakpointTimeout。
 	// 做成 atomic（而不是普通字段）：用户可在设置里随时改，而读取发生在每条命中断点的请求上。
 	// A24， —— 与 scriptLimit 同一思路，区别是它需要运行期可改。

@@ -383,6 +383,9 @@ func main() {
 	uisrv.SetBreakpointPrewarmHook(func(wantReq, wantResp bool) {
 		syncBreakpointPrewarm(w, hwnd, uiURL, wantReq, wantResp)
 	})
+	api.SetBreakpointPendingHook(func(phase string, count int, flowID, ruleName string) {
+		notifyBreakpointHit(w, hwnd, uiURL, phase, count)
+	})
 
 	// 启动画面交接（单层零闪淡出）：
 	// 1) bootMaskHidden：网页已撤掉 #bootMask，先在分层启动窗背后显示 webview_widget 解除 rAF 节流，

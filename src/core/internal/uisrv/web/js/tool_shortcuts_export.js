@@ -655,7 +655,11 @@ function openHistRetMenu(x, y){
     const parsed = parseInt(el.dataset.hret, 10); const days = isNaN(parsed) ? 3 : parsed;
     try{ localStorage.setItem(HIST_RETAIN_KEY, String(days)); }catch(err){}
     try{ localStorage.setItem(SYNC_KEY, String(Date.now())); }catch(err){}
-    histPost('/config', { retentionDays: days }).catch(()=>{});
+    histPost('/config', { retentionDays: days }).then(d => {
+      if(d && Number(d.removed) > 0 && typeof histSyncBatchesSilent === 'function'){
+        histSyncBatchesSilent();
+      }
+    }).catch(()=>{});
     const removed = purgeExpiredBatches(days);
     if(removed > 0){
       renderHistory();

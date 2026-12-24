@@ -531,7 +531,7 @@ function isWorkFolderOpen(kind, fo){
   return kind === 'fav' ? true : (workTree.active[kind] === fo.id);
 }
 // 收藏 tab 的图标（星形）——与历史批次的时钟图标区分开
-const TAB_STAR_SVG = qSvg('ic_tab_favorite', '', 'width="12" height="12"');
+const TAB_STAR_SVG = qSvg('ic_tab_favorite', '', 'width="14" height="14"');
 
 // favSnapshot 摘出要长期保存的字段。
 // 白名单而不是黑名单：正文（reqBody/respBody/*Raw/图片体/头表）**一律不存** ——

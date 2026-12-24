@@ -43,7 +43,33 @@ type InterceptorHit struct {
 	// Count 保留为两侧之和（老前端 / 老存档照旧可用）；新前端按方向显示徽章。
 	ReqCount  int `json:"reqCount,omitempty"`
 	RespCount int `json:"respCount,omitempty"`
+
+	// ReqStatus / RespStatus 记录断点规则在请求/响应两侧的具体处置状态。
+	// 仅 Kind == "breakpoint" 且由新内核产生时填充；老存档为空串（前端保持原样展示）。
+	// 取值见下方 BpStatus* 常量。
+	ReqStatus      string `json:"reqStatus,omitempty"`
+	RespStatus     string `json:"respStatus,omitempty"`
+	ReqStatusNote  string `json:"reqStatusNote,omitempty"`  // 逗号分隔原因标记：body_limit / mem_limit / headers_only / draft_dirty
+	RespStatusNote string `json:"respStatusNote,omitempty"`
 }
+
+// 断点在单侧（请求 / 响应）上的处置状态常量。
+const (
+	BpStatusPending     = "pending"     // 挂起中（等待用户处置）
+	BpStatusModified    = "modified"    // 修改后放行（实际改写了报文）
+	BpStatusPassthrough = "passthrough" // 原样放行（点继续或未做实质改动）
+	BpStatusTimeout     = "timeout"     // 超时自动放行
+	BpStatusAborted     = "aborted"     // 已中止
+	BpStatusBypassed    = "bypassed"    // 命中但未拦截（如超 64MB / 长度未知 / 内存超限）
+)
+
+// 断点状态补充原因标记（以逗号分隔存入 ReqStatusNote / RespStatusNote）。
+const (
+	BpNoteBodyLimit   = "body_limit"   // 请求体超 64MB 整读上限或长度未知，未拦截
+	BpNoteMemLimit    = "mem_limit"    // 当前挂起总内存超 256MB 上限
+	BpNoteHeadersOnly = "headers_only" // 响应体未整读或超内存上限，仅拦截头/状态码
+	BpNoteDraftDirty  = "draft_dirty"  // 超时自动放行前草稿被改过，修改未生效
+)
 
 // 命中方向取值：与规则自身的 Kind（request / response）保持一致，避免两套词。
 const (
@@ -105,4 +131,40 @@ func (f *Flow) addInterceptorHit(kind, id, name, dir string) {
 func (f *Flow) markInterceptor(kind, id, name, dir string) {
 	f.addInterceptor(kind)
 	f.addInterceptorHit(kind, id, name, dir)
+}
+
+// setBreakpointStatus 更新指定断点规则在某个方向（request / response）上的处置状态与原因。
+// 不改变命中计数，若对应明细尚未登记则补齐（避免只写状态漏打类别标记）。
+func (f *Flow) setBreakpointStatus(id, name, dir, status, note string) {
+	if f == nil {
+		return
+	}
+	name = strings.TrimSpace(name)
+	for i := range f.InterceptorHits {
+		h := &f.InterceptorHits[i]
+		if h.Kind == "breakpoint" && h.ID == id && h.Name == name {
+			if dir == HitDirResponse {
+				h.RespStatus = status
+				h.RespStatusNote = note
+			} else {
+				h.ReqStatus = status
+				h.ReqStatusNote = note
+			}
+			return
+		}
+	}
+	f.markInterceptor("breakpoint", id, name, dir)
+	for i := len(f.InterceptorHits) - 1; i >= 0; i-- {
+		h := &f.InterceptorHits[i]
+		if h.Kind == "breakpoint" && h.ID == id && h.Name == name {
+			if dir == HitDirResponse {
+				h.RespStatus = status
+				h.RespStatusNote = note
+			} else {
+				h.ReqStatus = status
+				h.ReqStatusNote = note
+			}
+			return
+		}
+	}
 }

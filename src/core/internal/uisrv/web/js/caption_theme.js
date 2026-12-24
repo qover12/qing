@@ -784,12 +784,14 @@ async function deleteFlowIds(ids){
           for(const id of ids){
             await fetch(CORE + '/api/history/batch/' + encodeURIComponent(b.id) + '/flow/' + encodeURIComponent(id), { method:'DELETE', headers:{'Content-Type':'application/json'} });
           }
+          // 先原地移除已删会话并同步计数，再静默核对后端批次列表，避免整批重置闪加载态。
+          b.flows = b.flows.filter(f => !idSet.has(f.id));
+          b.count = b.flows.length;
+          b._totalCount = b.flows.length;
+          delete b._hdrCache;
           await histReloadBatches();
-          // 2026-11-19（复核 G1）：列表接口只回元信息 ⇒ 不补回明细的话，下面的 renderList 会落到
-          // 「正在加载历史详情…」，而 maybeResetFiltersForEmptyList 会把「未加载」当成「列表被删空」，
-          // 把用户当轮设的筛选/点选静默清掉。这里先把明细拉回来。
-          await ensureBatchFlows(b.id);   // histReloadBatches 内部已对当前批次起了一次，这里只是等它
           const still = histFindBatch(b.id);
+          if(still && !Array.isArray(still.flows)) await ensureBatchFlows(b.id);
           state.selectedIds = new Set();
           closeDetailForRemoved(idSet);   // #4
           state.selectedId = null;

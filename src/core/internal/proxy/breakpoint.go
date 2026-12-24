@@ -329,10 +329,16 @@ func (s *Server) matchBreakpoint(f *Flow, phase string) *Breakpoint {
 
 // ---------- 挂起与放行 ----------
 
+// SetBreakpointPendingHook 注册新增断点挂起项时的通知回调（供桌面壳在后台直接置前/闪烁提醒）。
+func (s *Server) SetBreakpointPendingHook(fn func(phase string, count int, flowID, ruleName string)) {
+	s.pendMu.Lock()
+	s.bpPendingHook = fn
+	s.pendMu.Unlock()
+}
+
 // addPending 登记一条挂起项及其字节存储。
 func (s *Server) addPending(p *PendingBreakpoint, pb *pendingBodies) {
 	s.pendMu.Lock()
-	defer s.pendMu.Unlock()
 	if s.pendings == nil {
 		s.pendings = make(map[string]*PendingBreakpoint)
 	}
@@ -350,6 +356,16 @@ func (s *Server) addPending(p *PendingBreakpoint, pb *pendingBodies) {
 			s.pendBodies = make(map[string]*pendingBodies)
 		}
 		s.pendBodies[p.ID] = pb
+	}
+	hook := s.bpPendingHook
+	count := len(s.pendings)
+	phase := p.Phase
+	flowID := p.Flow
+	ruleName := p.RuleName
+	s.pendMu.Unlock()
+
+	if hook != nil {
+		go hook(phase, count, flowID, ruleName)
 	}
 }
 
@@ -563,24 +579,58 @@ func newPendingFromFlow(f *Flow, phase string, b *Breakpoint, pb *pendingBodies)
 //
 // editable=false 表示正文走了流式旁听（超过 64MB 或长度未知）——此时挂起也改不了正文，
 // 直接放行并留一条提示，避免用户白等 60 秒后发现自己改的是空气。
+func joinBpNotes(parts ...string) string {
+	var out []string
+	for _, p := range parts {
+		if v := strings.TrimSpace(p); v != "" {
+			out = append(out, v)
+		}
+	}
+	return strings.Join(out, ",")
+}
+
+func (s *Server) updateBreakpointStatus(f *Flow, id, name, dir, status, note string) {
+	if f == nil {
+		return
+	}
+	s.mu.Lock()
+	f.setBreakpointStatus(id, name, dir, status, note)
+	s.mu.Unlock()
+	s.publish(f)
+}
+
+func (s *Server) isFlowDraftDirty(f *Flow) bool {
+	if f == nil {
+		return false
+	}
+	s.mu.Lock()
+	dirty := f.BreakpointDraftDirty
+	s.mu.Unlock()
+	return dirty
+}
+
 func (s *Server) awaitRequestBreakpoint(f *Flow, req *http.Request, body *[]byte, editable bool) bool {
 	b := s.matchBreakpoint(f, phaseRequest)
 	if b == nil {
 		return true
 	}
+	ruleName := interceptorNameFallback(b.Name, b.Filter, b.URLPattern)
 	if !editable {
 		f.AddNote("请求体超过断点整读上限（64MB）或长度未知，本次未拦截；正文已原样转发")
+		s.updateBreakpointStatus(f, b.ID, ruleName, HitDirRequest, BpStatusBypassed, BpNoteBodyLimit)
 		return true
 	}
-	f.markInterceptor("breakpoint", b.ID, interceptorNameFallback(b.Name, b.Filter, b.URLPattern), HitDirRequest)
+	f.markInterceptor("breakpoint", b.ID, ruleName, HitDirRequest)
 
 	pb := newPendingBodies(*body, req.Header.Get("Content-Encoding"), req.Header.Get("Content-Type"), nil, "", "")
 	// 内存护栏：所有挂起项的总字节不得超过 256MB（同时挂起多条大上传时保护进程）
 	if s.pendingBytesTotal()+pb.bytes > breakpointPendingBytesCap {
 		f.AddNote("当前挂起的断点已占用过多内存，本次未拦截；正文已原样转发")
+		s.updateBreakpointStatus(f, b.ID, ruleName, HitDirRequest, BpStatusBypassed, BpNoteMemLimit)
 		return true
 	}
 
+	s.updateBreakpointStatus(f, b.ID, ruleName, HitDirRequest, BpStatusPending, "")
 	p := newPendingFromFlow(f, phaseRequest, b, pb)
 	s.addPending(p, pb)
 	defer s.removePending(p.ID, "timeout")
@@ -591,13 +641,24 @@ func (s *Server) awaitRequestBreakpoint(f *Flow, req *http.Request, body *[]byte
 	act, timedOut := s.waitPendingAction(p, s.BreakpointTimeout())
 	if timedOut {
 		// 超时：按原样放行（不修改任何内容），客户端至少能拿到结果
+		note := ""
+		if s.isFlowDraftDirty(f) {
+			note = BpNoteDraftDirty
+		}
+		s.updateBreakpointStatus(f, b.ID, ruleName, HitDirRequest, BpStatusTimeout, note)
 		return true
 	}
 	if act == nil || act.Action == "abort" {
 		s.removePending(p.ID, "abort")
+		s.updateBreakpointStatus(f, b.ID, ruleName, HitDirRequest, BpStatusAborted, "")
 		return false
 	}
-	s.applyRequestEdits(p.ID, f, req, body, act)
+	modified := s.applyRequestEdits(p.ID, f, req, body, act)
+	if modified {
+		s.updateBreakpointStatus(f, b.ID, ruleName, HitDirRequest, BpStatusModified, "")
+	} else {
+		s.updateBreakpointStatus(f, b.ID, ruleName, HitDirRequest, BpStatusPassthrough, "")
+	}
 	s.removePending(p.ID, "resume")
 	return true
 }
@@ -614,23 +675,28 @@ func (s *Server) awaitResponseBreakpoint(f *Flow, resp *http.Response, body *[]b
 	if b == nil {
 		return true
 	}
+	ruleName := interceptorNameFallback(b.Name, b.Filter, b.URLPattern)
+	baseNote := ""
 	if body == nil {
 		// 流式转发分支（未整读响应体）下无法编辑响应体。
 		// 有响应断点时应由响应体整读门控提前拦下整读，所以正常不会走到这里；
 		// 真走到了就只断头/状态码，不阻断流程。
 		log.Printf("断点：响应体未整读，本次仅处理状态码与响应头 (flow=%s)", f.ID)
+		baseNote = BpNoteHeadersOnly
 	}
-	f.markInterceptor("breakpoint", b.ID, interceptorNameFallback(b.Name, b.Filter, b.URLPattern), HitDirResponse)
+	f.markInterceptor("breakpoint", b.ID, ruleName, HitDirResponse)
 
 	var pb *pendingBodies
 	if body != nil {
 		pb = newPendingBodies(nil, "", "", *body, resp.Header.Get("Content-Encoding"), resp.Header.Get("Content-Type"))
 		if s.pendingBytesTotal()+pb.bytes > breakpointPendingBytesCap {
 			f.AddNote("当前挂起的断点已占用过多内存，本次响应体不可编辑；正文已原样转发")
+			baseNote = joinBpNotes(BpNoteHeadersOnly, BpNoteMemLimit)
 			pb = nil
 		}
 	}
 
+	s.updateBreakpointStatus(f, b.ID, ruleName, HitDirResponse, BpStatusPending, baseNote)
 	p := newPendingFromFlow(f, phaseResponse, b, pb)
 	// 响应断点触发时 f.StatusCode 尚未回填（它在响应写出阶段才赋值），
 	// 而 resp.StatusCode 才是此刻的真实状态码。补上，否则执行器初始显示会是 0/空。
@@ -648,37 +714,76 @@ func (s *Server) awaitResponseBreakpoint(f *Flow, resp *http.Response, body *[]b
 	act, timedOut := s.waitPendingAction(p, s.BreakpointTimeout())
 	if timedOut {
 		// 超时：原样放行
+		note := baseNote
+		if s.isFlowDraftDirty(f) {
+			note = joinBpNotes(baseNote, BpNoteDraftDirty)
+		}
+		s.updateBreakpointStatus(f, b.ID, ruleName, HitDirResponse, BpStatusTimeout, note)
 		return true
 	}
 	if act == nil || act.Action == "abort" {
 		s.removePending(p.ID, "abort")
 		// 中止响应：调用方据返回值**断开连接**（模拟网络中断，不发任何状态码）
 		f.Error = "断点中止"
+		s.updateBreakpointStatus(f, b.ID, ruleName, HitDirResponse, BpStatusAborted, baseNote)
 		return false
 	}
-	s.applyResponseEdits(p.ID, f, resp, body, act)
+	modified := s.applyResponseEdits(p.ID, f, resp, body, act)
+	if modified {
+		s.updateBreakpointStatus(f, b.ID, ruleName, HitDirResponse, BpStatusModified, baseNote)
+	} else {
+		s.updateBreakpointStatus(f, b.ID, ruleName, HitDirResponse, BpStatusPassthrough, baseNote)
+	}
 	s.removePending(p.ID, "resume")
 	return true
 }
 
 // ---------- 应用用户编辑 ----------
 
-// applyRequestEdits 把用户在执行器里做的修改写回请求对象。
+func headerPairsEqual(a, b [][2]string, skipContentLength bool) bool {
+	norm := func(src [][2]string) [][2]string {
+		out := make([][2]string, 0, len(src))
+		for _, kv := range src {
+			if strings.TrimSpace(kv[0]) == "" {
+				continue
+			}
+			if skipContentLength && strings.EqualFold(kv[0], "Content-Length") {
+				continue
+			}
+			out = append(out, kv)
+		}
+		return out
+	}
+	na, nb := norm(a), norm(b)
+	if len(na) != len(nb) {
+		return false
+	}
+	for i := range na {
+		if na[i][0] != nb[i][0] || na[i][1] != nb[i][1] {
+			return false
+		}
+	}
+	return true
+}
+
+// applyRequestEdits 把用户在执行器里做的修改写回请求对象，并返回是否实际改写了任意字段。
 //
 // 起三处语义变化：
 // 1. 改头同时写 req.Header —— 出站头是从 req.Header 复制来的，只写 f.ReqHeaders 等于没改；
 // 2. 正文可以来自「换图/换文件」登记的替换字节（pendingBodies），不再只有文本一条通道；
 // 3. 改过正文就重算 Content-Length（含 req.ContentLength），否则上游会一直等剩下的字节。
-func (s *Server) applyRequestEdits(id string, f *Flow, req *http.Request, body *[]byte, act *BreakpointAction) {
+func (s *Server) applyRequestEdits(id string, f *Flow, req *http.Request, body *[]byte, act *BreakpointAction) bool {
 	// ：真正放行（且带上了用户修改）时，清掉「草稿已改但未生效」标记 ——
 	// 从这一刻起这些内容**就是**客户端收到的东西，不再是「仅供查看的草稿」。
 	if act.NoEdits {
-		return // 「继续」= 原样放行：连换过的图片/文件也不应用
+		return false // 「继续」= 原样放行：连换过的图片/文件也不应用
 	}
+	modified := false
 	f.BreakpointDraftDirty = false
-	if act.Method != "" {
+	if act.Method != "" && act.Method != f.Method {
 		f.Method = act.Method
 		req.Method = act.Method
+		modified = true
 	}
 	if act.URL != "" && act.URL != f.URL {
 		if u, err := url.Parse(act.URL); err == nil {
@@ -688,11 +793,12 @@ func (s *Server) applyRequestEdits(id string, f *Flow, req *http.Request, body *
 			}
 			f.Scheme = u.Scheme
 			f.Path = u.Path
+			modified = true
 		} else {
 			log.Printf("断点：用户填写的 URL 无法解析，已忽略 (%q)", act.URL)
 		}
 	}
-	if len(act.ReqHeaders) > 0 {
+	if len(act.ReqHeaders) > 0 && !headerPairsEqual(f.ReqHeaders, act.ReqHeaders, false) {
 		nh := make(http.Header, len(act.ReqHeaders))
 		for _, kv := range act.ReqHeaders {
 			if strings.TrimSpace(kv[0]) == "" {
@@ -702,16 +808,20 @@ func (s *Server) applyRequestEdits(id string, f *Flow, req *http.Request, body *
 		}
 		f.ReqHeaders = headersToSlice(cloneHeader(nh))
 		req.Header = nh // 出站头以 req.Header 为准（各转发路径都是 cloneHeader(r.Header)）
+		modified = true
 	}
 	if body == nil {
-		return
+		return modified
 	}
 
 	var next []byte
 	changed := false
 	if act.ReqBody != nil {
-		next = []byte(*act.ReqBody)
-		changed = true
+		cand := []byte(*act.ReqBody)
+		if string(cand) != string(*body) {
+			next = cand
+			changed = true
+		}
 	} else if nb, newCT, ok, err := s.buildEditedBody(id, bpSideReq, *body); err != nil {
 		log.Printf("断点：正文重组失败，已按原样放行 (%v)", err)
 	} else if ok {
@@ -721,8 +831,9 @@ func (s *Server) applyRequestEdits(id string, f *Flow, req *http.Request, body *
 		}
 	}
 	if !changed {
-		return
+		return modified
 	}
+	modified = true
 	// 文本编辑与替换字节都是「解码后」的内容：原报文若声明了 Content-Encoding 必须去掉，
 	// 否则上游会拿它再解一次（表现为 400 / 乱码）。
 	req.Header.Del("Content-Encoding")
@@ -746,29 +857,35 @@ func (s *Server) applyRequestEdits(id string, f *Flow, req *http.Request, body *
 	setHeaderPair(&f.ReqHeaders, "Content-Length", strconv.Itoa(len(next)))
 	req.Header.Set("Content-Length", strconv.Itoa(len(next)))
 	req.ContentLength = int64(len(next))
+	return modified
 }
 
-// applyResponseEdits 把用户在执行器里做的修改写回响应对象。
-func (s *Server) applyResponseEdits(id string, f *Flow, resp *http.Response, body *[]byte, act *BreakpointAction) {
+// applyResponseEdits 把用户在执行器里做的修改写回响应对象，并返回是否实际改写了任意字段。
+func (s *Server) applyResponseEdits(id string, f *Flow, resp *http.Response, body *[]byte, act *BreakpointAction) bool {
 	if resp == nil {
-		return
+		return false
 	}
 	if act.NoEdits {
-		return // 「继续」= 原样放行（同 applyRequestEdits）
+		return false // 「继续」= 原样放行（同 applyRequestEdits）
 	}
+	modified := false
 	// 同 applyRequestEdits：真正改报文时清除草稿标记（见该处说明）
 	f.BreakpointDraftDirty = false
 	if act.StatusCode >= 100 && act.StatusCode <= 599 {
-		resp.StatusCode = act.StatusCode
 		text := act.StatusText
 		if text == "" {
 			text = http.StatusText(act.StatusCode)
 		}
+		clean := cleanStatusText(act.StatusCode, fmt.Sprintf("%d %s", act.StatusCode, text))
+		if act.StatusCode != resp.StatusCode || (act.StatusText != "" && clean != f.StatusText) {
+			modified = true
+		}
+		resp.StatusCode = act.StatusCode
 		resp.Status = fmt.Sprintf("%d %s", act.StatusCode, text)
 		f.StatusCode = act.StatusCode
-		f.StatusText = cleanStatusText(act.StatusCode, resp.Status)
+		f.StatusText = clean
 	}
-	if len(act.RespHeaders) > 0 {
+	if len(act.RespHeaders) > 0 && !headerPairsEqual(f.RespHeaders, act.RespHeaders, true) {
 		nh := make(http.Header, len(act.RespHeaders))
 		for _, kv := range act.RespHeaders {
 			if strings.TrimSpace(kv[0]) == "" {
@@ -790,16 +907,20 @@ func (s *Server) applyResponseEdits(id string, f *Flow, resp *http.Response, bod
 			}
 		}
 		f.RespHeaders = headersToSlice(cloneHeader(resp.Header))
+		modified = true
 	}
 	if body == nil {
-		return
+		return modified
 	}
 
 	var next []byte
 	changed := false
 	if act.RespBody != nil {
-		next = []byte(*act.RespBody)
-		changed = true
+		cand := []byte(*act.RespBody)
+		if string(cand) != string(*body) {
+			next = cand
+			changed = true
+		}
 	} else if nb, newCT, ok, err := s.buildEditedBody(id, bpSideResp, *body); err != nil {
 		log.Printf("断点：响应正文重组失败，已按原样放行 (%v)", err)
 	} else if ok {
@@ -809,8 +930,9 @@ func (s *Server) applyResponseEdits(id string, f *Flow, resp *http.Response, bod
 		}
 	}
 	if !changed {
-		return
+		return modified
 	}
+	modified = true
 	*body = next
 	f.RespBody = printable(next)
 	f.RespBodySize = len(next)
@@ -824,6 +946,7 @@ func (s *Server) applyResponseEdits(id string, f *Flow, resp *http.Response, bod
 		f.RespBodyBase64 = ""
 	}
 	// Content-Length 由调用方（写回客户端之前）按最终字节重算，这里不动头。
+	return modified
 }
 
 // ---------- 小工具 ----------

@@ -30,11 +30,11 @@
 #gwQMenu .item>span:not(.tick):not(.arrow):not(.sc):not(.chev),
 #sslQuickMenu .item>.lbl,
 #sysProxyMenu .item>.lbl,
-.qrf-sub .mi>span:not(.ctxchk):not(.sc):not(.chev),
-.qrf-sub .item>span:not(.tick):not(.arrow):not(.sc):not(.chev),
+.qrf-sub .mi>span:not(.ctxchk):not(.rwsub-chk):not(.sc):not(.chev),
+.qrf-sub .item>span:not(.tick):not(.rwsub-chk):not(.arrow):not(.sc):not(.chev),
 .qrf-sub .md-item>.md-lbl,
 .rwsubmenu .rwsub-name{
-  flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;
 }
 .menu-drop::-webkit-scrollbar,.md-sub::-webkit-scrollbar,.colmenu::-webkit-scrollbar,
 .bpmenu::-webkit-scrollbar,.cmenu::-webkit-scrollbar,
@@ -133,10 +133,12 @@ html.plat-mac .set-item-desc[data-sc-keys] b{
 .colmenu .tick{display:none;flex:0 0 16px;width:16px;text-align:center;color:var(--qm-check);font-size:var(--fs-2)}
 .colmenu:has(.tick:not(:empty)) .tick{display:inline-block}
 .colmenu:has(.tick:not(:empty)) .item{padding-left:8px}
-/* 顶栏快捷右键（.rwctx）的复选列与子菜单左对齐（兼容 .bpmenu / .qsmenu / .colmenu） */
-.bpmenu.rwctx .mi,.qsmenu.rwctx .mi{position:relative;padding-left:32px}
+/* 顶栏快捷右键（.rwctx 及 colmenu 快捷菜单）统一左对齐与固定 32px 复选列（兼容 .bpmenu / .qsmenu / .colmenu） */
+.bpmenu.rwctx .mi,.qsmenu.rwctx .mi{position:relative;padding-left:32px;justify-content:flex-start;text-align:left;gap:8px}
 .bpmenu.rwctx .mi .ctxchk,.qsmenu.rwctx .mi .ctxchk{position:absolute;left:8px;top:50%;transform:translateY(-50%);width:16px;text-align:center;color:var(--qm-check);font-size:var(--fs-2);line-height:1}
-.bpmenu.rwsubmenu .mi,.qsmenu.rwsubmenu .mi,.colmenu.rwsubmenu .item{justify-content:flex-start;gap:8px}
+#gwQMenu .item,#sslQuickMenu .item,#sysProxyMenu .item{padding-left:8px;justify-content:flex-start;text-align:left;gap:8px}
+#gwQMenu .item .tick,#sslQuickMenu .item .tick,#sysProxyMenu .item .tick{display:inline-block;flex:0 0 16px;width:16px;text-align:center}
+.bpmenu.rwsubmenu .mi,.qsmenu.rwsubmenu .mi,.colmenu.rwsubmenu .item,.qrf-sub .mi,.qrf-sub .item{justify-content:flex-start;text-align:left;gap:8px}
 .colmenu.rwsubmenu .tick{display:inline-block;flex:0 0 12px;width:12px;text-align:center}
 .rwsubmenu .rwsub-name{flex:1 1 auto;min-width:0}
 

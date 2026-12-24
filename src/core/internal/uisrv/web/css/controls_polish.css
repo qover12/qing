@@ -87,7 +87,7 @@ html.stale-hover .win-btn:hover, html.stale-hover .win-btn:active,
 html.stale-hover #childTitleBar .ctb-btn:hover, html.stale-hover #childTitleBar .ctb-btn:active{background:transparent;color:var(--fg2)}
 html.stale-hover .win-btn.win-close:hover, html.stale-hover .win-btn.win-close:active,
 html.stale-hover #childTitleBar .ctb-btn.ctb-close:hover, html.stale-hover #childTitleBar .ctb-btn.ctb-close:active{background:transparent;color:var(--fg2)}
-#childTitleBar .ctb-btn svg{width:11px;height:11px;display:block;flex:0 0 auto}
+#childTitleBar .ctb-btn svg{width:12px;height:12px;display:block;flex:0 0 auto}
 html.mac-shell #childTitleBar{padding-left:78px}
 html.mac-shell #childTitleBar .ctb-ico,html.mac-shell #childTitleBar .ctb-win{display:none}
 
