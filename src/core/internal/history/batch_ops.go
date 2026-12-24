@@ -314,6 +314,16 @@ func (s *Store) writeFlowFiles(batchID string, fi FlowInput) (*proxy.Flow, error
 	stored := *f
 	stored.RespBodyFile = ""
 	stored.ReqBodyFile = ""
+	if stored.RespOrig != nil {
+		cp := *stored.RespOrig
+		cp.BodyFile = ""
+		stored.RespOrig = &cp
+	}
+	if stored.RespDraft != nil {
+		cp := *stored.RespDraft
+		cp.BodyFile = ""
+		stored.RespDraft = &cp
+	}
 	// 紧凑 JSON 落盘：内部存档文件无需缩进，减少批量自动保存时的临时缓冲分配与 GC 停顿。
 	data, err := json.Marshal(&stored)
 	if err != nil {
@@ -333,6 +343,21 @@ func (s *Store) writeFlowFiles(batchID string, fi FlowInput) (*proxy.Flow, error
 	if strings.TrimSpace(fi.ReqBodyPath) != "" {
 		if _, statErr := os.Stat(fi.ReqBodyPath); statErr == nil {
 			if err := copyFile(filepath.Join(fdir, "req.bin"), fi.ReqBodyPath); err != nil {
+				return nil, err
+			}
+		}
+	}
+	// 断点原始响应与未生效草稿快照正文完整归档。
+	if strings.TrimSpace(fi.OrigRespBodyPath) != "" {
+		if _, statErr := os.Stat(fi.OrigRespBodyPath); statErr == nil {
+			if err := copyFile(filepath.Join(fdir, "resp_orig.bin"), fi.OrigRespBodyPath); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if strings.TrimSpace(fi.DraftRespBodyPath) != "" {
+		if _, statErr := os.Stat(fi.DraftRespBodyPath); statErr == nil {
+			if err := copyFile(filepath.Join(fdir, "resp_draft.bin"), fi.DraftRespBodyPath); err != nil {
 				return nil, err
 			}
 		}

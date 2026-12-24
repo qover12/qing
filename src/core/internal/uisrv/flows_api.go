@@ -142,6 +142,38 @@ func (a *Server) handleFlowBody(w http.ResponseWriter, r *http.Request, id strin
 		http.ServeFile(w, r, path)
 		return
 	}
+	if side == "orig" || side == "draft" {
+		var (
+			path string
+			ok   bool
+			ct   string
+			name string
+		)
+		if side == "orig" {
+			path, ok = a.srv.OrigRespBodyFilePath(id)
+			if f.RespOrig != nil {
+				ct = strings.TrimSpace(f.RespOrig.ContentType)
+			}
+			name = id + ".orig.bin"
+		} else {
+			path, ok = a.srv.DraftRespBodyFilePath(id)
+			if f.RespDraft != nil {
+				ct = strings.TrimSpace(f.RespDraft.ContentType)
+			}
+			name = id + ".draft.bin"
+		}
+		if !ok {
+			writeJSON(w, 404, map[string]string{"error": a.tReq(r, i18n.KeyCoreFlowsNoBodySpool)})
+			return
+		}
+		if ct != "" {
+			w.Header().Set("X-Qing-Body-Type", ct)
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+		http.ServeFile(w, r, path)
+		return
+	}
 	path, ok := a.srv.BodyFilePath(id)
 	if !ok {
 		writeJSON(w, 404, map[string]string{"error": a.tReq(r, i18n.KeyCoreFlowsNoBodySpool)})

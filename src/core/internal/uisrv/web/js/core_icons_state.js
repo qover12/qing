@@ -214,6 +214,7 @@ const state = {
   reqHdrSorted: false,      // 表格视图 ⇅：请求头是否按名称排序
   formSorted: false,        // Urlencode 表单区 ⇅：是否按参数名排序
   reBodyWrap: true,         // 重写「响应体」编辑器：自动换行默认开启
+  bpBodyWrap: true,         // 断点执行器正文编辑器：自动换行默认开启
   reqHdrWrap: false,        // 文本视图 ⇅：是否自动换行
   reqHdrFind: '',           // 文本视图 🔍：查找串（空=未开启查找）
   reqHdrFindOpen: false,    // 文本视图查找框是否展开

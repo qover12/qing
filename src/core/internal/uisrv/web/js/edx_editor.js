@@ -1008,7 +1008,7 @@ var EDX = (function(){
     alive();
     var b = document.getElementById('bpBodyEdit');
     if(!b) return;
-    attach(b, { acts: '#bpBodyActs', wrap: false, type: function(){
+    attach(b, { acts: '#bpBodyActs', gutter: true, wrap: state.bpBodyWrap !== false, type: function(){
       var s = document.getElementById('bpBodyType');
       var v = s ? String(s.value || '').toLowerCase() : '';
       if(v === 'json' || v === 'xml') return v;

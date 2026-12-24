@@ -42,7 +42,8 @@ function detMergeLoadedBody(prev, next){
     }
   }
   const sameRespMeta = Number(prev.respBodySize || 0) === Number(next.respBodySize || 0)
-    && String(prev.respBodyFile || '') === String(next.respBodyFile || '');
+    && String(prev.respBodyFile || '') === String(next.respBodyFile || '')
+    && Number(prev.respRev || 0) === Number(next.respRev || 0);
   if(sameRespMeta && (next.respBodyLite || next.bodyLite) && !next._respBodyLoaded){
     if(prev._respBodyLoaded){
       if(prev._respBytes instanceof Uint8Array) next._respBytes = prev._respBytes;
@@ -922,8 +923,20 @@ function isNonHttpOrTunnelFlow(f){
   return s === 'tcp' || s === 'udp' || s === 'dns';
 }
 
+function hasBpRespOverlayBypass(f){
+  if(!f) return false;
+  if(f.respOrig || f.respDraft) return true;
+  const hits = Array.isArray(f.interceptorHits) ? f.interceptorHits : [];
+  for(let i = hits.length - 1; i >= 0; i--){
+    const h = hits[i];
+    if(h && h.kind === 'breakpoint' && (h.respStatus === 'pending' || h.respStatus === 'aborted')) return true;
+  }
+  return false;
+}
+
 function respOverlayKind(f){
   if(!f) return '';
+  if(hasBpRespOverlayBypass(f)) return '';
   const hasStream = !!(f.isSSE || f.isWebSocket || Number(f.tcpChunkCount || 0) > 0);
   if(f.pending){
     // 流式会话（SSE/WS/TCP）有专属实时面板或状态码，不遮挡内容区。

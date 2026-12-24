@@ -354,6 +354,7 @@
     return {
       id,
       cat: 'highlight',
+      scope: 'flowList',
       get label(){ return QI18N.t('qsc.e.hl_color_l', { color: QI18N.t(colorKey) }); },
       get desc(){ return QI18N.t('qsc.e.hl_color_d', { color: QI18N.t(colorKey) }); },
       def: A(hlKey),
@@ -418,7 +419,7 @@
 
     // ── 调试与规则 ──
     { id:'debug.capture',         cat:'debug', get label(){ return QI18N.t('qsc.e.dbg_cap_l'); },      get desc(){ return QI18N.t('qsc.e.dbg_cap_d'); },      def:C('g'), run:()=>{ if(typeof setCapturing==='function') setCapturing(!captureRunning()); } },
-    { id:'flows.clear',           cat:'debug', get label(){ return QI18N.t('qsc.e.flows_clr_l'); },    get desc(){ return QI18N.t('qsc.e.flows_clr_d'); },    def:CS('r'), run:()=>{ if(typeof doClearFlows==='function') doClearFlows(); } },
+    { id:'flows.clear',           cat:'debug', scope:'live', get label(){ return QI18N.t('qsc.e.flows_clr_l'); },    get desc(){ return QI18N.t('qsc.e.flows_clr_d'); },    def:CS('r'), run:()=>{ if(typeof doClearFlows==='function') doClearFlows(); } },
     { id:'proxy.sysproxy',        cat:'debug', get label(){ return QI18N.t('qsc.e.proxy_sys_l'); },    get desc(){ return QI18N.t('qsc.e.proxy_sys_d'); },    def:F('F12'), allowInDlg:true, run:()=>{ if(typeof setSystemProxy==='function') setSystemProxy(!sysProxyOn); } },
     { id:'proxy.autoDebug',       cat:'debug', get label(){ return QI18N.t('qsc.e.proxy_auto_l'); },   get desc(){ return QI18N.t('qsc.e.proxy_auto_d'); },   def:EMPTY_BIND(), run:()=>{ if(typeof toggleAutoDebug==='function') toggleAutoDebug(); } },
     { id:'proxy.port',            cat:'debug', get label(){ return QI18N.t('menu.proxy.edit_port'); }, get desc(){ return QI18N.t('qsc.e.proxy_port_d'); },   def:EMPTY_BIND(), run:()=>{ if(typeof openPortEditor==='function') openPortEditor(); } },
@@ -454,19 +455,19 @@
 
     // ── 会话列表与详情 ──
     { id:'edit.find',       cat:'flow', get label(){ return QI18N.t('qsc.e.edit_find_l'); },   get desc(){ return QI18N.t('qsc.e.edit_find_d'); },   def:C('f'), allowInInput:true, managedExternally:true },
-    { id:'flow.locate',     cat:'flow', get label(){ return QI18N.t('qsc.e.flow_loc_l'); },    get desc(){ return QI18N.t('qsc.e.flow_loc_d'); },    def:C('l'), run:()=>{ if(typeof state!=='undefined' && state.selectedId && typeof virtEnsureVisible==='function'){ if(virtEnsureVisible(state.selectedId)) paintSelection(); } } },
-    { id:'flow.openWin',    cat:'flow', get label(){ return QI18N.t('qsc.e.flow_win_l'); },    get desc(){ return QI18N.t('qsc.e.flow_win_d'); },    def:C('n'), run:()=>{ if(typeof openDetailInWindow==='function') openDetailInWindow(); } },
-    { id:'flow.replay',     cat:'flow', get label(){ return QI18N.t('qsc.e.flow_rep_l'); },    get desc(){ return QI18N.t('qsc.e.flow_rep_d'); },    def:C('Enter'), run:()=>runSelectedFlow(false, fs => { if(fs.length>1) replayFlowsN(fs, 1, 0, 0, false); else replayFlow(fs[0]); }) },
-    { id:'flow.editResend', cat:'flow', get label(){ return QI18N.t('qsc.e.flow_edit_l'); },   get desc(){ return QI18N.t('qsc.e.flow_edit_d'); },   def:CS('Enter'), run:()=>runSelectedFlow(true, fs => { const f = fs[0]; qWhenDeferred(() => !!(window.QRest && typeof window.QRest.composeFromFlow==='function'), () => window.QRest.composeFromFlow(f), () => { if(typeof rpdOpen==='function') rpdOpen(f); }); }) },
-    { id:'flow.copyCurl',   cat:'flow', get label(){ return QI18N.t('rs.copy_curl'); },        get desc(){ return QI18N.t('qsc.e.flow_curl_d'); },   def:CS('c'), run:()=>runSelectedFlow(false, fs => copyAsCurl(fs)) },
-    { id:'flow.codegen',    cat:'flow', get label(){ return QI18N.t('qsc.e.flow_code_l'); },   get desc(){ return QI18N.t('qsc.e.flow_code_d'); },   def:A('s'), run:()=>runSelectedFlow(true, fs => codegenOpen(fs[0])) },
-    { id:'flow.viewUrl',    cat:'flow', get label(){ return QI18N.t('qsc.e.flow_url_l'); },    get desc(){ return QI18N.t('qsc.e.flow_url_d'); },    def:C('u'), run:()=>openUrlViewDialog() },
-    { id:'flow.qr',         cat:'flow', get label(){ return QI18N.t('qsc.e.flow_qr_l'); },     get desc(){ return QI18N.t('qsc.e.flow_qr_d'); },     def:A('u'), run:()=>runSelectedFlow(true, fs => openFlowQR(fs[0])) },
-    { id:'flow.ai',         cat:'flow', get label(){ return QI18N.t('qsc.e.flow_ai_l'); },     get desc(){ return QI18N.t('qsc.e.flow_ai_d'); },     def:CS('i'), run:()=>{ if(typeof openAIOperation==='function') openAIOperation(); } },
+    { id:'flow.locate',     cat:'flow', scope:'flowList', get label(){ return QI18N.t('qsc.e.flow_loc_l'); },    get desc(){ return QI18N.t('qsc.e.flow_loc_d'); },    def:C('l'), run:()=>{ if(typeof state!=='undefined' && state.selectedId && typeof virtEnsureVisible==='function'){ if(virtEnsureVisible(state.selectedId)) paintSelection(); } } },
+    { id:'flow.openWin',    cat:'flow', scope:'flowList', get label(){ return QI18N.t('qsc.e.flow_win_l'); },    get desc(){ return QI18N.t('qsc.e.flow_win_d'); },    def:C('n'), run:()=>{ if(typeof openDetailInWindow==='function') openDetailInWindow(); } },
+    { id:'flow.replay',     cat:'flow', scope:'flowList', get label(){ return QI18N.t('qsc.e.flow_rep_l'); },    get desc(){ return QI18N.t('qsc.e.flow_rep_d'); },    def:C('Enter'), run:()=>runSelectedFlow(false, fs => { if(fs.length>1) replayFlowsN(fs, 1, 0, 0, false); else replayFlow(fs[0]); }) },
+    { id:'flow.editResend', cat:'flow', scope:'flowList', get label(){ return QI18N.t('qsc.e.flow_edit_l'); },   get desc(){ return QI18N.t('qsc.e.flow_edit_d'); },   def:CS('Enter'), run:()=>runSelectedFlow(true, fs => { const f = fs[0]; qWhenDeferred(() => !!(window.QRest && typeof window.QRest.composeFromFlow==='function'), () => window.QRest.composeFromFlow(f), () => { if(typeof rpdOpen==='function') rpdOpen(f); }); }) },
+    { id:'flow.copyCurl',   cat:'flow', scope:'flowList', get label(){ return QI18N.t('rs.copy_curl'); },        get desc(){ return QI18N.t('qsc.e.flow_curl_d'); },   def:CS('c'), run:()=>runSelectedFlow(false, fs => copyAsCurl(fs)) },
+    { id:'flow.codegen',    cat:'flow', scope:'flowList', get label(){ return QI18N.t('qsc.e.flow_code_l'); },   get desc(){ return QI18N.t('qsc.e.flow_code_d'); },   def:A('s'), run:()=>runSelectedFlow(true, fs => codegenOpen(fs[0])) },
+    { id:'flow.viewUrl',    cat:'flow', scope:'flowList', get label(){ return QI18N.t('qsc.e.flow_url_l'); },    get desc(){ return QI18N.t('qsc.e.flow_url_d'); },    def:C('u'), run:()=>openUrlViewDialog() },
+    { id:'flow.qr',         cat:'flow', scope:'flowList', get label(){ return QI18N.t('qsc.e.flow_qr_l'); },     get desc(){ return QI18N.t('qsc.e.flow_qr_d'); },     def:A('u'), run:()=>runSelectedFlow(true, fs => openFlowQR(fs[0])) },
+    { id:'flow.ai',         cat:'flow', scope:'flowList', get label(){ return QI18N.t('qsc.e.flow_ai_l'); },     get desc(){ return QI18N.t('qsc.e.flow_ai_d'); },     def:CS('i'), run:()=>{ if(typeof openAIOperation==='function') openAIOperation(); } },
     { id:'flow.aiOpen',     cat:'flow', get label(){ return QI18N.t('qsc.e.flow_aiopen_l'); }, get desc(){ return QI18N.t('qsc.e.flow_aiopen_d'); }, def:EMPTY_BIND(), run:()=>{ if(typeof openAIWindowAny==='function') openAIWindowAny(); } },
-    { id:'flow.remark',     cat:'flow', get label(){ return QI18N.t('qsc.e.flow_rem_l'); },    get desc(){ return QI18N.t('qsc.e.flow_rem_d'); },    def:EMPTY_BIND(), run:()=>editRemarkByKey() },
-    { id:'flow.bookmark',   cat:'flow', get label(){ return QI18N.t('qsc.e.flow_bm_l'); },     get desc(){ return QI18N.t('qsc.e.flow_bm_d'); },     def:EMPTY_BIND(), run:()=>toggleBookmarkByKey() },
-    { id:'flow.markRead',   cat:'flow', get label(){ return QI18N.t('qsc.e.flow_read_l'); },   get desc(){ return QI18N.t('qsc.e.flow_read_d'); },   def:EMPTY_BIND(), run:()=>markReadByKey() },
+    { id:'flow.remark',     cat:'flow', scope:'flowList', get label(){ return QI18N.t('qsc.e.flow_rem_l'); },    get desc(){ return QI18N.t('qsc.e.flow_rem_d'); },    def:EMPTY_BIND(), run:()=>editRemarkByKey() },
+    { id:'flow.bookmark',   cat:'flow', scope:'flowList', get label(){ return QI18N.t('qsc.e.flow_bm_l'); },     get desc(){ return QI18N.t('qsc.e.flow_bm_d'); },     def:EMPTY_BIND(), run:()=>toggleBookmarkByKey() },
+    { id:'flow.markRead',   cat:'flow', scope:'flowList', get label(){ return QI18N.t('qsc.e.flow_read_l'); },   get desc(){ return QI18N.t('qsc.e.flow_read_d'); },   def:EMPTY_BIND(), run:()=>markReadByKey() },
 
     // 系统固定（只读展示，保留原上下文感知实现）
     { id:'sys.copyUrl',     cat:'flow', get label(){ return QI18N.t('qsc.e.sys_copyurl_l'); },  get desc(){ return QI18N.t('qsc.e.sys_copyurl_d'); },  readonly:true, fixedText:'Ctrl+C' },
@@ -485,8 +486,8 @@
     hlColorEntry('hl.green',  'fl.hl_green',  'green',  '3'),
     hlColorEntry('hl.blue',   'fl.hl_blue',   'blue',   '4'),
     hlColorEntry('hl.teal',   'fl.hl_teal',   'teal',   '5'),
-    { id:'hl.strike', cat:'highlight', get label(){ return QI18N.t('qsc.e.hl_strike_l'); }, get desc(){ return QI18N.t('qsc.e.hl_strike_d'); }, def:A('-'), hlVal:'strike', hlKey:'-', run:()=>{ if(typeof applyFlowMeta==='function') applyFlowMeta({ highlight:'strike' }); } },
-    { id:'hl.clear',  cat:'highlight', get label(){ return QI18N.t('qsc.e.hl_clear_l'); },  get desc(){ return QI18N.t('qsc.e.hl_clear_d'); },  def:A('0'), hlVal:'',       hlKey:'0', run:()=>{ if(typeof applyFlowMeta==='function') applyFlowMeta({ highlight:'' }); } },
+    { id:'hl.strike', cat:'highlight', scope:'flowList', get label(){ return QI18N.t('qsc.e.hl_strike_l'); }, get desc(){ return QI18N.t('qsc.e.hl_strike_d'); }, def:A('-'), hlVal:'strike', hlKey:'-', run:()=>{ if(typeof applyFlowMeta==='function') applyFlowMeta({ highlight:'strike' }); } },
+    { id:'hl.clear',  cat:'highlight', scope:'flowList', get label(){ return QI18N.t('qsc.e.hl_clear_l'); },  get desc(){ return QI18N.t('qsc.e.hl_clear_d'); },  def:A('0'), hlVal:'',       hlKey:'0', run:()=>{ if(typeof applyFlowMeta==='function') applyFlowMeta({ highlight:'' }); } },
   ];
 
   const ENTRY_BY_ID = Object.create(null);
@@ -878,6 +879,25 @@
     return p === '' || p === '/index.html';
   }
 
+  function activeTabKey(){
+    if(typeof state === 'undefined' || !state || !state.listTab) return 'live';
+    return String(state.listTab);
+  }
+
+  function checkScopeAllowed(scope){
+    if(!scope || scope === 'global') return { ok: true };
+    const key = activeTabKey();
+    if(scope === 'live'){
+      if(key === 'live') return { ok: true };
+      return { ok: false, msgKey: 'qsc.scope_live_only' };
+    }
+    if(scope === 'flowList'){
+      if(key === 'live' || key.indexOf('batch:') === 0) return { ok: true };
+      return { ok: false, msgKey: 'qsc.scope_flow_list_only' };
+    }
+    return { ok: true };
+  }
+
   function bindGlobalDispatcher(){
     if(_boundMain || !isMainWin()) return;
     _boundMain = true;
@@ -905,8 +925,16 @@
         if(typing && !it.allowInInput) continue;
         if(dlgOpen && !it.allowInDlg && !isF && !(isZoomDef && it.id.indexOf('view.zoom') === 0)) continue;
         if(e.repeat && it.cat !== 'general' && it.id !== 'view.zoomIn' && it.id !== 'view.zoomOut') continue;
+        // 阻止非目标页签上的快捷键穿透到 WebView 默认行为（如 Ctrl+Shift+R 强刷整页）
         e.preventDefault();
         e.stopPropagation();
+        const scCheck = checkScopeAllowed(it.scope);
+        if(!scCheck.ok){
+          if(typeof toast === 'function' && window.QI18N && typeof QI18N.t === 'function'){
+            toast(QI18N.t(scCheck.msgKey));
+          }
+          return;
+        }
         try{ it.run(e); }catch(err){
           if(typeof toast === 'function') toast(QI18N.t('qsc.exec_fail', { msg: ((err && err.message) || err) }));
         }

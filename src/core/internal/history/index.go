@@ -1074,6 +1074,20 @@ func (s *Store) flowLocked(batchID, flowID string) (*proxy.Flow, error) {
 		f.ReqBodyFile = reqPath
 		f.ReqBodyFileSize = st.Size()
 	}
+	if f.RespOrig != nil {
+		origPath := filepath.Join(fdir, "resp_orig.bin")
+		if st, err := os.Stat(origPath); err == nil {
+			f.RespOrig.BodyFile = origPath
+			f.RespOrig.BodyFileSize = st.Size()
+		}
+	}
+	if f.RespDraft != nil {
+		draftPath := filepath.Join(fdir, "resp_draft.bin")
+		if st, err := os.Stat(draftPath); err == nil {
+			f.RespDraft.BodyFile = draftPath
+			f.RespDraft.BodyFileSize = st.Size()
+		}
+	}
 	return &f, nil
 }
 
@@ -1108,6 +1122,20 @@ func (s *Store) FlowNoLock(batchID, flowID string) (*proxy.Flow, error) {
 	if st, err := os.Stat(reqPath); err == nil {
 		f.ReqBodyFile = reqPath
 		f.ReqBodyFileSize = st.Size()
+	}
+	if f.RespOrig != nil {
+		origPath := filepath.Join(fdir, "resp_orig.bin")
+		if st, err := os.Stat(origPath); err == nil {
+			f.RespOrig.BodyFile = origPath
+			f.RespOrig.BodyFileSize = st.Size()
+		}
+	}
+	if f.RespDraft != nil {
+		draftPath := filepath.Join(fdir, "resp_draft.bin")
+		if st, err := os.Stat(draftPath); err == nil {
+			f.RespDraft.BodyFile = draftPath
+			f.RespDraft.BodyFileSize = st.Size()
+		}
 	}
 	return &f, nil
 }

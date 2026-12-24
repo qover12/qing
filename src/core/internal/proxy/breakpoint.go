@@ -666,10 +666,10 @@ func (s *Server) awaitRequestBreakpoint(f *Flow, req *http.Request, body *[]byte
 // awaitResponseBreakpoint 在收到响应后处理响应断点：命中则挂起，等用户放行或超时。
 //
 // resp/body 会被就地修改：用户改过的状态码/头/体在放行前写回。
+// 挂起期间主视图响应字段会被暂存清空，仅保留 RespOrig 快照，确保主视图始终以客户端实际收到为准。
 //
 // 返回 false 表示用户选择「中止」——调用方必须据此丢弃这份响应、断开连接。
 // 中止语义采用「模拟网络中断（直接关闭连接）」，而非返回 502。
-// 修：此前三处调用点都丢弃返回值，导致响应阶段的「中止」实际不生效。
 func (s *Server) awaitResponseBreakpoint(f *Flow, resp *http.Response, body *[]byte) bool {
 	b := s.matchBreakpoint(f, phaseResponse)
 	if b == nil {
@@ -696,39 +696,84 @@ func (s *Server) awaitResponseBreakpoint(f *Flow, resp *http.Response, body *[]b
 		}
 	}
 
+	// 挂起前先完整捕获上游响应快照，并清空主视图响应字段，避免挂起期间主窗口提前显示为已完成响应。
+	origSnap := s.captureRespSnapshot(f, resp, body)
+	s.mu.Lock()
+	f.RespOrig = origSnap
+	f.RespDraft = nil
+	clearFlowResponseFields(f)
+	f.RespRev++
+	s.mu.Unlock()
+
 	s.updateBreakpointStatus(f, b.ID, ruleName, HitDirResponse, BpStatusPending, baseNote)
 	p := newPendingFromFlow(f, phaseResponse, b, pb)
-	// 响应断点触发时 f.StatusCode 尚未回填（它在响应写出阶段才赋值），
-	// 而 resp.StatusCode 才是此刻的真实状态码。补上，否则执行器初始显示会是 0/空。
-	if p.StatusCode == 0 {
+	// 主视图已暂存清空，执行器必须从 origSnap 获取真实的初始响应内容。
+	if origSnap != nil {
+		p.StatusCode = origSnap.StatusCode
+		p.StatusText = origSnap.StatusText
+		if len(origSnap.Headers) > 0 {
+			p.RespHeaders = copyHeaderPairs(origSnap.Headers)
+		}
+		if pb == nil {
+			p.RespBody = origSnap.Body
+			p.RespBodyType = bodyTypeOf(origSnap.Body, origSnap.ContentType)
+		}
+	}
+	if p.StatusCode == 0 && resp != nil {
 		p.StatusCode = resp.StatusCode
 	}
-	if p.StatusText == "" {
+	if p.StatusText == "" && resp != nil {
 		p.StatusText = cleanStatusText(resp.StatusCode, resp.Status)
 	}
 	s.addPending(p, pb)
 	defer s.removePending(p.ID, "timeout")
 
-	// P2-f：同 awaitRequestBreakpoint —— 用可 Stop 的定时器；
-	// 起统一走 waitPendingAction（支持延长）。
 	act, timedOut := s.waitPendingAction(p, s.BreakpointTimeout())
 	if timedOut {
-		// 超时：原样放行
+		// 超时：原样发给客户端，主视图恢复原始响应；未生效草稿保留在 RespDraft 供查看/复制。
 		note := baseNote
-		if s.isFlowDraftDirty(f) {
+		s.mu.Lock()
+		restoreRespFromSnapshot(f, origSnap)
+		f.RespOrig = nil
+		if f.BreakpointDraftDirty {
 			note = joinBpNotes(baseNote, BpNoteDraftDirty)
+		} else {
+			f.RespDraft = nil
 		}
+		f.RespRev++
+		s.mu.Unlock()
 		s.updateBreakpointStatus(f, b.ID, ruleName, HitDirResponse, BpStatusTimeout, note)
 		return true
 	}
 	if act == nil || act.Action == "abort" {
 		s.removePending(p.ID, "abort")
-		// 中止响应：调用方据返回值**断开连接**（模拟网络中断，不发任何状态码）
+		// 中止响应：客户端未收到 HTTP 响应，主视图保持清空并标记中止，原始响应保留在 RespOrig 供排查。
+		s.mu.Lock()
+		clearFlowResponseFields(f)
+		f.RespOrig = origSnap
+		f.RespDraft = nil
+		f.BreakpointDraftDirty = false
 		f.Error = "断点中止"
+		f.RespRev++
+		s.mu.Unlock()
 		s.updateBreakpointStatus(f, b.ID, ruleName, HitDirResponse, BpStatusAborted, baseNote)
 		return false
 	}
+	// 先恢复原始响应到 f，使 applyResponseEdits 能正确比较字段是否发生变化。
+	s.mu.Lock()
+	restoreRespFromSnapshot(f, origSnap)
+	s.mu.Unlock()
 	modified := s.applyResponseEdits(p.ID, f, resp, body, act)
+	s.mu.Lock()
+	f.RespDraft = nil
+	f.BreakpointDraftDirty = false
+	if modified {
+		f.RespOrig = origSnap
+	} else {
+		f.RespOrig = nil
+	}
+	f.RespRev++
+	s.mu.Unlock()
 	if modified {
 		s.updateBreakpointStatus(f, b.ID, ruleName, HitDirResponse, BpStatusModified, baseNote)
 	} else {
@@ -736,6 +781,100 @@ func (s *Server) awaitResponseBreakpoint(f *Flow, resp *http.Response, body *[]b
 	}
 	s.removePending(p.ID, "resume")
 	return true
+}
+
+func copyHeaderPairs(src [][2]string) [][2]string {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([][2]string, len(src))
+	copy(out, src)
+	return out
+}
+
+func clearFlowResponseFields(f *Flow) {
+	if f == nil {
+		return
+	}
+	f.StatusCode = 0
+	f.StatusText = ""
+	f.RespHeaders = nil
+	f.RespBody = ""
+	f.RespBodyBase64 = ""
+	f.RespBodySize = 0
+	f.RespSize = 0
+	f.RespBodyKept = 0
+	f.RespBodyOmitted = ""
+	f.RespBodyFile = ""
+	f.RespBodyFileSize = 0
+	f.RespBodyFileCapped = false
+	f.RespTruncated = false
+}
+
+func restoreRespFromSnapshot(f *Flow, snap *RespSnapshot) {
+	if f == nil || snap == nil {
+		return
+	}
+	f.StatusCode = snap.StatusCode
+	f.StatusText = snap.StatusText
+	f.RespHeaders = copyHeaderPairs(snap.Headers)
+	f.RespBody = snap.Body
+	f.RespBodyBase64 = snap.BodyBase64
+	f.RespBodySize = snap.BodySize
+	f.RespSize = snap.BodySize
+	f.RespBodyKept = snap.BodyKept
+	f.RespBodyOmitted = snap.BodyOmitted
+	f.RespBodyFile = snap.BodyFile
+	f.RespBodyFileSize = snap.BodyFileSize
+	f.RespBodyFileCapped = snap.BodyFileCapped
+	f.RespTruncated = snap.Truncated
+	f.RespContentType = snap.ContentType
+}
+
+// captureRespSnapshot 完整捕获当前响应（大正文在 spool 启用时落盘，避免截断丢数据）。
+func (s *Server) captureRespSnapshot(f *Flow, resp *http.Response, body *[]byte) *RespSnapshot {
+	snap := &RespSnapshot{}
+	if resp != nil {
+		snap.StatusCode = resp.StatusCode
+		snap.StatusText = cleanStatusText(resp.StatusCode, resp.Status)
+		snap.Headers = headersToSlice(cloneHeader(resp.Header))
+		snap.ContentType = resp.Header.Get("Content-Type")
+	} else if f != nil {
+		snap.StatusCode = f.StatusCode
+		snap.StatusText = f.StatusText
+		snap.Headers = copyHeaderPairs(f.RespHeaders)
+		snap.ContentType = f.RespContentType
+	}
+	if body != nil {
+		raw := *body
+		snap.BodySize = len(raw)
+		snap.BodyKept = int64(len(raw))
+		if int64(len(raw)) > s.maxBodyCapture && s.spool != nil && s.spool.Enabled() && f != nil && f.ID != "" {
+			if name, sz, capped, ok := s.storeRespSnapshotBody(f.ID, spoolRespOrigSuffix, raw); ok {
+				snap.BodyFile = name
+				snap.BodyFileSize = sz
+				snap.BodyFileCapped = capped
+			}
+		}
+		if snap.BodyFile == "" {
+			snap.Body = printable(raw)
+			if strings.Contains(strings.ToLower(snap.ContentType), "multipart/") ||
+				!utf8.Valid(raw) || isBinaryProtoContentType(snap.ContentType) {
+				snap.BodyBase64 = base64.StdEncoding.EncodeToString(raw)
+			}
+		}
+	} else if f != nil {
+		snap.Body = f.RespBody
+		snap.BodyBase64 = f.RespBodyBase64
+		snap.BodySize = f.RespBodySize
+		snap.BodyKept = f.RespBodyKept
+		snap.BodyOmitted = f.RespBodyOmitted
+		snap.BodyFile = f.RespBodyFile
+		snap.BodyFileSize = f.RespBodyFileSize
+		snap.BodyFileCapped = f.RespBodyFileCapped
+		snap.Truncated = f.RespTruncated
+	}
+	return snap
 }
 
 // ---------- 应用用户编辑 ----------
@@ -933,6 +1072,14 @@ func (s *Server) applyResponseEdits(id string, f *Flow, resp *http.Response, bod
 		return modified
 	}
 	modified = true
+	// 正文已改写为明文或新字节，移除旧的编码头与落盘元数据，避免详情页读回修改前的内容。
+	resp.Header.Del("Content-Encoding")
+	f.RespHeaders = deleteHeader(f.RespHeaders, "Content-Encoding")
+	f.RespBodyFile = ""
+	f.RespBodyFileSize = 0
+	f.RespBodyFileCapped = false
+	f.RespBodyOmitted = ""
+	f.RespTruncated = false
 	*body = next
 	f.RespBody = printable(next)
 	f.RespBodySize = len(next)

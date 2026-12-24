@@ -43,6 +43,9 @@ type FlowInput struct {
 	BodyPath string // 响应体 spool 文件（复制成 resp.bin）
 	// ReqBodyPath：请求体 spool 文件。
 	ReqBodyPath string
+	// OrigRespBodyPath / DraftRespBodyPath：断点原始响应与未生效草稿快照 spool 文件。
+	OrigRespBodyPath  string
+	DraftRespBodyPath string
 	// WSLogPath：ws 消息日志（复制成 ws.bin；ws.json 里的 FileOff/FileLen 直接沿用偏移）。
 	WSLogPath string
 	WSJSON    []byte

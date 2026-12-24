@@ -49,10 +49,7 @@
     return { name, value, attrs };
   }
 
-  function renderStructuredTable(cfg){
-    // cfg: { key, title, emptyText, pairs: [[k, v, extra?]], allowTextMode, side }
-    const st = _tblState[cfg.key] || (_tblState[cfg.key] = { q: '', sortDir: 'none', mode: 'table', wrap: false });
-    if(!st.sortDir) st.sortDir = 'none';
+  function computeStructuredRows(cfg, st){
     const rows = (cfg.pairs || []).map((p, idx) => ({
       k: String(p[0] == null ? '' : p[0]),
       v: String(p[1] == null ? '' : p[1]),
@@ -69,7 +66,10 @@
     const filtered = qLow
       ? rows.filter(r => r.k.toLowerCase().includes(qLow) || r.v.toLowerCase().includes(qLow))
       : rows;
+    return { rows, filtered, total, qLow };
+  }
 
+  function renderStructuredTools(cfg, st){
     const isText = !!cfg.allowTextMode && st.mode === 'text';
     const tools = [];
     if(isText){
@@ -84,48 +84,59 @@
         tools.push(`<button type="button" class="tb" data-qt="text" data-tip="${esc(QI18N.t('dv.text_mode'))}">${ICONS.text}</button>`);
       }
     }
+    return tools.join('');
+  }
 
+  function renderStructuredBody(cfg, st, filtered, total){
+    const isText = !!cfg.allowTextMode && st.mode === 'text';
+    if(!total){
+      return `<div class="qd-empty empty-hdr">${esc(cfg.emptyText || QI18N.t('dv.no_data'))}</div>`;
+    }
+    if(!filtered.length){
+      return `<div class="qd-empty">${esc(QI18N.t('df.no_match_total', { total: total }))}</div>`;
+    }
+    if(isText){
+      return `<div class="reqhdr-text${st.wrap ? ' wrap' : ''}">` +
+        filtered.map((r, i) =>
+          `<div class="rh-ln"><span class="rh-no">${i + 1}</span><span><span class="rh-k">${esc(r.k)}</span><span class="rh-c">: </span><span class="rh-v">${fmtUrlOrEsc(r.v)}</span></span></div>`
+        ).join('') + `</div>`;
+    }
+    return `<table class="qd-table reqhdr-table hdr-table kv-table" data-qd-tbl="${cfg.key}"><tbody>` +
+      filtered.map((r, i) => {
+        const decs = detectSmartDecodes(r.v);
+        const chips = renderSmartChipsHTML(decs);
+        const attrsHtml = (r.attrs && r.attrs.length)
+          ? `<span class="qd-sc-flags">${r.attrs.map(a => `<span class="qd-sc-badge${a.sec ? ' sec' : ''}">${esc(a.text)}</span>`).join('')}</span>`
+          : '';
+        return `<tr data-qd-ridx="${i}">` +
+          `<td class="qd-k rhk hk rh-cell" data-qd-col="k"><span class="qd-k-txt">${esc(r.k)}</span></td>` +
+          `<td class="qd-v rhv hv rh-cell" data-qd-col="v">` +
+            `<div class="qd-v-line"><span class="qd-v-txt">${esc(r.v)}</span>${chips}${attrsHtml}</div>` +
+            `<span class="qd-row-acts">` +
+              `<button type="button" class="qd-mini-btn" data-qd-cpv="${i}" data-tip="${esc(QI18N.t('bc.copy_value'))}">${ICONS.copy}</button>` +
+              `<button type="button" class="qd-mini-btn" data-qd-cpl="${i}" data-tip="${esc(QI18N.t('df.copy_line'))}">${ICONS.text}</button>` +
+            `</span>` +
+          `</td></tr>`;
+      }).join('') + `</tbody></table>`;
+  }
+
+  function renderStructuredTable(cfg){
+    // cfg: { key, title, emptyText, pairs: [[k, v, extra?]], allowTextMode, side }
+    const st = _tblState[cfg.key] || (_tblState[cfg.key] = { q: '', sortDir: 'none', mode: 'table', wrap: false });
+    if(!st.sortDir) st.sortDir = 'none';
+    const { filtered, total, qLow } = computeStructuredRows(cfg, st);
+    const toolsHtml = renderStructuredTools(cfg, st);
     const filterHtml = total > 0
       ? `<div class="qd-filter-box">${ICONS.search}` +
         `<input type="text" data-qt-filter="1" data-qsearch placeholder="${esc(QI18N.t('df.filter_kv_ph'))}" spellcheck="false" value="${esc(st.q || '')}">` +
         `<span class="qd-filter-count">${qLow ? `${filtered.length}/${total}` : ''}</span>` +
         `</div>`
       : '';
-
-    let bodyHtml = '';
-    if(!total){
-      bodyHtml = `<div class="qd-empty empty-hdr">${esc(cfg.emptyText || QI18N.t('dv.no_data'))}</div>`;
-    } else if(!filtered.length){
-      bodyHtml = `<div class="qd-empty">${esc(QI18N.t('df.no_match_total', { total: total }))}</div>`;
-    } else if(isText){
-      bodyHtml = `<div class="reqhdr-text${st.wrap ? ' wrap' : ''}">` +
-        filtered.map((r, i) =>
-          `<div class="rh-ln"><span class="rh-no">${i + 1}</span><span><span class="rh-k">${esc(r.k)}</span><span class="rh-c">: </span><span class="rh-v">${fmtUrlOrEsc(r.v)}</span></span></div>`
-        ).join('') + `</div>`;
-    } else {
-      bodyHtml = `<table class="qd-table reqhdr-table hdr-table kv-table" data-qd-tbl="${cfg.key}"><tbody>` +
-        filtered.map((r, i) => {
-          const decs = detectSmartDecodes(r.v);
-          const chips = renderSmartChipsHTML(decs);
-          const attrsHtml = (r.attrs && r.attrs.length)
-            ? `<span class="qd-sc-flags">${r.attrs.map(a => `<span class="qd-sc-badge${a.sec ? ' sec' : ''}">${esc(a.text)}</span>`).join('')}</span>`
-            : '';
-          return `<tr data-qd-ridx="${i}">` +
-            `<td class="qd-k rhk hk rh-cell" data-qd-col="k"><span class="qd-k-txt">${esc(r.k)}</span></td>` +
-            `<td class="qd-v rhv hv rh-cell" data-qd-col="v">` +
-              `<div class="qd-v-line"><span class="qd-v-txt">${fmtUrlOrEsc(r.v)}</span>${chips}${attrsHtml}</div>` +
-              `<span class="qd-row-acts">` +
-                `<button type="button" class="qd-mini-btn" data-qd-cpv="${i}" data-tip="${esc(QI18N.t('bc.copy_value'))}">${ICONS.copy}</button>` +
-                `<button type="button" class="qd-mini-btn" data-qd-cpl="${i}" data-tip="${esc(QI18N.t('df.copy_line'))}">${ICONS.text}</button>` +
-              `</span>` +
-            `</td></tr>`;
-        }).join('') + `</tbody></table>`;
-    }
-
+    const bodyHtml = renderStructuredBody(cfg, st, filtered, total);
     return {
       html: `<div class="reqhdr qd-tbl-wrap" data-qd-tkey="${cfg.key}">` +
         `<div class="reqhdr-bar"><span class="reqhdr-title qd-tbl-title">${esc(cfg.title)}</span>` +
-        `<div class="qd-bar-right">${filterHtml}<div class="reqhdr-tools qd-tbl-tools">${tools.join('')}</div></div></div>` +
+        `<div class="qd-bar-right">${filterHtml}<div class="reqhdr-tools qd-tbl-tools">${toolsHtml}</div></div></div>` +
         `<div class="qd-tbl-scroll">${bodyHtml}</div></div>`,
       filtered,
     };
@@ -136,6 +147,31 @@
     if(!wrap) return;
     const st = _tblState[cfg.key];
     const decCache = new WeakMap();
+    const scrollEl = wrap.querySelector('.qd-tbl-scroll');
+    const toolsEl = wrap.querySelector('.qd-tbl-tools');
+    const cntEl = wrap.querySelector('.qd-filter-count');
+    let curFiltered = filtered;
+
+    const patchTable = (updateTools) => {
+      if(!scrollEl || !scrollEl.isConnected){
+        if(typeof rerenderSide === 'function') rerenderSide();
+        return;
+      }
+      if(window.QKVOverlay){
+        const kvAnchor = typeof window.QKVOverlay.anchor === 'function' ? window.QKVOverlay.anchor() : null;
+        if(kvAnchor && scrollEl.contains(kvAnchor)) window.QKVOverlay.close(true);
+      }
+      const next = computeStructuredRows(cfg, st);
+      curFiltered = next.filtered;
+      if(cntEl){
+        cntEl.textContent = next.qLow ? `${next.filtered.length}/${next.total}` : '';
+      }
+      scrollEl.innerHTML = renderStructuredBody(cfg, st, next.filtered, next.total);
+      if(updateTools && toolsEl){
+        toolsEl.innerHTML = renderStructuredTools(cfg, st);
+        bindTools();
+      }
+    };
 
     const inp = wrap.querySelector('[data-qt-filter]');
     let timer = 0;
@@ -144,13 +180,7 @@
         st.q = inp.value;
         clearTimeout(timer);
         timer = setTimeout(() => {
-          const pos = inp.selectionStart;
-          rerenderSide();
-          const nextInp = container.querySelector('[data-qt-filter]');
-          if(nextInp){
-            nextInp.focus();
-            if(typeof pos === 'number') nextInp.setSelectionRange(pos, pos);
-          }
+          patchTable(false);
         }, 90);
       });
       inp.addEventListener('keydown', (e) => {
@@ -162,82 +192,85 @@
       });
     }
 
-    wrap.querySelectorAll('[data-qt]').forEach(btn => {
-      btn.onclick = () => {
-        const act = btn.getAttribute('data-qt');
-        if(act === 'sort'){
-          st.sortDir = nextSortDir(st.sortDir || 'none');
-          if(cfg.key === 'reqHeaders') state.reqHdrSorted = st.sortDir !== 'none';
-          if(cfg.key === 'respHeaders') state.respHdrSorted = st.sortDir !== 'none';
-          rerenderSide();
-        } else if(act === 'text'){
-          st.mode = 'text';
-          if(cfg.key === 'reqHeaders') state.reqHdrView = 'text';
-          if(cfg.key === 'respHeaders') state.respHdrView = 'text';
-          rerenderSide();
-        } else if(act === 'table'){
-          st.mode = 'table';
-          if(cfg.key === 'reqHeaders') state.reqHdrView = 'table';
-          if(cfg.key === 'respHeaders') state.respHdrView = 'table';
-          rerenderSide();
-        } else if(act === 'wrap'){
-          st.wrap = !st.wrap;
-          if(cfg.key === 'reqHeaders') state.reqHdrWrap = st.wrap;
-          if(cfg.key === 'respHeaders') state.respHdrWrap = st.wrap;
-          rerenderSide();
-        } else if(act === 'copy'){
-          const text = filtered.map(r => `${r.k}: ${r.v}`).join('\n');
-          clickCopy(btn, text, QI18N.t('dv.copied_n_items', { n: filtered.length }));
-        } else if(act === 'json'){
-          const obj = {};
-          filtered.forEach(r => {
-            if(Object.prototype.hasOwnProperty.call(obj, r.k)){
-              obj[r.k] = Array.isArray(obj[r.k]) ? obj[r.k].concat(r.v) : [obj[r.k], r.v];
-            } else {
-              obj[r.k] = r.v;
-            }
-          });
-          clickCopy(btn, JSON.stringify(obj, null, 2), QI18N.t('df.copied_json'));
+    const bindTools = () => {
+      if(!toolsEl) return;
+      toolsEl.querySelectorAll('[data-qt]').forEach(btn => {
+        btn.onclick = () => {
+          const act = btn.getAttribute('data-qt');
+          if(act === 'sort'){
+            st.sortDir = nextSortDir(st.sortDir || 'none');
+            if(cfg.key === 'reqHeaders') state.reqHdrSorted = st.sortDir !== 'none';
+            if(cfg.key === 'respHeaders') state.respHdrSorted = st.sortDir !== 'none';
+            patchTable(true);
+          } else if(act === 'text'){
+            st.mode = 'text';
+            if(cfg.key === 'reqHeaders') state.reqHdrView = 'text';
+            if(cfg.key === 'respHeaders') state.respHdrView = 'text';
+            patchTable(true);
+          } else if(act === 'table'){
+            st.mode = 'table';
+            if(cfg.key === 'reqHeaders') state.reqHdrView = 'table';
+            if(cfg.key === 'respHeaders') state.respHdrView = 'table';
+            patchTable(true);
+          } else if(act === 'wrap'){
+            st.wrap = !st.wrap;
+            if(cfg.key === 'reqHeaders') state.reqHdrWrap = st.wrap;
+            if(cfg.key === 'respHeaders') state.respHdrWrap = st.wrap;
+            patchTable(true);
+          } else if(act === 'copy'){
+            const text = curFiltered.map(r => `${r.k}: ${r.v}`).join('\n');
+            clickCopy(btn, text, QI18N.t('dv.copied_n_items', { n: curFiltered.length }));
+          } else if(act === 'json'){
+            const obj = {};
+            curFiltered.forEach(r => {
+              if(Object.prototype.hasOwnProperty.call(obj, r.k)){
+                obj[r.k] = Array.isArray(obj[r.k]) ? obj[r.k].concat(r.v) : [obj[r.k], r.v];
+              } else {
+                obj[r.k] = r.v;
+              }
+            });
+            clickCopy(btn, JSON.stringify(obj, null, 2), QI18N.t('df.copied_json'));
+          }
+        };
+      });
+    };
+    bindTools();
+
+    if(scrollEl){
+      scrollEl.addEventListener('click', (e) => {
+        const cpv = e.target.closest('[data-qd-cpv]');
+        if(cpv){
+          e.stopPropagation();
+          const r = curFiltered[Number(cpv.getAttribute('data-qd-cpv'))];
+          if(r) clickCopy(cpv, r.v, QI18N.t('df.copied_value'));
+          return;
         }
-      };
-    });
-
-    wrap.querySelectorAll('[data-qd-cpv]').forEach(btn => {
-      btn.onclick = (e) => {
-        e.stopPropagation();
-        const r = filtered[Number(btn.getAttribute('data-qd-cpv'))];
-        if(r) clickCopy(btn, r.v, QI18N.t('df.copied_value'));
-      };
-    });
-    wrap.querySelectorAll('[data-qd-cpl]').forEach(btn => {
-      btn.onclick = (e) => {
-        e.stopPropagation();
-        const r = filtered[Number(btn.getAttribute('data-qd-cpl'))];
-        if(r) clickCopy(btn, `${r.k}: ${r.v}`, QI18N.t('df.copied_line'));
-      };
-    });
-
-    wrap.querySelectorAll('.qd-dec-chip').forEach(btn => {
-      btn.onclick = (e) => {
-        e.stopPropagation();
-        const tr = btn.closest('tr');
-        const r = tr ? filtered[Number(tr.getAttribute('data-qd-ridx'))] : null;
-        if(!r) return;
-        let decs = decCache.get(tr);
-        if(!decs){ decs = detectSmartDecodes(r.v); decCache.set(tr, decs); }
-        toggleSmartDecodeBox(btn, decs);
-      };
-    });
-
-    const tbl = wrap.querySelector('table.qd-table');
-    if(tbl && window.QKVOverlay){
-      tbl.addEventListener('click', (e) => {
-        if(e.target.closest('.qd-mini-btn, .qd-dec-chip, .qd-dec-box')) return;
+        const cpl = e.target.closest('[data-qd-cpl]');
+        if(cpl){
+          e.stopPropagation();
+          const r = curFiltered[Number(cpl.getAttribute('data-qd-cpl'))];
+          if(r) clickCopy(cpl, `${r.k}: ${r.v}`, QI18N.t('df.copied_line'));
+          return;
+        }
+        const decBtn = e.target.closest('.qd-dec-chip');
+        if(decBtn){
+          e.stopPropagation();
+          const tr = decBtn.closest('tr');
+          const r = tr ? curFiltered[Number(tr.getAttribute('data-qd-ridx'))] : null;
+          if(!r) return;
+          let decs = decCache.get(tr);
+          if(!decs){ decs = detectSmartDecodes(r.v); decCache.set(tr, decs); }
+          toggleSmartDecodeBox(decBtn, decs);
+          return;
+        }
+        if(e.target.closest('.qd-mini-btn, .qd-dec-box')) return;
+        const tbl = e.target.closest('table.qd-table');
+        if(!tbl || !window.QKVOverlay) return;
         const td = e.target.closest('td.rh-cell');
         if(!td) return;
         if(window.QKVOverlay.isOpen && window.QKVOverlay.isOpen() && window.QKVOverlay.anchor && window.QKVOverlay.anchor() === td) return;
         const tr = td.closest('tr');
-        const r = tr ? filtered[Number(tr.getAttribute('data-qd-ridx'))] : null;
+        const r = tr ? curFiltered[Number(tr.getAttribute('data-qd-ridx'))] : null;
         if(!r) return;
         const isKey = td.getAttribute('data-qd-col') === 'k';
         const flagsHtml = (!isKey && r.attrs && r.attrs.length)

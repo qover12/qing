@@ -669,7 +669,22 @@ function renderInterceptorPanel(f, side){
       ${btn}
     </div>`;
   }).join('');
-  return `<div class="det-scroll"><div class="itc-hits">${rows}</div></div>`;
+  let snapHtml = '';
+  if(normSide === 'resp' && f){
+    const parts = [];
+    if(f.respOrig){
+      const osz = f.respOrig.bodyFileSize || f.respOrig.bodySize || (f.respOrig.body || '').length;
+      parts.push(`<div>已保留修改/中止前的上游原始响应（状态 ${esc(String(f.respOrig.statusCode || '-'))}，正文 ${esc(String(osz))} 字节），可在响应面板顶部切换「原始响应」或「对比」。</div>`);
+    }
+    if(f.respDraft){
+      const dsz = f.respDraft.bodyFileSize || f.respDraft.bodySize || (f.respDraft.body || '').length;
+      parts.push(`<div>存在超时未生效草稿（状态 ${esc(String(f.respDraft.statusCode || '-'))}，正文 ${esc(String(dsz))} 字节），主视图仍显示客户端实际收到的原始响应。</div>`);
+    }
+    if(parts.length){
+      snapHtml = `<div class="itc-bp-snap">${parts.join('')}</div>`;
+    }
+  }
+  return `<div class="det-scroll"><div class="itc-hits">${rows}</div>${snapHtml}</div>`;
 }
 
 // ---------- 「打开」→ 管理窗口并定位到该条 ----------

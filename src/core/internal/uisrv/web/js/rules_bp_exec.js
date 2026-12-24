@@ -126,14 +126,23 @@ function bpBodyPaneHTML(p, d){
     ? [['none', QI18N.t('be.none_short')],['text','Text'],['json','JSON'],['form','Form data']]
     : [['text','Text'],['json','JSON'],['html','HTML'],['xml','XML'],['none', QI18N.t('be.none_short')]];
   const cur = d.phase === 'response' ? (d.respBodyType || 'text') : (d.reqBodyType || 'text');
+  const isForm = p.phase === 'request' && cur === 'form';
+  const showTextActs = !!(d.bodyLoaded && !isForm);
+  const textActs = showTextActs
+    ? `<button class="re-link${state.bpBodyWrap === false ? ' off' : ''}" id="bpBodyWrap" data-bpact="wrap" type="button" data-tip="${esc(QI18N.t('re.wrap_default_tip'))}">${esc(QI18N.t('ds.word_wrap'))}</button>`
+      + `<button class="re-link" data-bpact="copy" type="button">${esc(QI18N.t('common.copy'))}</button>`
+    : '';
+  const dlAct = size > 0
+    ? `<button class="re-link" data-bpact="download" data-part="-1" type="button">${esc(QI18N.t('be.download'))}</button>`
+    : '';
   const sel = `<div class="edx-head u-mb8"><select data-qsel class="bpsel" id="bpBodyType">`
     + types.map(t => `<option value="${t[0]}"${cur === t[0] ? ' selected' : ''}>${t[1]}</option>`).join('')
-    + `</select><span class="edx-acts" id="bpBodyActs"></span></div>`;
+    + `</select><span class="edx-acts" id="bpBodyActs"></span>${textActs}${dlAct}</div>`;
   if(!d.bodyLoaded){
     return head + sel + `<div class="bpbodyload"><button class="btn" data-bpact="load">${esc(QI18N.t('be.load_body_btn', { size: bpFmtSize(size) }))}</button>`
       + `<span class="bpexec-hint">${esc(QI18N.t('be.big_body_hint'))}</span></div>`;
   }
-  if(p.phase === 'request' && cur === 'form'){
+  if(isForm){
     return head + sel + bpFormHTML(d.reqBody, 'reqform');
   }
   const txt = d.phase === 'response' ? (d.respBody || '') : (d.reqBody || '');
@@ -490,6 +499,20 @@ function bindBpExec(){
     if(act === 'revert'){ bpRevertBody(p, part); return; }
     if(act === 'revert-all'){ bpRevertBody(p, -2); return; }
     if(act === 'download'){ bpDownloadBody(p, part); return; }
+    if(act === 'wrap'){
+      state.bpBodyWrap = !(state.bpBodyWrap !== false);
+      btn.classList.toggle('off', !state.bpBodyWrap);
+      const ta = document.getElementById('bpBodyEdit');
+      if(window.EDX && ta){ EDX.setWrap(ta, state.bpBodyWrap); EDX.focus(ta); }
+      return;
+    }
+    if(act === 'copy'){
+      const ta = document.getElementById('bpBodyEdit');
+      const d = bpCurDraft();
+      const txt = (window.EDX && ta) ? EDX.getValue(ta) : (ta ? ta.value : (d ? bpDraftBodyOf(d) : ''));
+      if(typeof qCopyText === 'function') qCopyText(String(txt || ''), { okMsg: QI18N.t('common.copied') });
+      return;
+    }
   });
 
   const run = document.getElementById('bpExecRun');

@@ -49,6 +49,9 @@ const (
 	// spoolWSSuffix 是 WebSocket 会话消息日志的键后缀（ 去截断：
 	// 单条消息超过预览长度就追加进这份日志，正文不再截断）。
 	spoolWSSuffix = "#ws"
+	// spoolRespOrigSuffix / spoolRespDraftSuffix 是断点原始响应与未生效草稿快照的键后缀。
+	spoolRespOrigSuffix  = "#orig"
+	spoolRespDraftSuffix = "#draft"
 )
 
 // reqKey 返回请求体正文文件在登记表里的键。
@@ -57,6 +60,12 @@ func reqKey(id string) string { return id + spoolReqSuffix }
 // wsKey 返回 WebSocket 消息日志在登记表里的键。
 func wsKey(id string) string { return id + spoolWSSuffix }
 
+// origRespKey 返回断点原始响应快照文件在登记表里的键。
+func origRespKey(id string) string { return id + spoolRespOrigSuffix }
+
+// draftRespKey 返回断点未生效草稿快照文件在登记表里的键。
+func draftRespKey(id string) string { return id + spoolRespDraftSuffix }
+
 // spoolKeyFlowID 从登记表键还原会话 ID 与侧别（onSpoolEvicted / Remove 需要）。
 func spoolKeyFlowID(key string) (id string, suffix string) {
 	if strings.HasSuffix(key, spoolReqSuffix) {
@@ -64,6 +73,12 @@ func spoolKeyFlowID(key string) (id string, suffix string) {
 	}
 	if strings.HasSuffix(key, spoolWSSuffix) {
 		return strings.TrimSuffix(key, spoolWSSuffix), spoolWSSuffix
+	}
+	if strings.HasSuffix(key, spoolRespOrigSuffix) {
+		return strings.TrimSuffix(key, spoolRespOrigSuffix), spoolRespOrigSuffix
+	}
+	if strings.HasSuffix(key, spoolRespDraftSuffix) {
+		return strings.TrimSuffix(key, spoolRespDraftSuffix), spoolRespDraftSuffix
 	}
 	return key, ""
 }
@@ -312,6 +327,8 @@ func (sp *bodySpool) Remove(id string) {
 	sp.removeKey(id)
 	sp.removeKey(reqKey(id))
 	sp.removeKey(wsKey(id))
+	sp.removeKey(origRespKey(id))
+	sp.removeKey(draftRespKey(id))
 }
 
 // removeKey 删除登记表里单个键对应的文件。
@@ -377,6 +394,16 @@ func (sp *bodySpool) Path(id string) (string, bool) {
 // ReqPath 取某条会话的**请求体**正文文件绝对路径（供 /api/flow/{id}/body?side=req 下发）。
 func (sp *bodySpool) ReqPath(id string) (string, bool) {
 	return sp.pathKey(reqKey(id))
+}
+
+// OrigRespPath 取某条会话的断点原始响应快照文件绝对路径。
+func (sp *bodySpool) OrigRespPath(id string) (string, bool) {
+	return sp.pathKey(origRespKey(id))
+}
+
+// DraftRespPath 取某条会话的断点未生效草稿快照文件绝对路径。
+func (sp *bodySpool) DraftRespPath(id string) (string, bool) {
+	return sp.pathKey(draftRespKey(id))
 }
 
 func (sp *bodySpool) pathKey(key string) (string, bool) {
@@ -646,6 +673,40 @@ func (s *Server) ReqBodyFilePath(id string) (string, bool) {
 	return s.spool.ReqPath(id)
 }
 
+// OrigRespBodyFilePath 取某条会话的断点原始响应快照文件路径。
+func (s *Server) OrigRespBodyFilePath(id string) (string, bool) {
+	if s == nil || s.spool == nil {
+		return "", false
+	}
+	return s.spool.OrigRespPath(id)
+}
+
+// DraftRespBodyFilePath 取某条会话的断点未生效草稿快照文件路径。
+func (s *Server) DraftRespBodyFilePath(id string) (string, bool) {
+	if s == nil || s.spool == nil {
+		return "", false
+	}
+	return s.spool.DraftRespPath(id)
+}
+
+// storeRespSnapshotBody 把大响应快照正文写入 spool，并返回是否已成功落盘。
+func (s *Server) storeRespSnapshotBody(id, suffix string, data []byte) (name string, size int64, capped bool, ok bool) {
+	if s == nil || s.spool == nil || !s.spool.Enabled() || id == "" || len(data) == 0 {
+		return "", 0, false, false
+	}
+	key := id + suffix
+	w := s.spool.open(key)
+	if w == nil {
+		return "", 0, false, false
+	}
+	_, _ = w.Write(data)
+	fname, sz, capFlag, registered := w.Close()
+	if !registered {
+		return "", 0, false, false
+	}
+	return fname, sz, capFlag, true
+}
+
 // MoveBodySpoolTo 把落盘目录搬到新位置。
 func (s *Server) MoveBodySpoolTo(dir string) error {
 	if s == nil || s.spool == nil {
@@ -739,6 +800,20 @@ func (s *Server) onSpoolEvicted(ids []string) {
 		case spoolWSSuffix:
 			// ws 消息日志被淘汰：消息正文引用失效，界面拉全文会 404（如实报错）。
 			// 消息列表本身不受影响（预览文本还在内存里）。
+		case spoolRespOrigSuffix:
+			if f.RespOrig != nil && f.RespOrig.BodyFile != "" {
+				f.RespOrig.BodyFile = ""
+				f.RespOrig.BodyFileSize = 0
+				f.RespOrig.BodyFileCapped = false
+				f.RespOrig.BodyOmitted = "spool_evicted"
+			}
+		case spoolRespDraftSuffix:
+			if f.RespDraft != nil && f.RespDraft.BodyFile != "" {
+				f.RespDraft.BodyFile = ""
+				f.RespDraft.BodyFileSize = 0
+				f.RespDraft.BodyFileCapped = false
+				f.RespDraft.BodyOmitted = "spool_evicted"
+			}
 		default:
 			if f.RespBodyFile != "" {
 				f.RespBodyFile = ""

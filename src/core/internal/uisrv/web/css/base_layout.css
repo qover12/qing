@@ -94,11 +94,11 @@ body.zen #histSplitter{display:none}
 .itc-hit-name{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .itc-bp-st{flex:0 0 auto;font-size:var(--fs-1);line-height:1.35;padding:1px 6px;border-radius:var(--r-xs);background:var(--bg3);color:var(--fg2);white-space:nowrap}
 .itc-bp-st.st-pending{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
-.itc-bp-st.st-modified{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.itc-bp-st.st-modified{background:color-mix(in srgb,var(--green) 16%,transparent);color:var(--green)}
 .itc-bp-st.st-passthrough{background:var(--bg3);color:var(--fg2)}
-.itc-bp-st.st-timeout{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
-.itc-bp-st.st-aborted{background:color-mix(in srgb,var(--err) 16%,transparent);color:var(--err)}
-.itc-bp-st.st-bypassed{background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--fg2)}
+.itc-bp-st.st-timeout{background:color-mix(in srgb,var(--orange) 18%,transparent);color:var(--orange)}
+.itc-bp-st.st-aborted{background:color-mix(in srgb,var(--red) 16%,transparent);color:var(--red)}
+.itc-bp-st.st-bypassed{background:color-mix(in srgb,var(--orange) 14%,transparent);color:var(--fg2)}
 .itc-bp-note{flex:0 0 auto;font-size:var(--fs-1);color:var(--fg3);white-space:nowrap}
 .itc-hit-cnt{flex:0 0 auto;color:var(--fg3);font-size:var(--fs-1)}
 .itc-hit-sp{flex:0 0 auto;width:4px}

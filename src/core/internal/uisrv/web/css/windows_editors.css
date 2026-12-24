@@ -492,7 +492,7 @@
   /* 自动换行开关的「关」态（默认开，开启时不加这个类） */
   .re-link.off{color:var(--fg3);font-weight:400}
   /* （需求3）：这类「开关态」文字按钮只用颜色区分开/关，选中态不加粗 */
-  #reBodyWrap{font-weight:400}
+  #reBodyWrap,#bpBodyWrap{font-weight:400}
   .saved-hint{font-size:var(--fs-1);color:var(--green)}
 
   /* ---------- 重写规则编辑窗（新增 / 编辑；视觉外壳收口于 qdlg.css）---------- */

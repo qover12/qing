@@ -1753,7 +1753,10 @@ function toggleZenMode(on){
 }
 async function doClearFlows(){
   hideTransientOverlays();
-  if(isBatchTab()){ setActiveListTab('live'); toast(t('sc.clear_live_only')); }
+  if(String((typeof state !== 'undefined' && state && state.listTab) || 'live') !== 'live'){
+    toast(t('sc.clear_live_only'));
+    return;
+  }
   // 先抬高清空水位，拦截 DELETE 往返窗口里到达的清空前 SSE 旧帧
   if(typeof _clearedFlowSeq === 'number'){
     const curMax = Math.max(

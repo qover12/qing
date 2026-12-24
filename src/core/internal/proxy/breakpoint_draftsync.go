@@ -82,13 +82,23 @@ func (s *Server) SyncPendingDraft(id string, act *BreakpointAction) bool {
 			f.ReqBody = *act.ReqBody
 			f.ReqBodySize = len(*act.ReqBody)
 		}
-		// ---- 响应阶段 ----
+		// ---- 响应阶段：草稿独立写入 RespDraft，绝不覆盖主视图（以客户端实际收到为准） ----
 	} else {
+		snap := f.RespDraft
+		if snap == nil {
+			if f.RespOrig != nil {
+				cp := *f.RespOrig
+				cp.Headers = copyHeaderPairs(f.RespOrig.Headers)
+				snap = &cp
+			} else {
+				snap = &RespSnapshot{}
+			}
+		}
 		if act.StatusCode >= 100 && act.StatusCode <= 599 {
-			f.StatusCode = act.StatusCode
-			f.StatusText = act.StatusText
-			if f.StatusText == "" {
-				f.StatusText = http.StatusText(act.StatusCode)
+			snap.StatusCode = act.StatusCode
+			snap.StatusText = act.StatusText
+			if snap.StatusText == "" {
+				snap.StatusText = http.StatusText(act.StatusCode)
 			}
 		}
 		if len(act.RespHeaders) > 0 {
@@ -99,12 +109,32 @@ func (s *Server) SyncPendingDraft(id string, act *BreakpointAction) bool {
 				}
 				nh = append(nh, [2]string{kv[0], kv[1]})
 			}
-			f.RespHeaders = nh
+			snap.Headers = nh
 		}
 		if act.RespBody != nil {
-			f.RespBody = *act.RespBody
-			f.RespBodySize = len(*act.RespBody)
+			raw := []byte(*act.RespBody)
+			snap.BodySize = len(raw)
+			snap.BodyKept = int64(len(raw))
+			snap.BodyFile = ""
+			snap.BodyFileSize = 0
+			snap.BodyFileCapped = false
+			snap.BodyBase64 = ""
+			snap.BodyOmitted = ""
+			snap.Truncated = false
+			if int64(len(raw)) > s.maxBodyCapture && s.spool != nil && s.spool.Enabled() && f.ID != "" {
+				if name, sz, capped, ok := s.storeRespSnapshotBody(f.ID, spoolRespDraftSuffix, raw); ok {
+					snap.Body = ""
+					snap.BodyFile = name
+					snap.BodyFileSize = sz
+					snap.BodyFileCapped = capped
+				} else {
+					snap.Body = *act.RespBody
+				}
+			} else {
+				snap.Body = *act.RespBody
+			}
 		}
+		f.RespDraft = snap
 	}
 	// 草稿标记：供前端在调试列表上显示「草稿已改（未生效）」
 	f.BreakpointDraftDirty = true

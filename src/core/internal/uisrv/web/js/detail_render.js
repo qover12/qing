@@ -619,7 +619,7 @@
   function renderSide(side, f){
     if(!f) return;
     cleanupPreviewResources(side);
-    const bodyEl = $id(side === 'req' ? 'reqBody' : 'respBody');
+    let bodyEl = $id(side === 'req' ? 'reqBody' : 'respBody');
     if(!bodyEl) return;
     // 仅关闭锚点位于当前重绘侧（或已脱离文档）的浮窗，避免响应侧分帧渲染/异步补全误关请求侧已打开的 IP 预览等浮窗。
     closePopovers(bodyEl);
@@ -766,6 +766,195 @@
     }
 
     // ---------- 11.2 响应侧 ----------
+    const _bpHit = (() => {
+      const hits = (f && Array.isArray(f.interceptorHits)) ? f.interceptorHits : [];
+      for(let i = hits.length - 1; i >= 0; i--){
+        const h = hits[i];
+        if(h && h.kind === 'breakpoint' && h.respStatus) return h;
+      }
+      return null;
+    })();
+    const _bpSt = _bpHit ? String(_bpHit.respStatus || '') : '';
+    const _bpModeKey = f && f.id ? ((typeof flowSource === 'function' ? flowSource(f) : '') + ':' + f.id) : '';
+    if(!state._bpRespModes) state._bpRespModes = {};
+    let _bpMode = state._bpRespModes[_bpModeKey] || 'actual';
+    if(_bpMode === 'orig' && !f.respOrig) _bpMode = 'actual';
+    if(_bpMode === 'draft' && !f.respDraft) _bpMode = 'actual';
+    if(_bpMode === 'diff' && !(f.respOrig || f.respDraft)) _bpMode = 'actual';
+
+    const _bpHasBar = tab !== 'intercept' && tab !== 'ws' && tab !== 'sse' && tab !== 'tcp'
+      && (!!f.respOrig || !!f.respDraft || (_bpSt === 'pending' && !f.statusCode) || _bpSt === 'aborted');
+    const _hostEl = bodyEl;
+    const _bpMsgText = (() => {
+      if(!_bpHasBar) return '';
+      const hasOrig = !!f.respOrig;
+      const hasDraft = !!f.respDraft;
+      if(_bpSt === 'pending' && !f.statusCode) return '等待断点放行，主视图暂不显示未发出的上游响应';
+      if(_bpSt === 'aborted') return '断点已中止，客户端未收到 HTTP 响应';
+      if(hasOrig && _bpMode === 'actual') return '主视图：客户端实际收到的最终响应';
+      if(hasOrig && _bpMode === 'orig') return '原始响应：修改/中止前的上游响应（非客户端最终收到）';
+      if(hasDraft && _bpMode === 'draft') return '未生效草稿：超时自动放行，此内容未发给客户端';
+      if(hasDraft && _bpMode === 'actual') return '超时原样放行，主视图显示真实发给客户端的原始响应';
+      if(_bpMode === 'diff') return hasOrig ? '对比：原始响应 vs 客户端实际收到' : '对比：实际收到 vs 未生效草稿';
+      return '';
+    })();
+    const _bpBtnSpec = (() => {
+      if(!_bpHasBar) return [];
+      const hasOrig = !!f.respOrig;
+      const hasDraft = !!f.respDraft;
+      const list = [];
+      if(hasOrig || hasDraft || _bpSt === 'aborted') list.push(['actual', '实际收到']);
+      if(hasOrig) list.push(['orig', '原始响应']);
+      if(hasDraft) list.push(['draft', '未生效草稿']);
+      if((hasOrig && _bpSt !== 'aborted') || hasDraft) list.push(['diff', '对比']);
+      return list;
+    })();
+    const _bpBarSig = _bpModeKey + '|' + _bpBtnSpec.map(x => x[0]).join(',');
+    const _origRespFlow = f;
+    const _bindBpEmptyActs = () => {
+      bodyEl.querySelectorAll('[data-bp-act]').forEach(btn => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const act = btn.getAttribute('data-bp-act');
+          if(act === 'orig'){
+            state._bpRespModes[_bpModeKey] = 'orig';
+            state._bpRespSlide = _bpModeKey;
+            renderSide('resp', _origRespFlow);
+          } else if(act === 'intercept'){
+            state._bpRespSlide = '';
+            if(typeof wsStopPolling === 'function') wsStopPolling();
+            state.respTab = 'intercept';
+            state.respTabPref = 'intercept';
+            if(typeof detMarkTabSeen === 'function') detMarkTabSeen('resp', 'intercept');
+            if(typeof syncSubTabCounts === 'function') syncSubTabCounts(_origRespFlow, 'resp');
+            renderSide('resp', _origRespFlow);
+          }
+        };
+      });
+    };
+    const _mountBpRespBar = () => {
+      if(_bpHasBar) _bindBpEmptyActs();
+    };
+    if(_bpHasBar){
+      let bar = _hostEl.querySelector(':scope > .bp-resp-bar');
+      let contentEl = _hostEl.querySelector(':scope > .bp-resp-content');
+      const reuse = !!(bar && contentEl && bar.dataset.bpSig === _bpBarSig);
+      if(!reuse){
+        const btns = _bpBtnSpec.map(([k, lbl]) =>
+          `<button type="button" class="qseg-btn${_bpMode === k ? ' on' : ''}" data-bp-mode="${k}" aria-pressed="${_bpMode === k ? 'true' : 'false'}">${lbl}</button>`
+        ).join('');
+        _hostEl.innerHTML = `<div class="bp-resp-bar" data-bp-sig="${esc(_bpBarSig)}"><span class="bp-resp-msg" data-tip="${esc(_bpMsgText)}">${esc(_bpMsgText)}</span><div class="qseg qseg-subtle bp-resp-seg" role="group" aria-label="响应视图切换">${btns}</div></div><div class="bp-resp-content"></div>`;
+        bar = _hostEl.querySelector(':scope > .bp-resp-bar');
+        contentEl = _hostEl.querySelector(':scope > .bp-resp-content');
+      } else {
+        const msgEl = bar.querySelector('.bp-resp-msg');
+        if(msgEl){
+          msgEl.textContent = _bpMsgText;
+          msgEl.setAttribute('data-tip', _bpMsgText);
+        }
+        bar.querySelectorAll('.bp-resp-seg .qseg-btn[data-bp-mode]').forEach(btn => {
+          const on = btn.getAttribute('data-bp-mode') === _bpMode;
+          btn.classList.toggle('on', on);
+          btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      }
+      const seg = bar.querySelector('.bp-resp-seg');
+      const wantAnim = reuse && state._bpRespSlide === _bpModeKey;
+      state._bpRespSlide = '';
+      if(seg && typeof syncTabIndicator === 'function'){
+        syncTabIndicator(seg, {
+          variant: 'seg',
+          activeSel: '.qseg-btn.on',
+          keyAttr: 'data-bp-mode',
+          animate: wantAnim,
+        });
+      }
+      bar.querySelectorAll('.bp-resp-seg .qseg-btn[data-bp-mode]').forEach(btn => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const next = btn.getAttribute('data-bp-mode') || 'actual';
+          if(next === _bpMode) return;
+          state._bpRespModes[_bpModeKey] = next;
+          state._bpRespSlide = _bpModeKey;
+          renderSide('resp', _origRespFlow);
+        };
+      });
+      bodyEl = contentEl;
+    }
+    if(_bpHasBar){
+      if(_bpMode === 'actual' && _bpSt === 'pending' && !f.statusCode){
+        bodyEl.innerHTML = '<div class="det-scroll"><div class="bp-resp-empty"><div>响应已命中断点并挂起，请在断点执行器中处理后查看实际响应</div><div class="bp-resp-empty-acts"><button type="button" class="btn sm" data-bp-act="intercept">查看拦截明细</button></div></div></div>';
+        _mountBpRespBar(_origRespFlow);
+        return;
+      }
+      if(_bpMode === 'actual' && _bpSt === 'aborted' && !f.statusCode){
+        const hasOrigBtn = f.respOrig ? '<button type="button" class="btn sm" data-bp-act="orig">查看原始响应</button>' : '';
+        bodyEl.innerHTML = `<div class="det-scroll"><div class="bp-resp-empty"><div>断点已中止连接，客户端未收到响应。</div><div class="bp-resp-empty-acts">${hasOrigBtn}<button type="button" class="btn sm" data-bp-act="intercept">查看拦截明细</button></div></div></div>`;
+        _mountBpRespBar(_origRespFlow);
+        return;
+      }
+      if(_bpMode === 'diff'){
+        const hasOrig = !!f.respOrig;
+        const leftLabel = hasOrig ? `原始响应 (${f.respOrig.statusCode || '-'})` : `实际响应 (${f.statusCode || '-'})`;
+        const leftText = hasOrig ? (f.respOrig.body || '') : (f.respBody || '');
+        const rightLabel = hasOrig ? `实际响应 (${f.statusCode || '-'})` : `未生效草稿 (${(f.respDraft && f.respDraft.statusCode) || '-'})`;
+        const rightText = hasOrig ? (f.respBody || '') : ((f.respDraft && f.respDraft.body) || '');
+        const a = String(leftText).split('\n');
+        const b = String(rightText).split('\n');
+        const maxLines = 400;
+        const truncated = a.length > maxLines || b.length > maxLines;
+        const la = a.slice(0, maxLines);
+        const lb = b.slice(0, maxLines);
+        const rows = [];
+        let i = 0, j = 0;
+        while(i < la.length && j < lb.length){
+          if(la[i] === lb[j]){
+            rows.push(`<div class="bp-diff-line eq"><span class="bp-diff-ln">${i + 1}</span><span class="bp-diff-sign"> </span><span class="bp-diff-txt">${esc(la[i])}</span></div>`);
+          } else {
+            rows.push(`<div class="bp-diff-line del"><span class="bp-diff-ln">${i + 1}</span><span class="bp-diff-sign">-</span><span class="bp-diff-txt">${esc(la[i])}</span></div>`);
+            rows.push(`<div class="bp-diff-line add"><span class="bp-diff-ln">${j + 1}</span><span class="bp-diff-sign">+</span><span class="bp-diff-txt">${esc(lb[j])}</span></div>`);
+          }
+          i++; j++;
+        }
+        while(i < la.length){
+          rows.push(`<div class="bp-diff-line del"><span class="bp-diff-ln">${i + 1}</span><span class="bp-diff-sign">-</span><span class="bp-diff-txt">${esc(la[i])}</span></div>`);
+          i++;
+        }
+        while(j < lb.length){
+          rows.push(`<div class="bp-diff-line add"><span class="bp-diff-ln">${j + 1}</span><span class="bp-diff-sign">+</span><span class="bp-diff-txt">${esc(lb[j])}</span></div>`);
+          j++;
+        }
+        const head = `<div class="bp-diff-head"><span>- ${esc(leftLabel)}</span><span>+ ${esc(rightLabel)}</span>${truncated ? '<span class="bp-diff-trunc">（已截断前 400 行）</span>' : ''}</div>`;
+        bodyEl.innerHTML = `<div class="det-scroll"><div class="bp-diff-view" data-sel-scope="bp-diff">${head}${rows.join('') || '<div class="qd-empty">无差异</div>'}</div></div>`;
+        _mountBpRespBar(_origRespFlow);
+        return;
+      }
+      if((_bpMode === 'orig' && f.respOrig) || (_bpMode === 'draft' && f.respDraft)){
+        const snap = _bpMode === 'orig' ? f.respOrig : f.respDraft;
+        const sf = Object.assign({}, f);
+        sf.statusCode = snap.statusCode || 0;
+        sf.statusText = snap.statusText || '';
+        sf.respHeaders = Array.isArray(snap.headers) ? snap.headers : [];
+        sf.respBody = snap.body || '';
+        sf.respBodyBase64 = snap.bodyBase64 || '';
+        sf.respBodySize = snap.bodySize || sf.respBody.length;
+        sf.respBodyKept = snap.bodyKept || sf.respBodySize;
+        sf.respBodyFile = snap.bodyFile || '';
+        sf.respBodyFileSize = snap.bodyFileSize || 0;
+        sf.respBodyFileCapped = !!snap.bodyFileCapped;
+        sf.respContentType = snap.contentType || '';
+        sf.respTruncated = !!snap.truncated;
+        sf.respBodyLite = false;
+        f = sf;
+        if(!f.respBody && f.respBodyFile && (tab === 'body' || tab === 'raw')){
+          const dlUrl = `/api/flow/${encodeURIComponent(f.id)}/body?side=${encodeURIComponent(_bpMode)}`;
+          bodyEl.innerHTML = `<div class="det-scroll"><div class="qd-empty">快照正文已落盘（${esc(String(f.respBodyFileSize || f.respBodySize || 0))} 字节）：<a href="${esc(dlUrl)}" target="_blank">下载查看完整正文</a></div></div>`;
+          _mountBpRespBar(_origRespFlow);
+          return;
+        }
+      }
+    }
+    try {
     if(tab === 'headers'){
       const hs = (f.respHeaders || []).map(h => [h[0], h[1]]);
       const cfg = { key: 'respHeaders', title: QI18N.t('dr.resp_hdr_list'), emptyText: QI18N.t('dbt.no_resp_headers'), pairs: hs, allowTextMode: true, side: 'resp' };
@@ -908,6 +1097,9 @@
     }
     bodyEl.innerHTML = typeof _origRenderResponseBody === 'function' ? _origRenderResponseBody(f) : `<div class="det-scroll${wrapCls}">${esc(respBody)}</div>`;
     postBindTextViews(bodyEl, 'resp', f);
+    } finally {
+      _mountBpRespBar(_origRespFlow);
+    }
   }
 
   const _sideRenderRaf = { req: 0, resp: 0 };

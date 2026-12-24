@@ -127,14 +127,17 @@ type Flow struct {
 	// Incognito 标记该会话捕获于无痕时段；历史归档入口必须跳过带此标记的会话。
 	Incognito bool `json:"incognito,omitempty"`
 
+	// RespOrig 保存响应断点修改或中止前的上游原始响应（供切换查看与对比，不进列表摘要）。
+	RespOrig *RespSnapshot `json:"respOrig,omitempty"`
+	// RespDraft 保存响应断点挂起期间编辑但未生效（如超时自动放行）的草稿（不进列表摘要）。
+	RespDraft *RespSnapshot `json:"respDraft,omitempty"`
+	// RespRev 在响应被断点改写或状态切换时递增，供前端详情缓存精确失效（含等长修改）。
+	RespRev int `json:"respRev,omitempty"`
+
 	// BreakpointDraftDirty 标记「这条会话上的断点草稿被用户改过，但改的内容未生效」
 	// 。典型场景：用户在断点执行窗里改了 body，60 秒超时后内核原样放行 ——
-	// 修改没进真实报文，但为了「不要丢了更改后的内容」，我们把草稿内容写回了本记录的
-	// body/header 副本，供用户在调试列表里查看/复制。
-	//
-	// ⚠ 语义边界（前端必须照此提示用户）：
-	// 这是**记录副本**，不是客户端收到过的内容；点【执行】才真正改报文。
-	// 用户点【执行】后由 applyXxxEdits 正常写回，本标记会被清掉。
+	// 修改没进真实报文，但为了「不要丢了更改后的内容」，草稿单独保存在 RespDraft 中，
+	// 主视图始终保持客户端实际收到的原始响应。
 	BreakpointDraftDirty bool `json:"breakpointDraftDirty,omitempty"`
 
 	// ---- 列表列扩展（供列自定义展示）----
@@ -278,6 +281,24 @@ type Flow struct {
 	GRPCMessage string `json:"grpcMessage,omitempty"`
 }
 
+// RespSnapshot 保存断点场景下的次要响应快照（原始上游响应或超时未生效草稿）。
+// 主视图始终以 Flow 顶层响应字段（客户端实际收到）为准。
+type RespSnapshot struct {
+	StatusCode     int         `json:"statusCode,omitempty"`
+	StatusText     string      `json:"statusText,omitempty"`
+	Headers        [][2]string `json:"headers,omitempty"`
+	Body           string      `json:"body,omitempty"`
+	BodyBase64     string      `json:"bodyBase64,omitempty"`
+	BodySize       int         `json:"bodySize,omitempty"`
+	BodyKept       int64       `json:"bodyKept,omitempty"`
+	BodyOmitted    string      `json:"bodyOmitted,omitempty"`
+	BodyFile       string      `json:"bodyFile,omitempty"`
+	BodyFileSize   int64       `json:"bodyFileSize,omitempty"`
+	BodyFileCapped bool        `json:"bodyFileCapped,omitempty"`
+	Truncated      bool        `json:"truncated,omitempty"`
+	ContentType    string      `json:"contentType,omitempty"`
+}
+
 // Summary 返回不含 Body 的轻量副本，供列表展示，显著降低传输与渲染压力。
 //
 // ⚠ ：**正文 base64 也必须清空**。
@@ -383,6 +404,8 @@ func (f *Flow) Summary() *Flow {
 	c.RespBody = ""
 	c.ReqBodyBase64 = ""  // 同上：详情按 id 取（见函数注释）
 	c.RespBodyBase64 = "" // 同上；SSE 帧体积的主要来源
+	c.RespOrig = nil      // 次要快照仅随详情与历史返回，不进列表摘要
+	c.RespDraft = nil
 	return &c
 }
 
@@ -403,6 +426,8 @@ func (f *Flow) ArchiveSummary() *Flow {
 	c.RespBodyBase64 = ""
 	c.RespBodyFile = ""
 	c.ReqBodyFile = ""
+	c.RespOrig = nil
+	c.RespDraft = nil
 	return &c
 }
 

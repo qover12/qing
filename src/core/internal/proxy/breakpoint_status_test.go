@@ -169,3 +169,162 @@ func TestBreakpointStatus_BypassedAndHeadersOnlyTimeoutDirty(t *testing.T) {
 		t.Fatalf("expected resp timeout/%q, got %q/%q", wantNote, hit.RespStatus, hit.RespStatusNote)
 	}
 }
+
+func TestBreakpointResponseClientFirstSemantics(t *testing.T) {
+	s := newTestBpServer(&Breakpoint{
+		ID:         "bp-resp-cf",
+		Name:       "resp-cf",
+		Enabled:    true,
+		URLPattern: "example.com/cf",
+		OnResponse: true,
+	})
+	s.SetBreakpointTimeoutSec(1)
+
+	// 1. 修改并放行：保留原始响应快照、清理旧落盘元数据与编码头、RespRev 递增
+	fMod := &Flow{
+		ID:               "f-cf-mod",
+		Method:           "GET",
+		URL:              "http://example.com/cf/mod",
+		Host:             "example.com",
+		RespBodyFile:     "old.bin",
+		RespBodyFileSize: 123,
+		RespTruncated:    true,
+		RespBodyOmitted:  "too_large",
+	}
+	s.publish(fMod)
+	respMod := &http.Response{
+		StatusCode: 200,
+		Status:     "200 OK",
+		Header:     http.Header{"Content-Type": {"application/json"}, "Content-Encoding": {"gzip"}},
+	}
+	bodyMod := []byte(`{"ok":1}`)
+	doneMod := make(chan bool, 1)
+	go func() {
+		doneMod <- s.awaitResponseBreakpoint(fMod, respMod, &bodyMod)
+	}()
+
+	var pendID string
+	for i := 0; i < 40; i++ {
+		if ps := s.Pendings(); len(ps) > 0 {
+			pendID = ps[0].ID
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if pendID == "" {
+		t.Fatal("expected pending response breakpoint")
+	}
+	// 挂起期间主视图不应提前暴露已完成响应
+	if fMod.StatusCode != 0 || fMod.RespBody != "" {
+		t.Fatalf("pending flow should hide unfinished response, got status=%d body=%q", fMod.StatusCode, fMod.RespBody)
+	}
+	newBody := `{"ok":0}`
+	if !s.ResolvePending(pendID, &BreakpointAction{Action: "resume", RespBody: &newBody}) {
+		t.Fatal("resolve failed")
+	}
+	if !<-doneMod {
+		t.Fatal("modified response should continue")
+	}
+	if fMod.RespBody != newBody || fMod.RespOrig == nil || fMod.RespOrig.Body != `{"ok":1}` {
+		t.Fatalf("expected actual=%q orig=%q, got actual=%q orig=%+v", newBody, `{"ok":1}`, fMod.RespBody, fMod.RespOrig)
+	}
+	if fMod.RespBodyFile != "" || fMod.RespTruncated || fMod.RespBodyOmitted != "" {
+		t.Fatalf("stale resp metadata should be cleared, file=%q trunc=%v omitted=%q", fMod.RespBodyFile, fMod.RespTruncated, fMod.RespBodyOmitted)
+	}
+	if respMod.Header.Get("Content-Encoding") != "" {
+		t.Fatalf("expected Content-Encoding cleared, got %q", respMod.Header.Get("Content-Encoding"))
+	}
+	if fMod.RespRev == 0 {
+		t.Fatal("expected RespRev incremented after modification")
+	}
+
+	// 2. 超时自动放行 + draft-sync：主视图恢复真实发出的原始响应，草稿独立保留在 RespDraft
+	fTo := &Flow{
+		ID:     "f-cf-timeout",
+		Method: "GET",
+		URL:    "http://example.com/cf/timeout",
+		Host:   "example.com",
+	}
+	s.publish(fTo)
+	respTo := &http.Response{
+		StatusCode: 201,
+		Status:     "201 Created",
+		Header:     http.Header{"Content-Type": {"text/plain"}},
+	}
+	bodyTo := []byte("origin-body")
+	doneTo := make(chan bool, 1)
+	go func() {
+		doneTo <- s.awaitResponseBreakpoint(fTo, respTo, &bodyTo)
+	}()
+
+	pendID = ""
+	for i := 0; i < 40; i++ {
+		if ps := s.Pendings(); len(ps) > 0 {
+			pendID = ps[0].ID
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if pendID == "" {
+		t.Fatal("expected pending timeout breakpoint")
+	}
+	draftBody := "unsent-draft"
+	if !s.SyncPendingDraft(pendID, &BreakpointAction{StatusCode: 500, RespBody: &draftBody}) {
+		t.Fatal("SyncPendingDraft failed")
+	}
+	if !<-doneTo {
+		t.Fatal("timeout response should forward original")
+	}
+	if fTo.StatusCode != 201 || fTo.RespBody != "origin-body" {
+		t.Fatalf("timeout main view should keep original response, got %d %q", fTo.StatusCode, fTo.RespBody)
+	}
+	if fTo.RespDraft == nil || fTo.RespDraft.StatusCode != 500 || fTo.RespDraft.Body != draftBody {
+		t.Fatalf("expected unsent draft preserved in RespDraft, got %+v", fTo.RespDraft)
+	}
+	if fTo.RespOrig != nil {
+		t.Fatalf("expected RespOrig cleared when main view already holds original response")
+	}
+
+	// 3. 中止（abort）：主视图清空并标记错误，原始响应保留在 RespOrig
+	fAb := &Flow{
+		ID:     "f-cf-abort",
+		Method: "GET",
+		URL:    "http://example.com/cf/abort",
+		Host:   "example.com",
+	}
+	s.publish(fAb)
+	respAb := &http.Response{
+		StatusCode: 200,
+		Status:     "200 OK",
+		Header:     http.Header{"Content-Type": {"text/plain"}},
+	}
+	bodyAb := []byte("upstream-before-abort")
+	doneAb := make(chan bool, 1)
+	go func() {
+		doneAb <- s.awaitResponseBreakpoint(fAb, respAb, &bodyAb)
+	}()
+
+	pendID = ""
+	for i := 0; i < 40; i++ {
+		if ps := s.Pendings(); len(ps) > 0 {
+			pendID = ps[0].ID
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if pendID == "" {
+		t.Fatal("expected pending abort breakpoint")
+	}
+	if !s.ResolvePending(pendID, &BreakpointAction{Action: "abort"}) {
+		t.Fatal("abort resolve failed")
+	}
+	if <-doneAb {
+		t.Fatal("abort should return false")
+	}
+	if fAb.StatusCode != 0 || fAb.RespBody != "" || fAb.Error != "断点中止" {
+		t.Fatalf("abort main view should clear response, got status=%d body=%q err=%q", fAb.StatusCode, fAb.RespBody, fAb.Error)
+	}
+	if fAb.RespOrig == nil || fAb.RespOrig.Body != "upstream-before-abort" {
+		t.Fatalf("expected upstream response preserved in RespOrig, got %+v", fAb.RespOrig)
+	}
+}

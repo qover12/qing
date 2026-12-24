@@ -57,6 +57,12 @@ func (a *Server) historyFlowInputs(ids []string) []history.FlowInput {
 		if p, ok := a.srv.ReqBodyFilePath(id); ok {
 			fi.ReqBodyPath = p
 		}
+		if p, ok := a.srv.OrigRespBodyFilePath(id); ok {
+			fi.OrigRespBodyPath = p
+		}
+		if p, ok := a.srv.DraftRespBodyFilePath(id); ok {
+			fi.DraftRespBodyPath = p
+		}
 		if p, ok := a.srv.WSLogFilePath(id); ok {
 			fi.WSLogPath = p
 		}

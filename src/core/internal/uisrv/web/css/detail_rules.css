@@ -52,6 +52,57 @@
   .det-tools .tb.on:active{background:var(--btn-press);color:var(--btn-sel-fg)}
   .det-tools .tb .qi,.reqhdr-tools .tb .qi{width:14px;height:14px;display:block}
 
+  /* 断点响应视图切换条、空态与行级对比（标注见 docs/ui/UI-基础控件与动效规范.md） */
+  .bp-resp-bar{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    padding:5px 10px;border-bottom:1px solid var(--divider);background:var(--bg2);
+    font-size:var(--fs-0);color:var(--fg2);flex:0 0 auto;min-height:34px;
+  }
+  .bp-resp-bar[hidden]{display:none}
+  .bp-resp-content{
+    flex:1 1 auto;min-height:0;min-width:0;display:flex;flex-direction:column;
+    position:relative;overflow:hidden;
+  }
+  .bp-resp-msg{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .bp-resp-seg{flex:0 0 auto}
+  .bp-resp-empty{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+    padding:48px 20px;text-align:center;color:var(--fg2);font-size:var(--fs-1);
+    animation:qmFadeIn var(--m-fast) var(--ease-enter);
+  }
+  .bp-resp-empty-acts{display:inline-flex;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap;justify-content:center}
+  .bp-resp-empty-acts[hidden]{display:none}
+  .bp-diff-view{
+    font-family:var(--mono,ui-monospace,Consolas,monospace);font-size:var(--fs-0);line-height:1.55;
+    animation:qmFadeIn var(--m-fast) var(--ease-enter);
+  }
+  .bp-diff-head{
+    display:flex;align-items:center;gap:14px;padding:6px 10px;
+    border-bottom:1px solid var(--divider);background:var(--bg2);color:var(--fg2);
+  }
+  .bp-diff-trunc{margin-left:auto;color:var(--fg3)}
+  .bp-diff-line{display:flex;align-items:baseline;gap:8px;padding:1px 10px;white-space:pre-wrap;word-break:break-all}
+  .bp-diff-line.del{background:var(--err-bg);color:var(--mdelf,var(--fg))}
+  .bp-diff-line.add{background:var(--ok-bg);color:var(--mgetf,var(--fg))}
+  .bp-diff-ln{
+    flex:0 0 32px;text-align:right;color:var(--fg3);opacity:.7;
+    font-variant-numeric:tabular-nums;user-select:none;
+  }
+  .bp-diff-sign{flex:0 0 10px;user-select:none;opacity:.75;text-align:center}
+  .bp-diff-txt{flex:1 1 auto;min-width:0}
+  .itc-bp-snap{
+    margin-top:8px;padding:8px 10px;border:1px solid var(--divider);border-radius:var(--r-sm);
+    background:var(--bg2);font-size:var(--fs-0);color:var(--fg2);display:flex;flex-direction:column;gap:4px;
+  }
+  body.motion-eco .bp-resp-empty,
+  body.motion-eco .bp-diff-view{animation-duration:var(--m-micro)}
+  body.motion-reduced .bp-resp-empty,
+  body.motion-reduced .bp-diff-view{animation:none}
+  @media (prefers-reduced-motion: reduce){
+    body[data-motion="system"] .bp-resp-empty,
+    body[data-motion="system"] .bp-diff-view{animation:none}
+  }
+
   /* 方法徽章（请求区右上角） */
   .badge-method{padding:2px 7px;border-radius:var(--r-xs);font-size:var(--fs-0);font-weight:600;background:var(--mget);color:var(--mgetf)}
   .badge-method.POST{background:var(--mpost);color:var(--mpostf)}
@@ -314,8 +365,8 @@
   .kvtable .reqhdr-table td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
   .kvtable .kv-k-txt,.kvtable .kv-v-txt{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-block:1px;margin-block:-1px}
   .kvtable tr.kvpad td{padding:0!important;border:0!important;height:0}
-  #qkvOverlay{position:fixed;z-index:var(--z-pop);box-sizing:border-box;color:var(--fg);font-family:var(--font-mono);font-size:var(--fs-2);line-height:1.5;display:none;overflow:hidden}
-  #qkvOverlay.open{display:flex;flex-direction:column}
+  #qkvOverlay{position:fixed;z-index:var(--z-pop);box-sizing:border-box;color:var(--fg);font-family:var(--font-mono);font-size:var(--fs-2);line-height:1.5;display:none;flex-direction:column;overflow:hidden}
+  #qkvOverlay.open{display:flex}
   #qkvOverlay.qkv-expanded .qkv-ro{flex:1 1 auto;min-height:0}
   #qkvOverlay .qkv-head{display:flex;align-items:center;gap:6px;height:28px;padding:0 6px 0 10px;flex-shrink:0;font-family:var(--font-ui);border-bottom:1px solid var(--divider);user-select:none;-webkit-user-select:none}
   #qkvOverlay .qkv-title-wrap{display:flex;align-items:center;gap:6px;min-width:0;flex:1}
@@ -1467,6 +1518,19 @@ body.mirrorwin #itcTabs{display:none !important}
   .bpedit:focus{border-color:var(--accent)}
   .code-hlwrap:has(.bpedit){background:var(--bg2);border:1px solid var(--hairline)}
   .code-hlwrap:has(.bpedit):focus-within{border-color:var(--accent)}
+  /* 断点执行器正文由 CM6 接管为 .edx-cm（无 .code-hlwrap），需显式铺满剩余高度并补齐边框与背景 */
+  #bpexecPage .bpexec-body:has(> .edx-cm){display:flex;flex-direction:column;overflow:hidden}
+  #bpexecPage .bpexec-body:has(> .edx-cm) > .bpbodyhead,
+  #bpexecPage .bpexec-body:has(> .edx-cm) > .edx-head{flex:0 0 auto}
+  #bpexecPage .bpexec-body > .edx-cm{
+    flex:1 1 0;min-height:180px;height:auto !important;width:100%;
+    background:var(--bg2);border:1px solid var(--hairline);border-radius:var(--r-lg);
+    box-sizing:border-box;
+  }
+  #bpexecPage .bpexec-body > .edx-cm:focus-within{border-color:var(--accent)}
+  #bpexecPage .bpexec-body > .edx-cm.rs{resize:none}
+  #bpexecPage .bpexec-body > .edx-cm .cm-editor{height:100%;background:transparent;color:var(--k-codefg,var(--fg))}
+  #bpexecPage .bpexec-body > .edx-cm .cm-gutters{background:var(--bg2);border-right:1px solid var(--hairline)}
   /* 断点执行器：已修改标记 + 逐条还原 */
   #bpexecPage .bptab.dirty{box-shadow:inset 2px 0 0 var(--accent)}
   #bpexecPage .bpdirty{flex:0 0 auto;font-size:10px;line-height:1.5;padding:0 4px;border-radius:var(--r-xs);background:var(--accent);color:var(--accent-ink)}

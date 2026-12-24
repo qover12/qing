@@ -226,9 +226,7 @@ function kvRowHTML(row, i){
         + `</td>`;
   } else {
     const vRaw = row.v || '';
-    const vHtml = (typeof isDisplayUrl === 'function' && isDisplayUrl(String(vRaw)) && typeof renderHighlightUrlHtml === 'function')
-      ? renderHighlightUrlHtml(vRaw) : esc(vRaw);
-    val = `<td class="rhv rh-cell" data-kvcol="v"><span class="kv-v-txt">${vHtml}</span>`
+    val = `<td class="rhv rh-cell" data-kvcol="v"><span class="kv-v-txt">${esc(vRaw)}</span>`
         + `<span class="qd-row-acts"><button type="button" class="qd-mini-btn" data-kv-cpv="${i}" data-tip="${esc(QI18N.t('bc.copy_value'))}">${KV_ICON.copy}</button><button type="button" class="qd-mini-btn" data-kv-cpl="${i}" data-tip="${esc(QI18N.t('df.copy_line'))}">${KV_ICON.text}</button></span>`
         + `</td>`;
   }
@@ -863,6 +861,8 @@ window.QKVOverlay = (function(){
       const left = Math.max(16, Math.round((vw - targetW) / 2));
       const top = Math.max(16, Math.round((vh - targetH) / 2));
       const bodyH = Math.max(140, targetH - headH - extraH - 2);
+      ov.style.removeProperty('min-width');
+      ov.style.removeProperty('max-width');
       ov.style.setProperty('left', left + 'px');
       ov.style.setProperty('top', top + 'px');
       ov.style.setProperty('width', targetW + 'px');
@@ -875,20 +875,33 @@ window.QKVOverlay = (function(){
     }
     ov.style.removeProperty('height');
     const isCode = fmt === 'json' || fmt === 'xml';
-    let targetW = Math.max(Math.round(rect.width), 320);
+    const vwCap = Math.max(240, vw - 24);
+    const minW = Math.min(Math.max(Math.round(rect.width), 320), vwCap);
+    let targetW = minW;
     let maxBodyH = 220;
     if(fmt === 'binary'){
-      targetW = Math.min(Math.max(648, Math.round(vw * 0.56)), vw - 24);
+      targetW = Math.min(Math.max(648, Math.round(vw * 0.56)), vwCap);
       maxBodyH = Math.min(Math.round(vh * 0.65), 620);
-    } else if(isCode){
-      targetW = Math.min(Math.max(targetW, Math.min(Math.round(vw * 0.6), 860), 600), vw - 24);
-      maxBodyH = Math.min(Math.round(vh * 0.65), 620);
-    } else if(rawStr.length > 80 || rawStr.includes('\n')){
-      targetW = Math.min(Math.max(targetW, 420), Math.max(560, Math.round(rect.width)));
-      maxBodyH = Math.min(Math.round(vh * 0.45), 360);
+      ov.style.removeProperty('min-width');
+      ov.style.removeProperty('max-width');
     } else {
-      targetW = Math.min(Math.max(targetW, 320), 520);
-      maxBodyH = 220;
+      let maxW = 520;
+      if(isCode){
+        maxW = Math.min(Math.round(vw * 0.6), 860);
+        maxBodyH = Math.min(Math.round(vh * 0.65), 620);
+      } else if(rawStr.length > 80 || rawStr.includes('\n')){
+        maxW = 560;
+        maxBodyH = Math.min(Math.round(vh * 0.45), 360);
+      }
+      maxW = Math.min(Math.max(minW, maxW), vwCap);
+      // 先按 max-content 实测真实内容宽度，再钳制到 [minW, maxW]，避免短 JSON/XML 也撑满 600–860px。
+      ov.style.setProperty('min-width', minW + 'px');
+      ov.style.setProperty('max-width', maxW + 'px');
+      ov.style.setProperty('width', 'max-content');
+      const measured = Math.ceil(ov.getBoundingClientRect().width) + 2;
+      targetW = Math.min(maxW, Math.max(minW, measured));
+      ov.style.removeProperty('min-width');
+      ov.style.removeProperty('max-width');
     }
     const left = Math.max(12, Math.min(Math.round(rect.left), vw - targetW - 12));
     const maxAvailH = Math.max(140, vh - headH - extraH - 24);
@@ -941,15 +954,20 @@ window.QKVOverlay = (function(){
         try{ sel.removeAllRanges(); }catch(_e){}
       }
       const wasOpen = ov.classList.contains('open');
-      ov.classList.remove('open', 'qkv-viewer', 'qkv-expanded');
-      ov.style.removeProperty('height');
+      ov.classList.remove('open');
       if(wasOpen && !instant && window.QMOTION && typeof QMOTION.leaveStyle === 'function'){
         const elRef = ov;
         QMOTION.leaveStyle(elRef, 'menu', () => {
-          if(!elRef.classList.contains('open')) elRef.innerHTML = '';
+          if(!elRef.classList.contains('open')){
+            elRef.classList.remove('qkv-viewer', 'qkv-expanded');
+            elRef.style.removeProperty('height');
+            elRef.innerHTML = '';
+          }
         });
       }else{
         if(window.QMOTION && typeof QMOTION.cancelLeave === 'function') QMOTION.cancelLeave(ov);
+        ov.classList.remove('qkv-viewer', 'qkv-expanded');
+        ov.style.removeProperty('height');
         ov.innerHTML = '';
       }
     }
