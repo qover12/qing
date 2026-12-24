@@ -27,7 +27,7 @@
   "desktop.gw.hint_app_html": "提示：比對本機處理程序名稱或手機套件名稱，忽略大小寫並容錯 <b>.exe</b> 副檔名，支援萬用字元 <b>*</b> 與 <b>?</b>；空白項目將被略過。",
   "desktop.gw.imported_n": "已匯入 {n} 條閘道規則",
   "desktop.gw.load_fail": "閘道設定讀取失敗：{msg}",
-  "desktop.gw.master_off": "閘道總開關已停用，請先啟用",
+  "desktop.gw.master_off": "閘道未啟用",
   "desktop.gw.master_off_toast": "閘道已停用",
   "desktop.gw.master_on": "閘道已啟用",
   "desktop.gw.mock_loaded": "核心未連線，已載入模擬資料",

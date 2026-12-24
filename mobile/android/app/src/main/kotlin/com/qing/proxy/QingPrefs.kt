@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.UUID
 
 /**
@@ -23,6 +24,7 @@ object QingPrefs {
     private const val KEY_FILTER_MODE = "filter_mode" // all | whitelist | blacklist
     private const val KEY_FILTER_PACKAGES = "filter_packages"
     private const val KEY_BLOCK_QUIC = "block_quic"
+    private const val KEY_CAPTURE_IPV6 = "capture_ipv6"
     private const val KEY_DNS_SERVER = "dns_server"
     private const val KEY_UPSTREAM_PROXY = "upstream_proxy"
     private const val KEY_CAPTURING = "capturing"
@@ -39,9 +41,15 @@ object QingPrefs {
     const val KIND_QING = "qing"
     const val KIND_GENERIC = "generic"
 
+    const val PROXY_TYPE_HTTP = "http"
+    const val PROXY_TYPE_SOCKS5 = "socks5"
+
     const val FILTER_ALL = "all"
     const val FILTER_WHITELIST = "whitelist"
     const val FILTER_BLACKLIST = "blacklist"
+
+    // 统一串行化多桌面端列表的读写与同步落盘，杜绝后台巡检/证书更新与主线程重命名/切换并发覆写导致自定义名称丢失。
+    private val desktopLock = Any()
 
     data class DesktopProfile(
         val id: String,
@@ -50,13 +58,30 @@ object QingPrefs {
         val token: String,
         val defaultName: String,
         val customName: String = "",
+        val desktopId: String = "",
         val caSha256: String = "",
         val caHashFile: String = "",
         val lastUsedAt: Long = 0L,
         val kind: String = KIND_QING,
+        val proxyType: String = PROXY_TYPE_HTTP, // http | socks5 (仅 KIND_GENERIC 可选 socks5)
+        val username: String = "",
+        val passwordEnc: String = "", // Android Keystore AES-256-GCM 密文，绝不向 UI 明文透传
     ) {
         val isQingDesktop: Boolean
             get() = kind != KIND_GENERIC
+
+        val normalizedProxyType: String
+            get() = if (!isQingDesktop && proxyType.equals(PROXY_TYPE_SOCKS5, ignoreCase = true)) {
+                PROXY_TYPE_SOCKS5
+            } else {
+                PROXY_TYPE_HTTP
+            }
+
+        val isPlainHttpExternal: Boolean
+            get() = !isQingDesktop && normalizedProxyType == PROXY_TYPE_HTTP && !hasAuth
+
+        val hasAuth: Boolean
+            get() = !isQingDesktop && (username.isNotBlank() || passwordEnc.isNotBlank())
 
         val displayName: String
             get() = customName.trim().ifEmpty {
@@ -73,55 +98,179 @@ object QingPrefs {
                 return CollabControlClient.replacePort(p, 9001)
             }
 
+        fun decryptedPassword(): String {
+            if (isQingDesktop || passwordEnc.isBlank()) return ""
+            return try {
+                QingKeystoreCipher.decrypt(passwordEnc)
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
+        /**
+         * 构造传给 Go tunbridge 的完整目标 URI（含协议、外部代理认证凭据或 Qing 自定义控制端口），
+         * Go 侧 statusLocked() 会自动脱敏为 host:port，绝不回传密码。
+         */
+        fun buildTunCollabSpec(): String {
+            val addr = proxyAddr.trim()
+            if (addr.isEmpty()) return ""
+            if (isQingDesktop) {
+                val ctrlPort = extractPort(effectiveControlAddr, 9001)
+                return "qing://$addr?ctrl=$ctrlPort"
+            }
+            return buildExternalProxySpec(
+                proxyType = normalizedProxyType,
+                proxyAddr = addr,
+                username = username.trim(),
+                password = decryptedPassword(),
+            )
+        }
+
         fun toMap(): Map<String, Any> = mapOf(
             "id" to id,
             "proxyAddr" to proxyAddr,
             "controlAddr" to controlAddr,
-            "token" to token,
+            "token" to "",
             "defaultName" to defaultName,
             "customName" to customName,
             "displayName" to displayName,
+            "desktopId" to desktopId,
             "caSha256" to caSha256,
             "caHashFile" to caHashFile,
             "lastUsedAt" to lastUsedAt,
             "kind" to kind,
+            "proxyType" to normalizedProxyType,
+            "username" to if (isQingDesktop) "" else username,
+            "hasPassword" to (!isQingDesktop && passwordEnc.isNotBlank()),
         )
 
         fun toJson(): JSONObject = JSONObject().apply {
             put("id", id)
             put("proxyAddr", proxyAddr)
             put("controlAddr", controlAddr)
-            put("token", token)
+            put("token", "")
             put("defaultName", defaultName)
             put("customName", customName)
+            put("desktopId", desktopId)
             put("caSha256", caSha256)
             put("caHashFile", caHashFile)
             put("lastUsedAt", lastUsedAt)
             put("kind", kind)
+            put("proxyType", normalizedProxyType)
+            put("username", if (isQingDesktop) "" else username)
+            put("passwordEnc", if (isQingDesktop) "" else passwordEnc)
         }
 
         companion object {
+            fun normalizeProxyType(raw: String?): String =
+                if (raw?.trim().equals(PROXY_TYPE_SOCKS5, ignoreCase = true)) {
+                    PROXY_TYPE_SOCKS5
+                } else {
+                    PROXY_TYPE_HTTP
+                }
+
+            fun extractPort(addr: String, fallback: Int): Int {
+                val s = addr.trim()
+                if (s.isEmpty()) return fallback
+                val colon = s.lastIndexOf(':')
+                if (colon <= 0 || colon + 1 >= s.length) return fallback
+                if (s.startsWith("[") && s.indexOf(']') > colon) return fallback
+                val p = s.substring(colon + 1).toIntOrNull() ?: return fallback
+                return if (p in 1..65535) p else fallback
+            }
+
+            fun buildExternalProxySpec(
+                proxyType: String,
+                proxyAddr: String,
+                username: String = "",
+                password: String = "",
+            ): String {
+                val addr = proxyAddr.trim()
+                    .removePrefix("http://")
+                    .removePrefix("https://")
+                    .removePrefix("socks5://")
+                    .removePrefix("socks5h://")
+                    .substringBefore("/")
+                    .substringBefore("?")
+                    .trim()
+                if (addr.isEmpty()) return ""
+                val scheme = normalizeProxyType(proxyType)
+                val user = username.trim()
+                val authPrefix = if (user.isNotEmpty() || password.isNotEmpty()) {
+                    val encU = URLEncoder.encode(user, "UTF-8").replace("+", "%20")
+                    val encP = URLEncoder.encode(password, "UTF-8").replace("+", "%20")
+                    "$encU:$encP@"
+                } else {
+                    ""
+                }
+                return "$scheme://$authPrefix$addr?kind=generic"
+            }
+
+            fun normalizeProxyAddrKey(raw: String): String {
+                var s = raw.trim()
+                if (s.isEmpty()) return ""
+                val lower = s.lowercase()
+                for (prefix in listOf("http://", "https://", "socks5h://", "socks5://", "qing://")) {
+                    if (lower.startsWith(prefix)) {
+                        s = s.substring(prefix.length)
+                        break
+                    }
+                }
+                s = s.substringBefore("/").substringBefore("?").substringBefore("#")
+                val at = s.lastIndexOf('@')
+                if (at >= 0) {
+                    s = s.substring(at + 1)
+                }
+                s = s.trim().lowercase()
+                // 规范化 IPv4-mapped IPv6（如 [::ffff:192.168.1.1]:8888 -> 192.168.1.1:8888）
+                if (s.startsWith("[::ffff:")) {
+                    val closeIdx = s.indexOf(']')
+                    if (closeIdx > 8) {
+                        val mapped = s.substring(8, closeIdx)
+                        val rest = s.substring(closeIdx + 1)
+                        if (mapped.count { it == '.' } == 3) {
+                            return mapped + rest
+                        }
+                    }
+                }
+                return s
+            }
+
             fun fromJson(j: JSONObject): DesktopProfile {
                 val proxy = j.optString("proxyAddr", "").trim()
                 val ctrl = j.optString("controlAddr", "").trim()
                 val sha = j.optString("caSha256", "").trim().replace(":", "").uppercase()
+                val did = j.optString("desktopId", "").trim()
                 val rawKind = j.optString("kind", "").trim()
+                val rawType = j.optString("proxyType", PROXY_TYPE_HTTP).trim()
+                val rawUser = j.optString("username", "").trim()
+                val rawPassEnc = j.optString("passwordEnc", "").trim()
+                // 历史老版本缺省 kind 字段时，仅在存在外部代理明确特征（SOCKS5 或凭据）时判为外部代理，
+                // 其余默认为 Qing 桌面端，避免旧 Qing 记录被误降级为外部代理并清空标识字段。
+                val hasExtSignals = rawType.equals(PROXY_TYPE_SOCKS5, ignoreCase = true) ||
+                    rawUser.isNotEmpty() || rawPassEnc.isNotEmpty()
                 val resolvedKind = when (rawKind) {
                     KIND_GENERIC -> KIND_GENERIC
                     KIND_QING -> KIND_QING
-                    else -> if (sha.isNotEmpty() || ctrl.isNotEmpty()) KIND_QING else KIND_GENERIC
+                    else -> if (hasExtSignals && did.isEmpty() && sha.isEmpty() && ctrl.isEmpty()) KIND_GENERIC else KIND_QING
                 }
+                val isGen = resolvedKind == KIND_GENERIC
+                val resolvedType = if (isGen) normalizeProxyType(rawType) else PROXY_TYPE_HTTP
                 return DesktopProfile(
                     id = j.optString("id", "").ifEmpty { newId() },
                     proxyAddr = proxy,
-                    controlAddr = if (resolvedKind == KIND_GENERIC) "" else ctrl,
-                    token = j.optString("token", "").trim(),
+                    controlAddr = if (isGen) "" else ctrl,
+                    token = "",
                     defaultName = j.optString("defaultName", "").trim(),
                     customName = j.optString("customName", "").trim(),
-                    caSha256 = sha,
-                    caHashFile = j.optString("caHashFile", "").trim(),
+                    desktopId = if (isGen) "" else did,
+                    caSha256 = if (isGen) "" else sha,
+                    caHashFile = if (isGen) "" else j.optString("caHashFile", "").trim(),
                     lastUsedAt = j.optLong("lastUsedAt", 0L),
                     kind = resolvedKind,
+                    proxyType = resolvedType,
+                    username = if (isGen) rawUser else "",
+                    passwordEnc = if (isGen) rawPassEnc else "",
                 )
             }
 
@@ -183,7 +332,7 @@ object QingPrefs {
 
     // ---- 多桌面端管理 ----
 
-    fun getDesktops(ctx: Context): List<DesktopProfile> {
+    fun getDesktops(ctx: Context): List<DesktopProfile> = synchronized(desktopLock) {
         val prefs = sp(ctx)
         val raw = prefs.getString(KEY_COLLAB_DESKTOPS, "") ?: ""
         val list = ArrayList<DesktopProfile>()
@@ -216,33 +365,146 @@ object QingPrefs {
                 saveDesktopsInternal(prefs, list, migrated.id)
             }
         }
-        return list
+        // 存量自动迁移去重（例如同 IP:端口 的 Qing 桌面端与无认证 HTTP 外部代理合并并继承别名）。
+        if (list.size > 1) {
+            val prevActive = prefs.getString(KEY_ACTIVE_DESKTOP_ID, "") ?: ""
+            val (deduped, nextActive, changed) = mergeDuplicateDesktopsLocked(list, prevActive)
+            if (changed) {
+                saveDesktopsInternal(prefs, deduped, nextActive)
+                return@synchronized deduped
+            }
+        }
+        list
     }
 
-    fun getActiveDesktopId(ctx: Context): String {
+    /**
+     * 合并重复桌面端条目（幂等）：
+     * 1. Qing 与 Qing：同 desktopId，或同归一化 proxyAddr 且至少一方缺 desktopId；
+     * 2. Qing 与无认证 HTTP 外部代理：同归一化 proxyAddr 时以 Qing 为准并继承旧别名；
+     * 3. 外部代理与外部代理：同归一化 proxyAddr 且同协议。
+     * 带账号密码或 SOCKS5 的外部代理与 Qing 桌面端保持严格隔离，不强行吞并。
+     */
+    private fun mergeDuplicateDesktopsLocked(
+        input: List<DesktopProfile>,
+        preferredActiveId: String,
+    ): Triple<List<DesktopProfile>, String, Boolean> {
+        if (input.size <= 1) return Triple(input, preferredActiveId, false)
+
+        fun shouldMerge(a: DesktopProfile, b: DesktopProfile): Boolean {
+            val aDid = a.desktopId.trim().lowercase()
+            val bDid = b.desktopId.trim().lowercase()
+            val aAddr = DesktopProfile.normalizeProxyAddrKey(a.proxyAddr)
+            val bAddr = DesktopProfile.normalizeProxyAddrKey(b.proxyAddr)
+
+            if (a.isQingDesktop && b.isQingDesktop) {
+                if (aDid.isNotEmpty() && bDid.isNotEmpty()) {
+                    return aDid == bDid
+                }
+                return aAddr.isNotEmpty() && aAddr == bAddr
+            }
+            if (a.isQingDesktop && b.isPlainHttpExternal) {
+                return aAddr.isNotEmpty() && aAddr == bAddr
+            }
+            if (b.isQingDesktop && a.isPlainHttpExternal) {
+                return aAddr.isNotEmpty() && aAddr == bAddr
+            }
+            if (!a.isQingDesktop && !b.isQingDesktop) {
+                return aAddr.isNotEmpty() &&
+                    aAddr == bAddr &&
+                    a.normalizedProxyType.equals(b.normalizedProxyType, ignoreCase = true)
+            }
+            return false
+        }
+
+        fun mergePair(a: DesktopProfile, b: DesktopProfile, activeId: String): DesktopProfile {
+            // 选择主条目：Qing 优先 > 有 desktopId 优先 > 当前激活优先 > 最近使用优先。
+            val aWins = when {
+                a.isQingDesktop != b.isQingDesktop -> a.isQingDesktop
+                a.desktopId.isNotEmpty() != b.desktopId.isNotEmpty() -> a.desktopId.isNotEmpty()
+                (a.id == activeId) != (b.id == activeId) -> a.id == activeId
+                else -> a.lastUsedAt >= b.lastUsedAt
+            }
+            val winner = if (aWins) a else b
+            val loser = if (aWins) b else a
+
+            return winner.copy(
+                proxyAddr = winner.proxyAddr.ifBlank { loser.proxyAddr },
+                controlAddr = if (winner.isQingDesktop) winner.controlAddr.ifBlank { loser.controlAddr } else "",
+                defaultName = winner.defaultName.ifBlank { loser.defaultName },
+                customName = winner.customName.ifBlank { loser.customName },
+                desktopId = if (winner.isQingDesktop) winner.desktopId.ifBlank { loser.desktopId } else "",
+                caSha256 = if (winner.isQingDesktop) winner.caSha256.ifBlank { loser.caSha256 } else "",
+                caHashFile = if (winner.isQingDesktop) winner.caHashFile.ifBlank { loser.caHashFile } else "",
+                lastUsedAt = maxOf(winner.lastUsedAt, loser.lastUsedAt),
+                username = if (!winner.isQingDesktop) winner.username.ifBlank { loser.username } else "",
+                passwordEnc = if (!winner.isQingDesktop) winner.passwordEnc.ifBlank { loser.passwordEnc } else "",
+            )
+        }
+
+        val out = ArrayList<DesktopProfile>(input.size)
+        val redirect = HashMap<String, String>()
+        var changed = false
+
+        for (item in input) {
+            val matchIdx = out.indexOfFirst { shouldMerge(it, item) }
+            if (matchIdx < 0) {
+                out.add(item)
+            } else {
+                val existing = out[matchIdx]
+                val merged = mergePair(existing, item, preferredActiveId)
+                val loserId = if (merged.id == existing.id) item.id else existing.id
+                redirect[loserId] = merged.id
+                out[matchIdx] = merged
+                changed = true
+            }
+        }
+
+        var nextActive = preferredActiveId
+        val visited = HashSet<String>()
+        while (redirect.containsKey(nextActive) && visited.add(nextActive)) {
+            nextActive = redirect[nextActive]!!
+        }
+        return Triple(out, nextActive, changed)
+    }
+
+    fun getActiveDesktopId(ctx: Context): String = synchronized(desktopLock) {
         val desktops = getDesktops(ctx)
-        if (desktops.isEmpty()) return ""
+        if (desktops.isEmpty()) return@synchronized ""
         val cur = sp(ctx).getString(KEY_ACTIVE_DESKTOP_ID, "") ?: ""
         if (cur.isNotEmpty() && desktops.any { it.id == cur }) {
-            return cur
+            return@synchronized cur
         }
-        return desktops.first().id
+        desktops.first().id
     }
 
-    fun getActiveDesktop(ctx: Context): DesktopProfile? {
+    fun getActiveDesktop(ctx: Context): DesktopProfile? = synchronized(desktopLock) {
         val desktops = getDesktops(ctx)
-        if (desktops.isEmpty()) return null
+        if (desktops.isEmpty()) return@synchronized null
         val activeId = getActiveDesktopId(ctx)
-        return desktops.firstOrNull { it.id == activeId } ?: desktops.first()
+        desktops.firstOrNull { it.id == activeId } ?: desktops.first()
+    }
+
+    fun getDesktopById(ctx: Context, id: String): DesktopProfile? = synchronized(desktopLock) {
+        if (id.isBlank()) return@synchronized null
+        getDesktops(ctx).firstOrNull { it.id == id }
     }
 
     /**
      * 获取当前协同目标展示名称：优先自定义别名 > 桌面端自有名称 > 旧字段名称 > IP:端口。
      */
-    fun getActiveDesktopDisplayName(ctx: Context): String {
+    fun getActiveDesktopDisplayName(ctx: Context): String = synchronized(desktopLock) {
         val active = getActiveDesktop(ctx)
-        if (active != null) return active.displayName
-        return getCollabName(ctx).trim().ifEmpty { getCollabAddr(ctx).trim() }
+        if (active != null) return@synchronized active.displayName
+        getCollabName(ctx).trim().ifEmpty { getCollabAddr(ctx).trim() }
+    }
+
+    /**
+     * 获取当前活跃目标传给 Go TUN 桥接层的完整协议 URI（含协议、认证或 Qing 自定义控制端口）。
+     */
+    fun getActiveCollabTunSpec(ctx: Context): String = synchronized(desktopLock) {
+        val active = getActiveDesktop(ctx)
+        if (active != null) return@synchronized active.buildTunCollabSpec()
+        getCollabAddr(ctx).trim()
     }
 
     private fun saveDesktopsInternal(
@@ -269,99 +531,186 @@ object QingPrefs {
                 .putString(KEY_COLLAB_TOKEN, "")
                 .putString(KEY_COLLAB_NAME, "")
         }
-        ed.apply()
+        // 在锁内同步 commit，确保跨线程读取与后续写入严格按序可见，绝不丢自定义名称或回滚旧 IP。
+        ed.commit()
     }
 
     /**
-     * 新增或更新一台桌面端：优先按 caSha256 去重（同一台电脑换 IP 仍保留自定义别名），
-     * 其次按 id 或 proxyAddr 匹配。
+     * 新增或更新一台桌面端 / 外部代理：
+     * - 严格按类型隔离（Qing 桌面端与外部代理绝不跨类型覆写/吞并）；
+     * - Qing 桌面端按 id -> desktopId -> 同类型空 desktopId 的 proxyAddr 匹配；
+     * - 外部代理按 id -> 同类型同协议 proxyAddr 匹配，密码经 Android Keystore 加密落盘。
      */
     fun upsertDesktop(
         ctx: Context,
         proxyAddr: String,
         controlAddr: String,
-        token: String,
+        token: String = "",
         defaultName: String,
+        desktopId: String = "",
         caSha256: String = "",
         caHashFile: String = "",
         customName: String? = null,
         id: String? = null,
         setActive: Boolean = true,
         kind: String = KIND_QING,
-    ): DesktopProfile {
+        proxyType: String = PROXY_TYPE_HTTP,
+        username: String? = null,
+        password: String? = null,
+        clearPassword: Boolean = false,
+    ): DesktopProfile = synchronized(desktopLock) {
         val prefs = sp(ctx)
         val list = getDesktops(ctx).toMutableList()
         val normKind = if (kind == KIND_GENERIC) KIND_GENERIC else KIND_QING
-        val normSha = if (normKind == KIND_GENERIC) "" else caSha256.trim().replace(":", "").uppercase()
+        val isGen = normKind == KIND_GENERIC
+        val normProxyType = if (isGen) DesktopProfile.normalizeProxyType(proxyType) else PROXY_TYPE_HTTP
+        val normDesktopId = if (isGen) "" else desktopId.trim()
+        val normSha = if (isGen) "" else caSha256.trim().replace(":", "").uppercase()
         val normProxy = proxyAddr.trim()
-        val normCtrl = if (normKind == KIND_GENERIC) "" else controlAddr.trim()
+        val normCtrl = if (isGen) "" else controlAddr.trim()
         val normDefault = defaultName.trim().ifEmpty { normProxy }
+        val normId = id?.trim().orEmpty()
+        val normUser = if (isGen) username?.trim() else ""
 
-        val matchIdx = list.indexOfFirst { d ->
-            (normKind == KIND_QING && normSha.isNotEmpty() && d.caSha256.isNotEmpty() && d.caSha256.equals(normSha, ignoreCase = true)) ||
-                (!id.isNullOrBlank() && d.id == id) ||
-                (normProxy.isNotEmpty() && d.proxyAddr.equals(normProxy, ignoreCase = true))
+        val normProxyKey = DesktopProfile.normalizeProxyAddrKey(normProxy)
+        val matchIdx = when {
+            normId.isNotEmpty() -> list.indexOfFirst { it.id == normId }
+            !isGen && normDesktopId.isNotEmpty() -> {
+                val byDid = list.indexOfFirst {
+                    it.isQingDesktop && it.desktopId.isNotEmpty() && it.desktopId.equals(normDesktopId, ignoreCase = true)
+                }
+                if (byDid >= 0) {
+                    byDid
+                } else if (normProxyKey.isNotEmpty()) {
+                    // 优先匹配同为 Qing 桌面端且尚未记录 desktopId 的老条目，
+                    // 其次匹配同 IP:端口 的无认证 HTTP 外部代理（历史误降级条目），自动升级合并并保留别名。
+                    val byQingEmptyDid = list.indexOfFirst {
+                        it.isQingDesktop &&
+                            DesktopProfile.normalizeProxyAddrKey(it.proxyAddr) == normProxyKey &&
+                            (it.desktopId.isEmpty() || it.desktopId.equals(normDesktopId, ignoreCase = true))
+                    }
+                    if (byQingEmptyDid >= 0) {
+                        byQingEmptyDid
+                    } else {
+                        list.indexOfFirst {
+                            it.isPlainHttpExternal &&
+                                DesktopProfile.normalizeProxyAddrKey(it.proxyAddr) == normProxyKey
+                        }
+                    }
+                } else {
+                    -1
+                }
+            }
+            !isGen && normProxyKey.isNotEmpty() -> {
+                val byQing = list.indexOfFirst {
+                    it.isQingDesktop && DesktopProfile.normalizeProxyAddrKey(it.proxyAddr) == normProxyKey
+                }
+                if (byQing >= 0) {
+                    byQing
+                } else {
+                    list.indexOfFirst {
+                        it.isPlainHttpExternal &&
+                            DesktopProfile.normalizeProxyAddrKey(it.proxyAddr) == normProxyKey
+                    }
+                }
+            }
+            isGen && normProxyKey.isNotEmpty() -> list.indexOfFirst {
+                !it.isQingDesktop &&
+                    DesktopProfile.normalizeProxyAddrKey(it.proxyAddr) == normProxyKey &&
+                    it.normalizedProxyType.equals(normProxyType, ignoreCase = true)
+            }
+            else -> -1
+        }
+
+        fun resolvePasswordEnc(oldEnc: String): String {
+            if (!isGen) return ""
+            if (clearPassword) return ""
+            if (!password.isNullOrEmpty()) {
+                return try {
+                    QingKeystoreCipher.encrypt(password)
+                } catch (_: Exception) {
+                    ""
+                }
+            }
+            return oldEnc
         }
 
         val now = System.currentTimeMillis()
         val saved = if (matchIdx >= 0) {
             val old = list[matchIdx]
+            val incomingCustom = customName?.trim()
             val updated = old.copy(
                 proxyAddr = normProxy.ifEmpty { old.proxyAddr },
-                controlAddr = if (normKind == KIND_GENERIC) "" else normCtrl.ifEmpty { old.controlAddr },
-                token = token.trim().ifEmpty { old.token },
+                controlAddr = if (isGen) "" else normCtrl.ifEmpty { old.controlAddr },
+                token = "",
                 defaultName = normDefault.ifEmpty { old.defaultName },
-                customName = customName?.trim() ?: old.customName,
-                caSha256 = if (normKind == KIND_GENERIC) "" else normSha.ifEmpty { old.caSha256 },
-                caHashFile = if (normKind == KIND_GENERIC) "" else caHashFile.trim().ifEmpty { old.caHashFile },
+                customName = if (incomingCustom != null) {
+                    if (normId.isNotEmpty()) incomingCustom else if (incomingCustom.isNotEmpty()) incomingCustom else old.customName
+                } else {
+                    old.customName
+                },
+                desktopId = if (isGen) "" else normDesktopId.ifEmpty { old.desktopId },
+                caSha256 = if (isGen) "" else normSha.ifEmpty { old.caSha256 },
+                caHashFile = if (isGen) "" else caHashFile.trim().ifEmpty { old.caHashFile },
                 lastUsedAt = now,
                 kind = normKind,
+                proxyType = normProxyType,
+                username = if (!isGen) "" else (normUser ?: old.username),
+                passwordEnc = resolvePasswordEnc(old.passwordEnc),
             )
             list[matchIdx] = updated
             updated
         } else {
             val created = DesktopProfile(
-                id = if (!id.isNullOrBlank()) id else DesktopProfile.newId(),
+                id = if (normId.isNotEmpty()) normId else DesktopProfile.newId(),
                 proxyAddr = normProxy,
                 controlAddr = normCtrl,
-                token = token.trim(),
+                token = "",
                 defaultName = normDefault,
-                customName = customName?.trim() ?: "",
+                customName = customName?.trim().orEmpty(),
+                desktopId = normDesktopId,
                 caSha256 = normSha,
-                caHashFile = if (normKind == KIND_GENERIC) "" else caHashFile.trim(),
+                caHashFile = if (isGen) "" else caHashFile.trim(),
                 lastUsedAt = now,
                 kind = normKind,
+                proxyType = normProxyType,
+                username = if (!isGen) "" else normUser.orEmpty(),
+                passwordEnc = resolvePasswordEnc(""),
             )
             list.add(0, created)
             created
         }
 
-        val nextActiveId = if (setActive) saved.id else getActiveDesktopId(ctx).ifEmpty { saved.id }
-        saveDesktopsInternal(prefs, list, nextActiveId)
-        return saved
+        val desiredActiveId = if (setActive) saved.id else getActiveDesktopId(ctx).ifEmpty { saved.id }
+        val (deduped, nextActiveId, _) = mergeDuplicateDesktopsLocked(list, desiredActiveId)
+        val finalSaved = deduped.firstOrNull { it.id == saved.id }
+            ?: deduped.firstOrNull { it.id == nextActiveId }
+            ?: saved
+        saveDesktopsInternal(prefs, deduped, nextActiveId)
+        finalSaved
     }
 
-    fun selectDesktop(ctx: Context, id: String): DesktopProfile? {
+    fun selectDesktop(ctx: Context, id: String): DesktopProfile? = synchronized(desktopLock) {
         val prefs = sp(ctx)
         val list = getDesktops(ctx).toMutableList()
         val idx = list.indexOfFirst { it.id == id }
-        if (idx < 0) return null
+        if (idx < 0) return@synchronized null
         val updated = list[idx].copy(lastUsedAt = System.currentTimeMillis())
         list[idx] = updated
         saveDesktopsInternal(prefs, list, updated.id)
-        return updated
+        updated
     }
 
-    fun renameDesktop(ctx: Context, id: String, customName: String): DesktopProfile? {
+    fun renameDesktop(ctx: Context, id: String, customName: String): DesktopProfile? = synchronized(desktopLock) {
         val prefs = sp(ctx)
         val list = getDesktops(ctx).toMutableList()
         val idx = list.indexOfFirst { it.id == id }
-        if (idx < 0) return null
+        if (idx < 0) return@synchronized null
         val updated = list[idx].copy(customName = customName.trim())
         list[idx] = updated
         val activeId = getActiveDesktopId(ctx)
         saveDesktopsInternal(prefs, list, activeId)
-        return updated
+        updated
     }
 
     fun updateDesktopCertMeta(
@@ -369,16 +718,20 @@ object QingPrefs {
         idOrControlAddr: String,
         caSha256: String,
         caHashFile: String,
-    ) {
+    ) = synchronized(desktopLock) {
         val prefs = sp(ctx)
         val list = getDesktops(ctx).toMutableList()
         val normSha = caSha256.trim().replace(":", "").uppercase()
-        val idx = list.indexOfFirst {
-            it.id == idOrControlAddr ||
-                it.effectiveControlAddr.equals(idOrControlAddr.trim(), ignoreCase = true) ||
-                it.proxyAddr.equals(idOrControlAddr.trim(), ignoreCase = true)
+        val key = idOrControlAddr.trim()
+        if (key.isEmpty()) return@synchronized
+        var idx = list.indexOfFirst { it.id == key }
+        if (idx < 0) {
+            idx = list.indexOfFirst {
+                it.effectiveControlAddr.equals(key, ignoreCase = true) ||
+                    it.proxyAddr.equals(key, ignoreCase = true)
+            }
         }
-        if (idx < 0) return
+        if (idx < 0) return@synchronized
         list[idx] = list[idx].copy(
             caSha256 = normSha.ifEmpty { list[idx].caSha256 },
             caHashFile = caHashFile.trim().ifEmpty { list[idx].caHashFile },
@@ -387,87 +740,108 @@ object QingPrefs {
     }
 
     /**
-     * 远程唤起桌面端抓包返回了新的代理监听端口时，同步修正当前活跃桌面端的 proxyAddr 端口，
-     * 避免手机 TUN 仍向旧端口拨号导致「抓包开着但无法抓取请求」。
+     * 远程唤起桌面端抓包返回了新的代理监听端口时，严格按 targetId + desktopId 同步修正该条目的端口，
+     * 绝不修改主机 IP，也不会在用户已切换目标时误改其他桌面端。
      */
-    fun updateActiveDesktopProxyPort(ctx: Context, proxyPort: Int): DesktopProfile? {
-        if (proxyPort <= 0) return null
+    fun updateDesktopProxyPort(
+        ctx: Context,
+        targetId: String,
+        proxyPort: Int,
+        expectedDesktopId: String = "",
+    ): DesktopProfile? = synchronized(desktopLock) {
+        if (proxyPort <= 0 || targetId.isBlank()) return@synchronized null
         val prefs = sp(ctx)
         val list = getDesktops(ctx).toMutableList()
-        val activeId = getActiveDesktopId(ctx)
-        val idx = list.indexOfFirst { it.id == activeId }.let { if (it >= 0) it else if (list.isNotEmpty()) 0 else -1 }
-        if (idx < 0) {
-            val curAddr = getCollabAddr(ctx)
-            if (curAddr.isBlank()) return null
-            val nextAddr = CollabControlClient.replacePort(curAddr, proxyPort)
-            if (nextAddr.isNotBlank() && nextAddr != curAddr) {
-                setCollabAddr(ctx, nextAddr)
-            }
-            return null
-        }
+        val idx = list.indexOfFirst { it.id == targetId }
+        if (idx < 0) return@synchronized null
         val cur = list[idx]
+        val normDid = expectedDesktopId.trim()
+        if (cur.desktopId.isNotEmpty() && normDid.isNotEmpty() && !cur.desktopId.equals(normDid, ignoreCase = true)) {
+            return@synchronized null
+        }
         val base = cur.proxyAddr.ifBlank { cur.effectiveControlAddr }
         val nextProxy = CollabControlClient.replacePort(base, proxyPort)
-        if (nextProxy.isBlank() || nextProxy == cur.proxyAddr) {
-            return null
+        val needDidBackfill = cur.desktopId.isEmpty() && normDid.isNotEmpty()
+        if ((nextProxy.isBlank() || nextProxy == cur.proxyAddr) && !needDidBackfill) {
+            return@synchronized null
         }
-        val updated = cur.copy(proxyAddr = nextProxy)
+        val updated = cur.copy(
+            proxyAddr = if (nextProxy.isNotBlank()) nextProxy else cur.proxyAddr,
+            desktopId = if (needDidBackfill) normDid else cur.desktopId,
+        )
         list[idx] = updated
-        saveDesktopsInternal(prefs, list, updated.id)
-        return updated
+        val (deduped, nextActiveId, _) = mergeDuplicateDesktopsLocked(list, getActiveDesktopId(ctx))
+        val finalUpdated = deduped.firstOrNull { it.id == updated.id }
+            ?: deduped.firstOrNull { it.id == nextActiveId }
+            ?: updated
+        saveDesktopsInternal(prefs, deduped, nextActiveId)
+        finalUpdated
     }
 
     /**
-     * 当桌面端 DHCP 换 IP、切 Wi-Fi 或改端口后经局域网自动寻回匹配到同一台设备时，
-     * 原子更新其代理地址与控制地址，保留用户自定义别名与既有配对授权码。
+     * 严格按 targetId 更新指定桌面端的端点与元数据（用于用户手动确认新 IP，或同主机 ping 补全 desktopId/端口/指纹）。
+     * - 校验 targetId 精确存在；
+     * - 校验 desktopId 不冲突（防止不同电脑串台覆写）；
+     * - 完整保留用户 customName 与 token，且不擅自变更 activeDesktopId。
      */
-    fun updateActiveDesktopEndpoints(
+    fun updateDesktopEndpoints(
         ctx: Context,
+        targetId: String,
         proxyAddr: String,
         controlAddr: String,
         defaultName: String = "",
+        desktopId: String = "",
         caSha256: String = "",
         caHashFile: String = "",
-    ): DesktopProfile? {
+        requireIdentityMatch: Boolean = true,
+    ): DesktopProfile? = synchronized(desktopLock) {
         val normProxy = proxyAddr.trim()
         val normCtrl = controlAddr.trim()
-        if (normProxy.isEmpty() && normCtrl.isEmpty()) return null
+        if (targetId.isBlank() || (normProxy.isEmpty() && normCtrl.isEmpty())) return@synchronized null
         val prefs = sp(ctx)
         val list = getDesktops(ctx).toMutableList()
-        val activeId = getActiveDesktopId(ctx)
-        val idx = list.indexOfFirst { it.id == activeId }.let { if (it >= 0) it else if (list.isNotEmpty()) 0 else -1 }
-        if (idx < 0) {
-            if (normProxy.isNotEmpty()) setCollabAddr(ctx, normProxy)
-            if (normCtrl.isNotEmpty()) setCollabApiAddr(ctx, normCtrl)
-            return null
-        }
+        val idx = list.indexOfFirst { it.id == targetId }
+        if (idx < 0) return@synchronized null
         val cur = list[idx]
+        val normDid = desktopId.trim()
+        if (requireIdentityMatch &&
+            cur.desktopId.isNotEmpty() &&
+            normDid.isNotEmpty() &&
+            !cur.desktopId.equals(normDid, ignoreCase = true)
+        ) {
+            return@synchronized null
+        }
         val normSha = caSha256.trim().replace(":", "").uppercase()
         val updated = cur.copy(
             proxyAddr = normProxy.ifEmpty { cur.proxyAddr },
             controlAddr = normCtrl.ifEmpty { cur.controlAddr },
             defaultName = defaultName.trim().ifEmpty { cur.defaultName },
+            desktopId = normDid.ifEmpty { cur.desktopId },
             caSha256 = normSha.ifEmpty { cur.caSha256 },
             caHashFile = caHashFile.trim().ifEmpty { cur.caHashFile },
             lastUsedAt = System.currentTimeMillis(),
         )
         list[idx] = updated
-        saveDesktopsInternal(prefs, list, updated.id)
-        return updated
+        val (deduped, nextActiveId, _) = mergeDuplicateDesktopsLocked(list, getActiveDesktopId(ctx))
+        val finalUpdated = deduped.firstOrNull { it.id == updated.id }
+            ?: deduped.firstOrNull { it.id == nextActiveId }
+            ?: updated
+        saveDesktopsInternal(prefs, deduped, nextActiveId)
+        finalUpdated
     }
 
-    fun deleteDesktop(ctx: Context, id: String): Boolean {
+    fun deleteDesktop(ctx: Context, id: String): Boolean = synchronized(desktopLock) {
         val prefs = sp(ctx)
         val list = getDesktops(ctx).toMutableList()
         val removed = list.removeAll { it.id == id }
-        if (!removed) return false
+        if (!removed) return@synchronized false
         val prevActive = prefs.getString(KEY_ACTIVE_DESKTOP_ID, "") ?: ""
         val nextActive = if (prevActive == id) (list.firstOrNull()?.id ?: "") else prevActive
         saveDesktopsInternal(prefs, list, nextActive)
         if (list.isEmpty() && getMode(ctx) == MODE_COLLABORATIVE) {
             setMode(ctx, MODE_STANDALONE)
         }
-        return true
+        true
     }
 
     fun getFilterMode(ctx: Context): String =
@@ -493,6 +867,13 @@ object QingPrefs {
 
     fun setBlockQuic(ctx: Context, enabled: Boolean) {
         sp(ctx).edit().putBoolean(KEY_BLOCK_QUIC, enabled).apply()
+    }
+
+    fun isCaptureIpv6(ctx: Context): Boolean =
+        sp(ctx).getBoolean(KEY_CAPTURE_IPV6, false)
+
+    fun setCaptureIpv6(ctx: Context, enabled: Boolean) {
+        sp(ctx).edit().putBoolean(KEY_CAPTURE_IPV6, enabled).apply()
     }
 
     fun getDnsServer(ctx: Context): String =
@@ -571,11 +952,11 @@ object QingPrefs {
         sp(ctx).edit().putString(KEY_UPDATE_CUSTOM_MIRROR, prefix.trim()).apply()
     }
 
-    fun toMap(ctx: Context): Map<String, Any> {
+    fun toMap(ctx: Context): Map<String, Any> = synchronized(desktopLock) {
         val desktops = getDesktops(ctx)
         val activeId = getActiveDesktopId(ctx)
         val displayName = getActiveDesktopDisplayName(ctx)
-        return mapOf(
+        mapOf(
             "mode" to getMode(ctx),
             "collabAddr" to getCollabAddr(ctx),
             "collabApiAddr" to getCollabApiAddr(ctx),
@@ -587,6 +968,7 @@ object QingPrefs {
             "filterMode" to getFilterMode(ctx),
             "filterPackages" to getFilterPackages(ctx).sorted(),
             "blockQuic" to isBlockQuic(ctx),
+            "captureIpv6" to isCaptureIpv6(ctx),
             "dnsServer" to getDnsServer(ctx),
             "upstreamProxy" to getUpstreamProxy(ctx),
             "capturing" to isCapturing(ctx),

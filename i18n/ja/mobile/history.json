@@ -24,7 +24,7 @@
   "mobile.history.clear_sub": "既定でスター付きを保持（デスクトップ共通）",
   "mobile.history.cleared_all": "{removed} 件の履歴をクリアしました",
   "mobile.history.cleared_keep_star": "{removed} 件削除（スター {star} 件保持）",
-  "mobile.history.collab_notice": "連携モード中 · 端末内履歴のみ表示しています",
+  "mobile.history.collab_notice": "協同モード · 端末の履歴のみ表示",
   "mobile.history.core_stopped_notice": "コア未起動。キャプチャ開始後に履歴を管理できます",
   "mobile.history.count_items": "{count} 件",
   "mobile.history.deep_search_tip": "全文検索（ヘッダー/本文含む）",

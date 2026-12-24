@@ -1,6 +1,9 @@
 {
   "mobile.network_settings.block_quic": "封鎖 QUIC (UDP 443)",
   "mobile.network_settings.block_quic_sub": "促使 App 回落至 TCP HTTPS/H2，大幅提升抓包完整率",
+  "mobile.network_settings.capture_ipv6": "啟用 IPv6 抓包",
+  "mobile.network_settings.capture_ipv6_sub": "關閉時快速拒絕 IPv6 促使雙堆疊 App 回落 IPv4 避免漏抓；開啟後雙堆疊均納入抓包（需確保目標代理支援 IPv6）",
+  "mobile.network_settings.collab_quic_warn": "協同 / 外部代理下關閉「封鎖 QUIC」會導致 UDP 443 直連漏抓。",
   "mobile.network_settings.custom_dns_hint": "例如 223.5.5.5（留空跟隨系統）",
   "mobile.network_settings.custom_dns_label": "自訂 DNS 位址",
   "mobile.network_settings.dns_ali": "阿里 223.5.5.5",
@@ -8,6 +11,7 @@
   "mobile.network_settings.err_invalid_dns": "請輸入合法的 IPv4 / IPv6 位址",
   "mobile.network_settings.err_invalid_dns_snack": "DNS 位址格式無效，請輸入合法的 IPv4/IPv6 位址",
   "mobile.network_settings.hint_footer": "提示：留空儲存將恢復跟隨目前網路預設 DNS；修改將在下次啟動 VPN 抓包時生效。",
+  "mobile.network_settings.hint_footer_live": "提示：留空儲存將恢復跟隨目前網路預設 DNS；修改 QUIC、IPv6 與 DNS 設定在抓包執行中即時熱生效。",
   "mobile.network_settings.quick_select_dns": "快速選擇常用 DNS",
   "mobile.network_settings.saved_custom_dns": "已儲存 DNS 設定：{dns}",
   "mobile.network_settings.saved_system_dns": "已切換為跟隨系統 DNS",

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../state/locale_controller.dart';
+import 'qing_motion.dart';
 
 class AccentSwatch {
   final String name;
@@ -170,17 +171,32 @@ String flowHighlightLabel(String highlight, [AppLocalizations? localizations]) {
   };
 }
 
+/// 底部悬浮导航栏玻璃材质模式。
+enum NavGlassStyle {
+  /// 清透光学液态玻璃（低模糊、强镜面与色散折射边、无底部衬底遮罩）。
+  clear,
+
+  /// 经典厚磨砂玻璃（高模糊、柔白/暗炭雾面基底、带底部渐变衬底）。
+  frosted,
+}
+
 class ThemeController extends ChangeNotifier {
   static const _keyThemeMode = 'qing.theme_mode';
   static const _keyAccentHex = 'qing.accent_hex';
+  static const _keyNavGlassStyle = 'qing.nav_glass_style';
+  static const _keyLegacyNavGlassTransparency = 'qing.nav_glass_transparency';
+
+  static const NavGlassStyle defaultNavGlassStyle = NavGlassStyle.clear;
 
   ThemeMode _themeMode = ThemeMode.system;
   Color _accent = kDefaultAccentColor;
   String _accentHex = '#fcb334';
+  NavGlassStyle _navGlassStyle = defaultNavGlassStyle;
 
   ThemeMode get themeMode => _themeMode;
   Color get accent => _accent;
   String get accentHex => _accentHex;
+  NavGlassStyle get navGlassStyle => _navGlassStyle;
 
   Future<void> load() async {
     final sp = await SharedPreferences.getInstance();
@@ -202,7 +218,32 @@ class ThemeController extends ChangeNotifier {
         _accentHex = savedHex;
       }
     }
+    final savedStyle = sp.getString(_keyNavGlassStyle);
+    if (savedStyle == 'frosted') {
+      _navGlassStyle = NavGlassStyle.frosted;
+    } else if (savedStyle == 'clear') {
+      _navGlassStyle = NavGlassStyle.clear;
+    } else {
+      // 兼容旧版连续通透度设置
+      final legacyGlass = sp.getDouble(_keyLegacyNavGlassTransparency);
+      if (legacyGlass != null && legacyGlass < 0.45) {
+        _navGlassStyle = NavGlassStyle.frosted;
+      } else {
+        _navGlassStyle = defaultNavGlassStyle;
+      }
+    }
     notifyListeners();
+  }
+
+  Future<void> setNavGlassStyle(NavGlassStyle style) async {
+    if (_navGlassStyle == style) return;
+    _navGlassStyle = style;
+    notifyListeners();
+    final sp = await SharedPreferences.getInstance();
+    await sp.setString(
+      _keyNavGlassStyle,
+      style == NavGlassStyle.frosted ? 'frosted' : 'clear',
+    );
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
@@ -298,6 +339,7 @@ ThemeData buildQingTheme(Color accent, Brightness brightness) {
     brightness: brightness,
     colorScheme: scheme,
     scaffoldBackgroundColor: bg,
+    pageTransitionsTheme: const QingPageTransitionsTheme(),
     appBarTheme: AppBarTheme(
       backgroundColor: surface,
       surfaceTintColor: Colors.transparent,

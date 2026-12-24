@@ -214,10 +214,12 @@ type Server struct {
 	certStatusCache sysops.CertTrustStatus
 	certStatusAt    time.Time
 
-	// ---- 手机端局域网协同配对令牌与进程实例标识 ----
-	collabMu    sync.Mutex
-	collabToken string
-	instanceID  string
+	// ---- 手机端局域网协同配对令牌、持久化桌面端标识与进程实例标识 ----
+	collabMu             sync.Mutex
+	collabToken          string
+	desktopIDCache       string
+	instanceID           string
+	machineFingerprintFn func() string
 
 	// ---- 配置/规则变更轻量 SSE 广播 ----
 	// 让独立规则窗口在 AI 工具或其它窗口修改配置后即时热刷新。

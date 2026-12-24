@@ -796,6 +796,22 @@ class AppLocalizationsEn extends AppLocalizations {
       'Follow System matches your device locale (falling back to English if unsupported). Changes apply immediately.';
 
   @override
+  String get appearanceNavGlassBalanced => 'Balanced';
+
+  @override
+  String get appearanceNavGlassClear => 'Clear Glass';
+
+  @override
+  String get appearanceNavGlassFrosted => 'Frosted Glass';
+
+  @override
+  String get appearanceNavGlassHint =>
+      'Choose floating nav bar glass: Clear offers crisp refraction, Frosted provides a soft matte blur.';
+
+  @override
+  String get appearanceNavGlassTitle => 'Nav Bar Glass';
+
+  @override
   String get appearancePreview => 'Live Preview';
 
   @override
@@ -1489,14 +1505,41 @@ class AppLocalizationsEn extends AppLocalizations {
   String get captureListClearSelHighlight => 'Clear Highlight';
 
   @override
+  String captureListCollabCandidateSummary(
+    Object name,
+    Object oldAddr,
+    Object newAddr,
+  ) {
+    return 'Target \"$name\": $oldAddr → $newAddr';
+  }
+
+  @override
+  String get captureListCollabCheckingHint =>
+      'Quickly probing target reachability and status';
+
+  @override
+  String get captureListCollabCheckingTitle => 'Checking collab target…';
+
+  @override
+  String get captureListCollabConfigureBtn => 'Configure target';
+
+  @override
   String get captureListCollabDesktopBtn => 'Desktop Collab';
+
+  @override
+  String get captureListCollabDesktopStoppedHint =>
+      'Tap Start Capture to wake the desktop and start forwarding';
+
+  @override
+  String get captureListCollabDesktopStoppedTitle =>
+      'Desktop online (capture stopped)';
 
   @override
   String get captureListCollabDisconnected => 'Collab disconnected';
 
   @override
   String get captureListCollabExplain =>
-      'In collab mode, traffic carries app package names via local TUN directly to desktop qing, and starting capture wakes desktop capture automatically.';
+      'In collab mode, traffic goes to desktop with app package names via local TUN; starting capture wakes desktop capture automatically.';
 
   @override
   String get captureListCollabForwardErr => 'Collab forwarding error';
@@ -1508,10 +1551,36 @@ class AppLocalizationsEn extends AppLocalizations {
   String get captureListCollabHealthy => 'Desktop connected · auto-guarded';
 
   @override
+  String get captureListCollabIdentityMismatch =>
+      'Address Belongs to Another Desktop';
+
+  @override
+  String get captureListCollabIpChanged => 'Desktop address changed';
+
+  @override
   String get captureListCollabNotConfigured => 'Collab / proxy address not set';
 
   @override
+  String get captureListCollabPreflightIdMismatch =>
+      'Target identity does not match the saved record. The IP may belong to another device; re-pair or switch targets.';
+
+  @override
+  String get captureListCollabPreflightOkHint =>
+      'Desktop is online and capturing, ready to start';
+
+  @override
+  String get captureListCollabPreflightTimeout => 'Connection timed out';
+
+  @override
+  String captureListCollabPreflightUnreachable(Object reason) {
+    return 'Cannot reach desktop: $reason';
+  }
+
+  @override
   String get captureListCollabReady => 'Collab ready';
+
+  @override
+  String get captureListCollabRecheckBtn => 'Recheck';
 
   @override
   String get captureListCollabReconnecting => 'Reconnecting to desktop…';
@@ -1520,10 +1589,31 @@ class AppLocalizationsEn extends AppLocalizations {
   String get captureListCollabRestored => 'Desktop collab capture restored';
 
   @override
+  String get captureListCollabStartConfirmForce => 'Start anyway';
+
+  @override
+  String get captureListCollabStartConfirmTitle => 'Target is not ready';
+
+  @override
   String get captureListCollabStopped => 'Desktop capture stopped';
 
   @override
   String get captureListCollabTokenInvalid => 'Re-pairing required';
+
+  @override
+  String get captureListCollabUnconfiguredTitle =>
+      'No collab target configured';
+
+  @override
+  String get captureListCollabUpdateReconnectBtn => 'Update & Reconnect';
+
+  @override
+  String captureListCollabUpdatedReconnected(Object name, Object addr) {
+    return 'Updated \"$name\" to $addr and restored collab capture';
+  }
+
+  @override
+  String get captureListCollabWakeBtn => 'Wake desktop';
 
   @override
   String get captureListComboSub =>
@@ -1656,11 +1746,28 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get captureListExtCheckingTitle => 'Checking external proxy…';
+
+  @override
   String get captureListExtForwarding => 'Forwarding to external proxy';
 
   @override
   String get captureListExtHealthy =>
       'External proxy forwarding (no health probe)';
+
+  @override
+  String get captureListExtPreflightOkHint =>
+      'Proxy is reachable and ready to forward';
+
+  @override
+  String captureListExtPreflightOkLatency(Object ms) {
+    return 'Proxy reachable · $ms ms';
+  }
+
+  @override
+  String captureListExtPreflightUnreachable(Object reason) {
+    return 'Cannot reach external proxy: $reason';
+  }
 
   @override
   String get captureListExtProxyErr => 'External proxy error';
@@ -2046,7 +2153,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get captureSettingsCoreNotReadyCollab =>
-      'In collab mode, these apply only to the local core once standalone capture starts.';
+      'Collab mode: these apply only to local standalone capture.';
 
   @override
   String get captureSettingsCoreNotReadyLocal =>
@@ -2207,6 +2314,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Enable only when debugging handshake failures on old servers';
 
   @override
+  String get certActiveAddrBadge => 'Active';
+
+  @override
+  String certAddrCopiedToast(Object addr) {
+    return 'Copied address: $addr';
+  }
+
+  @override
   String get certBadgeModule => 'Module';
 
   @override
@@ -2269,6 +2384,266 @@ class AppLocalizationsEn extends AppLocalizations {
   String get certDetailsTitle => 'Local CA Details & Module Certs';
 
   @override
+  String get certErrCopiedLog => 'Copied';
+
+  @override
+  String get certErrCopyLog => 'Copy log';
+
+  @override
+  String get certErrDetailsHide => 'Hide details';
+
+  @override
+  String get certErrDetailsToggle => 'View raw details';
+
+  @override
+  String certErrExitCodeFmt(Object code) {
+    return 'Exit code: $code';
+  }
+
+  @override
+  String get certErrHintDesk401403 =>
+      'Make sure both devices are on the same private LAN and re-pair in the Collab tab if needed.';
+
+  @override
+  String get certErrHintDesk404 =>
+      'Verify the control port and ensure desktop Qing is updated to a version supporting mobile collaboration.';
+
+  @override
+  String get certErrHintDesk5xx =>
+      'Desktop root CA may not be initialized yet. Restart desktop Qing and retry.';
+
+  @override
+  String get certErrHintDeskAddrEmpty =>
+      'Pair or connect to the desktop in the Collab tab before installing its certificate.';
+
+  @override
+  String get certErrHintDeskHttpOther =>
+      'Check desktop status and control port, or expand details to inspect the HTTP status code.';
+
+  @override
+  String get certErrHintDeskInvalidPem =>
+      'Verify the port is actually Qing and not another service, or regenerate the desktop root CA and retry.';
+
+  @override
+  String get certErrHintDeskTimeout =>
+      'Ensure both devices are on the same LAN, desktop Qing is running, and the firewall allows the control port.';
+
+  @override
+  String get certErrHintDeskUnreachable =>
+      'The desktop may be offline or its IP may have changed. Rescan or update its address in the Collab tab.';
+
+  @override
+  String get certErrHintHotFailed =>
+      'Expand raw details to inspect the script output, or try reflashing the module and rebooting.';
+
+  @override
+  String get certErrHintHotInvalidHash =>
+      'Refresh certificate status or regenerate the local CA, then retry.';
+
+  @override
+  String get certErrHintHotInvalidPem =>
+      'Ensure the certificate contains a valid BEGIN CERTIFICATE PEM block and retry.';
+
+  @override
+  String get certErrHintHotLockBusy =>
+      'Another certificate operation may be running or a stale lock file remains. Wait a few seconds and retry, or reboot.';
+
+  @override
+  String get certErrHintHotMountFailed =>
+      'The cert was stored in the module, but live mount failed. Reboot to apply, or reflash the latest module.';
+
+  @override
+  String get certErrHintHotScriptError =>
+      'The installed module scripts appear incompatible with your shell. Reflash the module and reboot once to fix.';
+
+  @override
+  String get certErrHintHotSlotExhausted =>
+      'Clean up stale or orphan certificates under Advanced Details (100 slot limit reached), then retry.';
+
+  @override
+  String get certErrHintHotSrcMissing =>
+      'The app cache file may have been cleared or unreadable. Please retry.';
+
+  @override
+  String get certErrHintHotWriteFailed =>
+      'Check space and permissions under /data/adb/cacerts-store, or reflash the module.';
+
+  @override
+  String get certErrHintModApiUnsupported =>
+      'The module requires Android 8.0 (API 26) or newer. On older versions, use user cert or manual system import.';
+
+  @override
+  String get certErrHintModBadAction =>
+      'Refresh the page and retry, or update Qing to the latest version.';
+
+  @override
+  String get certErrHintModFlashFailed =>
+      'Expand raw details to check the Root manager output, copy the log, or try flashing manually inside the manager.';
+
+  @override
+  String get certErrHintModInvalidCa =>
+      'Refresh certificate status or regenerate the local root CA under Advanced Details, then retry.';
+
+  @override
+  String get certErrHintModNoSpace =>
+      'Free up space on /data or internal storage (at least tens of MB) and try flashing again.';
+
+  @override
+  String get certErrHintModNotInstalled =>
+      'Flash the module and reboot once first. Subsequent certificate updates will apply instantly without rebooting.';
+
+  @override
+  String get certErrHintModPack =>
+      'APK assets may be corrupted or cache storage may be full. Free up storage or reinstall the Qing APK.';
+
+  @override
+  String get certErrHintModPendingReboot =>
+      'Reboot the device first to apply the previous module change, then retry.';
+
+  @override
+  String get certErrHintModPermDenied =>
+      'Confirm Qing has full Root access and that your Root manager is not in safe mode.';
+
+  @override
+  String get certErrHintModReadOnly =>
+      '/data/adb or target mount is read-only. In emulators, enable writable system disk and reboot, or check your Root mount setup.';
+
+  @override
+  String get certErrHintModZipCorrupt =>
+      'Check cache space and retry. If this keeps happening, reinstall the latest Qing APK.';
+
+  @override
+  String get certErrHintRootDenied =>
+      'Open your Root manager (Magisk / KernelSU / APatch), grant superuser access to Qing, and try again.';
+
+  @override
+  String get certErrHintRootExec =>
+      'The su environment may be unstable or blocked by SELinux/security policies. Restart your Root manager or device, or copy the log to inspect.';
+
+  @override
+  String get certErrHintRootNotFound =>
+      'Ensure Magisk / KernelSU / APatch is installed (or enable Root in emulator settings). On non-root devices, install a user CA instead.';
+
+  @override
+  String certErrManualHint(Object path) {
+    return 'No magisk / ksud / apd CLI was found. The module package was saved to: $path. Open Magisk / KernelSU / APatch, install it from storage, and reboot.';
+  }
+
+  @override
+  String get certErrManualTitle => 'Manual Flash Required';
+
+  @override
+  String get certErrReasonDesk401403 =>
+      'Desktop denied certificate request (401/403)';
+
+  @override
+  String get certErrReasonDesk404 => 'Desktop CA endpoint not found (HTTP 404)';
+
+  @override
+  String get certErrReasonDesk5xx => 'Desktop server error (HTTP 5xx)';
+
+  @override
+  String get certErrReasonDeskAddrEmpty => 'Desktop control address is empty';
+
+  @override
+  String get certErrReasonDeskHttpOther =>
+      'Unexpected HTTP status from desktop';
+
+  @override
+  String get certErrReasonDeskInvalidPem =>
+      'Invalid PEM certificate from desktop';
+
+  @override
+  String get certErrReasonDeskTimeout => 'Timed out connecting to desktop';
+
+  @override
+  String get certErrReasonDeskUnreachable => 'Cannot reach desktop';
+
+  @override
+  String get certErrReasonHotFailed => 'Certificate hot-update failed';
+
+  @override
+  String get certErrReasonHotInvalidHash => 'Invalid certificate hash filename';
+
+  @override
+  String get certErrReasonHotInvalidPem =>
+      'Certificate file is too small or invalid PEM';
+
+  @override
+  String get certErrReasonHotLockBusy =>
+      'Certificate module is busy (lock held)';
+
+  @override
+  String get certErrReasonHotMountFailed =>
+      'Hot-mount into system trust store failed';
+
+  @override
+  String get certErrReasonHotScriptError => 'Module script compatibility error';
+
+  @override
+  String get certErrReasonHotSlotExhausted =>
+      'Too many certificates share the same hash slot';
+
+  @override
+  String get certErrReasonHotSrcMissing =>
+      'Temporary certificate source missing';
+
+  @override
+  String get certErrReasonHotWriteFailed =>
+      'Failed to write to module cert store';
+
+  @override
+  String get certErrReasonModApiUnsupported => 'Unsupported Android version';
+
+  @override
+  String get certErrReasonModBadAction => 'Unsupported module action';
+
+  @override
+  String get certErrReasonModFlashFailed =>
+      'Failed to flash certificate module';
+
+  @override
+  String get certErrReasonModInvalidCa => 'Invalid target CA certificate';
+
+  @override
+  String get certErrReasonModNoSpace => 'Insufficient storage space';
+
+  @override
+  String get certErrReasonModNotInstalled =>
+      'Certificate module is not installed';
+
+  @override
+  String get certErrReasonModPack => 'Failed to package certificate module';
+
+  @override
+  String get certErrReasonModPendingReboot => 'Module update pending reboot';
+
+  @override
+  String get certErrReasonModPermDenied =>
+      'Permission denied while flashing module';
+
+  @override
+  String get certErrReasonModReadOnly => 'Target filesystem is read-only';
+
+  @override
+  String get certErrReasonModZipCorrupt =>
+      'Module archive is corrupt or failed to unzip';
+
+  @override
+  String get certErrReasonRootDenied => 'Root permission denied or timed out';
+
+  @override
+  String get certErrReasonRootExec => 'Failed to execute Root command';
+
+  @override
+  String get certErrReasonRootNotFound => 'Root access not detected';
+
+  @override
+  String certExpandAddrsTip(Object count) {
+    return 'View all $count linked addresses';
+  }
+
+  @override
   String get certExpiredShort => 'Expired';
 
   @override
@@ -2299,6 +2674,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get certExportedP12 => 'Exported qing-ca.p12 & opened share';
+
+  @override
+  String certExtraAddrsCount(Object count) {
+    return '+$count linked addresses';
+  }
 
   @override
   String get certFlashModule => 'Flash Module';
@@ -2454,6 +2834,73 @@ class AppLocalizationsEn extends AppLocalizations {
   String get certPermanentTag => 'Permanent';
 
   @override
+  String get certProgCollapseHint =>
+      'Tap outside to minimize to a draggable floating badge';
+
+  @override
+  String get certProgCollapseTip => 'Minimize to floating badge';
+
+  @override
+  String get certProgExpandTip => 'Expand progress details';
+
+  @override
+  String certProgPillFlash(Object pct) {
+    return 'Flashing · $pct%';
+  }
+
+  @override
+  String certProgPillHotUpdate(Object pct) {
+    return 'Hot-Updating · $pct%';
+  }
+
+  @override
+  String get certProgStageCheckRoot => 'Checking Root permission…';
+
+  @override
+  String get certProgStageCleanStale => 'Cleaning stale certificates…';
+
+  @override
+  String get certProgStageDone => 'Done';
+
+  @override
+  String get certProgStageFailed => 'Failed';
+
+  @override
+  String get certProgStageFetchDesktopCa => 'Fetching desktop root CA…';
+
+  @override
+  String get certProgStageFlashModule => 'Flashing certificate module…';
+
+  @override
+  String get certProgStageHotMount => 'Writing and activating certificate…';
+
+  @override
+  String get certProgStageInspectModule =>
+      'Inspecting module and certificates…';
+
+  @override
+  String get certProgStagePackModule => 'Packaging certificate module…';
+
+  @override
+  String get certProgStagePatchScripts =>
+      'Checking module script compatibility…';
+
+  @override
+  String get certProgStagePrepare => 'Preparing…';
+
+  @override
+  String get certProgTitleDone => 'Completed';
+
+  @override
+  String get certProgTitleFailed => 'Operation Failed';
+
+  @override
+  String get certProgTitleFlash => 'Flashing Certificate Module';
+
+  @override
+  String get certProgTitleHotUpdate => 'Hot-Updating Certificate';
+
+  @override
   String get certRebootBtn => 'Reboot';
 
   @override
@@ -2557,6 +3004,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get collabActiveTag => 'Active';
 
   @override
+  String get collabAddExtDesc =>
+      'Supports HTTP and SOCKS5 proxies with optional credentials (skips Qing port 9001 probing). Ideal for Charles, Fiddler, Clash, and other external proxies.';
+
+  @override
+  String get collabAddQingDesc =>
+      'Scan the desktop QR code, tap a discovered LAN desktop below, or enter host:port to pair Qing Desktop (fails cleanly without downgrading to an external proxy).';
+
+  @override
   String get collabAddTargetDesc =>
       'No pairing token needed. Enter IP:port (or scan QR / LAN) to detect Qing desktop or save as a generic HTTP proxy.';
 
@@ -2580,6 +3035,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get collabAuthTag => 'Auth';
+
+  @override
   String get collabBroadcastingHint => 'Broadcasting on LAN for desktop qing…';
 
   @override
@@ -2592,6 +3050,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get collabCaNeedInstallNote =>
       ' · Install this desktop root CA in Cert tab for HTTPS';
+
+  @override
+  String get collabClearPassword => 'Clear saved password';
 
   @override
   String get collabConnectBtn => 'Connect';
@@ -2632,10 +3093,131 @@ class AppLocalizationsEn extends AppLocalizations {
       'Desktop capture stopped (auto-starts when you capture)';
 
   @override
+  String collabDiscIdMismatch(Object addr, Object name) {
+    return 'Address \"$addr\" has a different desktop ID than paired \"$name\" and was blocked to avoid cross-talk.';
+  }
+
+  @override
+  String collabDiscNonQingPort(Object addr) {
+    return 'Address \"$addr\" did not respond as Qing Desktop (another proxy may use this port). Switch to External Proxy manually if needed.';
+  }
+
+  @override
+  String collabDiscOfflineRemoved(Object name, Object addr) {
+    return 'Desktop \"$name\" ($addr) is offline or unreachable and was removed from discovery.';
+  }
+
+  @override
+  String collabDiscSavedAliasHint(Object name, Object addr) {
+    return 'Saved as \"$name\" (was $addr)';
+  }
+
+  @override
   String get collabDiscStateIdle => 'Ready (idle)';
 
   @override
   String get collabDiscStateRun => 'Capturing';
+
+  @override
+  String get collabDiscTagIpChanged => 'Address changed';
+
+  @override
+  String get collabDiscTagSaved => 'Saved';
+
+  @override
+  String get collabDiscUpdateBtn => 'Update IP';
+
+  @override
+  String get collabEditExtTip => 'Edit external proxy';
+
+  @override
+  String get collabEditExtTitle => 'Edit External Proxy';
+
+  @override
+  String get collabEpActiveBadge => 'Active';
+
+  @override
+  String collabEpDeleteConfirm(Object addr) {
+    return 'Remove backup endpoint $addr?';
+  }
+
+  @override
+  String get collabEpDeleteTitle => 'Remove endpoint';
+
+  @override
+  String get collabEpDiscMultiHint => 'Paired · new address';
+
+  @override
+  String get collabEpDiscTapHint => 'Select an address to connect';
+
+  @override
+  String collabEpExtraCount(Object count) {
+    return '+$count more';
+  }
+
+  @override
+  String get collabEpIdConflict =>
+      'Address belongs to another desktop (unchanged)';
+
+  @override
+  String get collabEpKeepOneHint =>
+      'Keep at least 1 endpoint; use delete to remove the desktop';
+
+  @override
+  String get collabEpLabelHint => 'e.g. Ethernet / Office Wi-Fi / Debug port';
+
+  @override
+  String get collabEpLabelTitle => 'Endpoint label';
+
+  @override
+  String get collabEpManageBtn => 'Endpoints';
+
+  @override
+  String collabEpManageTitle(Object name) {
+    return 'Endpoints · $name';
+  }
+
+  @override
+  String get collabEpNewIpBadge => 'New IP';
+
+  @override
+  String get collabEpNewPortBadge => 'New port';
+
+  @override
+  String get collabEpPickerTitle => 'Switch target & endpoint';
+
+  @override
+  String collabEpProbeFail(Object addr, Object err) {
+    return '$addr unreachable: $err (unchanged)';
+  }
+
+  @override
+  String collabEpRemovedToast(Object addr) {
+    return 'Removed endpoint $addr';
+  }
+
+  @override
+  String get collabEpReprobeBtn => 'Re-probe';
+
+  @override
+  String get collabEpSavedLabel => 'Endpoint label saved';
+
+  @override
+  String get collabEpSectionHint =>
+      'Active & backup endpoints (probe before switch)';
+
+  @override
+  String collabEpSwitchBtn(Object count) {
+    return 'Switch desktop / proxy ($count)';
+  }
+
+  @override
+  String collabEpSwitchedToast(Object addr) {
+    return 'Switched to $addr';
+  }
+
+  @override
+  String get collabEpUpdateSwitchBtn => 'Update & switch';
 
   @override
   String get collabErrInvalidAddr => 'Enter a valid IP:port or scan a QR code';
@@ -2643,6 +3225,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get collabErrNeedPort =>
       'Enter full proxy address with port (e.g. 192.168.1.100:8888)';
+
+  @override
+  String collabExtUpdatedToast(Object name) {
+    return 'Updated external proxy \"$name\"';
+  }
 
   @override
   String get collabLanDiscoveryTitle => 'LAN Auto-Discovery';
@@ -2663,8 +3250,33 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get collabPasswordHint => 'Encrypted with Android Keystore';
+
+  @override
+  String get collabPasswordKeepHint => 'Leave blank to keep saved password';
+
+  @override
+  String get collabPasswordLabel => 'Password (optional)';
+
+  @override
+  String collabProbeFailMsg(Object addr, Object err) {
+    return 'Handshake with $addr failed: $err\n\nSave this external proxy anyway? (e.g. if the target tool is currently offline)';
+  }
+
+  @override
+  String get collabProbeFailTitle => 'External Proxy Handshake Failed';
+
+  @override
+  String get collabProtoLabel => 'Protocol';
+
+  @override
   String collabPushFail(String err) {
     return 'Push failed: $err';
+  }
+
+  @override
+  String collabQingConnectFail(Object addr, Object err) {
+    return 'Cannot reach Qing Desktop ($addr): $err. Check that Qing is running on the same LAN, or switch to External Proxy for third-party proxies.';
   }
 
   @override
@@ -2721,8 +3333,29 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get collabSaveAnywayBtn => 'Save Anyway';
+
+  @override
+  String get collabSaveExtBtn => 'Test & Save';
+
+  @override
   String collabSavedExtMsg(String name, String addr) {
     return 'Saved as external proxy: $name ($addr). Works with any HTTP proxy tool; tap Start Capture to forward.';
+  }
+
+  @override
+  String collabSavedExtOffline(Object name, Object proto, Object addr) {
+    return 'Saved external proxy (currently offline): $name ($proto · $addr)';
+  }
+
+  @override
+  String collabSavedExtProbeOk(
+    Object ms,
+    Object name,
+    Object proto,
+    Object addr,
+  ) {
+    return 'External proxy verified ($ms ms): $name ($proto · $addr)';
   }
 
   @override
@@ -2745,6 +3378,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get collabSearching => 'Scanning…';
+
+  @override
+  String get collabSwitchToExtAction => 'Use External Proxy';
 
   @override
   String get collabSwitchedCollab => 'Switched to Collab Mode';
@@ -2770,11 +3406,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get collabToggleCollabOff => 'Switch to Collab Mode';
 
   @override
-  String get collabToggleCollabOn => 'Collab mode active (tap for standalone)';
+  String get collabToggleCollabOn => 'Collab mode (tap for standalone)';
 
   @override
   String get collabToggleCollabSub =>
-      'Rules & network controls use desktop settings in collab mode';
+      'Rules & network controls follow desktop in collab; standalone uses local rules.';
+
+  @override
+  String get collabTypeExt => 'External Proxy';
+
+  @override
+  String get collabTypeQing => 'Qing Desktop';
+
+  @override
+  String get collabUsernameHint => 'Leave blank if no auth required';
+
+  @override
+  String get collabUsernameLabel => 'Username (optional)';
 
   @override
   String get composerAddHeaders => 'Add Header';
@@ -4350,8 +4998,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get historyCollabNotice =>
-      'Collab mode · showing local device history only.';
+  String get historyCollabNotice => 'Collab mode · Local history only';
 
   @override
   String get historyCoreStoppedNotice =>
@@ -5085,7 +5732,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get mcpCollabHosted => 'Collab mode (hosted by desktop)';
+  String get mcpCollabHosted => 'Collab mode · Hosted by desktop';
 
   @override
   String get mcpConfigBtn => 'Configure';
@@ -5367,6 +6014,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'Forces apps to fall back to TCP HTTPS/H2 for complete capture';
 
   @override
+  String get networkSettingsCaptureIpv6 => 'Capture IPv6 Traffic';
+
+  @override
+  String get networkSettingsCaptureIpv6Sub =>
+      'When off, rejects IPv6 immediately so dual-stack apps fall back to IPv4 without leaks. Enable only if your target proxy supports IPv6.';
+
+  @override
+  String get networkSettingsCollabQuicWarn =>
+      'With QUIC blocking off in Collab / External Proxy mode, UDP 443 (HTTP/3) will bypass the proxy.';
+
+  @override
   String get networkSettingsCustomDnsHint =>
       'e.g. 223.5.5.5 (empty for system)';
 
@@ -5390,6 +6048,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get networkSettingsHintFooter =>
       'Tip: Save empty to use network default DNS; changes apply on next VPN start.';
+
+  @override
+  String get networkSettingsHintFooterLive =>
+      'Tip: Leave blank to follow the active network DNS. Changes to QUIC, IPv6, and DNS apply live without restarting VPN capture.';
 
   @override
   String get networkSettingsQuickSelectDns => 'Quick DNS Presets';
@@ -5482,7 +6144,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get permissionsTileDesc =>
-      'Toggle capture from Quick Settings. Subtitle shows standalone/collab status; long-press to open app.';
+      'Toggle capture from Quick Settings; subtitle shows current mode.';
 
   @override
   String get permissionsTileManualFallback =>
@@ -5571,7 +6233,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get rewriteCollabUploadTip =>
-      'In collab mode, selected files upload to desktop automatically.';
+      'Selected files upload to desktop automatically in collab mode.';
 
   @override
   String rewriteCopiedHeaders(int count) {
@@ -5928,7 +6590,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get rewriteMasterOffBanner =>
-      'Rewrite master switch is off; rules below are paused.';
+      'Rewrite is off; rules below are inactive.';
 
   @override
   String get rewriteMasterOn => 'Rewrite enabled';
@@ -7127,7 +7789,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get throttleEmptySub =>
-      'Tap a preset above or New Throttle below to customize bandwidth, loss, delay, or min duration.';
+      'Pick a preset above or tap New Throttle to customize.';
 
   @override
   String get throttleEmptyTitle => 'No Throttle Profiles';
@@ -7422,11 +8084,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get toolsCollabBannerAnon => 'Collab · Controlled by desktop';
+  String get toolsCollabBannerAnon => 'Collab · Desktop-controlled';
 
   @override
   String get toolsCollabBannerDesc =>
-      'Rewrite, breakpoints, gateway & throttle follow desktop settings while in collab mode.';
+      'In collab mode, rewrite, breakpoints, gateway & throttle are controlled by desktop and unavailable locally.';
 
   @override
   String toolsCollabBannerNamed(String name) {
@@ -7438,7 +8100,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'Build & send custom requests through local proxy';
 
   @override
-  String get toolsDesktopControlled => 'Controlled by desktop in collab mode';
+  String get toolsDesktopControlled =>
+      'Unavailable in collab mode; controlled by desktop';
 
   @override
   String get toolsFetchRulesFail =>
@@ -7518,7 +8181,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get toolsSecInterceptCollab =>
-      'Interception & Network (Desktop-controlled in Collab)';
+      'Interception & Network (unavailable in collab; desktop-controlled)';
 
   @override
   String get toolsSecInterceptLocal => 'Interception & Network (Local Core)';
@@ -7534,7 +8197,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get toolsSyncDialogSub =>
-      'Select modules to save locally for standalone mode.';
+      'Select rules to save locally for standalone mode.';
 
   @override
   String get toolsSyncDialogTitle => 'Sync Desktop Rules to Device';

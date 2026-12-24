@@ -1309,22 +1309,25 @@ function openInterceptWin(kind){
 
   // 快捷菜单
   let _msMenu = null;
+  let _msMenuAnchor = null;
   function msMenuClose(){
     if(_msMenu){
       const m = _msMenu; _msMenu = null;
       if(window.QMOTION) QMOTION.leaveAndRemove(m, 'menu'); else m.remove();
     }
+    _msMenuAnchor = null;
     if(window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
   }
   if(window.LAYER) LAYER.reg({
     id:'msMenu',
     els:[function(){ return _msMenu; }, function(){ return document.querySelectorAll('.qrf-sub'); }],
-    anchors:[function(){ return document.getElementById('tbMirror'); }],
+    anchors:[function(){ return _msMenuAnchor || document.getElementById('tbMirror'); }],
     triggerCloses:true,
     close:function(){ msMenuClose(); },
   });
   async function msMenuOpen(x, y, it){
     msMenuClose();
+    _msMenuAnchor = (it && it.btn) ? document.getElementById(it.btn) : null;
     let cfgData = {};
     let allRules = [];
     try{

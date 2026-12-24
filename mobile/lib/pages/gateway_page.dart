@@ -7,6 +7,7 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/qing_ui_kit.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../state/locale_controller.dart';
+import '../theme/qing_motion.dart';
 
 /// 网关访问控制管理页（与桌面端全量对齐）：
 /// - 实时搜索、文件夹分组与整组启停/排序、多选批量管理、单条重命名/复制/移动/优先级上下移
@@ -166,7 +167,7 @@ class _GatewayPageState extends State<GatewayPage> {
 
   Future<void> _renameEntry(GatewayEntryItem g) async {
     final ctrl = TextEditingController(text: g.name);
-    final next = await showDialog<String>(
+    final next = await showQingDialog<String>(
       context: context,
       builder: (dctx) => AlertDialog(
         title: Text(AppLocalizations.of(dctx)!.gatewayRenameTitle),
@@ -239,7 +240,7 @@ class _GatewayPageState extends State<GatewayPage> {
 
   Future<void> _moveEntriesToFolder(List<GatewayEntryItem> targets) async {
     if (targets.isEmpty) return;
-    final dest = await showModalBottomSheet<String>(
+    final dest = await showQingSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -355,7 +356,7 @@ class _GatewayPageState extends State<GatewayPage> {
     final ctrl = TextEditingController(
       text: (_cfg.suspendSec > 0 ? _cfg.suspendSec : 60).toString(),
     );
-    final res = await showDialog<int>(
+    final res = await showQingDialog<int>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(AppLocalizations.of(ctx)!.gatewaySuspendTitle),
@@ -412,7 +413,7 @@ class _GatewayPageState extends State<GatewayPage> {
 
   Future<void> _openFolderManager() async {
     final nameCtrl = TextEditingController();
-    await showModalBottomSheet<void>(
+    await showQingSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -547,7 +548,7 @@ class _GatewayPageState extends State<GatewayPage> {
                                         size: 17),
                                     onPressed: () async {
                                       final rc = TextEditingController(text: f);
-                                      final nn = await showDialog<String>(
+                                      final nn = await showQingDialog<String>(
                                         context: ctx,
                                         builder: (dctx) => AlertDialog(
                                           title: Text(AppLocalizations.of(dctx)!.gatewayRenameFolderTitle),
@@ -639,7 +640,7 @@ class _GatewayPageState extends State<GatewayPage> {
     GatewayEntryItem? existing,
     FlowItem? prefill,
   }) async {
-    final saved = await showModalBottomSheet<GatewayEntryItem>(
+    final saved = await showQingSheet<GatewayEntryItem>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

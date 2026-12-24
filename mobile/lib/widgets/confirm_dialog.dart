@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../l10n/generated/app_localizations.dart';
+import '../theme/qing_motion.dart';
 
 /// 统一的危险操作二次确认弹窗（对齐协同页移除桌面端弹窗视觉）。
 Future<bool> showDangerConfirmDialog(
@@ -10,7 +11,7 @@ Future<bool> showDangerConfirmDialog(
   String? confirmLabel,
   String? cancelLabel,
 }) async {
-  final ok = await showDialog<bool>(
+  final ok = await showQingDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(title),

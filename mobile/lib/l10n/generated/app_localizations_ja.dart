@@ -783,6 +783,22 @@ class AppLocalizationsJa extends AppLocalizations {
       '「システムに従う」は端末の言語に自動で合わせます（未対応言語は英語にフォールバック）。即座に反映されます。';
 
   @override
+  String get appearanceNavGlassBalanced => '標準';
+
+  @override
+  String get appearanceNavGlassClear => 'クリアガラス';
+
+  @override
+  String get appearanceNavGlassFrosted => 'フロストガラス';
+
+  @override
+  String get appearanceNavGlassHint =>
+      '下部ナビバーのガラス質感を選択します。クリアは透過が鮮明、フロストは柔らかなぼかしです。';
+
+  @override
+  String get appearanceNavGlassTitle => 'ナビバーガラス';
+
+  @override
   String get appearancePreview => 'リアルタイムプレビュー';
 
   @override
@@ -1465,14 +1481,39 @@ class AppLocalizationsJa extends AppLocalizations {
   String get captureListClearSelHighlight => 'ハイライト解除';
 
   @override
+  String captureListCollabCandidateSummary(
+    Object name,
+    Object oldAddr,
+    Object newAddr,
+  ) {
+    return '対象「$name」: $oldAddr → $newAddr';
+  }
+
+  @override
+  String get captureListCollabCheckingHint => '接続先と状態を素早く確認しています';
+
+  @override
+  String get captureListCollabCheckingTitle => '連携先を確認中…';
+
+  @override
+  String get captureListCollabConfigureBtn => '接続先を設定';
+
+  @override
   String get captureListCollabDesktopBtn => 'デスクトップ連携';
+
+  @override
+  String get captureListCollabDesktopStoppedHint =>
+      '「キャプチャ開始」でデスクトップを自動起動して転送を開始します';
+
+  @override
+  String get captureListCollabDesktopStoppedTitle => 'デスクトップ接続済み（キャプチャ停止中）';
 
   @override
   String get captureListCollabDisconnected => '連携が切断されました';
 
   @override
   String get captureListCollabExplain =>
-      '連携モードではアプリ名付きでデスクトップ版 qing へ転送され、開始時にデスクトップも自動で起動します。';
+      '協同モードでは、トラフィックはアプリ名付きでローカルTUN経由デスクトップへ転送され、開始時にデスクトップ側も自動起動します。';
 
   @override
   String get captureListCollabForwardErr => '連携転送エラー（復旧待ち）';
@@ -1484,10 +1525,34 @@ class AppLocalizationsJa extends AppLocalizations {
   String get captureListCollabHealthy => '接続正常 · バックグラウンド保護中';
 
   @override
+  String get captureListCollabIdentityMismatch => '別のデスクトップが応答しました';
+
+  @override
+  String get captureListCollabIpChanged => 'デスクトップの新しいアドレスを検出';
+
+  @override
   String get captureListCollabNotConfigured => '連携/外部プロキシ未設定';
 
   @override
+  String get captureListCollabPreflightIdMismatch =>
+      '接続先の識別情報が保存済み記録と一致しません。別端末の IP の可能性があるため、再ペアリングするか切り替えてください。';
+
+  @override
+  String get captureListCollabPreflightOkHint => 'デスクトップはオンラインでキャプチャ中です';
+
+  @override
+  String get captureListCollabPreflightTimeout => '接続がタイムアウトしました';
+
+  @override
+  String captureListCollabPreflightUnreachable(Object reason) {
+    return 'デスクトップに接続できません: $reason';
+  }
+
+  @override
   String get captureListCollabReady => '連携モード準備完了';
+
+  @override
+  String get captureListCollabRecheckBtn => '再確認';
 
   @override
   String get captureListCollabReconnecting => 'デスクトップへ自動再接続中…';
@@ -1496,10 +1561,30 @@ class AppLocalizationsJa extends AppLocalizations {
   String get captureListCollabRestored => 'デスクトップ連携を復旧しました';
 
   @override
+  String get captureListCollabStartConfirmForce => 'このまま開始';
+
+  @override
+  String get captureListCollabStartConfirmTitle => '接続先の準備ができていません';
+
+  @override
   String get captureListCollabStopped => 'デスクトップキャプチャ停止';
 
   @override
   String get captureListCollabTokenInvalid => '再ペアリングが必要';
+
+  @override
+  String get captureListCollabUnconfiguredTitle => '連携先が未設定です';
+
+  @override
+  String get captureListCollabUpdateReconnectBtn => '新しいアドレスに更新して再接続';
+
+  @override
+  String captureListCollabUpdatedReconnected(Object name, Object addr) {
+    return '「$name」を $addr に更新し、連携キャプチャを再開しました';
+  }
+
+  @override
+  String get captureListCollabWakeBtn => 'デスクトップを起動';
 
   @override
   String get captureListComboSub => '複数条件絞込と保存フィルタ同期';
@@ -1565,7 +1650,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get captureListEditReplay => '編集して再送信';
 
   @override
-  String get captureListEmptyIdleSub => '非 Root 単体・デスクトップ連携・タイル操作に対応';
+  String get captureListEmptyIdleSub =>
+      'Root不要の単体キャプチャ、デスクトップ協同転送、クイックタイル操作に対応。';
 
   @override
   String get captureListEmptyIdleTitle => '右下の「キャプチャ開始」またはタイルで開始';
@@ -1626,10 +1712,26 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String get captureListExtCheckingTitle => '外部プロキシを確認中…';
+
+  @override
   String get captureListExtForwarding => '外部プロキシへ転送中';
 
   @override
   String get captureListExtHealthy => '外部プロキシ転送中（死活監視なし）';
+
+  @override
+  String get captureListExtPreflightOkHint => 'プロキシに接続可能で、すぐ転送できます';
+
+  @override
+  String captureListExtPreflightOkLatency(Object ms) {
+    return 'プロキシ接続可 · $ms ms';
+  }
+
+  @override
+  String captureListExtPreflightUnreachable(Object reason) {
+    return '外部プロキシに接続できません: $reason';
+  }
 
   @override
   String get captureListExtProxyErr => '外部プロキシ転送エラー';
@@ -2003,7 +2105,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get captureSettingsCoreNotReadyCollab =>
-      '連携モード中です。以下はローカル単体キャプチャ開始後に適用されます';
+      '協同モード：以下は単体キャプチャ起動時のローカル設定です。';
 
   @override
   String get captureSettingsCoreNotReadyLocal => 'プロトコル設定はローカルキャプチャ開始後に変更できます';
@@ -2152,6 +2254,14 @@ class AppLocalizationsJa extends AppLocalizations {
   String get captureSettingsTlsLegacySub => '古いサーバーとのハンドシェイク失敗時のみ有効化';
 
   @override
+  String get certActiveAddrBadge => '有効';
+
+  @override
+  String certAddrCopiedToast(Object addr) {
+    return 'アドレスをコピーしました: $addr';
+  }
+
+  @override
   String get certBadgeModule => 'モジュール';
 
   @override
@@ -2214,6 +2324,252 @@ class AppLocalizationsJa extends AppLocalizations {
   String get certDetailsTitle => 'ローカル詳細とモジュール内証明書';
 
   @override
+  String get certErrCopiedLog => 'コピーしました';
+
+  @override
+  String get certErrCopyLog => 'ログをコピー';
+
+  @override
+  String get certErrDetailsHide => '詳細を閉じる';
+
+  @override
+  String get certErrDetailsToggle => '詳細ログを表示';
+
+  @override
+  String certErrExitCodeFmt(Object code) {
+    return '終了コード: $code';
+  }
+
+  @override
+  String get certErrHintDesk401403 =>
+      '同じプライベート LAN 内にいることを確認し、必要に応じて「連携」タブで再ペアリングしてください。';
+
+  @override
+  String get certErrHintDesk404 => '制御ポートを確認し、デスクトップ版 Qing が最新版かご確認ください。';
+
+  @override
+  String get certErrHintDesk5xx =>
+      'デスクトップのルート証明書が未初期化の可能性があります。デスクトップ版 Qing を再起動してください。';
+
+  @override
+  String get certErrHintDeskAddrEmpty =>
+      '先に「連携」タブでデスクトップと接続・ペアリングしてから証明書をインストールしてください。';
+
+  @override
+  String get certErrHintDeskHttpOther =>
+      'デスクトップの状態と制御ポートを確認するか、詳細を展開してステータスコードを確認してください。';
+
+  @override
+  String get certErrHintDeskInvalidPem =>
+      'ポートが他サービスに占有されていないか確認し、必要に応じデスクトップのルート CA を再生成してください。';
+
+  @override
+  String get certErrHintDeskTimeout =>
+      '端末と PC が同じ LAN 上にあり、デスクトップ版 Qing が起動していてファイアウォールが制御ポートを許可しているか確認してください。';
+
+  @override
+  String get certErrHintDeskUnreachable =>
+      'デスクトップが停止しているか IP が変更された可能性があります。「連携」タブで再スキャンしてください。';
+
+  @override
+  String get certErrHintHotFailed =>
+      '詳細を展開してスクリプト出力を確認するか、モジュールを再書き込みして再起動してください。';
+
+  @override
+  String get certErrHintHotInvalidHash =>
+      '証明書状態を更新するか、ローカル CA を再生成して再試行してください。';
+
+  @override
+  String get certErrHintHotInvalidPem =>
+      '有効な BEGIN CERTIFICATE ブロックを含む証明書であることを確認してください。';
+
+  @override
+  String get certErrHintHotLockBusy =>
+      '別の操作が実行中かロックファイルが残留しています。数秒待って再試行するか端末を再起動してください。';
+
+  @override
+  String get certErrHintHotMountFailed =>
+      'モジュールには保存済みですが即時反映に失敗しました。再起動するか最新モジュールを再書き込みしてください。';
+
+  @override
+  String get certErrHintHotScriptError =>
+      '旧版スクリプトが現在の shell と非互換です。モジュールを再書き込みして 1 回再起動してください。';
+
+  @override
+  String get certErrHintHotSlotExhausted =>
+      '「詳細」から不要な古い証明書を整理（上限 100 件）してから再試行してください。';
+
+  @override
+  String get certErrHintHotSrcMissing =>
+      'キャッシュファイルが削除されたか読取不可の可能性があります。再試行してください。';
+
+  @override
+  String get certErrHintHotWriteFailed =>
+      '/data/adb/cacerts-store の空き容量と権限を確認し、必要に応じ再書き込みしてください。';
+
+  @override
+  String get certErrHintModApiUnsupported =>
+      'このモジュールは Android 8.0 (API 26) 以上が必要です。旧バージョンはユーザー証明書をご利用ください。';
+
+  @override
+  String get certErrHintModBadAction =>
+      'ページを更新して再試行するか、最新版の Qing にアップデートしてください。';
+
+  @override
+  String get certErrHintModFlashFailed =>
+      '詳細を展開して出力ログを確認するか、マネージャー内で手動インストールをお試しください。';
+
+  @override
+  String get certErrHintModInvalidCa =>
+      '証明書状態を更新するか、詳細からローカルルート CA を再生成して再試行してください。';
+
+  @override
+  String get certErrHintModNoSpace =>
+      '/data や内部ストレージの不要ファイルを削除して空き容量を確保してから再試行してください。';
+
+  @override
+  String get certErrHintModNotInstalled =>
+      '先にモジュールを書き込んで 1 回再起動すると、以降は再起動不要でホット更新できます。';
+
+  @override
+  String get certErrHintModPack =>
+      'APK リソースの破損またはキャッシュ容量不足の可能性があります。空き容量を確保するか再インストールしてください。';
+
+  @override
+  String get certErrHintModPendingReboot =>
+      '先に端末を再起動して前回のモジュール変更を反映してから再試行してください。';
+
+  @override
+  String get certErrHintModPermDenied =>
+      'Qing に完全な Root 権限があること、Root マネージャーがセーフモードでないことを確認してください。';
+
+  @override
+  String get certErrHintModReadOnly =>
+      '/data/adb 等が読み取り専用です。エミュレータでは書き込み可能システムを有効にして再起動してください。';
+
+  @override
+  String get certErrHintModZipCorrupt =>
+      '空き容量を確認して再試行してください。繰り返す場合は最新の Qing APK を再インストールしてください。';
+
+  @override
+  String get certErrHintRootDenied =>
+      'Magisk / KernelSU / APatch のスーパーユーザー設定で Qing に権限を許可してから再試行してください。';
+
+  @override
+  String get certErrHintRootExec =>
+      'su 環境の異常またはセキュリティ制限の可能性があります。Root マネージャーや端末を再起動して再試行してください。';
+
+  @override
+  String get certErrHintRootNotFound =>
+      'Magisk / KernelSU / APatch が導入されているか、エミュレータで Root が有効か確認してください。非 Root 端末はユーザー証明書をご利用ください。';
+
+  @override
+  String certErrManualHint(Object path) {
+    return 'magisk / ksud / apd コマンドが見つかりません。モジュールは $path に保存しました。Magisk / KernelSU / APatch からローカルインストールし、再起動してください。';
+  }
+
+  @override
+  String get certErrManualTitle => '手動での書き込みが必要';
+
+  @override
+  String get certErrReasonDesk401403 => 'デスクトップが証明書取得を拒否しました (401/403)';
+
+  @override
+  String get certErrReasonDesk404 => 'デスクトップの証明書ダウンロード API が見つかりません (404)';
+
+  @override
+  String get certErrReasonDesk5xx => 'デスクトップ側でサーバーエラーが発生しました (5xx)';
+
+  @override
+  String get certErrReasonDeskAddrEmpty => 'デスクトップの制御アドレスが空です';
+
+  @override
+  String get certErrReasonDeskHttpOther => 'デスクトップから異常な HTTP ステータスが返されました';
+
+  @override
+  String get certErrReasonDeskInvalidPem => 'デスクトップから無効な PEM 証明書が返されました';
+
+  @override
+  String get certErrReasonDeskTimeout => 'デスクトップへの接続がタイムアウトしました';
+
+  @override
+  String get certErrReasonDeskUnreachable => 'デスクトップに接続できません';
+
+  @override
+  String get certErrReasonHotFailed => '証明書のホット更新に失敗しました';
+
+  @override
+  String get certErrReasonHotInvalidHash => '証明書ハッシュのファイル名が不正です';
+
+  @override
+  String get certErrReasonHotInvalidPem => '証明書ファイルが小さすぎるか PEM 形式が不正です';
+
+  @override
+  String get certErrReasonHotLockBusy => '証明書モジュールがビジー状態です（ロック競合）';
+
+  @override
+  String get certErrReasonHotMountFailed => 'システム信頼ストアへのホットマウントに失敗しました';
+
+  @override
+  String get certErrReasonHotScriptError => 'モジュールスクリプトの互換性エラー';
+
+  @override
+  String get certErrReasonHotSlotExhausted => '同一ハッシュの証明書スロット数が上限に達しました';
+
+  @override
+  String get certErrReasonHotSrcMissing => '一時証明書ファイルが見つかりません';
+
+  @override
+  String get certErrReasonHotWriteFailed => 'モジュール証明書ディレクトリへの書き込みに失敗しました';
+
+  @override
+  String get certErrReasonModApiUnsupported => '非対応の Android バージョンです';
+
+  @override
+  String get certErrReasonModBadAction => '非対応のモジュール操作です';
+
+  @override
+  String get certErrReasonModFlashFailed => '証明書モジュールの書き込みに失敗しました';
+
+  @override
+  String get certErrReasonModInvalidCa => '対象 CA 証明書が無効です';
+
+  @override
+  String get certErrReasonModNoSpace => 'ストレージの空き容量が不足しています';
+
+  @override
+  String get certErrReasonModNotInstalled => '証明書モジュールが未インストールです';
+
+  @override
+  String get certErrReasonModPack => '証明書モジュールのパッケージに失敗しました';
+
+  @override
+  String get certErrReasonModPendingReboot => 'モジュールは再起動待ち状態です';
+
+  @override
+  String get certErrReasonModPermDenied => 'モジュール書き込みの権限が拒否されました';
+
+  @override
+  String get certErrReasonModReadOnly => '書き込み先が読み取り専用ファイルシステムです';
+
+  @override
+  String get certErrReasonModZipCorrupt => 'モジュール ZIP が破損しているか展開に失敗しました';
+
+  @override
+  String get certErrReasonRootDenied => 'Root 権限が拒否されたかタイムアウトしました';
+
+  @override
+  String get certErrReasonRootExec => 'Root コマンドの実行に失敗しました';
+
+  @override
+  String get certErrReasonRootNotFound => 'Root 権限が検出されませんでした';
+
+  @override
+  String certExpandAddrsTip(Object count) {
+    return '関連アドレス $count 件をすべて表示';
+  }
+
+  @override
   String get certExpiredShort => '期限切れ';
 
   @override
@@ -2244,6 +2600,11 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get certExportedP12 => 'qing-ca.p12 を共有しました';
+
+  @override
+  String certExtraAddrsCount(Object count) {
+    return '+$count 件の関連アドレス';
+  }
 
   @override
   String get certFlashModule => 'モジュール適用';
@@ -2389,6 +2750,70 @@ class AppLocalizationsJa extends AppLocalizations {
   String get certPermanentTag => '恒久有効';
 
   @override
+  String get certProgCollapseHint => '外側をタップしてドラッグ可能なフローティング表示に縮小';
+
+  @override
+  String get certProgCollapseTip => 'フローティング表示に縮小';
+
+  @override
+  String get certProgExpandTip => '進捗を展開';
+
+  @override
+  String certProgPillFlash(Object pct) {
+    return '書き込み中 · $pct%';
+  }
+
+  @override
+  String certProgPillHotUpdate(Object pct) {
+    return 'ホット更新 · $pct%';
+  }
+
+  @override
+  String get certProgStageCheckRoot => 'Root 権限を確認中…';
+
+  @override
+  String get certProgStageCleanStale => '期限切れ・孤立証明書を整理中…';
+
+  @override
+  String get certProgStageDone => '完了';
+
+  @override
+  String get certProgStageFailed => '失敗しました';
+
+  @override
+  String get certProgStageFetchDesktopCa => 'デスクトップのルート CA を取得中…';
+
+  @override
+  String get certProgStageFlashModule => '証明書モジュールを書き込み中…';
+
+  @override
+  String get certProgStageHotMount => '証明書を書き込んで即時反映中…';
+
+  @override
+  String get certProgStageInspectModule => 'モジュールと証明書を確認中…';
+
+  @override
+  String get certProgStagePackModule => '証明書モジュールをパッケージ中…';
+
+  @override
+  String get certProgStagePatchScripts => 'モジュールスクリプトの互換性を確認中…';
+
+  @override
+  String get certProgStagePrepare => '準備中…';
+
+  @override
+  String get certProgTitleDone => '完了しました';
+
+  @override
+  String get certProgTitleFailed => '操作に失敗しました';
+
+  @override
+  String get certProgTitleFlash => '証明書モジュールを書き込み中';
+
+  @override
+  String get certProgTitleHotUpdate => '証明書をホット更新中';
+
+  @override
   String get certRebootBtn => '再起動';
 
   @override
@@ -2491,6 +2916,14 @@ class AppLocalizationsJa extends AppLocalizations {
   String get collabActiveTag => '使用中';
 
   @override
+  String get collabAddExtDesc =>
+      'HTTP / SOCKS5 プロトコルと認証に対応（Qing の 9001 ポート検出をスキップ）。Charles・Fiddler・Clash などの外部プロキシに適しています。';
+
+  @override
+  String get collabAddQingDesc =>
+      'デスクトップのQRコードをスキャンするか、下のLAN検出から選択、または IP:ポート を入力して Qing デスクトップに接続します（失敗時に外部プロキシへ降格しません）。';
+
+  @override
   String get collabAddTargetDesc =>
       'トークン不要。IP:ポートまたは QR で自動判別し、Qing 連携または汎用プロキシとして保存します。';
 
@@ -2514,6 +2947,9 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String get collabAuthTag => '認証あり';
+
+  @override
   String get collabBroadcastingHint => 'LAN 上の qing を検索中…';
 
   @override
@@ -2525,6 +2961,9 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get collabCaNeedInstallNote =>
       ' · HTTPS 復号のため「証明書」タブでルート CA を導入してください';
+
+  @override
+  String get collabClearPassword => '保存済みパスワードを削除';
 
   @override
   String get collabConnectBtn => '接続';
@@ -2564,16 +3003,139 @@ class AppLocalizationsJa extends AppLocalizations {
   String get collabDeskStoppedHint => 'デスクトップは停止中（開始時に自動起動を試みます）';
 
   @override
+  String collabDiscIdMismatch(Object addr, Object name) {
+    return '「$addr」のデスクトップIDがペア済みの「$name」と一致しないため、誤接続防止のためブロックしました。';
+  }
+
+  @override
+  String collabDiscNonQingPort(Object addr) {
+    return '「$addr」は Qing デスクトップではありません（他のプロキシが使用中の可能性があります）。必要に応じて外部プロキシへ手動で切り替えてください。';
+  }
+
+  @override
+  String collabDiscOfflineRemoved(Object name, Object addr) {
+    return 'デスクトップ「$name」（$addr）はオフラインまたは到達不能なため、検出一覧から削除しました。';
+  }
+
+  @override
+  String collabDiscSavedAliasHint(Object name, Object addr) {
+    return '「$name」として保存済み（旧 $addr）';
+  }
+
+  @override
   String get collabDiscStateIdle => '待機中';
 
   @override
   String get collabDiscStateRun => '実行中';
 
   @override
+  String get collabDiscTagIpChanged => 'アドレス変更';
+
+  @override
+  String get collabDiscTagSaved => '保存済み';
+
+  @override
+  String get collabDiscUpdateBtn => 'アドレス更新';
+
+  @override
+  String get collabEditExtTip => '外部プロキシを編集';
+
+  @override
+  String get collabEditExtTitle => '外部プロキシを編集';
+
+  @override
+  String get collabEpActiveBadge => '現在';
+
+  @override
+  String collabEpDeleteConfirm(Object addr) {
+    return '予備アドレス $addr を削除しますか？';
+  }
+
+  @override
+  String get collabEpDeleteTitle => 'エンドポイントを削除';
+
+  @override
+  String get collabEpDiscMultiHint => 'ペア済み・新アドレスあり';
+
+  @override
+  String get collabEpDiscTapHint => 'アドレスを選んで接続';
+
+  @override
+  String collabEpExtraCount(Object count) {
+    return '+$count 件';
+  }
+
+  @override
+  String get collabEpIdConflict => '別のデスクトップに対応しているため切り替えませんでした';
+
+  @override
+  String get collabEpKeepOneHint => '少なくとも 1 件保持してください。PC ごと削除するには削除ボタンを使います';
+
+  @override
+  String get collabEpLabelHint => '例：有線 / 社内 Wi-Fi / デバッグポート';
+
+  @override
+  String get collabEpLabelTitle => 'エンドポイントのラベル';
+
+  @override
+  String get collabEpManageBtn => 'エンドポイント管理';
+
+  @override
+  String collabEpManageTitle(Object name) {
+    return 'エンドポイント · $name';
+  }
+
+  @override
+  String get collabEpNewIpBadge => '新 IP';
+
+  @override
+  String get collabEpNewPortBadge => '新ポート';
+
+  @override
+  String get collabEpPickerTitle => '連携先とエンドポイントを切替';
+
+  @override
+  String collabEpProbeFail(Object addr, Object err) {
+    return '$addr に接続できません：$err（未切替）';
+  }
+
+  @override
+  String collabEpRemovedToast(Object addr) {
+    return 'エンドポイント $addr を削除しました';
+  }
+
+  @override
+  String get collabEpReprobeBtn => '再確認';
+
+  @override
+  String get collabEpSavedLabel => 'ラベルを保存しました';
+
+  @override
+  String get collabEpSectionHint => '現在と予備のエンドポイント（疎通確認後に切替）';
+
+  @override
+  String collabEpSwitchBtn(Object count) {
+    return 'PC / 外部プロキシを切替 ($count)';
+  }
+
+  @override
+  String collabEpSwitchedToast(Object addr) {
+    return '$addr に切り替えました';
+  }
+
+  @override
+  String get collabEpUpdateSwitchBtn => '更新して切替';
+
+  @override
   String get collabErrInvalidAddr => '有効な IP:ポートを入力するか QR をスキャンしてください';
 
   @override
   String get collabErrNeedPort => 'ポート含むアドレスを入力してください（例: 192.168.1.100:8888）';
+
+  @override
+  String collabExtUpdatedToast(Object name) {
+    return '外部プロキシ「$name」を更新しました';
+  }
 
   @override
   String get collabLanDiscoveryTitle => 'LAN 自動検索';
@@ -2593,8 +3155,33 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String get collabPasswordHint => 'Android Keystore で暗号化保存';
+
+  @override
+  String get collabPasswordKeepHint => '空欄で保存済みパスワードを維持';
+
+  @override
+  String get collabPasswordLabel => 'パスワード (任意)';
+
+  @override
+  String collabProbeFailMsg(Object addr, Object err) {
+    return '$addr へのテストに失敗しました：$err\n\nこのまま外部プロキシを保存しますか？（対象ツールが未起動の場合など）';
+  }
+
+  @override
+  String get collabProbeFailTitle => '外部プロキシ接続テスト失敗';
+
+  @override
+  String get collabProtoLabel => 'プロトコル';
+
+  @override
   String collabPushFail(String err) {
     return '送信失敗：$err';
+  }
+
+  @override
+  String collabQingConnectFail(Object addr, Object err) {
+    return 'Qing デスクトップ（$addr）に接続できません：$err。同一LAN上で起動しているか確認してください。サードパーティ製プロキシは「外部プロキシ」タブから追加してください。';
   }
 
   @override
@@ -2650,8 +3237,29 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String get collabSaveAnywayBtn => 'このまま保存';
+
+  @override
+  String get collabSaveExtBtn => 'テストして保存';
+
+  @override
   String collabSavedExtMsg(String name, String addr) {
     return '外部プロキシとして保存しました：$name（$addr）。開始ボタンで転送できます';
+  }
+
+  @override
+  String collabSavedExtOffline(Object name, Object proto, Object addr) {
+    return '外部プロキシを保存しました（現在オフライン）：$name（$proto · $addr）';
+  }
+
+  @override
+  String collabSavedExtProbeOk(
+    Object ms,
+    Object name,
+    Object proto,
+    Object addr,
+  ) {
+    return '外部プロキシ接続確認済み（$ms ms）：$name（$proto · $addr）';
   }
 
   @override
@@ -2674,6 +3282,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get collabSearching => '検索中…';
+
+  @override
+  String get collabSwitchToExtAction => '外部プロキシへ';
 
   @override
   String get collabSwitchedCollab => '連携モードに切替ました';
@@ -2699,10 +3310,22 @@ class AppLocalizationsJa extends AppLocalizations {
   String get collabToggleCollabOff => '連携モードへ切替';
 
   @override
-  String get collabToggleCollabOn => '連携モード有効（タップで単体へ）';
+  String get collabToggleCollabOn => '協同モード（タップで単体へ）';
 
   @override
-  String get collabToggleCollabSub => '連携中はデスクトップ側の規則が適用されます';
+  String get collabToggleCollabSub => '協同モードはデスクトップ設定を使用、単体に戻すと端末ルールが有効になります。';
+
+  @override
+  String get collabTypeExt => '外部プロキシ';
+
+  @override
+  String get collabTypeQing => 'Qing デスクトップ';
+
+  @override
+  String get collabUsernameHint => '認証不要の場合は空欄';
+
+  @override
+  String get collabUsernameLabel => 'ユーザー名 (任意)';
 
   @override
   String get composerAddHeaders => 'ヘッダー追加';
@@ -4248,7 +4871,7 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get historyCollabNotice => '連携モード中 · 端末内履歴のみ表示しています';
+  String get historyCollabNotice => '協同モード · 端末の履歴のみ表示';
 
   @override
   String get historyCoreStoppedNotice => 'コア未起動。キャプチャ開始後に履歴を管理できます';
@@ -4949,7 +5572,7 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get mcpCollabHosted => '連携モード（デスクトップ管理）';
+  String get mcpCollabHosted => '協同モード · デスクトップ管理';
 
   @override
   String get mcpConfigBtn => '設定';
@@ -5229,6 +5852,17 @@ class AppLocalizationsJa extends AppLocalizations {
       'アプリを TCP HTTPS/H2 にフォールバックさせ捕捉率を向上します';
 
   @override
+  String get networkSettingsCaptureIpv6 => 'IPv6 キャプチャを有効化';
+
+  @override
+  String get networkSettingsCaptureIpv6Sub =>
+      'オフ時は IPv6 を即座に拒否し、デュアルスタックアプリを IPv4 へフォールバックさせて取りこぼしを防ぎます（オン時は接続先プロキシの IPv6 対応が必要）。';
+
+  @override
+  String get networkSettingsCollabQuicWarn =>
+      '協同/外部プロキシで「QUICブロック」をオフにすると、UDP 443がバイパスされ取りこぼします。';
+
+  @override
   String get networkSettingsCustomDnsHint => '例: 223.5.5.5（空欄でシステム）';
 
   @override
@@ -5250,6 +5884,10 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get networkSettingsHintFooter =>
       'ヒント：空欄保存でデフォルト DNS に戻ります。次回 VPN 起動時に反映されます。';
+
+  @override
+  String get networkSettingsHintFooterLive =>
+      'ヒント：空欄で保存すると現在のネットワーク既定 DNS に戻ります。QUIC・IPv6・DNS の変更はキャプチャ中でも即座に反映されます。';
 
   @override
   String get networkSettingsQuickSelectDns => 'よく使う DNS';
@@ -5334,7 +5972,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get permissionsTileAddBtn => 'クイック設定タイルに追加';
 
   @override
-  String get permissionsTileDesc => '通知バーからワンタップで開閉できます。長押しでアプリを開きます。';
+  String get permissionsTileDesc => '通知バーからワンタップで開閉。サブタイトルに現在のモードを表示。';
 
   @override
   String get permissionsTileManualFallback =>
@@ -5420,7 +6058,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get rewriteClipNoHeaders => '有効なヘッダーが見つかりません';
 
   @override
-  String get rewriteCollabUploadTip => '連携モード時はデスクトップへ自動アップロードされます';
+  String get rewriteCollabUploadTip => '協同モードでは選択したファイルがデスクトップへ自動アップロードされます。';
 
   @override
   String rewriteCopiedHeaders(int count) {
@@ -5766,7 +6404,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get rewriteMasterOff => 'リライト無効';
 
   @override
-  String get rewriteMasterOffBanner => '総スイッチオフ中（編集・切替は可能）';
+  String get rewriteMasterOffBanner => '書き換えは無効です。下のルールは適用されません。';
 
   @override
   String get rewriteMasterOn => 'リライト有効';
@@ -6927,7 +7565,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get throttleEditorNewTitle => 'スロットリング新規作成';
 
   @override
-  String get throttleEmptySub => '上のプリセットまたは右下のボタンから作成できます';
+  String get throttleEmptySub => '上のプリセットを選ぶか、右下の「新規作成」で設定できます。';
 
   @override
   String get throttleEmptyTitle => 'プロファイルなし';
@@ -7218,10 +7856,11 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get toolsCollabBannerAnon => '連携中 · デスクトップ制御';
+  String get toolsCollabBannerAnon => '協同モード · デスクトップで制御';
 
   @override
-  String get toolsCollabBannerDesc => '連携中はリライト・ブレークポイント・制限はデスクトップ設定を使用します';
+  String get toolsCollabBannerDesc =>
+      '協同モードでは、書き換え・ブレークポイント・ゲートウェイ・帯域制限はデスクトップ側で制御され、端末では利用不可です。';
 
   @override
   String toolsCollabBannerNamed(String name) {
@@ -7232,7 +7871,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get toolsComposerSub => 'リクエストを作成しローカルプロキシ経由で送信';
 
   @override
-  String get toolsDesktopControlled => '連携中はデスクトップで制御';
+  String get toolsDesktopControlled => '協同モードでは利用不可・デスクトップで制御';
 
   @override
   String get toolsFetchRulesFail => 'デスクトップから規則を取得できません';
@@ -7304,7 +7943,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get toolsSecDebug => 'デバッグツール';
 
   @override
-  String get toolsSecInterceptCollab => '制御機能（連携中はデスクトップ側）';
+  String get toolsSecInterceptCollab =>
+      'インターセプトとネットワーク（協同モードでは利用不可・デスクトップ側で制御）';
 
   @override
   String get toolsSecInterceptLocal => '制御機能（ローカルコア）';
@@ -7318,7 +7958,7 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get toolsSyncDialogSub => '単体モードで使うモジュールを選択してください';
+  String get toolsSyncDialogSub => '端末に保存するルールを選択（単体モードで使用）';
 
   @override
   String get toolsSyncDialogTitle => 'デスクトップ規則を端末へ同期';

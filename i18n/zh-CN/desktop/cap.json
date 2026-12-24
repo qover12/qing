@@ -15,10 +15,11 @@
   "desktop.cap.sysproxy_external_hint": "当前系统代理由外部程序占用（{addr}），未自动关闭；右键地球图标可「重置系统代理（恢复直连）」",
   "desktop.cap.sysproxy_fail": "系统代理设置失败（请先开启抓包）",
   "desktop.cap.sysproxy_fail_msg": "系统代理设置失败：{msg}",
-  "desktop.cap.sysproxy_off": "系统代理已關閉",
+  "desktop.cap.sysproxy_off": "系统代理已关闭",
   "desktop.cap.sysproxy_on": "系统代理已开启",
   "desktop.cap.sysproxy_reset_fail": "重置系统代理失败：{msg}",
   "desktop.cap.sysproxy_reset_ok": "已强制重置系统代理并恢复直连",
+  "desktop.cap.sysproxy_reset_still_active": "已尝试重置系统代理，但当前仍被外部程序占用（{addr}）",
   "desktop.cap.tip_pause": "暂停抓包",
   "desktop.cap.tip_start": "开始调试抓包",
   "desktop.cap.toggle_retrying": "切换失败：内核暂时无响应，正在重试连接…"

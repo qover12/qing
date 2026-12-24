@@ -109,6 +109,65 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> {
                     onChanged: (v) =>
                         widget.ctrl.updatePrefs({'blockQuic': v}),
                   ),
+                  if (prefs.mode == 'collaborative' && !prefs.blockQuic)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD97706).withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: const Color(0xFFD97706).withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.only(top: 1),
+                              child: Icon(
+                                Icons.warning_amber_rounded,
+                                size: 17,
+                                color: Color(0xFFD97706),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                AppLocalizations.of(context)!
+                                    .networkSettingsCollabQuicWarn,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  height: 1.4,
+                                  color: Color(0xFFD97706),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  const Divider(height: 1, indent: 56),
+                  SwitchListTile(
+                    secondary: const SettingsIconBox(
+                      color: Color(0xFF8B5CF6),
+                      icon: Icons.public_rounded,
+                    ),
+                    title: Text(
+                      AppLocalizations.of(context)!.networkSettingsCaptureIpv6,
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      AppLocalizations.of(context)!
+                          .networkSettingsCaptureIpv6Sub,
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    value: prefs.captureIpv6,
+                    onChanged: (v) =>
+                        widget.ctrl.updatePrefs({'captureIpv6': v}),
+                  ),
                 ],
               ),
               const SizedBox(height: 16),
@@ -217,7 +276,7 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          AppLocalizations.of(context)!.networkSettingsHintFooter,
+                          AppLocalizations.of(context)!.networkSettingsHintFooterLive,
                           style: TextStyle(
                             fontSize: 11.5,
                             height: 1.4,

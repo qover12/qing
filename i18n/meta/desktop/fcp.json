@@ -215,6 +215,9 @@
       "web"
     ]
   },
+  "desktop.fcp.rule_socks_dis": {
+    "desc": "系统代理右键菜单中，Socks 模式下置灰的代理规则项悬停提示"
+  },
   "desktop.fcp.rule_switched": {
     "desc": "已切换代理规则：{name}",
     "platforms": [

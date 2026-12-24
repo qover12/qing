@@ -6,6 +6,7 @@ import '../../theme/qing_theme.dart';
 import '../../widgets/glass_nav_bar.dart';
 import '../../widgets/qing_ui_kit.dart';
 import 'settings_widgets.dart';
+import '../../theme/qing_motion.dart';
 
 /// 二级设置页：外观模式、界面语言与强调色配置（APK 多语言试点页）。
 class AppearanceSettingsPage extends StatefulWidget {
@@ -55,7 +56,7 @@ class _AppearanceSettingsPageState extends State<AppearanceSettingsPage> {
   Future<void> _showCustomAccentDialog(AppLocalizations l10n) async {
     final ctrl = TextEditingController(text: widget.themeCtrl.accentHex);
     String? errMsg;
-    await showDialog<void>(
+    await showQingDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) {
@@ -382,16 +383,23 @@ class _AppearanceSettingsPageState extends State<AppearanceSettingsPage> {
                               );
                               return Tooltip(
                                 message: swName,
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(20),
-                                  onTap: () {
-                                    widget.themeCtrl.setAccent(sw);
-                                    NativeBridge.updateOverlayAccent(
-                                      sw.color.toARGB32(),
-                                    );
-                                  },
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 160),
+                                child: QingPressable(
+                                  pressedScale: 0.9,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(20),
+                                    onTap: () {
+                                      QingHaptics.selection();
+                                      widget.themeCtrl.setAccent(sw);
+                                      NativeBridge.updateOverlayAccent(
+                                        sw.color.toARGB32(),
+                                      );
+                                    },
+                                    child: AnimatedContainer(
+                                      duration: QingMotion.durationOf(
+                                        context,
+                                        QingMotion.micro,
+                                      ),
+                                      curve: QingMotion.emphasizedDecel,
                                     width: 36,
                                     height: 36,
                                     decoration: BoxDecoration(
@@ -420,6 +428,7 @@ class _AppearanceSettingsPageState extends State<AppearanceSettingsPage> {
                                             color: inkOnAccent(sw.color),
                                           )
                                         : null,
+                                    ),
                                   ),
                                 ),
                               );
@@ -445,6 +454,148 @@ class _AppearanceSettingsPageState extends State<AppearanceSettingsPage> {
                               ),
                             ),
                           ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              // 5. 底部导航玻璃
+              SettingsSectionCard(
+                title: l10n.appearanceNavGlassTitle,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // 实时预览条：悬浮在彩色徽标/文字之上，切换材质即时对比透光与磨砂质感
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: SizedBox(
+                            height: 82,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: theme.scaffoldBackgroundColor,
+                                    border: Border.all(
+                                      color: theme.colorScheme.outlineVariant
+                                          .withValues(alpha: 0.5),
+                                    ),
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                    child: Wrap(
+                                      spacing: 8,
+                                      runSpacing: 6,
+                                      alignment: WrapAlignment.spaceAround,
+                                      children: [
+                                        const QingBadgeTag(
+                                          text: 'GET 200',
+                                          color: Color(0xFF10B981),
+                                          mono: true,
+                                          filled: true,
+                                        ),
+                                        const QingBadgeTag(
+                                          text: 'POST 201',
+                                          color: Color(0xFFF59E0B),
+                                          mono: true,
+                                          filled: true,
+                                        ),
+                                        QingBadgeTag(
+                                          text: 'HTTPS /api/v2',
+                                          color: accent,
+                                          mono: true,
+                                          filled: true,
+                                        ),
+                                        const QingBadgeTag(
+                                          text: 'PUT 204',
+                                          color: Color(0xFF3B82F6),
+                                          mono: true,
+                                          filled: true,
+                                        ),
+                                        const QingBadgeTag(
+                                          text: 'DELETE 404',
+                                          color: Color(0xFFEF4444),
+                                          mono: true,
+                                          filled: true,
+                                        ),
+                                        const QingBadgeTag(
+                                          text: 'PATCH 200',
+                                          color: Color(0xFF8B5CF6),
+                                          mono: true,
+                                          filled: true,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Align(
+                                  alignment: Alignment.center,
+                                  child: IgnorePointer(
+                                    child: MediaQuery.removePadding(
+                                      context: context,
+                                      removeBottom: true,
+                                      child: GlassFloatingNavBar(
+                                        selectedIndex: 0,
+                                        glassStyle:
+                                            widget.themeCtrl.navGlassStyle,
+                                        onSelected: (_) {},
+                                        items: [
+                                          GlassNavItem(
+                                            icon: Icons.radar_outlined,
+                                            selectedIcon: Icons.radar_rounded,
+                                            label: l10n.navCapture,
+                                          ),
+                                          GlassNavItem(
+                                            icon: Icons.construction_outlined,
+                                            selectedIcon:
+                                                Icons.construction_rounded,
+                                            label: l10n.navTools,
+                                          ),
+                                          GlassNavItem(
+                                            icon: Icons.settings_outlined,
+                                            selectedIcon:
+                                                Icons.settings_rounded,
+                                            label: l10n.navSettings,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        QingSegmentedTabs<NavGlassStyle>(
+                          items: [
+                            (NavGlassStyle.clear, l10n.appearanceNavGlassClear),
+                            (
+                              NavGlassStyle.frosted,
+                              l10n.appearanceNavGlassFrosted,
+                            ),
+                          ],
+                          selected: widget.themeCtrl.navGlassStyle,
+                          onChanged: widget.themeCtrl.setNavGlassStyle,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          l10n.appearanceNavGlassHint,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.35,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),

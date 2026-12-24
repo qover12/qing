@@ -16,7 +16,7 @@
   "desktop.rule.label.script": "脚本",
   "desktop.rule.label.throttle": "网络限制",
   "desktop.rule.manage_rules": "管理规则",
-  "desktop.rule.master_disabled": "{label}总开关已禁用，请先启用",
+  "desktop.rule.master_disabled": "{label}未启用",
   "desktop.rule.speed_disabled": "网速限制已禁用",
   "desktop.rule.speed_enabled": "网速限制已启用",
   "desktop.rule.state_disabled": "{label}已禁用",

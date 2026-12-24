@@ -19,6 +19,7 @@
   "desktop.cap.sysproxy_on": "System proxy enabled",
   "desktop.cap.sysproxy_reset_fail": "Failed to reset system proxy: {msg}",
   "desktop.cap.sysproxy_reset_ok": "System proxy reset to direct connection",
+  "desktop.cap.sysproxy_reset_still_active": "Reset attempted, but system proxy is still active ({addr})",
   "desktop.cap.tip_pause": "Pause capture",
   "desktop.cap.tip_start": "Start capture",
   "desktop.cap.toggle_retrying": "Toggle failed: core unresponsive, retrying…"

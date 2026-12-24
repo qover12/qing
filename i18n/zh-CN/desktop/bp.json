@@ -14,7 +14,7 @@
   "desktop.bp.fill_url": "请填写 URL（这是匹配条件）",
   "desktop.bp.folder_empty": "（该文件夹为空）",
   "desktop.bp.manage_bp": "管理断点",
-  "desktop.bp.master_off": "断点总开关已禁用，请先启用",
+  "desktop.bp.master_off": "断点未启用",
   "desktop.bp.master_off_toast": "断点已禁用",
   "desktop.bp.master_on": "断点已启用",
   "desktop.bp.new_bp": "新建断点",

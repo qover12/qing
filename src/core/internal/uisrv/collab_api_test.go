@@ -417,3 +417,38 @@ func TestCollabRewriteAssistEndpoints(t *testing.T) {
 		t.Fatalf("collab modify/preview invalid: %v %s", err, modPrevRec.Body.String())
 	}
 }
+
+func TestCollabCertEndpointAllowsLanRegardlessOfListenIP(t *testing.T) {
+	s := newCollabTestServer(t)
+	s.cfgMu.Lock()
+	s.cfg.ListenIP = "127.0.0.1"
+	s.cfgMu.Unlock()
+	h := s.Handler()
+
+	// 旧接口 /api/cert/download 在 ListenIP=127.0.0.1 时仍受 certHostAllowed 限制（403）
+	oldReq := httptest.NewRequest(http.MethodGet, "http://192.168.1.10:9001/api/cert/download?format=pem", nil)
+	oldReq.RemoteAddr = "192.168.1.50:55600"
+	oldRec := httptest.NewRecorder()
+	h.ServeHTTP(oldRec, oldReq)
+	if oldRec.Code != http.StatusForbidden {
+		t.Fatalf("old /api/cert/download with loopback listenIP = %d, want 403", oldRec.Code)
+	}
+
+	// 新协同专用接口 /qing/collab/cert 对私有局域网放行，不校验 ListenIP
+	lanReq := httptest.NewRequest(http.MethodGet, "http://192.168.1.10:9001/qing/collab/cert?format=pem", nil)
+	lanReq.RemoteAddr = "192.168.1.50:55601"
+	lanRec := httptest.NewRecorder()
+	h.ServeHTTP(lanRec, lanReq)
+	if lanRec.Code != http.StatusOK || !bytes.Contains(lanRec.Body.Bytes(), []byte("BEGIN CERTIFICATE")) {
+		t.Fatalf("LAN /qing/collab/cert = %d, body len=%d", lanRec.Code, lanRec.Body.Len())
+	}
+
+	// 公网来源必须拒绝 403
+	pubReq := httptest.NewRequest(http.MethodGet, "http://192.168.1.10:9001/qing/collab/cert?format=pem", nil)
+	pubReq.RemoteAddr = "203.0.113.5:55602"
+	pubRec := httptest.NewRecorder()
+	h.ServeHTTP(pubRec, pubReq)
+	if pubRec.Code != http.StatusForbidden {
+		t.Fatalf("public /qing/collab/cert = %d, want 403", pubRec.Code)
+	}
+}

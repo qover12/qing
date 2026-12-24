@@ -36,6 +36,8 @@ func TestConfigRoundTrip_AllUserSettableFields(t *testing.T) {
 	s.cfg.StickyAuth = true
 	s.cfg.StickyHosts = "example.com,foo.test"
 	s.cfg.SysProxyWritten = "127.0.0.1:9000"
+	s.cfg.DesktopID = "dt-0123456789abcdef01234567"
+	s.cfg.DesktopMachineHash = "machine-hash-abc123"
 	s.cfgMu.Unlock()
 	s.saveConfig()
 
@@ -52,6 +54,7 @@ func TestConfigRoundTrip_AllUserSettableFields(t *testing.T) {
 	for _, k := range []string{
 		"breakpointTimeoutSec", "uiLogs", "jankLevel",
 		"stickyCookie", "stickyAuth", "stickyHosts", "sysProxyWritten",
+		"desktopId", "desktopMachineHash",
 	} {
 		if _, ok := probe[k]; !ok {
 			t.Fatalf("落盘配置缺少 %s 键：%s", k, data)
@@ -69,10 +72,12 @@ func TestConfigRoundTrip_AllUserSettableFields(t *testing.T) {
 		auth      bool
 		hosts     string
 		written   string
+		desktopID string
+		mHash     string
 	}{
 		s2.cfg.BreakpointTimeoutSec, s2.cfg.UILogs, s2.cfg.JankLevel,
 		s2.cfg.StickyCookie, s2.cfg.StickyAuth, s2.cfg.StickyHosts,
-		s2.cfg.SysProxyWritten,
+		s2.cfg.SysProxyWritten, s2.cfg.DesktopID, s2.cfg.DesktopMachineHash,
 	}
 	s2.cfgMu.Unlock()
 
@@ -96,6 +101,12 @@ func TestConfigRoundTrip_AllUserSettableFields(t *testing.T) {
 	}
 	if got.written != "127.0.0.1:9000" {
 		t.Errorf("SysProxyWritten = %q，want \"127.0.0.1:9000\"（漏读会让 P2-2 崩溃残留认领永久失效）", got.written)
+	}
+	if got.desktopID != "dt-0123456789abcdef01234567" {
+		t.Errorf("DesktopID = %q，want dt-0123456789abcdef01234567", got.desktopID)
+	}
+	if got.mHash != "machine-hash-abc123" {
+		t.Errorf("DesktopMachineHash = %q，want machine-hash-abc123", got.mHash)
 	}
 }
 

@@ -73,8 +73,33 @@ $AsciiLink = if ($AsciiLinkPath) { $AsciiLinkPath } else { Join-Path $env:TEMP "
 $CreatedLink = $false
 $WorkRoot = $RepoRoot
 if ($RepoRoot -match '[^\x00-\x7F]') {
-    if (Test-Path $AsciiLink) {
-        cmd /c rmdir "$AsciiLink" | Out-Null
+    if (Test-Path -LiteralPath $AsciiLink) {
+        $existingItem = Get-Item -LiteralPath $AsciiLink -Force
+        if ($existingItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            cmd /c rmdir "$AsciiLink" | Out-Null
+            if (Test-Path -LiteralPath $AsciiLink) {
+                throw "Failed to unlink existing ASCII junction at $AsciiLink"
+            }
+        } else {
+            $nestedReparse = Get-ChildItem -LiteralPath $AsciiLink -Recurse -Force -ErrorAction SilentlyContinue |
+                Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReparsePoint } |
+                Select-Object -First 1
+            if ($nestedReparse) {
+                throw "Leftover non-junction directory $AsciiLink contains a nested reparse point ($($nestedReparse.FullName)); inspect and remove it manually or pass -AsciiLinkPath."
+            }
+            $existingFiles = Get-ChildItem -LiteralPath $AsciiLink -Recurse -File -Force -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+            if ($existingFiles) {
+                throw "Leftover non-junction directory $AsciiLink is not empty (found $($existingFiles.FullName)); inspect and clean it manually or pass -AsciiLinkPath."
+            }
+            $emptyDirs = Get-ChildItem -LiteralPath $AsciiLink -Recurse -Directory -Force -ErrorAction SilentlyContinue |
+                Sort-Object { $_.FullName.Length } -Descending
+            foreach ($dir in $emptyDirs) {
+                [System.IO.Directory]::Delete($dir.FullName, $false)
+            }
+            [System.IO.Directory]::Delete($AsciiLink, $false)
+            Write-Host "[build-android-apk] Cleaned empty leftover non-junction directory: $AsciiLink"
+        }
     }
     cmd /c mklink /J "$AsciiLink" "$RepoRoot" | Out-Null
     if ($LASTEXITCODE -ne 0) {
@@ -147,8 +172,13 @@ try {
     }
 }
 finally {
-    if ($CreatedLink -and (Test-Path $AsciiLink)) {
-        cmd /c rmdir "$AsciiLink" | Out-Null
+    if ($CreatedLink -and (Test-Path -LiteralPath $AsciiLink)) {
+        $cleanupItem = Get-Item -LiteralPath $AsciiLink -Force
+        if ($cleanupItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            cmd /c rmdir "$AsciiLink" | Out-Null
+        } else {
+            Write-Warning "[build-android-apk] $AsciiLink is no longer a junction; skipping auto-removal."
+        }
     }
 }
 

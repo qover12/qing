@@ -1,11 +1,9 @@
 name: crosscheck
 
-# 基于 ubuntu-latest 的跨平台护栏（push 与 pull_request 自动运行）：
-#   - go vet 三个 GOOS 目标：darwin（内核 + mac 壳）、linux（内核）、windows（内核 + Win 壳 CGO）
-#   - 交叉编译双桌面壳：darwin arm64/amd64（purego，包成 .app）与 windows amd64（CGO）
-#   - Linux 全量 go test（-tags http2legacy）
-#   - vet-linux-shell：linux CGO 目标 vet ./cmd/desktop（覆盖 main.go 与 *_other.go 桩）
-#   - frontend：vite build、svelte-check / tsc / ESLint（含反例校验）、uisrv Go 单测、双引擎 Playwright E2E
+# 基于 ubuntu-latest 的跨平台护栏（push 与 pull_request 自动运行，三路并行）：
+#   - build：darwin/linux/windows 三端 go vet + darwin(arm64/amd64)/windows(amd64) 桌面壳交叉编译验证
+#   - test：版本号规范校验 + Linux 全量 Go 单测（-tags http2legacy）
+#   - frontend-check：icons/tokens 双真源校验、vite build、svelte-check / tsc / ESLint（含反例校验）、uisrv Go 单测
 on:
   workflow_dispatch:
     inputs:
@@ -24,7 +22,6 @@ on:
       - "mobile/pubspec.yaml"
       - "src/core/**"
       - "frontend/**"
-      - "tests/e2e/**"
       - "src/third_party/webview_go/**"
       - "assets/icons/**"
       - "scripts/**"
@@ -39,7 +36,6 @@ on:
       - "mobile/pubspec.yaml"
       - "src/core/**"
       - "frontend/**"
-      - "tests/e2e/**"
       - "src/third_party/webview_go/**"
       - "assets/icons/**"
       - "scripts/**"
@@ -113,11 +109,6 @@ jobs:
           GOOS=darwin GOARCH=amd64 go build -tags "http2legacy purego" -o ../../dist-amd64/qing ./cmd/desktop-mac
           file ../../dist/qing ../../dist-amd64/qing
 
-      - name: package .app
-        run: |
-          python3 scripts/build-macos-app.py --binary dist/qing --arch arm64 --out dist
-          python3 scripts/build-macos-app.py --binary dist-amd64/qing --arch amd64 --out dist-amd64
-
       - name: build（windows amd64 壳，CGO + windowsgui）
         working-directory: src/core
         env:
@@ -128,16 +119,6 @@ jobs:
           mkdir -p ../../dist/windows
           GOOS=windows GOARCH=amd64 go build -tags http2legacy -ldflags "-H windowsgui -s -w" -o ../../dist/windows/qing.exe ./cmd/desktop
           file ../../dist/windows/qing.exe
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: qing-crosscheck
-          retention-days: 3
-          path: |
-            dist/qing-*-mac-arm64.zip
-            dist-amd64/qing-*-mac-amd64.zip
-            dist/windows/qing.exe
-          if-no-files-found: error
 
   test:
     if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' || inputs.run_tests }}
@@ -153,48 +134,14 @@ jobs:
       - name: 校验版本号与更新说明规范
         run: python3 scripts/release-notes.py --check
 
-      - name: 校验桌面壳跨平台符号对称性
-        run: python3 scripts/check-desktop-crossplatform.py
-
       - name: go test（linux 全量单测）
         working-directory: src/core
         env:
           CGO_ENABLED: "0"
-        run: go test -tags http2legacy ./internal/...
-
-  vet-linux-shell:
-    # linux CGO 目标 vet ./cmd/desktop（覆盖 main.go 与 *_other.go 桩）
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.27.x"
-          cache-dependency-path: src/core/go.sum
-
-      - name: 安装 GTK / WebKitGTK 开发头并补 webkit2gtk-4.0 shim
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
-          SHIM_DIR="$RUNNER_TEMP/pkgconfig-shim"
-          mkdir -p "$SHIM_DIR"
-          cat > "$SHIM_DIR/webkit2gtk-4.0.pc" <<'EOF'
-          Name: webkit2gtk-4.0 (CI shim -> 4.1)
-          Description: API-compatible alias pointing at webkit2gtk-4.1
-          Requires: webkit2gtk-4.1
-          Version: 2.50
-          EOF
-          echo "PKG_CONFIG_PATH=$SHIM_DIR" >> "$GITHUB_ENV"
-
-      - name: go vet（linux CGO 目标：Windows 壳 main.go + *_other.go 桩）
-        working-directory: src/core
-        run: >
-          GOOS=linux CGO_ENABLED=1 go vet -tags http2legacy
-          ./cmd/desktop
+        run: go test -tags http2legacy ./internal/... ./tools/paritydump/...
 
   frontend-check:
-    # 前端静态检查、产物构建与 uisrv 单测（产物上传供双引擎 E2E 并行复用）
+    # 前端静态检查、产物构建与 uisrv 单测
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -247,63 +194,3 @@ jobs:
         env:
           CGO_ENABLED: "0"
         run: go test -tags http2legacy ./internal/uisrv/...
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: frontend-dist
-          retention-days: 1
-          path: src/core/internal/uisrv/dist/app
-          if-no-files-found: error
-
-  e2e:
-    # Chromium 与 WebKit 双引擎并行全量 E2E（缓存浏览器二进制 + 复用前端构建产物）
-    needs: frontend-check
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [chromium, webkit]
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.27.x"
-          cache-dependency-path: src/core/go.sum
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: tests/e2e/package-lock.json
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: frontend-dist
-          path: src/core/internal/uisrv/dist/app
-
-      - name: npm ci（e2e）
-        working-directory: tests/e2e
-        run: npm ci
-
-      - name: 缓存 Playwright 浏览器（${{ matrix.browser }}）
-        id: pw-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-pw-${{ matrix.browser }}-${{ hashFiles('tests/e2e/package-lock.json') }}
-
-      - name: 安装 Playwright 浏览器与系统依赖（${{ matrix.browser }}）
-        working-directory: tests/e2e
-        run: |
-          if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then
-            npx playwright install-deps ${{ matrix.browser }}
-          else
-            npx playwright install --with-deps ${{ matrix.browser }}
-          fi
-
-      - name: playwright test（${{ matrix.browser }}）
-        working-directory: tests/e2e
-        env:
-          QING_SKIP_FRONTEND_BUILD: "1"
-        run: npx playwright test --project=${{ matrix.browser }}

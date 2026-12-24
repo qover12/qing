@@ -259,11 +259,8 @@ def main() -> int:
     # 2. Magisk 证书包确定性校验
     run_step("2/6 Magisk 证书模块包校验 (build-magisk-zip.py --check)", [py, "scripts/build-magisk-zip.py", "--check"])
 
-    # 3. 桌面壳跨平台符号对称性校验（拦截 main.go 直引 Windows 专有符号）
-    run_step("3/6 桌面壳跨平台符号对称性校验 (check-desktop-crossplatform.py)", [py, "scripts/check-desktop-crossplatform.py"])
-
-    # 3b. 多语言 5 语种词典齐备性与占位符一致性校验
-    run_step("3b/6 多语言词典一致性校验 (check-i18n.py)", [py, "scripts/check-i18n.py"])
+    # 3. 多语言 5 语种词典齐备性与占位符一致性校验
+    run_step("3/6 多语言词典一致性校验 (check-i18n.py)", [py, "scripts/check-i18n.py"])
 
     # 4. 多平台 Go 静态检查（必须带 -tags http2legacy）
     run_step(

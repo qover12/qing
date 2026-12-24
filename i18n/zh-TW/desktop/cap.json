@@ -19,6 +19,7 @@
   "desktop.cap.sysproxy_on": "系統代理已開啟",
   "desktop.cap.sysproxy_reset_fail": "重設系統代理失敗：{msg}",
   "desktop.cap.sysproxy_reset_ok": "已強制重設系統代理並恢復直連",
+  "desktop.cap.sysproxy_reset_still_active": "已嘗試重設系統代理，但目前仍被外部程式佔用（{addr}）",
   "desktop.cap.tip_pause": "暫停抓包",
   "desktop.cap.tip_start": "開始偵錯抓包",
   "desktop.cap.toggle_retrying": "切換失敗：核心暫時無回應，正在重試連線…"

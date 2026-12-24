@@ -565,8 +565,8 @@ class QingOverlayService : Service() {
         val isCollab = QingPrefs.getMode(this) == QingPrefs.MODE_COLLABORATIVE
         val dotColor = when {
             !capturing -> Color.parseColor("#94A3B8")
-            isCollab && (collabState == "unreachable" || collabState == "token_invalid") -> Color.parseColor("#EF4444")
-            isCollab && (collabState == "desktop_stopped" || collabState == "reconnecting" || collabState == "connecting") -> Color.parseColor("#F59E0B")
+            isCollab && (collabState == "unreachable" || collabState == "identity_mismatch") -> Color.parseColor("#EF4444")
+            isCollab && (collabState == "desktop_stopped" || collabState == "reconnecting" || collabState == "connecting" || collabState == "ip_changed") -> Color.parseColor("#F59E0B")
             else -> Color.parseColor("#22C55E")
         }
         statusDot?.background = GradientDrawable().apply {
@@ -601,7 +601,9 @@ class QingOverlayService : Service() {
                     "connecting" -> QingLocaleHelper.getString(this, R.string.overlay_summary_connecting, addr)
                     "reconnecting" -> QingLocaleHelper.getString(this, R.string.overlay_summary_reconnecting, addr)
                     "desktop_stopped" -> QingLocaleHelper.getString(this, R.string.overlay_summary_desktop_stopped)
-                    "unreachable", "token_invalid" -> QingLocaleHelper.getString(this, R.string.overlay_summary_collab_error)
+                    "ip_changed" -> QingLocaleHelper.getString(this, R.string.overlay_summary_ip_changed)
+                    "identity_mismatch" -> QingLocaleHelper.getString(this, R.string.overlay_summary_identity_mismatch)
+                    "unreachable" -> QingLocaleHelper.getString(this, R.string.overlay_summary_collab_error)
                     else -> QingLocaleHelper.getString(this, R.string.overlay_summary_collab_forwarding, addr)
                 }
             } else {

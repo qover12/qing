@@ -1477,6 +1477,36 @@ abstract class AppLocalizations {
   /// **'选择「跟随系统」时将自动匹配系统语言（未支持语言回退为英文）；切换后立即生效。'**
   String get appearanceLanguageHint;
 
+  /// 导航通透度预设-标准
+  ///
+  /// In zh, this message translates to:
+  /// **'标准'**
+  String get appearanceNavGlassBalanced;
+
+  /// 导航通透度预设-极透
+  ///
+  /// In zh, this message translates to:
+  /// **'通透玻璃'**
+  String get appearanceNavGlassClear;
+
+  /// 导航通透度预设-磨砂
+  ///
+  /// In zh, this message translates to:
+  /// **'磨砂玻璃'**
+  String get appearanceNavGlassFrosted;
+
+  /// 底部导航通透度说明
+  ///
+  /// In zh, this message translates to:
+  /// **'选择底部悬浮导航栏材质：通透玻璃折射更清晰，磨砂玻璃雾面更柔和。'**
+  String get appearanceNavGlassHint;
+
+  /// 底部导航通透度标题
+  ///
+  /// In zh, this message translates to:
+  /// **'底部导航玻璃'**
+  String get appearanceNavGlassTitle;
+
   /// No description provided for @appearancePreview.
   ///
   /// In zh, this message translates to:
@@ -2653,11 +2683,51 @@ abstract class AppLocalizations {
   /// **'清除所选高亮'**
   String get captureListClearSelHighlight;
 
+  /// 抓包页协同异常卡片中展示候选新旧地址对比的摘要行
+  ///
+  /// In zh, this message translates to:
+  /// **'目标「{name}」：{oldAddr} → {newAddr}'**
+  String captureListCollabCandidateSummary(
+    Object name,
+    Object oldAddr,
+    Object newAddr,
+  );
+
+  /// 正在快速探测目标可达性与状态
+  ///
+  /// In zh, this message translates to:
+  /// **'正在快速探测目标可达性与状态'**
+  String get captureListCollabCheckingHint;
+
+  /// 正在检测协同目标…
+  ///
+  /// In zh, this message translates to:
+  /// **'正在检测协同目标…'**
+  String get captureListCollabCheckingTitle;
+
+  /// 去配置目标
+  ///
+  /// In zh, this message translates to:
+  /// **'去配置目标'**
+  String get captureListCollabConfigureBtn;
+
   /// No description provided for @captureListCollabDesktopBtn.
   ///
   /// In zh, this message translates to:
   /// **'协同桌面端'**
   String get captureListCollabDesktopBtn;
+
+  /// 点击「开始抓包」将自动唤起桌面端并开始转发
+  ///
+  /// In zh, this message translates to:
+  /// **'点击「开始抓包」将自动唤起桌面端并开始转发'**
+  String get captureListCollabDesktopStoppedHint;
+
+  /// 桌面端已连接（未开启抓包）
+  ///
+  /// In zh, this message translates to:
+  /// **'桌面端已连接（未开启抓包）'**
+  String get captureListCollabDesktopStoppedTitle;
 
   /// No description provided for @captureListCollabDisconnected.
   ///
@@ -2668,7 +2738,7 @@ abstract class AppLocalizations {
   /// No description provided for @captureListCollabExplain.
   ///
   /// In zh, this message translates to:
-  /// **'协同模式下，手机流量经本地 TUN 携带真实应用包名直达桌面端 qing；即使电脑端当前未开抓包，点击「开始抓包」也会自动通知桌面端开启。'**
+  /// **'协同模式下，流量经本地 TUN 携带应用包名直达桌面端；点击「开始抓包」将自动开启桌面端抓包。'**
   String get captureListCollabExplain;
 
   /// No description provided for @captureListCollabForwardErr.
@@ -2689,17 +2759,59 @@ abstract class AppLocalizations {
   /// **'桌面端连接正常 · 后台自动守护中'**
   String get captureListCollabHealthy;
 
+  /// 协同异常卡片身份冲突标题
+  ///
+  /// In zh, this message translates to:
+  /// **'目标地址对应另一台电脑'**
+  String get captureListCollabIdentityMismatch;
+
+  /// 抓包页协同异常卡片：检测到同台桌面端新 IP 时的标题
+  ///
+  /// In zh, this message translates to:
+  /// **'检测到桌面端新地址'**
+  String get captureListCollabIpChanged;
+
   /// No description provided for @captureListCollabNotConfigured.
   ///
   /// In zh, this message translates to:
   /// **'尚未配置协同 / 外部代理地址'**
   String get captureListCollabNotConfigured;
 
+  /// 目标设备身份与已保存记录不一致，可能 IP 已被其他设备占用，请重新配对或切换目标
+  ///
+  /// In zh, this message translates to:
+  /// **'目标设备身份与已保存记录不一致，可能 IP 已被其他设备占用，请重新配对或切换目标'**
+  String get captureListCollabPreflightIdMismatch;
+
+  /// 桌面端在线且抓包中，可立即开始
+  ///
+  /// In zh, this message translates to:
+  /// **'桌面端在线且抓包中，可立即开始'**
+  String get captureListCollabPreflightOkHint;
+
+  /// 连接超时
+  ///
+  /// In zh, this message translates to:
+  /// **'连接超时'**
+  String get captureListCollabPreflightTimeout;
+
+  /// 当前无法连接到桌面端：{reason}
+  ///
+  /// In zh, this message translates to:
+  /// **'当前无法连接到桌面端：{reason}'**
+  String captureListCollabPreflightUnreachable(Object reason);
+
   /// No description provided for @captureListCollabReady.
   ///
   /// In zh, this message translates to:
   /// **'协同模式就绪'**
   String get captureListCollabReady;
+
+  /// 重新检测
+  ///
+  /// In zh, this message translates to:
+  /// **'重新检测'**
+  String get captureListCollabRecheckBtn;
 
   /// No description provided for @captureListCollabReconnecting.
   ///
@@ -2713,6 +2825,18 @@ abstract class AppLocalizations {
   /// **'已恢复与桌面端协同抓包'**
   String get captureListCollabRestored;
 
+  /// 仍要开始
+  ///
+  /// In zh, this message translates to:
+  /// **'仍要开始'**
+  String get captureListCollabStartConfirmForce;
+
+  /// 目标当前未就绪
+  ///
+  /// In zh, this message translates to:
+  /// **'目标当前未就绪'**
+  String get captureListCollabStartConfirmTitle;
+
   /// No description provided for @captureListCollabStopped.
   ///
   /// In zh, this message translates to:
@@ -2724,6 +2848,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'协同连接需要更新'**
   String get captureListCollabTokenInvalid;
+
+  /// 未配置协同目标
+  ///
+  /// In zh, this message translates to:
+  /// **'未配置协同目标'**
+  String get captureListCollabUnconfiguredTitle;
+
+  /// 抓包页协同异常卡片：用户手动确认更新新 IP 并重连的按钮文案
+  ///
+  /// In zh, this message translates to:
+  /// **'更新为新地址并重连'**
+  String get captureListCollabUpdateReconnectBtn;
+
+  /// 用户点击更新新地址并重连成功后的 SnackBar 提示
+  ///
+  /// In zh, this message translates to:
+  /// **'已将「{name}」更新为 {addr} 并恢复协同抓包'**
+  String captureListCollabUpdatedReconnected(Object name, Object addr);
+
+  /// 唤起桌面端
+  ///
+  /// In zh, this message translates to:
+  /// **'唤起桌面端'**
+  String get captureListCollabWakeBtn;
 
   /// No description provided for @captureListComboSub.
   ///
@@ -2841,7 +2989,7 @@ abstract class AppLocalizations {
   /// No description provided for @captureListEmptyIdleSub.
   ///
   /// In zh, this message translates to:
-  /// **'支持免 Root 单体抓包、桌面端 qing 协同转发，以及状态栏快捷磁贴一键启停。'**
+  /// **'支持免 Root 单体抓包、桌面端协同转发与快捷磁贴启停。'**
   String get captureListEmptyIdleSub;
 
   /// No description provided for @captureListEmptyIdleTitle.
@@ -2934,6 +3082,12 @@ abstract class AppLocalizations {
   /// **'已导出 {count} 条会话 HAR 并拉起分享'**
   String captureListExportedHarShared(int count);
 
+  /// 正在检测外部代理…
+  ///
+  /// In zh, this message translates to:
+  /// **'正在检测外部代理…'**
+  String get captureListExtCheckingTitle;
+
   /// No description provided for @captureListExtForwarding.
   ///
   /// In zh, this message translates to:
@@ -2945,6 +3099,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'外部代理转发运行中（不探测目标在线状态）'**
   String get captureListExtHealthy;
+
+  /// 代理可达，可立即开始转发
+  ///
+  /// In zh, this message translates to:
+  /// **'代理可达，可立即开始转发'**
+  String get captureListExtPreflightOkHint;
+
+  /// 代理可达 · 延迟 {ms} ms
+  ///
+  /// In zh, this message translates to:
+  /// **'代理可达 · 延迟 {ms} ms'**
+  String captureListExtPreflightOkLatency(Object ms);
+
+  /// 当前无法连接到外部代理：{reason}
+  ///
+  /// In zh, this message translates to:
+  /// **'当前无法连接到外部代理：{reason}'**
+  String captureListExtPreflightUnreachable(Object reason);
 
   /// No description provided for @captureListExtProxyErr.
   ///
@@ -3639,7 +3811,7 @@ abstract class AppLocalizations {
   /// No description provided for @captureSettingsCoreNotReadyCollab.
   ///
   /// In zh, this message translates to:
-  /// **'当前为协同模式，以下内核项仅作用于本机嵌入式内核，启动单体抓包后可实时调整。'**
+  /// **'协同模式下以下设置仅作用于本机，启动单体抓包后可调。'**
   String get captureSettingsCoreNotReadyCollab;
 
   /// No description provided for @captureSettingsCoreNotReadyLocal.
@@ -3916,6 +4088,18 @@ abstract class AppLocalizations {
   /// **'仅在调试老旧服务端握手失败时开启'**
   String get captureSettingsTlsLegacySub;
 
+  /// 活跃
+  ///
+  /// In zh, this message translates to:
+  /// **'活跃'**
+  String get certActiveAddrBadge;
+
+  /// 已复制地址：{addr}
+  ///
+  /// In zh, this message translates to:
+  /// **'已复制地址：{addr}'**
+  String certAddrCopiedToast(Object addr);
+
   /// No description provided for @certBadgeModule.
   ///
   /// In zh, this message translates to:
@@ -4024,6 +4208,426 @@ abstract class AppLocalizations {
   /// **'本机证书详情与模块内共存证书'**
   String get certDetailsTitle;
 
+  /// 复制日志成功后的短暂提示文案
+  ///
+  /// In zh, this message translates to:
+  /// **'已复制'**
+  String get certErrCopiedLog;
+
+  /// 报错弹窗中复制完整错误日志按钮
+  ///
+  /// In zh, this message translates to:
+  /// **'复制日志'**
+  String get certErrCopyLog;
+
+  /// 报错弹窗中收起原始错误详情的按钮文案
+  ///
+  /// In zh, this message translates to:
+  /// **'收起详情'**
+  String get certErrDetailsHide;
+
+  /// 报错弹窗中展开/收起原始错误详情的按钮文案
+  ///
+  /// In zh, this message translates to:
+  /// **'查看原始详情'**
+  String get certErrDetailsToggle;
+
+  /// 原始错误详情中的退出码前缀
+  ///
+  /// In zh, this message translates to:
+  /// **'退出码：{code}'**
+  String certErrExitCodeFmt(Object code);
+
+  /// 桌面端拒绝访问的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请确保手机与电脑同属私网/局域网且配对有效；必要时在「协同」页重新扫码配对。'**
+  String get certErrHintDesk401403;
+
+  /// 桌面端 404 的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请核对控制端口是否正确，并确认桌面端 Qing 已更新到支持移动端协同的版本。'**
+  String get certErrHintDesk404;
+
+  /// 桌面端 5xx 的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'桌面端可能尚未完成根证书初始化，请重启桌面端 Qing 后重试。'**
+  String get certErrHintDesk5xx;
+
+  /// 桌面端控制地址为空的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请先在「协同」页重新扫码或手动连接桌面端后再安装证书。'**
+  String get certErrHintDeskAddrEmpty;
+
+  /// 其他 HTTP 异常状态的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请检查桌面端状态与控制端口设置，展开原始详情可查看具体状态码。'**
+  String get certErrHintDeskHttpOther;
+
+  /// 无效 PEM 证书的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请确认控制端口未被其他服务占用，或尝试在桌面端重新生成根 CA 后重试。'**
+  String get certErrHintDeskInvalidPem;
+
+  /// 连接桌面端超时的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请确认手机与电脑处于同一局域网、桌面端 Qing 正在运行，并检查电脑防火墙是否放行控制端口。'**
+  String get certErrHintDeskTimeout;
+
+  /// 无法连接桌面端的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'桌面端可能已关闭或 IP 地址已变更，请前往「协同」页重新扫描发现或更新地址。'**
+  String get certErrHintDeskUnreachable;
+
+  /// 其他热更新失败的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请展开原始详情查看脚本输出，或尝试重新刷入模块并重启一次。'**
+  String get certErrHintHotFailed;
+
+  /// 哈希文件名不合法的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请刷新证书状态或重新生成本机根 CA 后重试。'**
+  String get certErrHintHotInvalidHash;
+
+  /// PEM 无效的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请确保证书包含完整的 BEGIN CERTIFICATE 内容；桌面端证书请确认控制端口正确。'**
+  String get certErrHintHotInvalidPem;
+
+  /// 锁冲突的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'可能有另一项证书操作正在执行，或残留了旧锁文件；请等待几秒后重试，若持续出现可重启设备。'**
+  String get certErrHintHotLockBusy;
+
+  /// 热挂载失败的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'证书已写入模块目录但未能即时注入当前命名空间。可尝试重启设备使其生效，或重新刷入最新模块。'**
+  String get certErrHintHotMountFailed;
+
+  /// 脚本异常的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'已安装的旧版模块脚本与当前系统 shell 不兼容，建议重新刷入模块并重启一次以修复。'**
+  String get certErrHintHotScriptError;
+
+  /// 槽位已满的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'模块内同名证书过多（≥100），请先在「高级详情」清理过期/孤立证书后重试。'**
+  String get certErrHintHotSlotExhausted;
+
+  /// 临时源文件缺失的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'应用缓存可能被系统回收或无权读取，请重试一次。'**
+  String get certErrHintHotSrcMissing;
+
+  /// 写入模块目录失败的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请检查 /data/adb/cacerts-store 空间与权限，必要时重新刷入模块后重试。'**
+  String get certErrHintHotWriteFailed;
+
+  /// Android 版本过低的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'qing-cert-magisk 模块需要 Android 8.0 (API 26) 及以上版本；旧系统请改用用户证书或手动导入系统目录。'**
+  String get certErrHintModApiUnsupported;
+
+  /// 不支持的模块操作处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请刷新页面后重试，或更新到最新版本的 Qing。'**
+  String get certErrHintModBadAction;
+
+  /// 其他通用刷入失败的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请展开原始详情查看 Root 管理器输出，或复制日志反馈排查；也可尝试在管理器内手动刷入。'**
+  String get certErrHintModFlashFailed;
+
+  /// 目标 CA 无效的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请下拉/点击右上角刷新证书状态，或在高级详情中重新生成本机根 CA 后重试。'**
+  String get certErrHintModInvalidCa;
+
+  /// 存储空间不足的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请清理 /data 分区或手机存储中的无用文件与缓存，确保至少有数十 MB 可用空间后重试。'**
+  String get certErrHintModNoSpace;
+
+  /// 模块未安装的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请先点击「刷入模块」完成首次安装并重启一次，之后即可免重启热更新证书。'**
+  String get certErrHintModNotInstalled;
+
+  /// 打包模块失败的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'可能是安装包资源异常或应用缓存空间不足，请清理手机空间或重新安装 Qing APK 后重试。'**
+  String get certErrHintModPack;
+
+  /// 模块待重启锁定的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请先重启设备让上一次模块变更生效，重启后再进行刷入或热更新。'**
+  String get certErrHintModPendingReboot;
+
+  /// 刷入权限不足的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请确认 Qing 拥有完整 Root 权限，并检查 Magisk/KernelSU/APatch 是否处于异常/安全模式。'**
+  String get certErrHintModPermDenied;
+
+  /// 文件系统只读的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'当前 /data/adb 或目标挂载点无法写入。若在模拟器中请开启「可写系统盘」并重启，或检查 Root 挂载模式。'**
+  String get certErrHintModReadOnly;
+
+  /// 模块压缩包损坏的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请检查应用缓存空间并重试刷入；若反复出现请重新安装最新版 Qing APK。'**
+  String get certErrHintModZipCorrupt;
+
+  /// Root 授权被拒的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请打开 Magisk / KernelSU / APatch 超级用户管理页面，为 Qing 授予 Root 权限后重试。'**
+  String get certErrHintRootDenied;
+
+  /// Root 命令执行异常的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'可能是 su 环境异常或被安全策略拦截，请重启 Root 管理器或设备后重试；也可复制详情日志排查。'**
+  String get certErrHintRootExec;
+
+  /// 未检测到 Root 权限的处理建议
+  ///
+  /// In zh, this message translates to:
+  /// **'请确认已安装 Magisk / KernelSU / APatch，或在模拟器设置中开启 Root；无 Root 设备可改用「免 Root 用户证书」。'**
+  String get certErrHintRootNotFound;
+
+  /// 未找到 Root 命令行并导出模块包后的步骤说明，含保存路径参数
+  ///
+  /// In zh, this message translates to:
+  /// **'未检测到 magisk / ksud / apd 命令行工具。已将模块包保存至：{path}。请打开 Magisk / KernelSU / APatch，选择「从本地安装」刷入该文件并重启设备。'**
+  String certErrManualHint(Object path);
+
+  /// 未找到 Root 命令行并导出模块包后的引导标题
+  ///
+  /// In zh, this message translates to:
+  /// **'需手动刷入模块'**
+  String get certErrManualTitle;
+
+  /// 拉取桌面端 CA 报错：HTTP 401/403 拒绝访问
+  ///
+  /// In zh, this message translates to:
+  /// **'桌面端拒绝访问证书接口'**
+  String get certErrReasonDesk401403;
+
+  /// 拉取桌面端 CA 报错：HTTP 404 接口不存在
+  ///
+  /// In zh, this message translates to:
+  /// **'桌面端未提供证书下载接口 (HTTP 404)'**
+  String get certErrReasonDesk404;
+
+  /// 拉取桌面端 CA 报错：HTTP 5xx 服务端异常
+  ///
+  /// In zh, this message translates to:
+  /// **'桌面端服务内部错误 (HTTP 5xx)'**
+  String get certErrReasonDesk5xx;
+
+  /// 拉取桌面端 CA 报错：控制地址为空
+  ///
+  /// In zh, this message translates to:
+  /// **'桌面端控制地址为空'**
+  String get certErrReasonDeskAddrEmpty;
+
+  /// 拉取桌面端 CA 报错：其他异常 HTTP 状态码
+  ///
+  /// In zh, this message translates to:
+  /// **'桌面端返回异常 HTTP 状态'**
+  String get certErrReasonDeskHttpOther;
+
+  /// 拉取桌面端 CA 报错：返回内容不是有效 PEM
+  ///
+  /// In zh, this message translates to:
+  /// **'桌面端返回了无效的证书内容'**
+  String get certErrReasonDeskInvalidPem;
+
+  /// 拉取桌面端 CA 报错：连接超时
+  ///
+  /// In zh, this message translates to:
+  /// **'连接桌面端超时'**
+  String get certErrReasonDeskTimeout;
+
+  /// 拉取桌面端 CA 报错：无法连接
+  ///
+  /// In zh, this message translates to:
+  /// **'无法连接桌面端'**
+  String get certErrReasonDeskUnreachable;
+
+  /// 热更新报错：其他通用热更新失败
+  ///
+  /// In zh, this message translates to:
+  /// **'热更新证书失败'**
+  String get certErrReasonHotFailed;
+
+  /// 热更新报错：ctl.sh exit=2 哈希文件名不合法
+  ///
+  /// In zh, this message translates to:
+  /// **'证书哈希文件名不合法'**
+  String get certErrReasonHotInvalidHash;
+
+  /// 热更新报错：ctl.sh exit=4/5 非有效 PEM 证书
+  ///
+  /// In zh, this message translates to:
+  /// **'证书文件格式无效或过小'**
+  String get certErrReasonHotInvalidPem;
+
+  /// 热更新报错：ctl.sh error=busy 锁被占用
+  ///
+  /// In zh, this message translates to:
+  /// **'证书模块正忙（锁冲突）'**
+  String get certErrReasonHotLockBusy;
+
+  /// 热更新报错：ctl.sh exit=8 证书已写入但热挂载失败
+  ///
+  /// In zh, this message translates to:
+  /// **'热挂载到系统信任库失败'**
+  String get certErrReasonHotMountFailed;
+
+  /// 热更新报错：模块脚本兼容性或语法异常
+  ///
+  /// In zh, this message translates to:
+  /// **'模块脚本兼容性异常'**
+  String get certErrReasonHotScriptError;
+
+  /// 热更新报错：ctl.sh exit=7 同名哈希槽位已满
+  ///
+  /// In zh, this message translates to:
+  /// **'同名哈希证书槽位已满'**
+  String get certErrReasonHotSlotExhausted;
+
+  /// 热更新报错：ctl.sh exit=3 临时证书源文件丢失
+  ///
+  /// In zh, this message translates to:
+  /// **'临时证书源文件缺失'**
+  String get certErrReasonHotSrcMissing;
+
+  /// 热更新报错：ctl.sh exit=6 写入模块目录失败
+  ///
+  /// In zh, this message translates to:
+  /// **'写入模块证书目录失败'**
+  String get certErrReasonHotWriteFailed;
+
+  /// 模块刷入报错：Android 版本过低不支持
+  ///
+  /// In zh, this message translates to:
+  /// **'当前 Android 版本不支持该模块'**
+  String get certErrReasonModApiUnsupported;
+
+  /// 模块操作报错：不支持的操作类型
+  ///
+  /// In zh, this message translates to:
+  /// **'不支持的模块操作'**
+  String get certErrReasonModBadAction;
+
+  /// 模块刷入报错：其他通用刷入失败
+  ///
+  /// In zh, this message translates to:
+  /// **'刷入证书模块失败'**
+  String get certErrReasonModFlashFailed;
+
+  /// 模块操作报错：目标 CA 证书无效
+  ///
+  /// In zh, this message translates to:
+  /// **'目标 CA 证书无效'**
+  String get certErrReasonModInvalidCa;
+
+  /// 模块刷入报错：设备存储空间不足
+  ///
+  /// In zh, this message translates to:
+  /// **'设备存储空间不足'**
+  String get certErrReasonModNoSpace;
+
+  /// 热更新报错：模块尚未安装
+  ///
+  /// In zh, this message translates to:
+  /// **'证书模块尚未安装'**
+  String get certErrReasonModNotInstalled;
+
+  /// 模块刷入报错：打包内置模块失败
+  ///
+  /// In zh, this message translates to:
+  /// **'打包内置证书模块失败'**
+  String get certErrReasonModPack;
+
+  /// 模块刷入报错：存在待重启状态/锁定
+  ///
+  /// In zh, this message translates to:
+  /// **'模块存在待重启或更新锁定'**
+  String get certErrReasonModPendingReboot;
+
+  /// 模块刷入报错：权限不足或被安全策略拦截
+  ///
+  /// In zh, this message translates to:
+  /// **'刷入权限不足或被系统拦截'**
+  String get certErrReasonModPermDenied;
+
+  /// 模块刷入报错：文件系统只读
+  ///
+  /// In zh, this message translates to:
+  /// **'目标分区为只读文件系统'**
+  String get certErrReasonModReadOnly;
+
+  /// 模块刷入报错：模块压缩包损坏或解压失败
+  ///
+  /// In zh, this message translates to:
+  /// **'模块压缩包损坏或解压失败'**
+  String get certErrReasonModZipCorrupt;
+
+  /// 证书操作报错：Root 授权被拒或超时
+  ///
+  /// In zh, this message translates to:
+  /// **'Root 授权被拒绝或超时'**
+  String get certErrReasonRootDenied;
+
+  /// 证书操作报错：Root 命令执行异常
+  ///
+  /// In zh, this message translates to:
+  /// **'Root 环境执行异常'**
+  String get certErrReasonRootExec;
+
+  /// 证书操作报错：未检测到 Root 权限
+  ///
+  /// In zh, this message translates to:
+  /// **'未检测到 Root 权限'**
+  String get certErrReasonRootNotFound;
+
+  /// 展开查看全部 {count} 个关联地址
+  ///
+  /// In zh, this message translates to:
+  /// **'展开查看全部 {count} 个关联地址'**
+  String certExpandAddrsTip(Object count);
+
   /// No description provided for @certExpiredShort.
   ///
   /// In zh, this message translates to:
@@ -4071,6 +4675,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已导出 qing-ca.p12 并拉起分享'**
   String get certExportedP12;
+
+  /// +{count} 个关联地址
+  ///
+  /// In zh, this message translates to:
+  /// **'+{count} 个关联地址'**
+  String certExtraAddrsCount(Object count);
 
   /// No description provided for @certFlashModule.
   ///
@@ -4330,6 +4940,126 @@ abstract class AppLocalizations {
   /// **'永久生效'**
   String get certPermanentTag;
 
+  /// 证书进度弹窗底部提示点击空白处收起为可拖动浮窗
+  ///
+  /// In zh, this message translates to:
+  /// **'点击空白处收起为可拖动浮窗'**
+  String get certProgCollapseHint;
+
+  /// 证书进度弹窗收起按钮提示
+  ///
+  /// In zh, this message translates to:
+  /// **'收起为浮窗'**
+  String get certProgCollapseTip;
+
+  /// 证书进度小浮窗展开提示
+  ///
+  /// In zh, this message translates to:
+  /// **'展开查看进度'**
+  String get certProgExpandTip;
+
+  /// 刷入模块小浮窗主文案，含百分比参数
+  ///
+  /// In zh, this message translates to:
+  /// **'刷入模块 · {pct}%'**
+  String certProgPillFlash(Object pct);
+
+  /// 热更新证书小浮窗主文案，含百分比参数
+  ///
+  /// In zh, this message translates to:
+  /// **'热更新证书 · {pct}%'**
+  String certProgPillHotUpdate(Object pct);
+
+  /// 证书操作进度阶段：检查 Root 权限
+  ///
+  /// In zh, this message translates to:
+  /// **'正在检查 Root 权限与环境…'**
+  String get certProgStageCheckRoot;
+
+  /// 证书操作进度阶段：清理过期或孤立证书
+  ///
+  /// In zh, this message translates to:
+  /// **'正在清理过期/孤立证书…'**
+  String get certProgStageCleanStale;
+
+  /// 证书操作进度阶段：已完成
+  ///
+  /// In zh, this message translates to:
+  /// **'已完成'**
+  String get certProgStageDone;
+
+  /// 证书操作进度阶段：失败
+  ///
+  /// In zh, this message translates to:
+  /// **'执行失败'**
+  String get certProgStageFailed;
+
+  /// 证书操作进度阶段：拉取桌面端根 CA
+  ///
+  /// In zh, this message translates to:
+  /// **'正在拉取桌面端根 CA…'**
+  String get certProgStageFetchDesktopCa;
+
+  /// 证书操作进度阶段：刷入模块
+  ///
+  /// In zh, this message translates to:
+  /// **'正在刷入证书模块…'**
+  String get certProgStageFlashModule;
+
+  /// 证书操作进度阶段：写入并热生效证书
+  ///
+  /// In zh, this message translates to:
+  /// **'正在写入并热生效证书…'**
+  String get certProgStageHotMount;
+
+  /// 证书操作进度阶段：检测模块与证书
+  ///
+  /// In zh, this message translates to:
+  /// **'正在检测已安装模块与证书…'**
+  String get certProgStageInspectModule;
+
+  /// 证书操作进度阶段：打包模块
+  ///
+  /// In zh, this message translates to:
+  /// **'正在打包证书模块…'**
+  String get certProgStagePackModule;
+
+  /// 证书操作进度阶段：修补模块脚本兼容性
+  ///
+  /// In zh, this message translates to:
+  /// **'正在检查并修补模块脚本…'**
+  String get certProgStagePatchScripts;
+
+  /// 证书操作进度阶段：准备中
+  ///
+  /// In zh, this message translates to:
+  /// **'正在准备…'**
+  String get certProgStagePrepare;
+
+  /// 证书操作进度弹窗完成标题
+  ///
+  /// In zh, this message translates to:
+  /// **'操作完成'**
+  String get certProgTitleDone;
+
+  /// 证书操作进度弹窗失败标题
+  ///
+  /// In zh, this message translates to:
+  /// **'操作失败'**
+  String get certProgTitleFailed;
+
+  /// 证书模块刷入进度弹窗标题
+  ///
+  /// In zh, this message translates to:
+  /// **'正在刷入证书模块'**
+  String get certProgTitleFlash;
+
+  /// 证书免重启热更新进度弹窗标题
+  ///
+  /// In zh, this message translates to:
+  /// **'正在热更新证书'**
+  String get certProgTitleHotUpdate;
+
   /// No description provided for @certRebootBtn.
   ///
   /// In zh, this message translates to:
@@ -4510,6 +5240,18 @@ abstract class AppLocalizations {
   /// **'当前启用'**
   String get collabActiveTag;
 
+  /// 添加外部代理模式说明文案
+  ///
+  /// In zh, this message translates to:
+  /// **'支持 HTTP / SOCKS5 协议与用户名密码认证（跳过 Qing 9001 端口探测），适用于 Charles、Fiddler、Clash 等外部代理。'**
+  String get collabAddExtDesc;
+
+  /// 添加 Qing 桌面端模式说明文案
+  ///
+  /// In zh, this message translates to:
+  /// **'扫描桌面端二维码、点击下方局域网发现，或输入电脑 IP:端口连接 Qing 桌面端（失败直接提示，不会降级覆写为外部代理）。'**
+  String get collabAddQingDesc;
+
   /// No description provided for @collabAddTargetDesc.
   ///
   /// In zh, this message translates to:
@@ -4546,6 +5288,12 @@ abstract class AppLocalizations {
   /// **'桌面端应用与图标已是最新（共 {count} 项）'**
   String collabAppsUpToDate(String count);
 
+  /// 外部代理已配置认证徽标
+  ///
+  /// In zh, this message translates to:
+  /// **'已认证'**
+  String get collabAuthTag;
+
   /// No description provided for @collabBroadcastingHint.
   ///
   /// In zh, this message translates to:
@@ -4569,6 +5317,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **' · 请前往「证书」页安装该桌面端根 CA 以解密 HTTPS'**
   String get collabCaNeedInstallNote;
+
+  /// 编辑外部代理时清除已保存密码开关
+  ///
+  /// In zh, this message translates to:
+  /// **'清除已保存密码'**
+  String get collabClearPassword;
 
   /// No description provided for @collabConnectBtn.
   ///
@@ -4636,6 +5390,30 @@ abstract class AppLocalizations {
   /// **'桌面端当前未开抓包（点击「开始抓包」将自动尝试开启）'**
   String get collabDeskStoppedHint;
 
+  /// 协同页探测到目标地址 desktopId 与已配对桌面端不一致时的拦截提示
+  ///
+  /// In zh, this message translates to:
+  /// **'地址「{addr}」的身份标识与已配对的「{name}」不一致，已拦截防串台'**
+  String collabDiscIdMismatch(Object addr, Object name);
+
+  /// 协同页探测端口返回非 Qing 桌面端响应时的提示
+  ///
+  /// In zh, this message translates to:
+  /// **'地址「{addr}」响应的不是 Qing 桌面端（可能被其他代理占用）。未自动转为外部代理，请手动切换。'**
+  String collabDiscNonQingPort(Object addr);
+
+  /// 协同页点击局域网发现条目后检测离线不可达并从发现列表移除时的提示
+  ///
+  /// In zh, this message translates to:
+  /// **'桌面端「{name}」（{addr}）已关闭或不可达，已从发现列表移除'**
+  String collabDiscOfflineRemoved(Object name, Object addr);
+
+  /// 协同页局域网发现列表：展示该发现项对应的已保存自定义名称与旧地址
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存为「{name}」（原 {addr}）'**
+  String collabDiscSavedAliasHint(Object name, Object addr);
+
   /// No description provided for @collabDiscStateIdle.
   ///
   /// In zh, this message translates to:
@@ -4648,6 +5426,174 @@ abstract class AppLocalizations {
   /// **'抓包运行中'**
   String get collabDiscStateRun;
 
+  /// 协同页局域网发现列表：按 desktopId 命中已保存条目但 IP 已变化时的徽章
+  ///
+  /// In zh, this message translates to:
+  /// **'地址已变更'**
+  String get collabDiscTagIpChanged;
+
+  /// 协同页局域网发现列表：该设备已保存且地址一致时的徽章
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存'**
+  String get collabDiscTagSaved;
+
+  /// 协同页局域网发现列表：命中同 desktopId 且地址已变更条目时的按钮文案
+  ///
+  /// In zh, this message translates to:
+  /// **'更新地址'**
+  String get collabDiscUpdateBtn;
+
+  /// 已保存外部代理卡片编辑按钮提示
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑外部代理'**
+  String get collabEditExtTip;
+
+  /// 编辑外部代理弹窗标题
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑外部代理'**
+  String get collabEditExtTitle;
+
+  /// 当前
+  ///
+  /// In zh, this message translates to:
+  /// **'当前'**
+  String get collabEpActiveBadge;
+
+  /// 确定移除备用地址 {addr} 吗？
+  ///
+  /// In zh, this message translates to:
+  /// **'确定移除备用地址 {addr} 吗？'**
+  String collabEpDeleteConfirm(Object addr);
+
+  /// 删除端点
+  ///
+  /// In zh, this message translates to:
+  /// **'删除端点'**
+  String get collabEpDeleteTitle;
+
+  /// 已配对 · 有新地址
+  ///
+  /// In zh, this message translates to:
+  /// **'已配对 · 有新地址'**
+  String get collabEpDiscMultiHint;
+
+  /// 点选地址后连接
+  ///
+  /// In zh, this message translates to:
+  /// **'点选地址后连接'**
+  String get collabEpDiscTapHint;
+
+  /// +{count} 个地址
+  ///
+  /// In zh, this message translates to:
+  /// **'+{count} 个地址'**
+  String collabEpExtraCount(Object count);
+
+  /// 该地址对应另一台桌面端，未切换
+  ///
+  /// In zh, this message translates to:
+  /// **'该地址对应另一台桌面端，未切换'**
+  String get collabEpIdConflict;
+
+  /// 至少保留 1 个地址；如需移除整台电脑请使用删除按钮
+  ///
+  /// In zh, this message translates to:
+  /// **'至少保留 1 个地址；如需移除整台电脑请使用删除按钮'**
+  String get collabEpKeepOneHint;
+
+  /// 例如：有线 / 公司 Wi-Fi / 调试端口
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：有线 / 公司 Wi-Fi / 调试端口'**
+  String get collabEpLabelHint;
+
+  /// 端点备注标签
+  ///
+  /// In zh, this message translates to:
+  /// **'端点备注标签'**
+  String get collabEpLabelTitle;
+
+  /// 管理端点
+  ///
+  /// In zh, this message translates to:
+  /// **'管理端点'**
+  String get collabEpManageBtn;
+
+  /// 管理端点 · {name}
+  ///
+  /// In zh, this message translates to:
+  /// **'管理端点 · {name}'**
+  String collabEpManageTitle(Object name);
+
+  /// 新 IP
+  ///
+  /// In zh, this message translates to:
+  /// **'新 IP'**
+  String get collabEpNewIpBadge;
+
+  /// 新端口
+  ///
+  /// In zh, this message translates to:
+  /// **'新端口'**
+  String get collabEpNewPortBadge;
+
+  /// 切换协同目标与端点
+  ///
+  /// In zh, this message translates to:
+  /// **'切换协同目标与端点'**
+  String get collabEpPickerTitle;
+
+  /// {addr} 不可达：{err}（未切换）
+  ///
+  /// In zh, this message translates to:
+  /// **'{addr} 不可达：{err}（未切换）'**
+  String collabEpProbeFail(Object addr, Object err);
+
+  /// 已移除端点 {addr}
+  ///
+  /// In zh, this message translates to:
+  /// **'已移除端点 {addr}'**
+  String collabEpRemovedToast(Object addr);
+
+  /// 重新探测
+  ///
+  /// In zh, this message translates to:
+  /// **'重新探测'**
+  String get collabEpReprobeBtn;
+
+  /// 已保存端点标签
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存端点标签'**
+  String get collabEpSavedLabel;
+
+  /// 当前与备用地址（先探测，通了即切）
+  ///
+  /// In zh, this message translates to:
+  /// **'当前与备用地址（先探测，通了即切）'**
+  String get collabEpSectionHint;
+
+  /// 切换电脑 / 外部代理 ({count})
+  ///
+  /// In zh, this message translates to:
+  /// **'切换电脑 / 外部代理 ({count})'**
+  String collabEpSwitchBtn(Object count);
+
+  /// 已切换至 {addr}
+  ///
+  /// In zh, this message translates to:
+  /// **'已切换至 {addr}'**
+  String collabEpSwitchedToast(Object addr);
+
+  /// 更新并切换
+  ///
+  /// In zh, this message translates to:
+  /// **'更新并切换'**
+  String get collabEpUpdateSwitchBtn;
+
   /// No description provided for @collabErrInvalidAddr.
   ///
   /// In zh, this message translates to:
@@ -4659,6 +5605,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'请输入完整代理地址（包含端口，例如 192.168.1.100:8888）'**
   String get collabErrNeedPort;
+
+  /// 编辑外部代理成功轻提示
+  ///
+  /// In zh, this message translates to:
+  /// **'已更新外部代理「{name}」'**
+  String collabExtUpdatedToast(Object name);
 
   /// No description provided for @collabLanDiscoveryTitle.
   ///
@@ -4690,11 +5642,53 @@ abstract class AppLocalizations {
   /// **'原名: {name}'**
   String collabOrigName(String name);
 
+  /// 外部代理密码本地加密存储说明
+  ///
+  /// In zh, this message translates to:
+  /// **'经系统 Keystore 加密保存'**
+  String get collabPasswordHint;
+
+  /// 编辑外部代理时密码留空保留说明
+  ///
+  /// In zh, this message translates to:
+  /// **'留空则保留当前已保存密码'**
+  String get collabPasswordKeepHint;
+
+  /// 外部代理认证密码输入框标签
+  ///
+  /// In zh, this message translates to:
+  /// **'密码 (可选)'**
+  String get collabPasswordLabel;
+
+  /// 外部代理握手探测失败询问是否仍要保存
+  ///
+  /// In zh, this message translates to:
+  /// **'测试 {addr} 未通过：{err}\n\n是否仍要保存该外部代理？（例如目标抓包工具尚未启动）'**
+  String collabProbeFailMsg(Object addr, Object err);
+
+  /// 外部代理握手探测未通过确认弹窗标题
+  ///
+  /// In zh, this message translates to:
+  /// **'外部代理握手未通过'**
+  String get collabProbeFailTitle;
+
+  /// 外部代理协议选择标签
+  ///
+  /// In zh, this message translates to:
+  /// **'代理协议'**
+  String get collabProtoLabel;
+
   /// No description provided for @collabPushFail.
   ///
   /// In zh, this message translates to:
   /// **'推送失败：{err}'**
   String collabPushFail(String err);
+
+  /// Qing 桌面端直连失败错误提示（不降级）
+  ///
+  /// In zh, this message translates to:
+  /// **'无法连接 Qing 桌面端（{addr}）：{err}。请确认电脑端 Qing 已启动且同局域网；若为第三方代理请切换至「外部代理」。'**
+  String collabQingConnectFail(Object addr, Object err);
 
   /// No description provided for @collabRefreshLanTip.
   ///
@@ -4780,11 +5774,40 @@ abstract class AppLocalizations {
   /// **'重新同步应用与图标至「{name}」'**
   String collabResyncAppsTitle(String name);
 
+  /// 外部代理探测失败弹窗确认保存按钮
+  ///
+  /// In zh, this message translates to:
+  /// **'仍要保存'**
+  String get collabSaveAnywayBtn;
+
+  /// 添加外部代理按钮文案
+  ///
+  /// In zh, this message translates to:
+  /// **'测试并保存'**
+  String get collabSaveExtBtn;
+
   /// No description provided for @collabSavedExtMsg.
   ///
   /// In zh, this message translates to:
   /// **'已保存为通用外部代理：{name}（{addr}）· 可配合其他支持 HTTP 代理的桌面抓包工具使用，点击「开始抓包」即可转发流量'**
   String collabSavedExtMsg(String name, String addr);
+
+  /// 外部代理未连通仍强制保存反馈文案
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存外部代理（暂未连通）：{name}（{proto} · {addr}）'**
+  String collabSavedExtOffline(Object name, Object proto, Object addr);
+
+  /// 外部代理握手成功并保存反馈文案
+  ///
+  /// In zh, this message translates to:
+  /// **'外部代理握手正常（{ms} ms）：{name}（{proto} · {addr}）'**
+  String collabSavedExtProbeOk(
+    Object ms,
+    Object name,
+    Object proto,
+    Object addr,
+  );
 
   /// No description provided for @collabSavedExtToast.
   ///
@@ -4815,6 +5838,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'搜索中…'**
   String get collabSearching;
+
+  /// 协同页检测到非 Qing 端口时 SnackBar 的切换外部代理动作按钮
+  ///
+  /// In zh, this message translates to:
+  /// **'切到外部代理'**
+  String get collabSwitchToExtAction;
 
   /// No description provided for @collabSwitchedCollab.
   ///
@@ -4861,14 +5890,38 @@ abstract class AppLocalizations {
   /// No description provided for @collabToggleCollabOn.
   ///
   /// In zh, this message translates to:
-  /// **'当前已设为「协同模式」（点击切回单体）'**
+  /// **'协同模式（点击切回单体）'**
   String get collabToggleCollabOn;
 
   /// No description provided for @collabToggleCollabSub.
   ///
   /// In zh, this message translates to:
-  /// **'协同模式下拦截与网络控制只走桌面端设置，切回单体自动使用手机本机规则'**
+  /// **'协同模式下拦截与网络控制由桌面端管理，切回单体恢复本机规则。'**
   String get collabToggleCollabSub;
+
+  /// 协同页添加目标类型切换：外部代理
+  ///
+  /// In zh, this message translates to:
+  /// **'外部代理'**
+  String get collabTypeExt;
+
+  /// 协同页添加目标类型切换：Qing 桌面端
+  ///
+  /// In zh, this message translates to:
+  /// **'Qing 桌面端'**
+  String get collabTypeQing;
+
+  /// 外部代理认证用户名提示
+  ///
+  /// In zh, this message translates to:
+  /// **'留空表示免认证'**
+  String get collabUsernameHint;
+
+  /// 外部代理认证用户名输入框标签
+  ///
+  /// In zh, this message translates to:
+  /// **'用户名 (可选)'**
+  String get collabUsernameLabel;
 
   /// No description provided for @composerAddHeaders.
   ///
@@ -7561,7 +8614,7 @@ abstract class AppLocalizations {
   /// No description provided for @historyCollabNotice.
   ///
   /// In zh, this message translates to:
-  /// **'当前为协同模式 · 仅显示手机本机历史记录。'**
+  /// **'协同模式 · 仅显示本机历史记录'**
   String get historyCollabNotice;
 
   /// No description provided for @historyCoreStoppedNotice.
@@ -8761,7 +9814,7 @@ abstract class AppLocalizations {
   /// No description provided for @mcpCollabHosted.
   ///
   /// In zh, this message translates to:
-  /// **'当前为协同模式（数据由桌面端托管）'**
+  /// **'协同模式 · 由桌面端托管'**
   String get mcpCollabHosted;
 
   /// No description provided for @mcpConfigBtn.
@@ -9250,6 +10303,24 @@ abstract class AppLocalizations {
   /// **'促使 App 回落至 TCP HTTPS/H2，大幅提升抓包完整率'**
   String get networkSettingsBlockQuicSub;
 
+  /// 网络与DNS设置页启用 IPv6 抓包开关标题
+  ///
+  /// In zh, this message translates to:
+  /// **'启用 IPv6 抓包'**
+  String get networkSettingsCaptureIpv6;
+
+  /// 网络与DNS设置页启用 IPv6 抓包开关副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭时快速拒绝 IPv6 促使双栈 App 回落 IPv4 避免漏抓；开启后双栈均纳入抓包（需确保目标代理支持 IPv6）'**
+  String get networkSettingsCaptureIpv6Sub;
+
+  /// 协同模式下关闭屏蔽 QUIC 时的漏抓风险提示横幅
+  ///
+  /// In zh, this message translates to:
+  /// **'协同 / 外部代理下关闭「屏蔽 QUIC」会导致 UDP 443 直连漏抓。'**
+  String get networkSettingsCollabQuicWarn;
+
   /// No description provided for @networkSettingsCustomDnsHint.
   ///
   /// In zh, this message translates to:
@@ -9291,6 +10362,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'提示：留空保存将恢复跟随当前网络默认 DNS；修改将在下次启动 VPN 抓包时生效。'**
   String get networkSettingsHintFooter;
+
+  /// 网络与DNS页底部实时热生效提示
+  ///
+  /// In zh, this message translates to:
+  /// **'提示：留空保存将恢复跟随当前网络默认 DNS；修改 QUIC、IPv6 与 DNS 配置在抓包运行中实时热生效。'**
+  String get networkSettingsHintFooterLive;
 
   /// No description provided for @networkSettingsQuickSelectDns.
   ///
@@ -9451,7 +10528,7 @@ abstract class AppLocalizations {
   /// No description provided for @permissionsTileDesc.
   ///
   /// In zh, this message translates to:
-  /// **'下拉手机通知栏即可一键开关抓包，副标题实时显示单体或协同状态，长按磁贴可快速进入 App。'**
+  /// **'从通知栏快捷开关抓包，副标题显示当前模式。'**
   String get permissionsTileDesc;
 
   /// No description provided for @permissionsTileManualFallback.
@@ -9613,7 +10690,7 @@ abstract class AppLocalizations {
   /// No description provided for @rewriteCollabUploadTip.
   ///
   /// In zh, this message translates to:
-  /// **'协同模式下会自动将手机选中的文件上传至桌面端配置目录并关联绝对路径。'**
+  /// **'协同模式下所选文件将自动上传至桌面端。'**
   String get rewriteCollabUploadTip;
 
   /// No description provided for @rewriteCopiedHeaders.
@@ -10177,7 +11254,7 @@ abstract class AppLocalizations {
   /// No description provided for @rewriteMasterOffBanner.
   ///
   /// In zh, this message translates to:
-  /// **'重写总开关已禁用，下方规则暂不生效（仍可编辑与启停）。'**
+  /// **'重写未启用，下方规则暂不生效。'**
   String get rewriteMasterOffBanner;
 
   /// No description provided for @rewriteMasterOn.
@@ -12165,7 +13242,7 @@ abstract class AppLocalizations {
   /// No description provided for @throttleEmptySub.
   ///
   /// In zh, this message translates to:
-  /// **'可点上方内置弱网预设一键启用，或点右下角「新建限速」自定义带宽/丢包/延迟放行与最小耗时。'**
+  /// **'选择上方预设一键启用，或点右下角「新建限速」自定义。'**
   String get throttleEmptySub;
 
   /// No description provided for @throttleEmptyTitle.
@@ -12657,13 +13734,13 @@ abstract class AppLocalizations {
   /// No description provided for @toolsCollabBannerAnon.
   ///
   /// In zh, this message translates to:
-  /// **'协同模式 · 由桌面端统一控制'**
+  /// **'协同模式 · 由桌面端控制'**
   String get toolsCollabBannerAnon;
 
   /// No description provided for @toolsCollabBannerDesc.
   ///
   /// In zh, this message translates to:
-  /// **'协同模式下，重写、断点、网关、网速限制全部走桌面端设置，手机端对应项已置灰禁用。'**
+  /// **'协同模式下，重写、断点、网关、网速限制由桌面端控制，本机不可用。'**
   String get toolsCollabBannerDesc;
 
   /// No description provided for @toolsCollabBannerNamed.
@@ -12681,7 +13758,7 @@ abstract class AppLocalizations {
   /// No description provided for @toolsDesktopControlled.
   ///
   /// In zh, this message translates to:
-  /// **'协同模式下由桌面端统一控制'**
+  /// **'协同模式下不可用，由桌面端控制'**
   String get toolsDesktopControlled;
 
   /// No description provided for @toolsFetchRulesFail.
@@ -12813,7 +13890,7 @@ abstract class AppLocalizations {
   /// No description provided for @toolsSecInterceptCollab.
   ///
   /// In zh, this message translates to:
-  /// **'拦截与网络控制（协同模式下已置灰，只走桌面端设置）'**
+  /// **'拦截与网络控制（协同模式下不可用，由桌面端控制）'**
   String get toolsSecInterceptCollab;
 
   /// No description provided for @toolsSecInterceptLocal.
@@ -12837,7 +13914,7 @@ abstract class AppLocalizations {
   /// No description provided for @toolsSyncDialogSub.
   ///
   /// In zh, this message translates to:
-  /// **'勾选要保存到手机本地的规则模块，切回单体抓包模式后即可使用。'**
+  /// **'勾选要保存到本机的规则，切回单体模式后生效。'**
   String get toolsSyncDialogSub;
 
   /// No description provided for @toolsSyncDialogTitle.

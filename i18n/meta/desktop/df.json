@@ -131,6 +131,9 @@
   "desktop.df.kv_empty": {
     "desc": "数值查看浮层在字段值为空时的占位提示"
   },
+  "desktop.df.kv_expand": {
+    "desc": "数值查看浮层标题栏：放大为居中大视野"
+  },
   "desktop.df.kv_find_limit": {
     "desc": "Group 2D: 共 {total} 项，正文内查找只覆盖前 {shown} 项（可用「复制为 JSON」拿全部）",
     "platforms": [
@@ -140,11 +143,17 @@
   "desktop.df.kv_fmt_tip": {
     "desc": "数值查看浮层顶栏格式切换按钮悬停提示"
   },
+  "desktop.df.kv_fmt_toggle": {
+    "desc": "数值查看浮层标题栏：切换 JSON/XML 格式化与压缩"
+  },
   "desktop.df.kv_key_prefix": {
     "desc": "数值查看浮层打开键名列时的标题格式"
   },
   "desktop.df.kv_large_clip": {
     "desc": "数值查看浮层超大内容截断预览提示"
+  },
+  "desktop.df.kv_restore": {
+    "desc": "数值查看浮层标题栏：从放大态还原到贴格浮层"
   },
   "desktop.df.kv_save_file": {
     "desc": "数值查看浮层顶栏保存按钮悬停提示"

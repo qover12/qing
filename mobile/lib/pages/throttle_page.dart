@@ -7,6 +7,7 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/qing_ui_kit.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../state/locale_controller.dart';
+import '../theme/qing_motion.dart';
 
 /// 网速限制 / 弱网与延迟模拟管理页（与桌面端全量对齐）：
 /// - 实时搜索 + 顶部内置预设一键快速应用条
@@ -189,7 +190,7 @@ class _ThrottlePageState extends State<ThrottlePage> {
 
   Future<void> _renameProfile(ThrottleProfileItem p) async {
     final ctrl = TextEditingController(text: p.name);
-    final next = await showDialog<String>(
+    final next = await showQingDialog<String>(
       context: context,
       builder: (dctx) => AlertDialog(
         title: Text(AppLocalizations.of(dctx)!.throttleRenameTitle),
@@ -347,7 +348,7 @@ class _ThrottlePageState extends State<ThrottlePage> {
     int? index,
     FlowItem? prefill,
   }) async {
-    final saved = await showModalBottomSheet<ThrottleProfileItem>(
+    final saved = await showQingSheet<ThrottleProfileItem>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

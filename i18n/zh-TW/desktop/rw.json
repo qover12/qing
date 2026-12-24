@@ -1,7 +1,7 @@
 {
   "desktop.rw.any_url": "（任意 URL）",
   "desktop.rw.exclude_prefix": "排除 {v}",
-  "desktop.rw.master_off": "重寫總開關已停用，請先啟用",
+  "desktop.rw.master_off": "重寫未啟用",
   "desktop.rw.master_off_toast": "重寫已停用",
   "desktop.rw.master_on_toast": "重寫已啟用",
   "desktop.rw.mod_n_items": "修改 {n} 項",

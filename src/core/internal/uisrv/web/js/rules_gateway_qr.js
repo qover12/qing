@@ -1942,6 +1942,7 @@ function gwQuickMenuSyncDOM(j){
     const tk = el.querySelector('.tick');
     if(tk && e) tk.textContent = e.enabled ? '✓' : '';
   });
+  if(locked && window.QRFOLDER && QRFOLDER.cascade) QRFOLDER.cascade.close(0);
   if(window.QRFOLDER && QRFOLDER.cascade){
     QRFOLDER.cascade.syncRules({
       locked,

@@ -5,8 +5,8 @@ import '../core/kernel_api.dart';
 import '../core/native_bridge.dart';
 import '../state/capture_controller.dart';
 import '../theme/qing_theme.dart';
+import '../widgets/collab_target_sheet.dart';
 import '../widgets/confirm_dialog.dart';
-import '../widgets/glass_nav_bar.dart';
 import '../widgets/qing_ui_kit.dart';
 import 'app_filter_page.dart';
 import 'auto_highlight_page.dart';
@@ -20,6 +20,7 @@ import 'rewrite_page.dart';
 import 'throttle_page.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../state/locale_controller.dart';
+import '../theme/qing_motion.dart';
 
 class CaptureListPage extends StatefulWidget {
   final CaptureController ctrl;
@@ -112,7 +113,7 @@ class _CaptureListPageState extends State<CaptureListPage> {
 
   Future<void> _editRemarkDialog(List<String> ids, String currentRemark) async {
     final editCtrl = TextEditingController(text: currentRemark);
-    final result = await showDialog<String>(
+    final result = await showQingDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(ids.length > 1 ? AppLocalizations.of(ctx)!.captureListBatchEditNoteTitle(ids.length) : AppLocalizations.of(ctx)!.captureListEditNoteTitle),
@@ -151,7 +152,7 @@ class _CaptureListPageState extends State<CaptureListPage> {
   }
 
   Future<void> _batchHighlightDialog(List<String> ids) async {
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showQingSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -230,7 +231,7 @@ class _CaptureListPageState extends State<CaptureListPage> {
   }
 
   Future<void> _showExportFormatPicker(List<String> ids, String prefix) async {
-    await showModalBottomSheet<void>(
+    await showQingSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -272,7 +273,7 @@ class _CaptureListPageState extends State<CaptureListPage> {
     var sort = ctrl.sortMode;
     final saveNameCtrl = TextEditingController();
 
-    await showModalBottomSheet<void>(
+    await showQingSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -542,7 +543,7 @@ class _CaptureListPageState extends State<CaptureListPage> {
     var negate = ctrl.searchNegate;
     final kwCtrl = TextEditingController(text: _searchCtrl.text);
 
-    final action = await showModalBottomSheet<String>(
+    final action = await showQingSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -772,7 +773,11 @@ class _CaptureListPageState extends State<CaptureListPage> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           AnimatedContainer(
-                            duration: const Duration(milliseconds: 220),
+                            duration: QingMotion.durationOf(
+                              context,
+                              QingMotion.fast,
+                            ),
+                            curve: QingMotion.emphasizedDecel,
                             width: 8,
                             height: 8,
                             decoration: BoxDecoration(
@@ -945,6 +950,53 @@ class _CaptureListPageState extends State<CaptureListPage> {
                     accent: accent,
                     onPressed: () async {
                       HapticFeedback.mediumImpact();
+                      if (ctrl.isCollabPreflightBlockingStart) {
+                        final l10n = AppLocalizations.of(context)!;
+                        final isQingTarget =
+                            ctrl.prefs.activeDesktop?.isQingDesktop ?? true;
+                        final detail = ctrl.collabPreflightState ==
+                                CollabPreflightState.identityMismatch
+                            ? l10n.captureListCollabPreflightIdMismatch
+                            : (isQingTarget
+                                ? l10n.captureListCollabPreflightUnreachable(
+                                    ctrl.collabPreflightMessage.isNotEmpty
+                                        ? ctrl.collabPreflightMessage
+                                        : l10n.commonNoResponse,
+                                  )
+                                : l10n.captureListExtPreflightUnreachable(
+                                    ctrl.collabPreflightMessage.isNotEmpty
+                                        ? ctrl.collabPreflightMessage
+                                        : l10n.commonNoResponse,
+                                  ));
+                        final action = await showQingDialog<String>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: Text(l10n.captureListCollabStartConfirmTitle),
+                            content: Text(detail),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx, 'cancel'),
+                                child: Text(l10n.commonCancel),
+                              ),
+                              OutlinedButton(
+                                onPressed: () => Navigator.pop(ctx, 'recheck'),
+                                child: Text(l10n.captureListCollabRecheckBtn),
+                              ),
+                              FilledButton(
+                                onPressed: () => Navigator.pop(ctx, 'force'),
+                                child: Text(
+                                    l10n.captureListCollabStartConfirmForce),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (!context.mounted) return;
+                        if (action == 'recheck') {
+                          unawaited(ctrl.runCollabPreflight(force: true));
+                          return;
+                        }
+                        if (action != 'force') return;
+                      }
                       final err = await ctrl.toggleCapture();
                       if (err != null && context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -1555,7 +1607,7 @@ class _CaptureListPageState extends State<CaptureListPage> {
 
   void _showFlowQuickActions(BuildContext context, FlowItem f) {
     _searchFocus.unfocus();
-    showModalBottomSheet<void>(
+    showQingSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -1832,7 +1884,7 @@ class _CaptureListPageState extends State<CaptureListPage> {
   }
 
   void _pickMethodFilter(BuildContext context) {
-    showModalBottomSheet<void>(
+    showQingSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -1954,24 +2006,90 @@ class _CaptureListPageState extends State<CaptureListPage> {
     final isQingTarget = ctrl.prefs.activeDesktop?.isQingDesktop ?? true;
     final running = ctrl.status.capturing;
     final hasAlert = ctrl.hasCollabAlert;
-    final needsRePair = ctrl.collabAlertNeedsRePair;
+    final hasCandidate = ctrl.hasCollabCandidate;
     final alertColor = switch (ctrl.collabAlertKind) {
       'reconnecting' => const Color(0xFF2563EB),
-      'desktop_stopped' => const Color(0xFFD97706),
+      'desktop_stopped' || 'ip_changed' => const Color(0xFFD97706),
       _ => const Color(0xFFDC2626),
     };
     final alertTitle = switch (ctrl.collabAlertKind) {
       'reconnecting' => AppLocalizations.of(context)!.captureListCollabReconnecting,
       'desktop_stopped' => AppLocalizations.of(context)!.captureListCollabStopped,
-      'token_invalid' => AppLocalizations.of(context)!.captureListCollabTokenInvalid,
+      'ip_changed' => AppLocalizations.of(context)!.captureListCollabIpChanged,
+      'identity_mismatch' => AppLocalizations.of(context)!.captureListCollabIdentityMismatch,
       _ => isQingTarget ? AppLocalizations.of(context)!.captureListCollabDisconnected : AppLocalizations.of(context)!.captureListExtProxyErr,
     };
     final alertIcon = switch (ctrl.collabAlertKind) {
       'reconnecting' => Icons.sync_rounded,
       'desktop_stopped' => Icons.pause_circle_outline_rounded,
-      'token_invalid' => Icons.key_off_rounded,
+      'ip_changed' => Icons.swap_horiz_rounded,
+      'identity_mismatch' => Icons.warning_amber_rounded,
       _ => Icons.wifi_off_rounded,
     };
+
+    final l10n = AppLocalizations.of(context)!;
+    final pfState = ctrl.collabPreflightState;
+    final pfColor = switch (pfState) {
+      CollabPreflightState.checking => const Color(0xFF2563EB),
+      CollabPreflightState.ready => const Color(0xFF16A34A),
+      CollabPreflightState.desktopStopped => const Color(0xFFD97706),
+      CollabPreflightState.unreachable ||
+      CollabPreflightState.identityMismatch =>
+        const Color(0xFFDC2626),
+      CollabPreflightState.unconfigured => accent,
+    };
+    final idleTitle = switch (pfState) {
+      CollabPreflightState.unconfigured =>
+        l10n.captureListCollabUnconfiguredTitle,
+      CollabPreflightState.checking => isQingTarget
+          ? l10n.captureListCollabCheckingTitle
+          : l10n.captureListExtCheckingTitle,
+      CollabPreflightState.ready => isQingTarget
+          ? l10n.captureListCollabReady
+          : l10n.captureListExtReady,
+      CollabPreflightState.desktopStopped =>
+        l10n.captureListCollabDesktopStoppedTitle,
+      CollabPreflightState.unreachable => isQingTarget
+          ? l10n.captureListCollabDisconnected
+          : l10n.captureListExtProxyErr,
+      CollabPreflightState.identityMismatch =>
+        l10n.captureListCollabIdentityMismatch,
+    };
+    final idleStatusText = switch (pfState) {
+      CollabPreflightState.unconfigured => '',
+      CollabPreflightState.checking => l10n.captureListCollabCheckingHint,
+      CollabPreflightState.ready => isQingTarget
+          ? l10n.captureListCollabPreflightOkHint
+          : (ctrl.collabPreflightLatencyMs != null
+              ? l10n.captureListExtPreflightOkLatency(
+                  '${ctrl.collabPreflightLatencyMs}',
+                )
+              : l10n.captureListExtPreflightOkHint),
+      CollabPreflightState.desktopStopped =>
+        l10n.captureListCollabDesktopStoppedHint,
+      CollabPreflightState.unreachable => isQingTarget
+          ? l10n.captureListCollabPreflightUnreachable(
+              ctrl.collabPreflightMessage.isNotEmpty
+                  ? ctrl.collabPreflightMessage
+                  : l10n.commonNoResponse,
+            )
+          : l10n.captureListExtPreflightUnreachable(
+              ctrl.collabPreflightMessage.isNotEmpty
+                  ? ctrl.collabPreflightMessage
+                  : l10n.commonNoResponse,
+            ),
+      CollabPreflightState.identityMismatch =>
+        l10n.captureListCollabPreflightIdMismatch,
+    };
+    final idleIcon = switch (pfState) {
+      CollabPreflightState.unconfigured => Icons.hub_rounded,
+      CollabPreflightState.checking => Icons.sync_rounded,
+      CollabPreflightState.ready => Icons.check_circle_rounded,
+      CollabPreflightState.desktopStopped => Icons.pause_circle_outline_rounded,
+      CollabPreflightState.unreachable => Icons.wifi_off_rounded,
+      CollabPreflightState.identityMismatch => Icons.warning_amber_rounded,
+    };
+    final cardAccent = running ? (hasAlert ? alertColor : accent) : pfColor;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 160),
@@ -1996,13 +2114,32 @@ class _CaptureListPageState extends State<CaptureListPage> {
                       Icon(alertIcon, color: alertColor, size: 22),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
-                          alertTitle,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: alertColor,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              alertTitle,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: alertColor,
+                              ),
+                            ),
+                            if (paired) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                ctrl.prefs.activeDesktopDisplayName.isNotEmpty &&
+                                        ctrl.prefs.activeDesktopDisplayName !=
+                                            ctrl.prefs.collabAddr
+                                    ? '${ctrl.prefs.activeDesktopDisplayName} · ${ctrl.prefs.collabAddr}'
+                                    : ctrl.prefs.collabAddr,
+                                style: TextStyle(
+                                  fontSize: 12.2,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ],
@@ -2016,23 +2153,91 @@ class _CaptureListPageState extends State<CaptureListPage> {
                       color: theme.colorScheme.onSurface,
                     ),
                   ),
+                  if (hasCandidate) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surface.withValues(alpha: 0.75),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: alertColor.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Text(
+                        AppLocalizations.of(context)!.captureListCollabCandidateSummary(
+                          ctrl.prefs.activeDesktopDisplayName,
+                          ctrl.status.collabCandidateOldAddr.isNotEmpty
+                              ? ctrl.status.collabCandidateOldAddr
+                              : ctrl.prefs.collabAddr,
+                          ctrl.status.collabCandidateNewProxyAddr,
+                        ),
+                        style: TextStyle(
+                          fontSize: 12.2,
+                          fontWeight: FontWeight.w600,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      if (needsRePair)
+                      if (hasCandidate)
                         FilledButton.icon(
                           style: FilledButton.styleFrom(
                             backgroundColor: alertColor,
                             foregroundColor: Colors.white,
                           ),
-                          onPressed: widget.onOpenCollabTab,
-                          icon: const Icon(Icons.qr_code_scanner_rounded,
-                              size: 18),
-                          label: Text(AppLocalizations.of(context)!.captureListGoRePairBtn),
+                          onPressed: ctrl.collabReconnecting
+                              ? null
+                              : () async {
+                                  final targetName =
+                                      ctrl.prefs.activeDesktopDisplayName;
+                                  final newAddr =
+                                      ctrl.status.collabCandidateNewProxyAddr;
+                                  final err =
+                                      await ctrl.confirmCollabEndpointUpdate();
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        err ??
+                                            AppLocalizations.of(context)!
+                                                .captureListCollabUpdatedReconnected(
+                                              targetName,
+                                              newAddr,
+                                            ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                          icon: ctrl.collabReconnecting
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.check_circle_outline_rounded,
+                                  size: 18),
+                          label: Text(
+                            ctrl.collabReconnecting
+                                ? AppLocalizations.of(context)!
+                                    .captureListReconnectingShort
+                                : AppLocalizations.of(context)!
+                                    .captureListCollabUpdateReconnectBtn,
+                          ),
                         )
-                      else
+                      else if (isQingTarget)
                         FilledButton.icon(
                           style: FilledButton.styleFrom(
                             backgroundColor: alertColor,
@@ -2068,20 +2273,40 @@ class _CaptureListPageState extends State<CaptureListPage> {
                                 : AppLocalizations.of(context)!.captureListReconnectWakeBtn,
                           ),
                         ),
-                      OutlinedButton.icon(
-                        onPressed: widget.onOpenCollabTab,
-                        icon: const Icon(Icons.desktop_windows_outlined,
-                            size: 17),
-                        label: Text(AppLocalizations.of(context)!.captureListManageDesktopBtn),
-                      ),
+                        OutlinedButton.icon(
+                          onPressed: widget.onOpenCollabTab,
+                          icon: const Icon(Icons.desktop_windows_outlined,
+                              size: 17),
+                          label: Text(AppLocalizations.of(context)!
+                              .captureListManageDesktopBtn),
+                        ),
+                        if (ctrl.groupedDesktops.isNotEmpty)
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                showCollabTargetPickerSheet(context, ctrl),
+                            icon:
+                                const Icon(Icons.swap_horiz_rounded, size: 17),
+                            label: Text(
+                              AppLocalizations.of(context)!.collabEpSwitchBtn(
+                                '${ctrl.groupedDesktops.length}',
+                              ),
+                            ),
+                          ),
+                        OutlinedButton.icon(
+                          onPressed: widget.onOpenCertTab,
+                          icon: const Icon(Icons.verified_user_outlined,
+                              size: 17),
+                          label: Text(
+                            AppLocalizations.of(context)!.captureListCertMgmtBtn,
+                          ),
+                        ),
                     ],
                   ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 12),
-        ],
+        ] else
         Card(
           child: Padding(
             padding: const EdgeInsets.all(18),
@@ -2093,15 +2318,24 @@ class _CaptureListPageState extends State<CaptureListPage> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: (hasAlert ? alertColor : accent)
-                            .withValues(alpha: 0.16),
+                        color: cardAccent.withValues(alpha: 0.16),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Icon(
-                        Icons.hub_rounded,
-                        color: hasAlert ? alertColor : accent,
-                        size: 26,
-                      ),
+                      child: !running &&
+                              pfState == CollabPreflightState.checking
+                          ? SizedBox(
+                              width: 26,
+                              height: 26,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.6,
+                                color: pfColor,
+                              ),
+                            )
+                          : Icon(
+                              running ? Icons.hub_rounded : idleIcon,
+                              color: cardAccent,
+                              size: 26,
+                            ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -2111,14 +2345,23 @@ class _CaptureListPageState extends State<CaptureListPage> {
                           Text(
                             running
                                 ? (hasAlert
-                                    ? AppLocalizations.of(context)!.captureListCollabForwardErr
+                                    ? l10n.captureListCollabForwardErr
                                     : (isQingTarget
-                                        ? AppLocalizations.of(context)!.captureListCollabForwarding
-                                        : AppLocalizations.of(context)!.captureListExtForwarding))
-                                : (isQingTarget ? AppLocalizations.of(context)!.captureListCollabReady : AppLocalizations.of(context)!.captureListExtReady),
-                            style: const TextStyle(
+                                        ? l10n.captureListCollabForwarding
+                                        : l10n.captureListExtForwarding))
+                                : idleTitle,
+                            style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
+                              color: !running &&
+                                      (pfState ==
+                                              CollabPreflightState
+                                                  .unreachable ||
+                                          pfState ==
+                                              CollabPreflightState
+                                                  .identityMismatch)
+                                  ? pfColor
+                                  : null,
                             ),
                           ),
                           const SizedBox(height: 3),
@@ -2140,6 +2383,43 @@ class _CaptureListPageState extends State<CaptureListPage> {
                     ),
                   ],
                 ),
+                if (!running && idleStatusText.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (pfState == CollabPreflightState.checking)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1.5),
+                          child: SizedBox(
+                            width: 13,
+                            height: 13,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: pfColor,
+                            ),
+                          ),
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Icon(idleIcon, size: 15, color: pfColor),
+                        ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          idleStatusText,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.38,
+                            fontWeight: FontWeight.w600,
+                            color: pfColor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 if (running && paired && !hasAlert) ...[
                   const SizedBox(height: 10),
                   Row(
@@ -2274,15 +2554,92 @@ class _CaptureListPageState extends State<CaptureListPage> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    FilledButton.tonalIcon(
-                      onPressed: widget.onOpenCollabTab,
-                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                      label: Text(paired ? AppLocalizations.of(context)!.captureListSwitchManageDesktop : AppLocalizations.of(context)!.captureListGoPairDesktop),
-                    ),
+                    if (!running &&
+                        pfState == CollabPreflightState.desktopStopped &&
+                        isQingTarget)
+                      FilledButton.icon(
+                        onPressed: ctrl.collabWakingDesktop
+                            ? null
+                            : () async {
+                                final err =
+                                    await ctrl.wakeCollabDesktopFromIdle();
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      err ?? l10n.captureListCollabRestored,
+                                    ),
+                                  ),
+                                );
+                              },
+                        icon: ctrl.collabWakingDesktop
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.play_arrow_rounded, size: 18),
+                        label: Text(l10n.captureListCollabWakeBtn),
+                      )
+                    else if (!running &&
+                        (pfState == CollabPreflightState.unreachable ||
+                            pfState == CollabPreflightState.identityMismatch))
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: pfColor,
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () =>
+                            ctrl.runCollabPreflight(force: true),
+                        icon: const Icon(Icons.refresh_rounded, size: 18),
+                        label: Text(l10n.captureListCollabRecheckBtn),
+                      )
+                    else if (!running &&
+                        pfState == CollabPreflightState.unconfigured)
+                      FilledButton.icon(
+                        onPressed: widget.onOpenCollabTab,
+                        icon:
+                            const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                        label: Text(l10n.captureListCollabConfigureBtn),
+                      ),
+                    if (running ||
+                        pfState != CollabPreflightState.unconfigured)
+                      FilledButton.tonalIcon(
+                        onPressed: widget.onOpenCollabTab,
+                        icon:
+                            const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                        label: Text(paired
+                            ? l10n.captureListSwitchManageDesktop
+                            : l10n.captureListGoPairDesktop),
+                      ),
+                    if (!running &&
+                        paired &&
+                        ctrl.groupedDesktops.length > 1)
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            showCollabTargetPickerSheet(context, ctrl),
+                        icon: const Icon(Icons.swap_horiz_rounded, size: 17),
+                        label: Text(
+                          l10n.collabEpSwitchBtn(
+                              '${ctrl.groupedDesktops.length}'),
+                        ),
+                      ),
+                    if (!running &&
+                        pfState == CollabPreflightState.ready &&
+                        paired)
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            ctrl.runCollabPreflight(force: true),
+                        icon: const Icon(Icons.refresh_rounded, size: 17),
+                        label: Text(l10n.captureListCollabRecheckBtn),
+                      ),
                     OutlinedButton.icon(
                       onPressed: widget.onOpenCertTab,
                       icon: const Icon(Icons.verified_user_outlined, size: 18),
-                      label: Text(AppLocalizations.of(context)!.captureListCaCertMgmt),
+                      label: Text(l10n.captureListCaCertMgmt),
                     ),
                   ],
                 ),
@@ -2296,7 +2653,7 @@ class _CaptureListPageState extends State<CaptureListPage> {
 
   void _showModeSheet(BuildContext context) {
     _searchFocus.unfocus();
-    showModalBottomSheet<void>(
+    showQingSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -2427,7 +2784,7 @@ class _CaptureListPageState extends State<CaptureListPage> {
         counts[f.appPackage] = (counts[f.appPackage] ?? 0) + 1;
       }
     }
-    showModalBottomSheet<void>(
+    showQingSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -2514,65 +2871,92 @@ class _CaptureToggleFab extends StatelessWidget {
     final bg = capturing ? const Color(0xFFE0383E) : accent;
     final fg = capturing ? Colors.white : inkOnAccent(accent);
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 240),
-      curve: Curves.easeOutCubic,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: bg.withValues(alpha: 0.36),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
+    final d = QingMotion.durationOf(context, QingMotion.medium);
+    final microD = QingMotion.durationOf(context, QingMotion.micro);
+    return QingPressable(
+      pressedScale: 0.94,
+      enabled: !busy,
+      child: AnimatedContainer(
+        duration: d,
+        curve: QingMotion.emphasizedDecel,
+        decoration: BoxDecoration(
+          color: bg,
           borderRadius: BorderRadius.circular(18),
-          onTap: busy ? null : onPressed,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 180),
-                  child: busy
-                      ? SizedBox(
-                          key: const ValueKey('busy'),
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.2,
+          boxShadow: [
+            BoxShadow(
+              color: bg.withValues(alpha: 0.36),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: busy
+                ? null
+                : () {
+                    QingHaptics.light();
+                    onPressed();
+                  },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedSwitcher(
+                    duration: microD,
+                    switchInCurve: QingMotion.emphasizedDecel,
+                    switchOutCurve: QingMotion.emphasizedAccel,
+                    transitionBuilder: (child, anim) => FadeTransition(
+                      opacity: anim,
+                      child: ScaleTransition(
+                        scale: Tween<double>(begin: 0.8, end: 1.0)
+                            .animate(anim),
+                        child: child,
+                      ),
+                    ),
+                    child: busy
+                        ? SizedBox(
+                            key: const ValueKey('busy'),
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              color: fg,
+                            ),
+                          )
+                        : Icon(
+                            capturing
+                                ? Icons.stop_rounded
+                                : Icons.play_arrow_rounded,
+                            key: ValueKey(capturing),
                             color: fg,
+                            size: 22,
                           ),
-                        )
-                      : Icon(
-                          capturing
-                              ? Icons.stop_rounded
-                              : Icons.play_arrow_rounded,
-                          key: ValueKey(capturing),
-                          color: fg,
-                          size: 22,
-                        ),
-                ),
-                const SizedBox(width: 8),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 180),
-                  child: Text(
-                    capturing ? AppLocalizations.of(context)!.captureListBtnStopCapture : AppLocalizations.of(context)!.captureListBtnStartCapture,
-                    key: ValueKey(capturing),
-                    style: TextStyle(
-                      color: fg,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 14.5,
+                  ),
+                  const SizedBox(width: 8),
+                  AnimatedSwitcher(
+                    duration: microD,
+                    switchInCurve: QingMotion.emphasizedDecel,
+                    switchOutCurve: QingMotion.emphasizedAccel,
+                    child: Text(
+                      capturing
+                          ? AppLocalizations.of(context)!
+                              .captureListBtnStopCapture
+                          : AppLocalizations.of(context)!
+                              .captureListBtnStartCapture,
+                      key: ValueKey(capturing),
+                      style: TextStyle(
+                        color: fg,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14.5,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

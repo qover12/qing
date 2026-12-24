@@ -27,7 +27,7 @@
   "desktop.gw.hint_app_html": "Tip: Matches local process or mobile package names (case-insensitive, optional <b>.exe</b> suffix, supports <b>*</b> and <b>?</b> wildcards); blank rows are ignored.",
   "desktop.gw.imported_n": "Imported {n} gateway rules",
   "desktop.gw.load_fail": "Failed to load gateway config: {msg}",
-  "desktop.gw.master_off": "Gateway master switch is disabled; enable it first",
+  "desktop.gw.master_off": "Gateway disabled",
   "desktop.gw.master_off_toast": "Gateway disabled",
   "desktop.gw.master_on": "Gateway enabled",
   "desktop.gw.mock_loaded": "Core offline; loaded mock data",

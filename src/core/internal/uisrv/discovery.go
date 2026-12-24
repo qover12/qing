@@ -19,6 +19,7 @@ type lanDiscoverProbe struct {
 type lanDiscoverReply struct {
 	Qing       bool     `json:"qing"`
 	Version    int      `json:"version"`
+	DesktopID  string   `json:"desktopId,omitempty"`
 	Name       string   `json:"name"`
 	ProxyPort  int      `json:"proxyPort"`
 	ProxyType  string   `json:"proxyType"`
@@ -131,6 +132,7 @@ func (a *Server) startLANDiscoveryOn(ip net.IP, port int) (*net.UDPConn, error) 
 			rep, err := json.Marshal(lanDiscoverReply{
 				Qing:       true,
 				Version:    appInfoAPIVersion,
+				DesktopID:  a.desktopID(),
 				Name:       hostName,
 				ProxyPort:  pPort,
 				ProxyType:  pType,

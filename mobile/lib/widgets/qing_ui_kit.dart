@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../core/code_generator.dart';
 import '../theme/qing_theme.dart';
 import '../l10n/generated/app_localizations.dart';
+import '../theme/qing_motion.dart';
 
 /// 统一的圆角搜索框（内置前缀搜索图标 + 实时清空按钮 + 可选尾随操作按钮）。
 class QingSearchField extends StatelessWidget {
@@ -121,21 +122,27 @@ class QingFolderBar extends StatelessWidget {
       final sel = selectedFolder == key;
       return Padding(
         padding: const EdgeInsets.only(right: 6),
-        child: ChoiceChip(
-          label: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: sel ? inkOnAccent(accent) : null,
+        child: QingPressable(
+          pressedScale: 0.95,
+          child: ChoiceChip(
+            label: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: sel ? inkOnAccent(accent) : null,
+              ),
             ),
+            selected: sel,
+            selectedColor: accent,
+            showCheckmark: false,
+            chipAnimationStyle: kQingChipNoJumpAnimation,
+            visualDensity: VisualDensity.compact,
+            onSelected: (_) {
+              if (!sel) QingHaptics.selection();
+              onSelected(key);
+            },
           ),
-          selected: sel,
-          selectedColor: accent,
-          showCheckmark: false,
-          chipAnimationStyle: kQingChipNoJumpAnimation,
-          visualDensity: VisualDensity.compact,
-          onSelected: (_) => onSelected(key),
         ),
       );
     }
@@ -261,7 +268,8 @@ class QingEmptyState extends StatelessWidget {
     return Center(
       child: SingleChildScrollView(
         padding: padding,
-        child: Column(
+        child: QingEmptyEntrance(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
@@ -307,6 +315,7 @@ class QingEmptyState extends StatelessWidget {
               ),
             ],
           ],
+        ),
         ),
       ),
     );
@@ -436,12 +445,18 @@ class QingSelectionBar extends StatelessWidget {
                     ),
                     label: Text(allSel ? AppLocalizations.of(context)!.commonDeselectAll : AppLocalizations.of(context)!.commonSelectAll),
                   ),
-                  Text(
-                    AppLocalizations.of(context)!.commonSelectedCount(selectedCount),
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: theme.colorScheme.onSurfaceVariant,
+                  AnimatedSwitcher(
+                    duration: QingMotion.durationOf(context, QingMotion.micro),
+                    child: Text(
+                      AppLocalizations.of(context)!
+                          .commonSelectedCount(selectedCount),
+                      key: ValueKey(selectedCount),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                   const Spacer(),
@@ -464,23 +479,27 @@ class QingSelectionBar extends StatelessWidget {
                     final a = actions[i];
                     final enabled = selectedCount > 0 && a.onTap != null;
                     final fg = a.color ?? theme.colorScheme.onSurface;
-                    return OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: fg,
-                        side: BorderSide(
-                          color: (a.color ?? theme.colorScheme.outline)
-                              .withValues(alpha: enabled ? 0.45 : 0.18),
+                    return QingPressable(
+                      pressedScale: 0.95,
+                      enabled: enabled,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: fg,
+                          side: BorderSide(
+                            color: (a.color ?? theme.colorScheme.outline)
+                                .withValues(alpha: enabled ? 0.45 : 0.18),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
                         ),
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                      ),
-                      onPressed: enabled ? a.onTap : null,
-                      icon: Icon(a.icon, size: 16),
-                      label: Text(
-                        a.label,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                        onPressed: enabled ? a.onTap : null,
+                        icon: Icon(a.icon, size: 16),
+                        label: Text(
+                          a.label,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     );
@@ -518,37 +537,54 @@ class QingHighlightPicker extends StatelessWidget {
         for (final opt in kFlowHighlightOptions)
           Tooltip(
             message: flowHighlightLabel(opt.value, AppLocalizations.of(context)),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(18),
-              onTap: () => onPick(norm == opt.value ? '' : opt.value),
-              child: Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: opt.isStrike
-                      ? theme.colorScheme.surfaceContainerHighest
-                      : opt.colorFor(theme.brightness),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: norm == opt.value
-                        ? theme.colorScheme.onSurface
-                        : Colors.transparent,
-                    width: 2.2,
+            child: QingPressable(
+              pressedScale: 0.88,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () {
+                  QingHaptics.selection();
+                  onPick(norm == opt.value ? '' : opt.value);
+                },
+                child: AnimatedContainer(
+                  duration: QingMotion.durationOf(context, QingMotion.micro),
+                  curve: QingMotion.emphasizedDecel,
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: opt.isStrike
+                        ? theme.colorScheme.surfaceContainerHighest
+                        : opt.colorFor(theme.brightness),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: norm == opt.value
+                          ? theme.colorScheme.onSurface
+                          : Colors.transparent,
+                      width: 2.2,
+                    ),
                   ),
+                  child: opt.isStrike
+                      ? Icon(
+                          Icons.strikethrough_s_rounded,
+                          size: 16,
+                          color: opt.colorFor(theme.brightness),
+                        )
+                      : AnimatedSwitcher(
+                          duration:
+                              QingMotion.durationOf(context, QingMotion.micro),
+                          transitionBuilder: (c, a) =>
+                              ScaleTransition(scale: a, child: c),
+                          child: norm == opt.value
+                              ? Icon(
+                                  Icons.check_rounded,
+                                  key: const ValueKey('chk'),
+                                  size: 16,
+                                  color: inkOnAccent(
+                                    opt.colorFor(theme.brightness),
+                                  ),
+                                )
+                              : const SizedBox.shrink(key: ValueKey('none')),
+                        ),
                 ),
-                child: opt.isStrike
-                    ? Icon(
-                        Icons.strikethrough_s_rounded,
-                        size: 16,
-                        color: opt.colorFor(theme.brightness),
-                      )
-                    : (norm == opt.value
-                        ? Icon(
-                            Icons.check_rounded,
-                            size: 16,
-                            color: inkOnAccent(opt.colorFor(theme.brightness)),
-                          )
-                        : null),
               ),
             ),
           ),
@@ -578,7 +614,7 @@ Future<void> showCodeGenSheet(
     '__ALL__',
     ...{for (final t in CodeGenTarget.values) t.group},
   ];
-  await showModalBottomSheet<void>(
+  await showQingSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -1026,7 +1062,7 @@ Future<String?> showJsonFormatterDialog(
 
   final ctrl = TextEditingController(text: formatted);
   String? errMsg;
-  final result = await showDialog<String>(
+  final result = await showQingDialog<String>(
     context: context,
     builder: (ctx) {
       return StatefulBuilder(
@@ -1574,4 +1610,31 @@ class QingDiffViewer extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 统一的轻量 Toast 提示：展示前立即清除旧队列（避免多条提示堆积长时间停留），
+/// 默认 2 秒自动消失。
+void showQingToast(
+  BuildContext context,
+  String message, {
+  Duration? duration,
+  bool isError = false,
+  SnackBarAction? action,
+}) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger == null) return;
+  messenger.clearSnackBars();
+  final effectiveDuration = duration ??
+      (action != null
+          ? const Duration(milliseconds: 3200)
+          : const Duration(seconds: 2));
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(message),
+      duration: effectiveDuration,
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: isError ? const Color(0xFFDC2626) : null,
+      action: action,
+    ),
+  );
 }

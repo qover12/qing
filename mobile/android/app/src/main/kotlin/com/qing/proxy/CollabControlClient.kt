@@ -9,7 +9,11 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 移动端与桌面端协同控制通道的共享客户端：
@@ -20,6 +24,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object CollabControlClient {
     private val exec = Executors.newSingleThreadExecutor()
+    private val hedgeExec: ScheduledExecutorService = Executors.newScheduledThreadPool(2) { r ->
+        Thread(r, "qing-collab-hedge").apply { isDaemon = true }
+    }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val waking = AtomicBoolean(false)
 
@@ -28,12 +35,18 @@ object CollabControlClient {
         val capturing: Boolean = false,
         val proxyPort: Int = 0,
         val uiPort: Int = 0,
+        val desktopId: String = "",
         val instanceId: String = "",
         val statusCode: Int = 0,
         val needsRePair: Boolean = false,
+        val identityMismatch: Boolean = false,
         val rediscovered: Boolean = false,
         val newProxyAddr: String = "",
         val newControlAddr: String = "",
+        val candidateName: String = "",
+        val candidateDesktopId: String = "",
+        val candidateCaSha256: String = "",
+        val candidateCaHashFile: String = "",
         val error: String = "",
     )
 
@@ -41,6 +54,7 @@ object CollabControlClient {
         val proxyAddr: String,
         val controlAddr: String,
         val name: String,
+        val desktopId: String,
         val capturing: Boolean,
         val caSha256: String,
         val caHashFile: String,
@@ -93,10 +107,13 @@ object CollabControlClient {
         val cleanToken = token.trim()
         return try {
             val url = URL("http://$clean/qing/collab/start-capture")
+            val isLan = NetworkMonitor.isLanHost(url.host.orEmpty())
+            val connectTimeout = if (isLan) 1200 else 3000
+            val readTimeout = if (isLan) 3000 else 5000
             val (code, body) = NetworkMonitor.executeLanAwareHttp(
                 url,
-                connectTimeoutMs = 4500,
-                readTimeoutMs = 6000,
+                connectTimeoutMs = connectTimeout,
+                readTimeoutMs = readTimeout,
             ) { conn ->
                 conn.requestMethod = "POST"
                 conn.doOutput = true
@@ -121,6 +138,7 @@ object CollabControlClient {
                     capturing = j.optBoolean("capturing", true),
                     proxyPort = j.optInt("proxyPort", 0),
                     uiPort = j.optInt("uiPort", 0),
+                    desktopId = j.optString("desktopId", "").trim(),
                     instanceId = j.optString("instanceId", ""),
                     statusCode = code,
                     error = j.optString("error", ""),
@@ -128,15 +146,6 @@ object CollabControlClient {
             } else {
                 val serverErr = extractServerError(body)
                 when (code) {
-                    401 -> WakeupResult(
-                        ok = false,
-                        statusCode = 401,
-                        needsRePair = true,
-                        error = serverErr.ifEmpty {
-                            if (ctx != null) QingLocaleHelper.getString(ctx, R.string.collab_err_token_expired_401)
-                            else "Desktop pairing token expired or version mismatch (HTTP 401). Re-pair in the Collab tab."
-                        },
-                    )
                     403 -> WakeupResult(
                         ok = false,
                         statusCode = 403,
@@ -173,28 +182,23 @@ object CollabControlClient {
     }
 
     /**
-     * 通过局域网 UDP 发现自动寻回已配对的同一台桌面端（应对电脑切 Wi-Fi / DHCP 换 IP / 休眠唤醒换地址）：
-     * 1. 优先按 caSha256 证书指纹精确匹配（向下兼容旧版桌面端：发现回包缺指纹时自动补一次 /qing/ping 取指纹）；
-     * 2. 若本地尚未记录指纹但局域网仅发现唯一同名主机，返回候选供后续 token 鉴权验证。
+     * 仅按独立持久化的 desktopId 在局域网查找同一台桌面端的候选新地址（供 UI 展示并由用户手动确认，绝不静默改写配置）。
+     * 严禁按 caSha256 或主机名回退匹配，彻底避免多台共用证书/同主机名电脑串台。
      */
-    fun tryRediscoverActiveDesktop(
+    fun findCandidateDesktopByIdentity(
         ctx: Context,
-        expectedSha256: String,
-        expectedName: String,
+        expectedDesktopId: String,
         currentControlAddr: String,
-        timeoutMs: Int = 1200,
+        timeoutMs: Int = 900,
     ): RediscoveredDesktop? {
-        val normWantSha = expectedSha256.trim().replace(":", "").uppercase()
-        val normWantName = expectedName.trim()
+        val normWantId = expectedDesktopId.trim()
+        if (normWantId.isEmpty()) return null
         return try {
             QingVpnService.ensureCoreStarted(ctx.applicationContext)
             val raw = QingCoreJni.nativeDiscoverDesktops(timeoutMs)
             val root = JSONObject(raw)
             val arr = root.optJSONArray("desktops") ?: JSONArray()
             if (arr.length() == 0) return null
-
-            var nameOnlyCandidate: RediscoveredDesktop? = null
-            var nameOnlyCount = 0
 
             for (i in 0 until arr.length()) {
                 val item = arr.optJSONObject(i) ?: continue
@@ -203,19 +207,20 @@ object CollabControlClient {
                 var pPort = item.optInt("proxyPort", 9000).let { if (it > 0) it else 9000 }
                 var uPort = item.optInt("uiPort", 9001).let { if (it > 0) it else 9001 }
                 var name = item.optString("name", "").trim()
+                var did = item.optString("desktopId", "").trim()
                 var capturing = item.optBoolean("capturing", false)
                 var sha = item.optString("caSha256", "").trim().replace(":", "").uppercase()
                 var hashFile = item.optString("caHashFile", "").trim()
 
-                // 兼容未在 UDP 回包里携带指纹的老版桌面端：补一次轻量 ping 获取指纹。
-                if (sha.isEmpty() && normWantSha.isNotEmpty()) {
+                if (did.isEmpty()) {
                     try {
                         val pingRaw = QingCoreJni.nativePingDesktop("$host:$uPort")
                         val pj = JSONObject(pingRaw)
                         if (pj.optBoolean("ok", false)) {
                             val info = pj.optJSONObject("info")
                             if (info != null) {
-                                sha = info.optString("caSha256", "").trim().replace(":", "").uppercase()
+                                did = info.optString("desktopId", "").trim()
+                                sha = info.optString("caSha256", sha).trim().replace(":", "").uppercase()
                                 hashFile = info.optString("caHashFile", hashFile).trim()
                                 name = info.optString("name", name).trim()
                                 capturing = info.optBoolean("capturing", capturing)
@@ -229,31 +234,23 @@ object CollabControlClient {
                     }
                 }
 
-                val candidate = RediscoveredDesktop(
-                    proxyAddr = "$host:$pPort",
-                    controlAddr = "$host:$uPort",
-                    name = name.ifEmpty { host },
-                    capturing = capturing,
-                    caSha256 = sha,
-                    caHashFile = hashFile,
-                    proxyPort = pPort,
-                    uiPort = uPort,
-                )
-
-                if (normWantSha.isNotEmpty() && sha.isNotEmpty() && sha.equals(normWantSha, ignoreCase = true)) {
-                    return candidate
+                if (did.isNotEmpty() && did.equals(normWantId, ignoreCase = true)) {
+                    val ctrlAddr = "$host:$uPort"
+                    if (ctrlAddr.equals(currentControlAddr.trim(), ignoreCase = true)) {
+                        continue
+                    }
+                    return RediscoveredDesktop(
+                        proxyAddr = "$host:$pPort",
+                        controlAddr = ctrlAddr,
+                        name = name.ifEmpty { host },
+                        desktopId = did,
+                        capturing = capturing,
+                        caSha256 = sha,
+                        caHashFile = hashFile,
+                        proxyPort = pPort,
+                        uiPort = uPort,
+                    )
                 }
-                if (normWantSha.isEmpty() && normWantName.isNotEmpty() && name.equals(normWantName, ignoreCase = true)) {
-                    nameOnlyCandidate = candidate
-                    nameOnlyCount++
-                }
-            }
-
-            // 仅在唯一匹配且地址确实发生变化时回退同名候选（最终仍须通过配对 token 校验才生效）。
-            if (nameOnlyCount == 1 && nameOnlyCandidate != null &&
-                !nameOnlyCandidate.controlAddr.equals(currentControlAddr.trim(), ignoreCase = true)
-            ) {
-                return nameOnlyCandidate
             }
             null
         } catch (_: Exception) {
@@ -262,53 +259,119 @@ object CollabControlClient {
     }
 
     /**
-     * 带自动寻回的桌面端唤起：
-     * 先按既有控制地址直连；若网络层不可达（statusCode == 0），自动在局域网寻回换了 IP 的同台桌面端，
-     * 写回新地址并立即完成二次唤起，彻底消除电脑换 IP 后点「开始抓包」反复报错的问题。
+     * 远程唤起指定桌面端（禁止静默改写已保存 IP）：
+     * - 直连成功且 desktopId 不冲突时，仅同步同主机代理监听端口；
+     * - 直连发现 desktopId 冲突，或网络层不可达时，仅查找同 desktopId 的候选新地址返回给上层，由用户手动确认后再更新。
      */
     fun requestDesktopStartCaptureWithRediscover(
         ctx: Context,
         controlAddr: String,
         token: String,
+        targetProfileId: String = "",
+        expectedDesktopId: String = "",
     ): WakeupResult {
         val appCtx = ctx.applicationContext
         NetworkMonitor.start(appCtx)
-        val first = requestDesktopStartCapture(controlAddr, token, ctx)
-        if (first.ok || first.statusCode != 0) {
-            if (first.ok && first.proxyPort > 0) {
-                QingPrefs.updateActiveDesktopProxyPort(appCtx, first.proxyPort)
+        val active = if (targetProfileId.isNotBlank()) {
+            QingPrefs.getDesktopById(appCtx, targetProfileId)
+        } else {
+            QingPrefs.getActiveDesktop(appCtx)
+        }
+        val resolvedProfileId = targetProfileId.ifBlank { active?.id.orEmpty() }
+        val resolvedExpectedDid = expectedDesktopId.ifBlank { active?.desktopId.orEmpty() }
+
+        // 若已知 desktopId，在直连超过 250ms 仍未响应时并行发起一次局域网 UDP 寻回，
+        // 正常直连（通常 < 50ms）不会发出额外广播；若桌面端换了 IP 或断网则可几乎零额外等待完成识别。
+        val hedgedRef = AtomicReference<Future<RediscoveredDesktop?>?>(null)
+        val hedgeTask = if (resolvedExpectedDid.isNotBlank() && controlAddr.isNotBlank()) {
+            hedgeExec.schedule({
+                val fut = hedgeExec.submit<RediscoveredDesktop?> {
+                    findCandidateDesktopByIdentity(appCtx, resolvedExpectedDid, controlAddr, timeoutMs = 900)
+                }
+                hedgedRef.set(fut)
+            }, 250L, TimeUnit.MILLISECONDS)
+        } else {
+            null
+        }
+
+        fun awaitCandidate(): RediscoveredDesktop? {
+            hedgeTask?.cancel(false)
+            val existing = hedgedRef.get()
+            if (existing != null) {
+                return try {
+                    existing.get(1100L, TimeUnit.MILLISECONDS)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            return findCandidateDesktopByIdentity(appCtx, resolvedExpectedDid, controlAddr, timeoutMs = 900)
+        }
+
+        val first = try {
+            requestDesktopStartCapture(controlAddr, token, ctx)
+        } finally {
+            hedgeTask?.cancel(false)
+        }
+        if (first.ok) {
+            if (resolvedExpectedDid.isNotBlank() &&
+                first.desktopId.isNotBlank() &&
+                !resolvedExpectedDid.equals(first.desktopId, ignoreCase = true)
+            ) {
+                val cand = awaitCandidate()
+                val mismatchMsg = QingLocaleHelper.getString(
+                    appCtx,
+                    R.string.vpn_alert_identity_mismatch_msg,
+                    active?.displayName ?: controlAddr,
+                    controlAddr,
+                    controlAddr,
+                )
+                return WakeupResult(
+                    ok = false,
+                    desktopId = first.desktopId,
+                    identityMismatch = true,
+                    rediscovered = cand != null,
+                    newProxyAddr = cand?.proxyAddr.orEmpty(),
+                    newControlAddr = cand?.controlAddr.orEmpty(),
+                    candidateName = cand?.name.orEmpty(),
+                    candidateDesktopId = cand?.desktopId.orEmpty(),
+                    candidateCaSha256 = cand?.caSha256.orEmpty(),
+                    candidateCaHashFile = cand?.caHashFile.orEmpty(),
+                    error = mismatchMsg,
+                )
+            }
+            hedgedRef.get()?.cancel(true)
+            if (first.proxyPort > 0 && resolvedProfileId.isNotBlank()) {
+                QingPrefs.updateDesktopProxyPort(
+                    ctx = appCtx,
+                    targetId = resolvedProfileId,
+                    proxyPort = first.proxyPort,
+                    expectedDesktopId = first.desktopId.ifBlank { resolvedExpectedDid },
+                )
             }
             return first
         }
-
-        val active = QingPrefs.getActiveDesktop(appCtx)
-        val found = tryRediscoverActiveDesktop(
-            ctx = appCtx,
-            expectedSha256 = active?.caSha256.orEmpty(),
-            expectedName = active?.defaultName.orEmpty(),
-            currentControlAddr = controlAddr,
-        ) ?: return first
-
-        val retry = requestDesktopStartCapture(found.controlAddr, token, ctx)
-        if (!retry.ok) {
-            return if (retry.statusCode != 0) retry else first
+        if (first.statusCode != 0) {
+            hedgedRef.get()?.cancel(true)
+            return first
         }
-        val finalProxyPort = if (retry.proxyPort > 0) retry.proxyPort else found.proxyPort
-        val finalProxyAddr = replacePort(found.controlAddr, finalProxyPort)
-        QingPrefs.updateActiveDesktopEndpoints(
-            ctx = appCtx,
-            proxyAddr = finalProxyAddr,
-            controlAddr = found.controlAddr,
-            defaultName = found.name,
-            caSha256 = found.caSha256,
-            caHashFile = found.caHashFile,
-        )
-        return retry.copy(
-            proxyPort = finalProxyPort,
-            uiPort = if (retry.uiPort > 0) retry.uiPort else found.uiPort,
+
+        val found = awaitCandidate() ?: return first
+
+        return first.copy(
             rediscovered = true,
-            newProxyAddr = finalProxyAddr,
+            newProxyAddr = found.proxyAddr,
             newControlAddr = found.controlAddr,
+            candidateName = found.name,
+            candidateDesktopId = found.desktopId,
+            candidateCaSha256 = found.caSha256,
+            candidateCaHashFile = found.caHashFile,
+            error = QingLocaleHelper.getString(
+                appCtx,
+                R.string.vpn_alert_ip_changed_msg,
+                active?.displayName ?: found.name,
+                active?.proxyAddr ?: controlAddr,
+                found.proxyAddr,
+            ),
         )
     }
 
@@ -360,9 +423,62 @@ object CollabControlClient {
         }
         exec.execute {
             try {
-                val res = requestDesktopStartCaptureWithRediscover(appCtx, ctrlAddr, token)
+                val res = requestDesktopStartCaptureWithRediscover(
+                    ctx = appCtx,
+                    controlAddr = ctrlAddr,
+                    token = token,
+                    targetProfileId = active?.id.orEmpty(),
+                    expectedDesktopId = active?.desktopId.orEmpty(),
+                )
                 if (res.ok) {
                     QingVpnService.clearCollabAlertNotification(appCtx)
+                } else if (res.identityMismatch) {
+                    // 身份冲突：旧 IP 当前响应的是另一台电脑，磁贴/悬浮窗必须中止起 VPN 防止流量串台外泄。
+                    if (res.rediscovered && active != null && res.newProxyAddr.isNotBlank()) {
+                        QingVpnService.recordCollabCandidate(
+                            ctx = appCtx,
+                            profile = active,
+                            newProxyAddr = res.newProxyAddr,
+                            newControlAddr = res.newControlAddr,
+                            candidateName = res.candidateName,
+                            candidateDesktopId = res.candidateDesktopId,
+                            candidateCaSha256 = res.candidateCaSha256,
+                            candidateCaHashFile = res.candidateCaHashFile,
+                            postNotif = true,
+                        )
+                    } else {
+                        val title = QingLocaleHelper.getString(appCtx, R.string.vpn_alert_identity_mismatch_title)
+                        val msg = res.error.ifBlank {
+                            QingLocaleHelper.getString(
+                                appCtx,
+                                R.string.vpn_alert_identity_mismatch_msg,
+                                active?.displayName ?: ctrlAddr,
+                                ctrlAddr,
+                                ctrlAddr,
+                            )
+                        }
+                        QingVpnService.recordCollabIdentityMismatch(appCtx, title, msg)
+                        mainHandler.post {
+                            try {
+                                Toast.makeText(appCtx, msg, Toast.LENGTH_LONG).show()
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+                    mainHandler.post { onComplete?.invoke(false, res.error) }
+                    return@execute
+                } else if (res.rediscovered && active != null && res.newProxyAddr.isNotBlank()) {
+                    QingVpnService.recordCollabCandidate(
+                        ctx = appCtx,
+                        profile = active,
+                        newProxyAddr = res.newProxyAddr,
+                        newControlAddr = res.newControlAddr,
+                        candidateName = res.candidateName,
+                        candidateDesktopId = res.candidateDesktopId,
+                        candidateCaSha256 = res.candidateCaSha256,
+                        candidateCaHashFile = res.candidateCaHashFile,
+                        postNotif = true,
+                    )
                 }
                 QingVpnService.startService(appCtx)
                 mainHandler.post { onComplete?.invoke(true, null) }

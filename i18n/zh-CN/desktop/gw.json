@@ -27,7 +27,7 @@
   "desktop.gw.hint_app_html": "提示：匹配本机进程名或手机包名，忽略大小写并容错 <b>.exe</b> 后缀，支持通配符 <b>*</b> 与 <b>?</b>；空白项将被忽略。",
   "desktop.gw.imported_n": "已导入 {n} 条网关规则",
   "desktop.gw.load_fail": "网关配置读取失败：{msg}",
-  "desktop.gw.master_off": "网关总开关已禁用，请先启用",
+  "desktop.gw.master_off": "网关未启用",
   "desktop.gw.master_off_toast": "网关已禁用",
   "desktop.gw.master_on": "网关已启用",
   "desktop.gw.mock_loaded": "内核未连接，已加载模拟数据",

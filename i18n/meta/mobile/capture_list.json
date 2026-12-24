@@ -152,9 +152,42 @@
     "legacy": true,
     "ref": "mobile/lib/pages/capture_list_page.dart:178"
   },
+  "mobile.capture_list.collab_candidate_summary": {
+    "desc": "抓包页协同异常卡片中展示候选新旧地址对比的摘要行"
+  },
+  "mobile.capture_list.collab_checking_hint": {
+    "desc": "正在快速探测目标可达性与状态",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.capture_list.collab_checking_title": {
+    "desc": "正在检测协同目标…",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.capture_list.collab_configure_btn": {
+    "desc": "去配置目标",
+    "platforms": [
+      "flutter"
+    ]
+  },
   "mobile.capture_list.collab_desktop_btn": {
     "legacy": true,
     "ref": "mobile/lib/pages/capture_list_page.dart:1941"
+  },
+  "mobile.capture_list.collab_desktop_stopped_hint": {
+    "desc": "点击「开始抓包」将自动唤起桌面端并开始转发",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.capture_list.collab_desktop_stopped_title": {
+    "desc": "桌面端已连接（未开启抓包）",
+    "platforms": [
+      "flutter"
+    ]
   },
   "mobile.capture_list.collab_disconnected": {
     "legacy": true,
@@ -176,13 +209,49 @@
     "legacy": true,
     "ref": "mobile/lib/pages/capture_list_page.dart:2158"
   },
+  "mobile.capture_list.collab_identity_mismatch": {
+    "desc": "协同异常卡片身份冲突标题"
+  },
+  "mobile.capture_list.collab_ip_changed": {
+    "desc": "抓包页协同异常卡片：检测到同台桌面端新 IP 时的标题"
+  },
   "mobile.capture_list.collab_not_configured": {
     "legacy": true,
     "ref": "mobile/lib/pages/capture_list_page.dart:2129"
   },
+  "mobile.capture_list.collab_preflight_id_mismatch": {
+    "desc": "目标设备身份与已保存记录不一致，可能 IP 已被其他设备占用，请重新配对或切换目标",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.capture_list.collab_preflight_ok_hint": {
+    "desc": "桌面端在线且抓包中，可立即开始",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.capture_list.collab_preflight_timeout": {
+    "desc": "连接超时",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.capture_list.collab_preflight_unreachable": {
+    "desc": "当前无法连接到桌面端：{reason}",
+    "platforms": [
+      "flutter"
+    ]
+  },
   "mobile.capture_list.collab_ready": {
     "legacy": true,
     "ref": "mobile/lib/pages/capture_list_page.dart:2115"
+  },
+  "mobile.capture_list.collab_recheck_btn": {
+    "desc": "重新检测",
+    "platforms": [
+      "flutter"
+    ]
   },
   "mobile.capture_list.collab_reconnecting": {
     "legacy": true,
@@ -192,6 +261,18 @@
     "legacy": true,
     "ref": "mobile/lib/pages/capture_list_page.dart:2047"
   },
+  "mobile.capture_list.collab_start_confirm_force": {
+    "desc": "仍要开始",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.capture_list.collab_start_confirm_title": {
+    "desc": "目标当前未就绪",
+    "platforms": [
+      "flutter"
+    ]
+  },
   "mobile.capture_list.collab_stopped": {
     "legacy": true,
     "ref": "mobile/lib/pages/capture_list_page.dart:1962"
@@ -199,6 +280,24 @@
   "mobile.capture_list.collab_token_invalid": {
     "legacy": true,
     "ref": "mobile/lib/pages/capture_list_page.dart:1963"
+  },
+  "mobile.capture_list.collab_unconfigured_title": {
+    "desc": "未配置协同目标",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.capture_list.collab_update_reconnect_btn": {
+    "desc": "抓包页协同异常卡片：用户手动确认更新新 IP 并重连的按钮文案"
+  },
+  "mobile.capture_list.collab_updated_reconnected": {
+    "desc": "用户点击更新新地址并重连成功后的 SnackBar 提示"
+  },
+  "mobile.capture_list.collab_wake_btn": {
+    "desc": "唤起桌面端",
+    "platforms": [
+      "flutter"
+    ]
   },
   "mobile.capture_list.combo_sub": {
     "legacy": true,
@@ -363,6 +462,12 @@
       "count": "int"
     }
   },
+  "mobile.capture_list.ext_checking_title": {
+    "desc": "正在检测外部代理…",
+    "platforms": [
+      "flutter"
+    ]
+  },
   "mobile.capture_list.ext_forwarding": {
     "legacy": true,
     "ref": "mobile/lib/pages/capture_list_page.dart:2114"
@@ -370,6 +475,24 @@
   "mobile.capture_list.ext_healthy": {
     "legacy": true,
     "ref": "mobile/lib/pages/capture_list_page.dart:2158"
+  },
+  "mobile.capture_list.ext_preflight_ok_hint": {
+    "desc": "代理可达，可立即开始转发",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.capture_list.ext_preflight_ok_latency": {
+    "desc": "代理可达 · 延迟 {ms} ms",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.capture_list.ext_preflight_unreachable": {
+    "desc": "当前无法连接到外部代理：{reason}",
+    "platforms": [
+      "flutter"
+    ]
   },
   "mobile.capture_list.ext_proxy_err": {
     "legacy": true,

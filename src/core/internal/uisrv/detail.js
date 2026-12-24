@@ -842,45 +842,207 @@
     return null;
   }
 
-  function renderAutoBypassBannerHtml(f){
-    const info = resolveAutoBypassBannerInfo(f);
-    if(!info) return '';
-    return `<div class="det-ab-bar" data-ab-host="${esc(info.host)}" data-ab-mode="${info.isAutoBypass ? 'bypassed' : 'failed'}" data-ab-cip="${esc(f.clientIP || '')}">` +
-      `<div class="det-ab-main">` +
-        `<span class="det-ab-badge">${esc(QI18N.t(info.isAutoBypass ? 'det.ab_badge_auto' : 'det.ab_badge_cert'))}</span>` +
-        `<span class="det-ab-text" data-ab-text data-tip="${esc(info.summary)}">${esc(info.summary)}</span>` +
-      `</div>` +
-      `<div class="det-ab-acts">` +
-        `<button type="button" class="btn sm" data-det-ab="promote">${esc(QI18N.t('det.ab_btn_promote'))}</button>` +
-        `<button type="button" class="btn sm" data-det-ab="remove">${esc(QI18N.t('det.ab_btn_remove'))}</button>` +
-        `<button type="button" class="btn sm" data-det-ab="settings">${esc(QI18N.t('det.ab_btn_settings'))}</button>` +
-      `</div>` +
-    `</div>`;
+  function abIconHtml(name, cls){
+    const c = cls ? ' ' + cls : '';
+    return `<svg class="qi${c}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="/web/icons/sprite.svg#${name}"/></svg>`;
   }
 
-  async function refreshDetAutoBypassBar(bar){
-    if(!bar || !bar.isConnected || typeof CORE === 'undefined') return;
-    const host = bar.getAttribute('data-ab-host') || '';
-    const mode = bar.getAttribute('data-ab-mode') || 'bypassed';
+  let _abChipInfo = null;
+  let _abPopLayerBound = false;
+
+  function ensureAutoBypassChip(){
+    let chip = document.getElementById('reqAutoBypassChip');
+    if(chip) return chip;
+    const host = document.querySelector('#reqTabs .det-badges');
+    if(!host) return null;
+    chip = document.createElement('button');
+    chip.type = 'button';
+    chip.id = 'reqAutoBypassChip';
+    chip.className = 'qd-status-chip';
+    chip.hidden = true;
+    chip.setAttribute('aria-haspopup', 'dialog');
+    chip.setAttribute('aria-expanded', 'false');
+    chip.onclick = (e) => {
+      e.stopPropagation();
+      openAutoBypassPopover(chip);
+    };
+    host.insertBefore(chip, host.firstChild);
+    return chip;
+  }
+
+  function closeAutoBypassPopover(){
+    const pop = document.getElementById('qdAutoBypassPopover');
+    if(pop) pop.classList.remove('show');
+    const chip = document.getElementById('reqAutoBypassChip');
+    if(chip){
+      chip.classList.remove('active');
+      chip.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function ensureAutoBypassPopover(){
+    let pop = document.getElementById('qdAutoBypassPopover');
+    if(!pop){
+      pop = document.createElement('div');
+      pop.id = 'qdAutoBypassPopover';
+      pop.className = 'qd-st-pop';
+      pop.setAttribute('role', 'dialog');
+      pop.setAttribute('data-sel-scope', 'det-ab-pop');
+      pop.addEventListener('click', onAutoBypassPopClick);
+      document.body.appendChild(pop);
+    }
+    if(!_abPopLayerBound && window.LAYER && typeof LAYER.reg === 'function'){
+      _abPopLayerBound = true;
+      LAYER.reg({
+        id: 'qdAutoBypassPopover',
+        els: [() => document.getElementById('qdAutoBypassPopover')],
+        anchors: [() => document.getElementById('reqAutoBypassChip')],
+        close: closeAutoBypassPopover
+      });
+    }
+    return pop;
+  }
+
+  async function onAutoBypassPopClick(e){
+    const btn = e.target && e.target.closest ? e.target.closest('[data-det-ab]') : null;
+    if(!btn) return;
+    if(btn.disabled || btn.getAttribute('aria-disabled') === 'true') return;
+    const pop = document.getElementById('qdAutoBypassPopover');
+    if(!pop) return;
+    const act = btn.getAttribute('data-det-ab');
+    if(act === 'close'){
+      closeAutoBypassPopover();
+      return;
+    }
+    if(act === 'settings'){
+      closeAutoBypassPopover();
+      try{ localStorage.setItem('qing_open_ssl_tab', 'autobypass:' + Date.now()); }catch(_e){}
+      if(typeof openSSLWindowIfSupported === 'function'){
+        openSSLWindowIfSupported();
+      }else if(typeof window.openSSLWindow === 'function'){
+        try{ window.openSSLWindow(); }catch(_e){}
+      }else if(typeof toast === 'function'){
+        toast(QI18N.t('det.ab_no_ssl_win'));
+      }
+      return;
+    }
+    if(pop.dataset.busy === '1') return;
+    const host = pop.getAttribute('data-ab-host') || '';
+    const matchedHost = pop.dataset.matchedHost || '';
+    if(!host || typeof CORE === 'undefined') return;
+    pop.dataset.busy = '1';
+    try{
+      const cip = pop.getAttribute('data-ab-cip') || '';
+      const devId = pop.dataset.matchedDev || '';
+      if(act === 'promote'){
+        const targetHost = matchedHost || host;
+        const body = { action: 'promote', host: targetHost };
+        if(devId) body.deviceId = devId;
+        await coreRequestJson('/api/sslproxying/autobypass', {
+          method: 'POST',
+          body: JSON.stringify(body)
+        });
+        if(typeof toast === 'function') toast(QI18N.t('det.ab_promoted', { host: targetHost }));
+        await refreshAutoBypassPopover(pop);
+      }else if(act === 'remove'){
+        // 带 deviceId（或本次会话 clientIp）只移出这台设备的条目；否则按域名移除全部设备。
+        // 必须走统一请求层：无 body 的 DELETE 漏 Content-Type 会被内核 csrfGuard 判 415。
+        const devQuery = devId
+          ? '&deviceId=' + encodeURIComponent(devId)
+          : (cip ? '&clientIp=' + encodeURIComponent(cip) : '');
+        await coreRequestJson(CORE + '/api/sslproxying/autobypass?host=' + encodeURIComponent(host) + '&match=1' + devQuery, {
+          method: 'DELETE'
+        });
+        if(typeof toast === 'function') toast(QI18N.t('det.ab_removed'));
+        await refreshAutoBypassPopover(pop);
+      }
+    }catch(err){
+      if(typeof toast === 'function') toast(QI18N.t('det.op_fail', { msg: coreErrText(err) }));
+    }finally{
+      delete pop.dataset.busy;
+    }
+  }
+
+  function renderAutoBypassPopoverContent(pop, info){
+    const lvl = info.isAutoBypass ? 'info' : 'warn';
+    const iconName = info.isAutoBypass ? 'ic_capture_ssl_proxying' : 'ic_warning';
+    const title = QI18N.t(info.isAutoBypass ? 'det.ab_badge_auto' : 'det.ab_badge_cert');
+    pop.setAttribute('aria-label', title);
+    pop.setAttribute('data-ab-host', info.host);
+    pop.setAttribute('data-ab-mode', info.isAutoBypass ? 'bypassed' : 'failed');
+    pop.setAttribute('data-ab-cip', info.clientIP || '');
+    delete pop.dataset.matchedHost;
+    delete pop.dataset.matchedDev;
+    pop.innerHTML =
+      `<div class="qd-st-head">` +
+        `<span class="qd-st-title ${lvl}">${abIconHtml(iconName, 'qd-st-ico')}<span>${esc(title)}</span></span>` +
+        `<span class="qd-st-head-acts">` +
+          `<button type="button" class="qd-ip-close" data-det-ab="close" data-tip="${esc(QI18N.t('common.close'))}" data-tip-always="1">${abIconHtml('ic_close')}</button>` +
+        `</span>` +
+      `</div>` +
+      `<div class="qd-st-body">` +
+        `<div class="qd-st-item ${lvl}">` +
+          `<span class="qd-st-dot"></span>` +
+          `<div class="qd-st-item-body" data-ab-text>${esc(info.summary)}</div>` +
+        `</div>` +
+      `</div>` +
+      `<div class="qd-st-foot">` +
+        `<button type="button" class="btn sm ghost" data-det-ab="settings">${esc(QI18N.t('det.ab_btn_settings'))}</button>` +
+        `<button type="button" class="btn sm" data-det-ab="remove">${esc(QI18N.t('det.ab_btn_remove'))}</button>` +
+        `<button type="button" class="btn sm primary" data-det-ab="promote">${esc(QI18N.t('det.ab_btn_promote'))}</button>` +
+      `</div>`;
+  }
+
+  function openAutoBypassPopover(anchor){
+    if(!_abChipInfo || !anchor){ closeAutoBypassPopover(); return; }
+    const existing = document.getElementById('qdAutoBypassPopover');
+    if(existing && existing.classList.contains('show')){
+      closeAutoBypassPopover();
+      return;
+    }
+    const pop = ensureAutoBypassPopover();
+    renderAutoBypassPopoverContent(pop, _abChipInfo);
+    pop.classList.add('show');
+    anchor.classList.add('active');
+    anchor.setAttribute('aria-expanded', 'true');
+
+    const rect = anchor.getBoundingClientRect();
+    const pw = pop.offsetWidth || 368;
+    const x = Math.max(8, rect.right - pw);
+    const y = rect.bottom + 6;
+    if(window.QUI && typeof QUI.placeMenu === 'function'){
+      QUI.placeMenu(pop, x, y, 8);
+    } else {
+      pop.style.left = Math.min(x, Math.max(8, window.innerWidth - pw - 8)) + 'px';
+      pop.style.top = Math.min(y, Math.max(8, window.innerHeight - (pop.offsetHeight || 160) - 8)) + 'px';
+    }
+    if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
+    refreshAutoBypassPopover(pop);
+  }
+
+  async function refreshAutoBypassPopover(pop){
+    if(!pop || !pop.isConnected || typeof CORE === 'undefined') return;
+    const host = pop.getAttribute('data-ab-host') || '';
+    const mode = pop.getAttribute('data-ab-mode') || 'bypassed';
     if(!host) return;
     // 条目按「设备 + 域名」记录：优先用已定位到的 deviceId，其次用本次会话的 clientIp。
-    const cip = bar.getAttribute('data-ab-cip') || '';
-    const knownDev = bar.dataset.matchedDev || '';
+    const cip = pop.getAttribute('data-ab-cip') || '';
+    const knownDev = pop.dataset.matchedDev || '';
     let qs = '?host=' + encodeURIComponent(host);
     if(knownDev) qs += '&deviceId=' + encodeURIComponent(knownDev);
     else if(cip) qs += '&clientIp=' + encodeURIComponent(cip);
     try{
       const d = await coreRequestJson('/api/sslproxying/autobypass' + qs, { cache: 'no-store' });
-      if(!bar.isConnected) return;
+      if(!pop.isConnected || pop.getAttribute('data-ab-host') !== host) return;
       const hasMatchedField = !!(d && typeof d === 'object' && Object.prototype.hasOwnProperty.call(d, 'matched'));
       const matched = (hasMatchedField || knownDev || cip)
         ? ((d && d.matched && typeof d.matched === 'object') ? d.matched : null)
         : findAutoBypassMatch(d && d.items, host);
       const matchedHost = matched ? String(matched.host || '') : '';
-      bar.dataset.matchedHost = matchedHost;
-      bar.dataset.matchedDev = matched && matched.deviceId ? String(matched.deviceId) : '';
-      const textEl = bar.querySelector('[data-ab-text]');
-      const removeBtn = bar.querySelector('[data-det-ab="remove"]');
+      pop.dataset.matchedHost = matchedHost;
+      pop.dataset.matchedDev = matched && matched.deviceId ? String(matched.deviceId) : '';
+      const textEl = pop.querySelector('[data-ab-text]');
+      const removeBtn = pop.querySelector('[data-det-ab="remove"]');
       let msg = '';
       if(matched){
         if(matchedHost && matchedHost !== host){
@@ -896,14 +1058,46 @@
       }else{
         msg = QI18N.t('det.ab_not_in_table', { host: host });
       }
-      if(textEl){
-        textEl.textContent = msg;
-        textEl.setAttribute('data-tip', msg);
-      }
+      if(textEl) textEl.textContent = msg;
       if(removeBtn && typeof setBtnDisabled === 'function'){
         setBtnDisabled(removeBtn, !matched, matched ? '' : QI18N.t('det.ab_not_in_table_tip'));
       }
+      const chip = document.getElementById('reqAutoBypassChip');
+      if(chip && _abChipInfo && _abChipInfo.host === host){
+        chip.setAttribute('data-tip', msg);
+      }
     }catch(_e){}
+  }
+
+  function syncAutoBypassChip(f){
+    const raw = resolveAutoBypassBannerInfo(f);
+    _abChipInfo = raw ? Object.assign({ clientIP: (f && f.clientIP) || '' }, raw) : null;
+    const chip = ensureAutoBypassChip();
+    if(!chip) return;
+    if(!_abChipInfo){
+      chip.hidden = true;
+      chip.className = 'qd-status-chip';
+      chip.innerHTML = '';
+      chip.removeAttribute('data-tip');
+      chip.removeAttribute('data-tip-always');
+      chip.setAttribute('aria-expanded', 'false');
+      closeAutoBypassPopover();
+      return;
+    }
+    const isAuto = _abChipInfo.isAutoBypass;
+    const label = QI18N.t(isAuto ? 'det.ab_badge_auto' : 'det.ab_badge_cert');
+    const iconName = isAuto ? 'ic_capture_ssl_proxying' : 'ic_warning';
+    const pop = document.getElementById('qdAutoBypassPopover');
+    const popOpen = !!(pop && pop.classList.contains('show'));
+    chip.hidden = false;
+    chip.className = 'qd-status-chip' + (isAuto ? ' info' : '') + (popOpen ? ' active' : '');
+    chip.innerHTML = abIconHtml(iconName, 'qd-sc-ico') + '<span class="qd-sc-txt">' + esc(label) + '</span>';
+    chip.setAttribute('data-tip', _abChipInfo.summary);
+    chip.setAttribute('data-tip-always', '1');
+    if(popOpen){
+      renderAutoBypassPopoverContent(pop, _abChipInfo);
+      refreshAutoBypassPopover(pop);
+    }
   }
 
   function renderOverviewNew(f){
@@ -1057,7 +1251,6 @@
           `<button type="button" class="ov-copy" id="ovCopyUrl" data-tip="${esc(QI18N.t('rs.copy_url'))}">${ICONS.copy}</button>` +
         `</div>` +
       `</div>` +
-      renderAutoBypassBannerHtml(f) +
       renderKVRowsForCard(basicRows) +
       buildTimingWaterfall(f) +
       `<div class="conn-head" id="connHead"><span>${esc(QI18N.t('ds.ov_conn'))}</span><span class="cv">▾</span></div>` +
@@ -1141,65 +1334,6 @@
       });
     }
 
-    // 总览自动绕行横幅：使用单次事件委托防止重复绑定，并异步查询实时临时绕行命中态
-    if(!root._detAbBound){
-      root._detAbBound = true;
-      root.addEventListener('click', async (e) => {
-        const btn = e.target && e.target.closest ? e.target.closest('[data-det-ab]') : null;
-        if(!btn) return;
-        if(btn.disabled || btn.getAttribute('aria-disabled') === 'true') return;
-        const bar = btn.closest('.det-ab-bar');
-        if(!bar || bar.dataset.busy === '1') return;
-        const act = btn.getAttribute('data-det-ab');
-        const host = bar.getAttribute('data-ab-host') || '';
-        const matchedHost = bar.dataset.matchedHost || '';
-        if(act === 'settings'){
-          try{ localStorage.setItem('qing_open_ssl_tab', 'autobypass:' + Date.now()); }catch(_e){}
-          if(typeof openSSLWindowIfSupported === 'function'){
-            openSSLWindowIfSupported();
-          }else if(typeof window.openSSLWindow === 'function'){
-            try{ window.openSSLWindow(); }catch(_e){}
-          }else if(typeof toast === 'function'){
-            toast(QI18N.t('det.ab_no_ssl_win'));
-          }
-          return;
-        }
-        if(!host || typeof CORE === 'undefined') return;
-        bar.dataset.busy = '1';
-        try{
-          const cip = bar.getAttribute('data-ab-cip') || '';
-          const devId = bar.dataset.matchedDev || '';
-          if(act === 'promote'){
-            const targetHost = matchedHost || host;
-            const body = { action: 'promote', host: targetHost };
-            if(devId) body.deviceId = devId;
-            await coreRequestJson('/api/sslproxying/autobypass', {
-              method: 'POST',
-              body: JSON.stringify(body)
-            });
-            if(typeof toast === 'function') toast(QI18N.t('det.ab_promoted', { host: targetHost }));
-            await refreshDetAutoBypassBar(bar);
-          }else if(act === 'remove'){
-            // 带 deviceId（或本次会话 clientIp）只移出这台设备的条目；否则按域名移除全部设备。
-            // 必须走统一请求层：无 body 的 DELETE 漏 Content-Type 会被内核 csrfGuard 判 415。
-            const devQuery = devId
-              ? '&deviceId=' + encodeURIComponent(devId)
-              : (cip ? '&clientIp=' + encodeURIComponent(cip) : '');
-            await coreRequestJson(CORE + '/api/sslproxying/autobypass?host=' + encodeURIComponent(host) + '&match=1' + devQuery, {
-              method: 'DELETE'
-            });
-            if(typeof toast === 'function') toast(QI18N.t('det.ab_removed'));
-            await refreshDetAutoBypassBar(bar);
-          }
-        }catch(err){
-          if(typeof toast === 'function') toast(QI18N.t('det.op_fail', { msg: coreErrText(err) }));
-        }finally{
-          delete bar.dataset.busy;
-        }
-      });
-    }
-    const abBar = root.querySelector('.det-ab-bar');
-    if(abBar) refreshDetAutoBypassBar(abBar);
   }
 
   window._QDetail = Object.assign(window._QDetail || {}, {
@@ -1207,6 +1341,7 @@
     isDisplayUrl, renderHighlightUrlHtml,
     detectSmartDecodes, renderSmartChipsHTML, toggleSmartDecodeBox,
     closeDecodePopover, closePopovers, closeIpPopover, openIpPopover,
-    renderOverviewNew, bindOverviewEvents
+    renderOverviewNew, bindOverviewEvents,
+    syncAutoBypassChip, closeAutoBypassPopover
   });
 })();

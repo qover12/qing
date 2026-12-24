@@ -311,6 +311,7 @@ func (a *Server) handleQingPing(w http.ResponseWriter, r *http.Request) {
 		"version":    appInfoAPIVersion,
 		"api":        "appinfo/1",
 		"apps":       apps,
+		"desktopId":  a.desktopID(),
 		"instanceId": a.serverInstanceID(),
 		"name":       hostName,
 		"proxyPort":  proxyPort,

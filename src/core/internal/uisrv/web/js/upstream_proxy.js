@@ -444,6 +444,7 @@ async function toggleUpstreamEnabledQuick(){
       await activateUpstreamPreset(list[0].id);
       return;
     }
+    upstreamQuickMenuClose();
     openUpstreamManager(true);
     return;
   }

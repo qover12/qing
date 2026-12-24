@@ -4,7 +4,9 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
+import '../theme/qing_motion.dart';
 import '../theme/qing_theme.dart';
+export '../theme/qing_motion.dart' show qingPageRoute, qingImageRoute;
 
 class GlassNavItem {
   final IconData icon;
@@ -32,12 +34,16 @@ class GlassFloatingNavBar extends StatefulWidget {
   final ValueChanged<int> onSelected;
   final ValueChanged<bool>? onDragStateChanged;
 
+  /// 玻璃材质模式：通透液态玻璃或经典厚磨砂玻璃。
+  final NavGlassStyle glassStyle;
+
   const GlassFloatingNavBar({
     super.key,
     required this.selectedIndex,
     required this.items,
     required this.onSelected,
     this.onDragStateChanged,
+    this.glassStyle = ThemeController.defaultNavGlassStyle,
   });
 
   @override
@@ -46,17 +52,13 @@ class GlassFloatingNavBar extends StatefulWidget {
 
 class _GlassFloatingNavBarState extends State<GlassFloatingNavBar>
     with TickerProviderStateMixin {
-  static const double _barHeight = 60.0;
-  static const double _barRadius = 30.0;
-  static const double _trackPadding = 4.0;
+  static const double _barHeight = 62.0;
+  static const double _barRadius = 31.0;
+  static const double _trackPadding = 5.0;
   static const double _lensHeight = _barHeight - _trackPadding * 2;
   static const Duration _holdDelay = Duration(milliseconds: 145);
   static const double _dragStartSlop = 6.0;
-  static const SpringDescription _lensSpring = SpringDescription(
-    mass: 1.0,
-    stiffness: 420.0,
-    damping: 33.0,
-  );
+  static const SpringDescription _lensSpring = QingMotion.lensSpring;
 
   late final AnimationController _posCtrl;
   late final AnimationController _liftCtrl;
@@ -348,38 +350,42 @@ class _GlassFloatingNavBarState extends State<GlassFloatingNavBar>
 
     final activeFg = _resolveActiveFg(accent, theme.brightness);
     final inactiveFg =
-        isDark ? const Color(0xFFA0A8B8) : const Color(0xFF5A6270);
+        isDark ? const Color(0xFFEAF0F7) : const Color(0xFF14181F);
     final safeIdx = _safeSelectedIndex;
+    final isClear = widget.glassStyle == NavGlassStyle.clear;
+    final blurSigma = isClear ? 4.5 : 23.0;
+    // 通透玻璃不加底部遮罩，让卡片文字以全亮度穿透玻璃；磨砂玻璃保留柔和渐变衬底
+    final showScrim = !isClear;
 
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        // 底部柔和环境渐变，让列表滚至导航栏下方时自然过渡、不与毛玻璃硬切
-        Positioned.fill(
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  stops: const [0.0, 0.48, 1.0],
-                  colors: [
-                    scaffoldBg.withValues(alpha: 0.0),
-                    scaffoldBg.withValues(alpha: isDark ? 0.42 : 0.48),
-                    scaffoldBg.withValues(alpha: isDark ? 0.80 : 0.84),
-                  ],
+        if (showScrim)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: const [0.0, 0.55, 1.0],
+                    colors: [
+                      scaffoldBg.withValues(alpha: 0.0),
+                      scaffoldBg.withValues(alpha: isDark ? 0.22 : 0.14),
+                      scaffoldBg.withValues(alpha: isDark ? 0.50 : 0.38),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
         Padding(
           // 顶部预留 6px 空间，确保液态透镜按住浮起上下溢出 3~4px 时不被裁剪
           padding: EdgeInsets.fromLTRB(
-            14,
+            16,
             6,
-            14,
-            bottomInset > 0 ? bottomInset + 6 : 12,
+            16,
+            bottomInset > 0 ? bottomInset + 8 : 12,
           ),
           child: RepaintBoundary(
             child: SizedBox(
@@ -442,17 +448,26 @@ class _GlassFloatingNavBarState extends State<GlassFloatingNavBar>
                                   boxShadow: [
                                     BoxShadow(
                                       color: Colors.black.withValues(
-                                        alpha: isDark ? 0.46 : 0.09,
+                                        alpha: isDark
+                                            ? (isClear ? 0.50 : 0.46)
+                                            : (isClear ? 0.14 : 0.11),
                                       ),
-                                      blurRadius: isDark ? 28 : 24,
-                                      spreadRadius: -4,
-                                      offset: Offset(0, isDark ? 12 : 10),
+                                      blurRadius: isDark
+                                          ? (isClear ? 30 : 32)
+                                          : (isClear ? 26 : 28),
+                                      spreadRadius: -3,
+                                      offset: Offset(
+                                        0,
+                                        isDark ? 11 : (isClear ? 9 : 10),
+                                      ),
                                     ),
                                     BoxShadow(
                                       color: Colors.black.withValues(
-                                        alpha: isDark ? 0.22 : 0.04,
+                                        alpha: isDark
+                                            ? (isClear ? 0.30 : 0.26)
+                                            : (isClear ? 0.06 : 0.055),
                                       ),
-                                      blurRadius: 6,
+                                      blurRadius: isClear ? 6 : 8,
                                       offset: const Offset(0, 2),
                                     ),
                                   ],
@@ -462,12 +477,13 @@ class _GlassFloatingNavBarState extends State<GlassFloatingNavBar>
                                       BorderRadius.circular(_barRadius),
                                   child: BackdropFilter(
                                     filter: ImageFilter.blur(
-                                      sigmaX: 24,
-                                      sigmaY: 24,
+                                      sigmaX: blurSigma,
+                                      sigmaY: blurSigma,
                                     ),
                                     child: CustomPaint(
                                       painter: _LiquidTrackPainter(
                                         isDark: isDark,
+                                        isClear: isClear,
                                       ),
                                     ),
                                   ),
@@ -494,6 +510,7 @@ class _GlassFloatingNavBarState extends State<GlassFloatingNavBar>
                                       isDark: isDark,
                                       liftProgress: lift,
                                       tiltX: tiltX,
+                                      isClear: isClear,
                                     ),
                                   ),
                                 ),
@@ -546,7 +563,7 @@ class _GlassFloatingNavBarState extends State<GlassFloatingNavBar>
                                                   horizontal: 2,
                                                 ),
                                                 child: SizedBox(
-                                                  height: 13,
+                                                  height: 14,
                                                   child: FittedBox(
                                                     fit: BoxFit.scaleDown,
                                                     child: Text(
@@ -554,15 +571,15 @@ class _GlassFloatingNavBarState extends State<GlassFloatingNavBar>
                                                       maxLines: 1,
                                                       softWrap: false,
                                                       style: TextStyle(
-                                                        fontSize: 10.5,
+                                                        fontSize: 11,
                                                         height: 1.15,
-                                                        letterSpacing: -0.1,
+                                                        letterSpacing: -0.05,
                                                         fontWeight:
                                                             isHighlighted
                                                                 ? FontWeight
-                                                                    .w600
+                                                                    .w700
                                                                 : FontWeight
-                                                                    .w500,
+                                                                    .w600,
                                                         color: fg,
                                                       ),
                                                     ),
@@ -610,7 +627,7 @@ class _NavIconWithBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final iconWidget = Icon(icon, size: 21, color: color);
+    final iconWidget = Icon(icon, size: 22, color: color);
     if (badgeCount <= 0 && !showDot) return iconWidget;
 
     return Stack(
@@ -670,11 +687,17 @@ class _NavIconWithBadge extends StatelessWidget {
   }
 }
 
-/// 外层悬浮磨砂胶囊绘制器：中性通透玻璃体 + 顶部高光带 + 方向性镜面边缘描边。
+/// 外层悬浮玻璃胶囊绘制器：
+/// - 通透玻璃：低底色不透明度 + 锐利曲面高光 + 冷暖色散双内边 + 清晰微倒角外缘；
+/// - 磨砂玻璃：温润白瓷/暗炭雾面基底 + 柔和哑光边缘。
 class _LiquidTrackPainter extends CustomPainter {
   final bool isDark;
+  final bool isClear;
 
-  const _LiquidTrackPainter({required this.isDark});
+  const _LiquidTrackPainter({
+    required this.isDark,
+    required this.isClear,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -682,105 +705,202 @@ class _LiquidTrackPainter extends CustomPainter {
     final radius = size.height / 2;
     final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
 
-    // 1. 中性半透明玻璃基底（单层渐变避免 color 被覆盖）
+    // 1. 玻璃基底（通透模式下中段极透，上下保留轻微厚度反光；磨砂模式下呈现柔和雾面）
     final bodyPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        stops: const [0.0, 0.52, 1.0],
+        stops: const [0.0, 0.48, 1.0],
         colors: isDark
-            ? [
-                const Color(0xFF2B303E).withValues(alpha: 0.76),
-                const Color(0xFF1B1F2A).withValues(alpha: 0.68),
-                const Color(0xFF141822).withValues(alpha: 0.76),
-              ]
-            : [
-                const Color(0xFFFFFFFF).withValues(alpha: 0.72),
-                const Color(0xFFF3F6FB).withValues(alpha: 0.58),
-                const Color(0xFFEAF0F8).withValues(alpha: 0.66),
-              ],
+            ? (isClear
+                ? [
+                    const Color(0xFF2B313E).withValues(alpha: 0.28),
+                    const Color(0xFF171B22).withValues(alpha: 0.14),
+                    const Color(0xFF202632).withValues(alpha: 0.24),
+                  ]
+                : [
+                    const Color(0xFF282D38).withValues(alpha: 0.84),
+                    const Color(0xFF1B1F27).withValues(alpha: 0.74),
+                    const Color(0xFF20252F).withValues(alpha: 0.80),
+                  ])
+            : (isClear
+                ? [
+                    const Color(0xFFFFFFFF).withValues(alpha: 0.28),
+                    const Color(0xFFF4F8FF).withValues(alpha: 0.11),
+                    const Color(0xFFFFFFFF).withValues(alpha: 0.22),
+                  ]
+                : [
+                    const Color(0xFFFFFFFF).withValues(alpha: 0.84),
+                    const Color(0xFFF7F9FC).withValues(alpha: 0.72),
+                    const Color(0xFFFFFFFF).withValues(alpha: 0.80),
+                  ]),
       ).createShader(rect);
     canvas.drawRRect(rrect, bodyPaint);
 
-    // 2. 顶部内反射柔光带
+    // 2. 顶部曲面镜面高光反射带 + 底部二次反光 + 色散折射内边
+    canvas.save();
+    canvas.clipRRect(rrect);
+
     final topSheenRect = Rect.fromLTWH(
-      radius * 0.35,
-      1.0,
-      size.width - radius * 0.7,
-      size.height * 0.36,
+      0,
+      0,
+      size.width,
+      size.height * (isClear ? 0.40 : 0.44),
     );
     final sheenPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: [
-          Colors.white.withValues(alpha: isDark ? 0.10 : 0.42),
+          Colors.white.withValues(
+            alpha: isDark
+                ? (isClear ? 0.24 : 0.08)
+                : (isClear ? 0.62 : 0.24),
+          ),
           Colors.white.withValues(alpha: 0.0),
         ],
       ).createShader(topSheenRect);
-    canvas.save();
-    canvas.clipRRect(rrect);
     canvas.drawRect(topSheenRect, sheenPaint);
+
+    final botBounceRect = Rect.fromLTWH(
+      0,
+      size.height * (isClear ? 0.74 : 0.72),
+      size.width,
+      size.height * (isClear ? 0.26 : 0.28),
+    );
+    final botBouncePaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.bottomCenter,
+        end: Alignment.topCenter,
+        colors: [
+          Colors.white.withValues(
+            alpha: isDark
+                ? (isClear ? 0.12 : 0.03)
+                : (isClear ? 0.38 : 0.12),
+          ),
+          Colors.white.withValues(alpha: 0.0),
+        ],
+      ).createShader(botBounceRect);
+    canvas.drawRect(botBounceRect, botBouncePaint);
+
+    if (isClear) {
+      // 通透厚玻璃专属：左上冰蓝、右下暖金的冷暖色散折射内边
+      final dispRRect = RRect.fromRectAndRadius(
+        rect.deflate(1.5),
+        Radius.circular(math.max(0.0, radius - 1.5)),
+      );
+      final dispPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.3
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          stops: const [0.0, 0.30, 0.68, 1.0],
+          colors: isDark
+              ? [
+                  Colors.white.withValues(alpha: 0.30),
+                  const Color(0xFF8CC5FF).withValues(alpha: 0.22),
+                  Colors.white.withValues(alpha: 0.10),
+                  const Color(0xFFFDE68A).withValues(alpha: 0.18),
+                ]
+              : [
+                  Colors.white.withValues(alpha: 0.90),
+                  const Color(0xFF8CC5FF).withValues(alpha: 0.36),
+                  Colors.white.withValues(alpha: 0.45),
+                  const Color(0xFFFDE68A).withValues(alpha: 0.24),
+                ],
+        ).createShader(rect);
+      canvas.drawRRect(dispRRect, dispPaint);
+    }
+
     canvas.restore();
 
-    // 3. 方向性镜面高光内描边
-    final innerStrokeRect = rect.deflate(0.6);
+    // 3. 方向性镜面高光内描边（通透玻璃受光对比更锐利，磨砂玻璃柔和克制）
+    final innerStrokeRect = rect.deflate(0.75);
     final innerStrokeRRect = RRect.fromRectAndRadius(
       innerStrokeRect,
-      Radius.circular(radius - 0.6),
+      Radius.circular(radius - 0.75),
     );
     final rimPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.1
+      ..strokeWidth = isClear ? 1.4 : 1.1
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        stops: const [0.0, 0.46, 1.0],
+        stops: const [0.0, 0.36, 0.68, 1.0],
         colors: isDark
-            ? [
-                Colors.white.withValues(alpha: 0.26),
-                Colors.white.withValues(alpha: 0.07),
-                Colors.white.withValues(alpha: 0.16),
-              ]
-            : [
-                Colors.white.withValues(alpha: 0.94),
-                Colors.white.withValues(alpha: 0.42),
-                Colors.white.withValues(alpha: 0.78),
-              ],
+            ? (isClear
+                ? [
+                    Colors.white.withValues(alpha: 0.48),
+                    Colors.white.withValues(alpha: 0.10),
+                    Colors.white.withValues(alpha: 0.16),
+                    Colors.white.withValues(alpha: 0.34),
+                  ]
+                : [
+                    Colors.white.withValues(alpha: 0.22),
+                    Colors.white.withValues(alpha: 0.06),
+                    Colors.white.withValues(alpha: 0.10),
+                    Colors.white.withValues(alpha: 0.16),
+                  ])
+            : (isClear
+                ? [
+                    Colors.white.withValues(alpha: 0.98),
+                    Colors.white.withValues(alpha: 0.42),
+                    Colors.white.withValues(alpha: 0.56),
+                    Colors.white.withValues(alpha: 0.94),
+                  ]
+                : [
+                    Colors.white.withValues(alpha: 0.92),
+                    Colors.white.withValues(alpha: 0.62),
+                    Colors.white.withValues(alpha: 0.68),
+                    Colors.white.withValues(alpha: 0.86),
+                  ]),
       ).createShader(rect);
     canvas.drawRRect(innerStrokeRRect, rimPaint);
 
-    // 4. 外缘锐利微细轮廓线（替代发虚的 spread BoxShadow）
+    // 4. 外缘清晰微倒角线（保证通透玻璃在纯白底上也有立体边界）
     final outerStrokeRRect = RRect.fromRectAndRadius(
       rect.deflate(0.3),
       Radius.circular(radius - 0.3),
     );
     final hairlinePaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.6
-      ..color = isDark
-          ? Colors.black.withValues(alpha: 0.38)
-          : Colors.black.withValues(alpha: 0.075);
+      ..strokeWidth = isClear ? 0.8 : 0.65
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: isDark
+            ? [
+                Colors.white.withValues(alpha: isClear ? 0.16 : 0.08),
+                Colors.black.withValues(alpha: isClear ? 0.48 : 0.38),
+              ]
+            : [
+                Colors.black.withValues(alpha: isClear ? 0.09 : 0.06),
+                Colors.black.withValues(alpha: isClear ? 0.15 : 0.10),
+              ],
+      ).createShader(rect);
     canvas.drawRRect(outerStrokeRRect, hairlinePaint);
   }
 
   @override
   bool shouldRepaint(covariant _LiquidTrackPainter oldDelegate) =>
-      oldDelegate.isDark != isDark;
+      oldDelegate.isDark != isDark || oldDelegate.isClear != isClear;
 }
 
 /// 液态玻璃透镜胶囊绘制器：
-/// - 静止态呈现精致中性玻璃胶囊；
-/// - 按住/拖拽浮起时增强通透折射感、顶部动态随动镜面弧光、底部焦散反光与双层折光边缘。
+/// - 静止态呈现轻冰感/磨砂凹面选中胶囊，清晰区隔当前项；
+/// - 按住/拖拽浮起时增强通透折射感、随动镜面弧光、底部焦散反光与双层折光边缘。
 class _LiquidLensPainter extends CustomPainter {
   final bool isDark;
   final double liftProgress;
   final double tiltX;
+  final bool isClear;
 
   const _LiquidLensPainter({
     required this.isDark,
     required this.liftProgress,
     required this.tiltX,
+    required this.isClear,
   });
 
   @override
@@ -791,89 +911,90 @@ class _LiquidLensPainter extends CustomPainter {
     final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
     final lift = liftProgress.clamp(0.0, 1.0);
 
-    // 1. 胶囊底部柔和浮起阴影
+    // 1. 胶囊底部柔和浮起阴影（静止态微弱接地，浮起时展开立体投影）
     final shadowAlpha = isDark
-        ? lerpDouble(0.24, 0.42, lift)!
-        : lerpDouble(0.075, 0.15, lift)!;
-    final shadowBlur = lerpDouble(7.0, 15.0, lift)!;
-    final shadowOffsetY = lerpDouble(2.0, 5.5, lift)!;
+        ? lerpDouble(0.18, 0.42, lift)!
+        : lerpDouble(isClear ? 0.06 : 0.045, 0.15, lift)!;
+    final shadowBlur = lerpDouble(4.0, 14.0, lift)!;
+    final shadowOffsetY = lerpDouble(1.0, 5.0, lift)!;
     final shadowPaint = Paint()
       ..color = Colors.black.withValues(alpha: shadowAlpha)
       ..maskFilter = MaskFilter.blur(BlurStyle.normal, shadowBlur);
     canvas.drawRRect(rrect.shift(Offset(0, shadowOffsetY)), shadowPaint);
 
-    // 2. 中性玻璃透镜主体（浮起时中心略微更通透，边缘呈现折射厚重感）
+    // 2. 静止态轻渐变厚度内胶囊
+    final restTop = isDark
+        ? Colors.white.withValues(alpha: isClear ? 0.22 : 0.16)
+        : const Color(0xFF162030).withValues(alpha: isClear ? 0.105 : 0.08);
+    final restMid = isDark
+        ? Colors.white.withValues(alpha: isClear ? 0.11 : 0.09)
+        : const Color(0xFF1B2432).withValues(alpha: isClear ? 0.055 : 0.045);
+    final restBot = isDark
+        ? Colors.white.withValues(alpha: isClear ? 0.18 : 0.14)
+        : Colors.white.withValues(alpha: isClear ? 0.34 : 0.26);
     final bodyColors = isDark
         ? [
-            Colors.white.withValues(alpha: lerpDouble(0.19, 0.24, lift)!),
-            Colors.white.withValues(alpha: lerpDouble(0.11, 0.08, lift)!),
-            Colors.white.withValues(alpha: lerpDouble(0.15, 0.19, lift)!),
+            Color.lerp(restTop, Colors.white.withValues(alpha: 0.26), lift)!,
+            Color.lerp(restMid, Colors.white.withValues(alpha: 0.08), lift)!,
+            Color.lerp(restBot, Colors.white.withValues(alpha: 0.20), lift)!,
           ]
         : [
-            Colors.white.withValues(alpha: lerpDouble(0.88, 0.78, lift)!),
-            Colors.white.withValues(alpha: lerpDouble(0.72, 0.50, lift)!),
-            const Color(0xFFF4F7FC)
-                .withValues(alpha: lerpDouble(0.82, 0.72, lift)!),
+            Color.lerp(restTop, Colors.white.withValues(alpha: 0.80), lift)!,
+            Color.lerp(restMid, Colors.white.withValues(alpha: 0.46), lift)!,
+            Color.lerp(
+              restBot,
+              const Color(0xFFF6F8FC).withValues(alpha: 0.76),
+              lift,
+            )!,
           ];
     final bodyPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        stops: const [0.0, 0.52, 1.0],
+        stops: const [0.0, 0.54, 1.0],
         colors: bodyColors,
       ).createShader(rect);
     canvas.drawRRect(rrect, bodyPaint);
 
-    // 3. 随动镜面高光（随拖拽速度微移，模拟真实曲面玻璃反光）
+    // 3. 随动镜面高光与焦散反光（静止态保留上部微高光，浮起时显著放大）
     canvas.save();
     canvas.clipRRect(rrect);
 
     final specCenterX = (0.5 - tiltX * 0.22).clamp(0.18, 0.82);
-    final specRect = Rect.fromLTWH(
-      0,
-      0,
-      size.width,
-      size.height * 0.56,
-    );
+    final specRect = Rect.fromLTWH(0, 0, size.width, size.height * 0.52);
     final specPaint = Paint()
       ..shader = RadialGradient(
-        center: Alignment(specCenterX * 2 - 1, -1.0),
-        radius: 1.15,
+        center: Alignment(specCenterX * 2 - 1, -1.05),
+        radius: 1.12,
         colors: [
           Colors.white.withValues(
             alpha: isDark
-                ? lerpDouble(0.20, 0.36, lift)!
-                : lerpDouble(0.55, 0.82, lift)!,
+                ? lerpDouble(isClear ? 0.14 : 0.08, 0.36, lift)!
+                : lerpDouble(isClear ? 0.38 : 0.26, 0.80, lift)!,
           ),
           Colors.white.withValues(alpha: 0.0),
         ],
       ).createShader(specRect);
     canvas.drawRect(specRect, specPaint);
 
-    // 4. 底部焦散反光带（浮起时更明显，强化水滴透镜立体感）
-    final causticRect = Rect.fromLTWH(
-      0,
-      size.height * 0.62,
-      size.width,
-      size.height * 0.38,
-    );
-    final causticPaint = Paint()
-      ..shader = RadialGradient(
-        center: Alignment(tiltX * 0.35, 1.15),
-        radius: 1.05,
-        colors: [
-          Colors.white.withValues(
-            alpha: isDark
-                ? lerpDouble(0.08, 0.22, lift)!
-                : lerpDouble(0.28, 0.56, lift)!,
-          ),
-          Colors.white.withValues(alpha: 0.0),
-        ],
-      ).createShader(causticRect);
-    canvas.drawRect(causticRect, causticPaint);
-
-    // 5. 浮起时的极淡光学色散折光边缘（冷蓝/暖白微折射，克制不花哨）
     if (lift > 0.02) {
+      final causticRect = Rect.fromLTWH(
+        0,
+        size.height * 0.62,
+        size.width,
+        size.height * 0.38,
+      );
+      final causticPaint = Paint()
+        ..shader = RadialGradient(
+          center: Alignment(tiltX * 0.35, 1.15),
+          radius: 1.05,
+          colors: [
+            Colors.white.withValues(alpha: (isDark ? 0.22 : 0.52) * lift),
+            Colors.white.withValues(alpha: 0.0),
+          ],
+        ).createShader(causticRect);
+      canvas.drawRect(causticRect, causticPaint);
+
       final dispRRect = RRect.fromRectAndRadius(
         rect.deflate(1.5),
         Radius.circular(math.max(0.0, radius - 1.5)),
@@ -885,9 +1006,9 @@ class _LiquidLensPainter extends CustomPainter {
           begin: Alignment(-0.9 + tiltX * 0.3, -1.0),
           end: Alignment(0.9 + tiltX * 0.3, 1.0),
           colors: [
-            const Color(0xFF93C5FD).withValues(alpha: 0.22 * lift),
-            Colors.white.withValues(alpha: 0.04 * lift),
-            const Color(0xFFFDE68A).withValues(alpha: 0.16 * lift),
+            const Color(0xFF93C5FD).withValues(alpha: 0.24 * lift),
+            Colors.white.withValues(alpha: 0.05 * lift),
+            const Color(0xFFFDE68A).withValues(alpha: 0.18 * lift),
           ],
         ).createShader(rect);
       canvas.drawRRect(dispRRect, dispPaint);
@@ -895,8 +1016,8 @@ class _LiquidLensPainter extends CustomPainter {
 
     canvas.restore();
 
-    // 6. 镜面外环高光边
-    final rimWidth = lerpDouble(1.0, 1.35, lift)!;
+    // 4. 镜面内环高光边（通透模式下更晶莹，浮起时平滑增强折光亮边）
+    final rimWidth = lerpDouble(isClear ? 0.95 : 0.80, 1.35, lift)!;
     final rimRRect = RRect.fromRectAndRadius(
       rect.deflate(rimWidth / 2),
       Radius.circular(math.max(0.0, radius - rimWidth / 2)),
@@ -907,40 +1028,50 @@ class _LiquidLensPainter extends CustomPainter {
       ..shader = LinearGradient(
         begin: Alignment(-0.75 + tiltX * 0.25, -1.0),
         end: Alignment(0.75 + tiltX * 0.25, 1.0),
-        stops: const [0.0, 0.45, 1.0],
+        stops: const [0.0, 0.48, 1.0],
         colors: isDark
             ? [
-                Colors.white.withValues(alpha: lerpDouble(0.34, 0.56, lift)!),
+                Colors.white.withValues(
+                  alpha: lerpDouble(isClear ? 0.34 : 0.22, 0.56, lift)!,
+                ),
                 Colors.white.withValues(alpha: lerpDouble(0.08, 0.16, lift)!),
-                Colors.white.withValues(alpha: lerpDouble(0.20, 0.38, lift)!),
+                Colors.white.withValues(
+                  alpha: lerpDouble(isClear ? 0.22 : 0.14, 0.38, lift)!,
+                ),
               ]
             : [
-                Colors.white.withValues(alpha: lerpDouble(0.96, 1.0, lift)!),
-                Colors.white.withValues(alpha: lerpDouble(0.45, 0.62, lift)!),
-                Colors.white.withValues(alpha: lerpDouble(0.84, 0.96, lift)!),
+                Colors.white.withValues(
+                  alpha: lerpDouble(isClear ? 0.58 : 0.40, 0.98, lift)!,
+                ),
+                Colors.white.withValues(alpha: lerpDouble(0.16, 0.52, lift)!),
+                Colors.white.withValues(
+                  alpha: lerpDouble(isClear ? 0.78 : 0.62, 0.92, lift)!,
+                ),
               ],
       ).createShader(rect);
     canvas.drawRRect(rimRRect, rimPaint);
 
-    // 7. 亮色静止与浮起时的极细外轮廓，避免浅色底上胶囊边界发飘
-    final edgePaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.5
-      ..color = isDark
-          ? Colors.black.withValues(alpha: 0.24)
-          : Colors.black.withValues(alpha: lerpDouble(0.06, 0.09, lift)!);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        rect.deflate(0.25),
-        Radius.circular(math.max(0.0, radius - 0.25)),
-      ),
-      edgePaint,
-    );
+    if (lift > 0.02) {
+      final edgePaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.55
+        ..color = isDark
+            ? Colors.black.withValues(alpha: 0.24 * lift)
+            : Colors.black.withValues(alpha: 0.09 * lift);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          rect.deflate(0.25),
+          Radius.circular(math.max(0.0, radius - 0.25)),
+        ),
+        edgePaint,
+      );
+    }
   }
 
   @override
   bool shouldRepaint(covariant _LiquidLensPainter oldDelegate) =>
       oldDelegate.isDark != isDark ||
+      oldDelegate.isClear != isClear ||
       (oldDelegate.liftProgress - liftProgress).abs() > 0.002 ||
       (oldDelegate.tiltX - tiltX).abs() > 0.01;
 }
@@ -991,8 +1122,8 @@ class QingSegmentedTabs<T> extends StatelessWidget {
           return Stack(
             children: [
               AnimatedAlign(
-                duration: const Duration(milliseconds: 240),
-                curve: Curves.easeOutCubic,
+                duration: QingMotion.durationOf(context, QingMotion.medium),
+                curve: QingMotion.emphasizedDecel,
                 alignment: AlignmentDirectional(alignX, 0),
                 child: Container(
                   width: slotWidth,
@@ -1023,29 +1154,35 @@ class QingSegmentedTabs<T> extends StatelessWidget {
                               .withValues(alpha: 0.38)
                           : theme.colorScheme.onSurfaceVariant;
                   return Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: isDisabled
-                          ? null
-                          : () {
-                              if (!isSel) {
-                                HapticFeedback.selectionClick();
-                                onChanged(entry.$1);
-                              }
-                            },
-                      child: Center(
-                        child: AnimatedDefaultTextStyle(
-                          duration: const Duration(milliseconds: 180),
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight:
-                                isSel ? FontWeight.w700 : FontWeight.w500,
-                            color: fg,
-                          ),
-                          child: Text(
-                            entry.$2,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                    child: QingPressable(
+                      pressedScale: 0.95,
+                      enabled: !isDisabled,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: isDisabled
+                            ? null
+                            : () {
+                                if (!isSel) {
+                                  QingHaptics.selection();
+                                  onChanged(entry.$1);
+                                }
+                              },
+                        child: Center(
+                          child: AnimatedDefaultTextStyle(
+                            duration:
+                                QingMotion.durationOf(context, QingMotion.micro),
+                            curve: QingMotion.emphasizedDecel,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight:
+                                  isSel ? FontWeight.w700 : FontWeight.w500,
+                              color: fg,
+                            ),
+                            child: Text(
+                              entry.$2,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ),
                       ),
@@ -1059,30 +1196,4 @@ class QingSegmentedTabs<T> extends StatelessWidget {
       ),
     );
   }
-}
-
-/// 统一平滑过渡的二级页面路由（右滑淡入 + 丝滑缓动曲线）。
-PageRoute<T> qingPageRoute<T>(Widget page) {
-  return PageRouteBuilder<T>(
-    transitionDuration: const Duration(milliseconds: 260),
-    reverseTransitionDuration: const Duration(milliseconds: 220),
-    pageBuilder: (context, animation, secondaryAnimation) => page,
-    transitionsBuilder: (context, animation, secondaryAnimation, child) {
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeInCubic,
-      );
-      return FadeTransition(
-        opacity: Tween<double>(begin: 0.82, end: 1.0).animate(curved),
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0.06, 0),
-            end: Offset.zero,
-          ).animate(curved),
-          child: child,
-        ),
-      );
-    },
-  );
 }

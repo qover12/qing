@@ -37,6 +37,8 @@ object AppScanner {
     private val indexLock = Any()
     @Volatile
     private var diskIndexLoaded = false
+    @Volatile
+    private var indexDirty = false
     private val diskIndex = HashMap<String, Long>() // cacheKey -> lastUpdateTime
 
     private val NETWORK_SYS_KEYWORDS = arrayOf(
@@ -48,15 +50,15 @@ object AppScanner {
     fun listInstalledApps(ctx: Context, includeSystem: Boolean): List<Map<String, Any>> {
         val pm = ctx.packageManager
         val selfPkg = ctx.packageName
-        val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
-        val result = ArrayList<Map<String, Any>>(apps.size)
+        val apps = pm.getInstalledApplications(0)
+        val sortable = ArrayList<Pair<String, Map<String, Any>>>(apps.size)
         for (ai in apps) {
             if (ai.packageName == selfPkg) continue
             val isSys = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0
             if (!includeSystem && isSys) continue
             val label = safeLabel(pm, ai)
-            result.add(
-                mapOf(
+            sortable.add(
+                label.lowercase() to mapOf(
                     "pkg" to ai.packageName,
                     "label" to label,
                     "isSystem" to isSys,
@@ -64,11 +66,11 @@ object AppScanner {
                 )
             )
         }
-        result.sortWith(
-            compareBy<Map<String, Any>> { it["isSystem"] as Boolean }
-                .thenBy { (it["label"] as String).lowercase() }
+        sortable.sortWith(
+            compareBy<Pair<String, Map<String, Any>>> { it.second["isSystem"] as Boolean }
+                .thenBy { it.first }
         )
-        return result
+        return sortable.map { it.second }
     }
 
     /**
@@ -152,6 +154,43 @@ object AppScanner {
     }
 
     /**
+     * 批量获取应用图标 Base64 PNG，批量结束后一次性落盘 index.json 避免逐图标写放大。
+     */
+    fun getAppIconsBatch(
+        ctx: Context,
+        pkgs: List<String>,
+        sizePx: Int = 96,
+    ): Map<String, String> {
+        if (pkgs.isEmpty()) return emptyMap()
+        val pm = ctx.packageManager
+        val out = HashMap<String, String>(pkgs.size)
+        try {
+            val seen = HashSet<String>(pkgs.size)
+            for (raw in pkgs) {
+                val pkg = raw.trim()
+                if (pkg.isEmpty() || !seen.add(pkg)) continue
+                val lastUpd = try {
+                    pm.getPackageInfo(pkg, 0).lastUpdateTime
+                } catch (_: Exception) {
+                    0L
+                }
+                val b64 = getCachedIconBase64(
+                    ctx,
+                    pkg,
+                    lastUpd,
+                    sizePx,
+                    forceRefresh = false,
+                    deferIndexFlush = true,
+                )
+                out[pkg] = b64
+            }
+        } finally {
+            flushDiskIndex(ctx)
+        }
+        return out
+    }
+
+    /**
      * 获取带磁盘持久化缓存的应用图标 Base64 PNG：
      * 命中内存或磁盘且 lastUpdateTime 未变时零位图绘制、零 PNG 编码。
      */
@@ -161,6 +200,7 @@ object AppScanner {
         lastUpdateTime: Long,
         sizePx: Int = DEFAULT_SYNC_ICON_PX,
         forceRefresh: Boolean = false,
+        deferIndexFlush: Boolean = false,
     ): String {
         val cacheKey = "$pkg@$sizePx"
         if (!forceRefresh) {
@@ -178,7 +218,7 @@ object AppScanner {
         }
         if (b64.isNotEmpty()) {
             iconMemCache[cacheKey] = b64
-            writeIconToDisk(ctx, cacheKey, lastUpdateTime, b64)
+            writeIconToDisk(ctx, cacheKey, lastUpdateTime, b64, deferIndexFlush = deferIndexFlush)
         }
         return b64
     }
@@ -279,7 +319,17 @@ object AppScanner {
                 target.writeText(obj.toString(), Charsets.UTF_8)
                 tmp.delete()
             }
+            indexDirty = false
         } catch (_: Exception) {
+        }
+    }
+
+    fun flushDiskIndex(ctx: Context) {
+        if (!indexDirty) return
+        ensureDiskIndexLoaded(ctx)
+        synchronized(indexLock) {
+            if (!indexDirty) return
+            saveDiskIndexLocked(ctx)
         }
     }
 
@@ -296,7 +346,13 @@ object AppScanner {
         }
     }
 
-    private fun writeIconToDisk(ctx: Context, cacheKey: String, lastUpdateTime: Long, b64: String) {
+    private fun writeIconToDisk(
+        ctx: Context,
+        cacheKey: String,
+        lastUpdateTime: Long,
+        b64: String,
+        deferIndexFlush: Boolean = false,
+    ) {
         ensureDiskIndexLoaded(ctx)
         try {
             val bytes = Base64.decode(b64, Base64.DEFAULT)
@@ -310,7 +366,10 @@ object AppScanner {
             }
             synchronized(indexLock) {
                 diskIndex[cacheKey] = lastUpdateTime
-                saveDiskIndexLocked(ctx)
+                indexDirty = true
+                if (!deferIndexFlush) {
+                    saveDiskIndexLocked(ctx)
+                }
             }
         } catch (_: Exception) {
         }

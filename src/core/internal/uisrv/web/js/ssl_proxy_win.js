@@ -580,6 +580,7 @@ async function toggleAutoDecrypt(enable, opts){
       if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
       toast(QI18N.t('ssl.ca_not_installed'));
       if(typeof openCertModal === 'function'){
+        sslQuickMenuClose();
         openCertModal({ reason: 'enable-ssl', tab: 'local' });
       }
       return false;

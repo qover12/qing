@@ -30,14 +30,17 @@ object QingCoreJni {
         mode: String,
         collabAddr: String,
         blockQuic: Boolean,
+        captureIpv6: Boolean,
         dnsServer: String,
     ): String
     external fun nativeStopTun(): String
     external fun nativeUpdateMode(mode: String, collabAddr: String): String
     external fun nativeUpdateNetwork(dnsServersCsv: String): String
+    external fun nativeUpdateTunOptions(blockQuic: Boolean, captureIpv6: Boolean): String
     external fun nativeGetStatus(): String
     external fun nativeDiscoverDesktops(timeoutMs: Int): String
     external fun nativePingDesktop(addr: String): String
+    external fun nativeProbeExternalProxy(spec: String, timeoutMs: Int): String
     external fun nativePushAppInfo(addr: String, deviceName: String, appsJson: String): String
     external fun nativeSetUpstreamProxy(upstreamUrl: String): String
     external fun nativeInstallCollabSubCA(

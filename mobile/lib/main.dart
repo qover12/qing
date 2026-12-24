@@ -10,7 +10,9 @@ import 'state/capture_controller.dart';
 import 'state/locale_controller.dart';
 import 'state/update_controller.dart';
 import 'l10n/generated/app_localizations.dart';
+import 'theme/qing_motion.dart';
 import 'theme/qing_theme.dart';
+import 'widgets/cert_progress_overlay.dart';
 import 'widgets/glass_nav_bar.dart';
 
 void main() async {
@@ -176,6 +178,9 @@ class _QingMobileAppState extends State<QingMobileApp>
           themeMode: widget.themeCtrl.themeMode,
           theme: _lightTheme,
           darkTheme: _darkTheme,
+          builder: (context, child) => CertProgressOverlayHost(
+            child: child ?? const SizedBox.shrink(),
+          ),
           home: _MainShell(
             captureCtrl: _captureCtrl,
             themeCtrl: widget.themeCtrl,
@@ -246,6 +251,7 @@ class _MainShellState extends State<_MainShell> {
           listenable: Listenable.merge([
             widget.captureCtrl.pendingBpNotifier,
             widget.updateCtrl.badgeVersionNotifier,
+            widget.themeCtrl,
           ]),
           builder: (context, _) {
             final l10n = AppLocalizations.of(context)!;
@@ -254,6 +260,7 @@ class _MainShellState extends State<_MainShell> {
                 widget.updateCtrl.badgeVersionNotifier.value.isNotEmpty;
             return GlassFloatingNavBar(
               selectedIndex: _tabIndex,
+              glassStyle: widget.themeCtrl.navGlassStyle,
               onSelected: _switchTab,
               onDragStateChanged: (dragging) => _navDragging = dragging,
               items: [
@@ -293,7 +300,11 @@ class _MainShellState extends State<_MainShell> {
   }
 }
 
-/// 保持各 Tab 页面状态存活的同时提供点击淡入动效；拖拽连切时跳过淡入防止闪暗。
+/// 保持各 Tab 页面状态存活的同时提供零闪底交叉淡入（Cross-Fade）：
+/// - 固定子节点槽位顺序（不重排、不卸载状态）；
+/// - 过渡期间底层页保持 100% 不透明，仅对顶层页做透明度渐变，杜绝露底色或暗闪；
+/// - 过渡结束后立即把非当前页置回 `Offstage` 且关闭 `TickerMode`，零闲置合成开销；
+/// - 拖拽液态透镜连切或开启「减少动态效果」时保持瞬切。
 class _SmoothIndexedTabs extends StatefulWidget {
   final int index;
   final bool animateTransition;
@@ -312,26 +323,39 @@ class _SmoothIndexedTabs extends StatefulWidget {
 class _SmoothIndexedTabsState extends State<_SmoothIndexedTabs>
     with SingleTickerProviderStateMixin {
   late final AnimationController _anim;
-  late final Animation<double> _fade;
+  late final Animation<double> _curved;
+  int? _previousIndex;
 
   @override
   void initState() {
     super.initState();
     _anim = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 170),
+      duration: QingMotion.tabSwitch,
       value: 1.0,
     );
-    _fade = CurvedAnimation(parent: _anim, curve: Curves.easeOutCubic);
+    _curved = CurvedAnimation(
+      parent: _anim,
+      curve: Curves.easeOutCubic,
+    );
+    _anim.addStatusListener((status) {
+      if (status == AnimationStatus.completed && _previousIndex != null) {
+        if (mounted) {
+          setState(() => _previousIndex = null);
+        }
+      }
+    });
   }
 
   @override
   void didUpdateWidget(covariant _SmoothIndexedTabs oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.index != widget.index) {
-      if (widget.animateTransition) {
-        _anim.forward(from: 0.78);
+      if (widget.animateTransition && !QingMotion.isReduced(context)) {
+        _previousIndex = oldWidget.index;
+        _anim.forward(from: 0.0);
       } else {
+        _previousIndex = null;
         _anim.value = 1.0;
       }
     }
@@ -345,12 +369,52 @@ class _SmoothIndexedTabsState extends State<_SmoothIndexedTabs>
 
   @override
   Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: _fade,
-      child: IndexedStack(
-        index: widget.index,
-        children: widget.children,
-      ),
+    final activeIdx = widget.index;
+    final prevIdx = _previousIndex;
+    final transitioning =
+        prevIdx != null && prevIdx != activeIdx && !QingMotion.isReduced(context);
+
+    return AnimatedBuilder(
+      animation: _curved,
+      builder: (context, _) {
+        final t = _curved.value.clamp(0.0, 1.0);
+        // 固定 Stack 顺序下，始终让靠下的一页保持 1.0 不透明，靠上的一页做渐变，
+        // 确保任一帧总合成不透明度恒为 100%，不露底色、不闪暗。
+        final activeOnTop = transitioning && activeIdx > prevIdx;
+        return Stack(
+          fit: StackFit.expand,
+          children: List<Widget>.generate(widget.children.length, (i) {
+            final isActive = i == activeIdx;
+            final isPrev = transitioning && i == prevIdx;
+            final visible = isActive || isPrev;
+
+            // 保持固定 Opacity 包装层级避免动画结束移除节点时卸载页面 State；
+            // opacity == 1.0 时 Flutter RenderOpacity 会跳过 saveLayer，零额外开销。
+            final double opacity;
+            if (isActive && transitioning && activeOnTop) {
+              opacity = t;
+            } else if (isPrev && !activeOnTop) {
+              opacity = 1.0 - t;
+            } else {
+              opacity = 1.0;
+            }
+
+            return Offstage(
+              offstage: !visible,
+              child: TickerMode(
+                enabled: visible,
+                child: IgnorePointer(
+                  ignoring: !isActive,
+                  child: Opacity(
+                    opacity: opacity,
+                    child: widget.children[i],
+                  ),
+                ),
+              ),
+            );
+          }),
+        );
+      },
     );
   }
 }

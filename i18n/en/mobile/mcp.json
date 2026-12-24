@@ -25,7 +25,7 @@
   "mobile.mcp.clear_ai_msg": "Clears all AI rules and history. Cannot be undone.",
   "mobile.mcp.clear_ai_title": "Clear AI Config",
   "mobile.mcp.clients_running": "{count} MCP client(s) active",
-  "mobile.mcp.collab_hosted": "Collab mode (hosted by desktop)",
+  "mobile.mcp.collab_hosted": "Collab mode · Hosted by desktop",
   "mobile.mcp.config_btn": "Configure",
   "mobile.mcp.copied_adb": "Copied adb forward command",
   "mobile.mcp.copied_desk_ep": "Copied desktop MCP endpoint URL",

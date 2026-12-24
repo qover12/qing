@@ -26,9 +26,17 @@ class CaptureStatus {
   final int collabFailures;
   final int collabConsecFailures;
   final String collabLastError;
-  final String collabState; // '' | connected | reconnecting | desktop_stopped | unreachable | token_invalid
+  final String collabState; // '' | connected | reconnecting | desktop_stopped | unreachable | ip_changed | identity_mismatch
   final String collabMessage;
   final bool collabNeedsRePair;
+  final String collabCandidateProfileId;
+  final String collabCandidateDesktopId;
+  final String collabCandidateName;
+  final String collabCandidateOldAddr;
+  final String collabCandidateNewProxyAddr;
+  final String collabCandidateNewControlAddr;
+  final String collabCandidateCaSha256;
+  final String collabCandidateCaHashFile;
   final String underlyingNetwork;
   final String lastError;
   final bool overlayRunning;
@@ -66,6 +74,14 @@ class CaptureStatus {
     this.collabState = '',
     this.collabMessage = '',
     this.collabNeedsRePair = false,
+    this.collabCandidateProfileId = '',
+    this.collabCandidateDesktopId = '',
+    this.collabCandidateName = '',
+    this.collabCandidateOldAddr = '',
+    this.collabCandidateNewProxyAddr = '',
+    this.collabCandidateNewControlAddr = '',
+    this.collabCandidateCaSha256 = '',
+    this.collabCandidateCaHashFile = '',
     this.underlyingNetwork = '',
     this.lastError = '',
     this.overlayRunning = false,
@@ -78,6 +94,10 @@ class CaptureStatus {
   });
 
   bool get isCollaborative => mode == 'collaborative';
+
+  bool get hasCollabCandidate =>
+      collabCandidateProfileId.isNotEmpty &&
+      collabCandidateNewProxyAddr.isNotEmpty;
 
   CaptureStatus copyWith({
     bool? capturing,
@@ -115,6 +135,14 @@ class CaptureStatus {
       collabState: collabState,
       collabMessage: collabMessage,
       collabNeedsRePair: collabNeedsRePair,
+      collabCandidateProfileId: collabCandidateProfileId,
+      collabCandidateDesktopId: collabCandidateDesktopId,
+      collabCandidateName: collabCandidateName,
+      collabCandidateOldAddr: collabCandidateOldAddr,
+      collabCandidateNewProxyAddr: collabCandidateNewProxyAddr,
+      collabCandidateNewControlAddr: collabCandidateNewControlAddr,
+      collabCandidateCaSha256: collabCandidateCaSha256,
+      collabCandidateCaHashFile: collabCandidateCaHashFile,
       underlyingNetwork: underlyingNetwork,
       lastError: lastError,
       overlayRunning: overlayRunning ?? this.overlayRunning,
@@ -156,6 +184,17 @@ class CaptureStatus {
       collabState: (m['collabState'] as String?) ?? '',
       collabMessage: (m['collabMessage'] as String?) ?? '',
       collabNeedsRePair: m['collabNeedsRePair'] == true,
+      collabCandidateProfileId: (m['collabCandidateProfileId'] as String?) ?? '',
+      collabCandidateDesktopId: (m['collabCandidateDesktopId'] as String?) ?? '',
+      collabCandidateName: (m['collabCandidateName'] as String?) ?? '',
+      collabCandidateOldAddr: (m['collabCandidateOldAddr'] as String?) ?? '',
+      collabCandidateNewProxyAddr:
+          (m['collabCandidateNewProxyAddr'] as String?) ?? '',
+      collabCandidateNewControlAddr:
+          (m['collabCandidateNewControlAddr'] as String?) ?? '',
+      collabCandidateCaSha256: (m['collabCandidateCaSha256'] as String?) ?? '',
+      collabCandidateCaHashFile:
+          (m['collabCandidateCaHashFile'] as String?) ?? '',
       underlyingNetwork: (m['underlyingNetwork'] as String?) ?? '',
       lastError: (m['lastError'] as String?) ?? '',
       overlayRunning: m['overlayRunning'] == true,
@@ -204,6 +243,46 @@ String replaceAddressPort(String rawAddr, int port) {
   return host.contains(':') ? '[$host]:$port' : '$host:$port';
 }
 
+/// 归一化代理地址作为去重与分组匹配键：
+/// 去协议头 / 路径 / 查询串 / 认证前缀、统一小写，并归一化 IPv4-mapped IPv6。
+String normalizeProxyAddrKey(String raw) {
+  var s = raw.trim();
+  if (s.isEmpty) return '';
+  final lower = s.toLowerCase();
+  for (final prefix in const [
+    'http://',
+    'https://',
+    'socks5h://',
+    'socks5://',
+    'qing://',
+  ]) {
+    if (lower.startsWith(prefix)) {
+      s = s.substring(prefix.length);
+      break;
+    }
+  }
+  final slash = s.indexOf('/');
+  if (slash >= 0) s = s.substring(0, slash);
+  final q = s.indexOf('?');
+  if (q >= 0) s = s.substring(0, q);
+  final hash = s.indexOf('#');
+  if (hash >= 0) s = s.substring(0, hash);
+  final at = s.lastIndexOf('@');
+  if (at >= 0) s = s.substring(at + 1);
+  s = s.trim().toLowerCase();
+  if (s.startsWith('[::ffff:')) {
+    final closeIdx = s.indexOf(']');
+    if (closeIdx > 8) {
+      final mapped = s.substring(8, closeIdx);
+      final rest = s.substring(closeIdx + 1);
+      if ('.'.allMatches(mapped).length == 3) {
+        return mapped + rest;
+      }
+    }
+  }
+  return s;
+}
+
 class DesktopProfile {
   final String id;
   final String proxyAddr;
@@ -211,10 +290,14 @@ class DesktopProfile {
   final String token;
   final String defaultName;
   final String customName;
+  final String desktopId;
   final String caSha256;
   final String caHashFile;
   final int lastUsedAt;
   final String kind; // qing | generic
+  final String proxyType; // http | socks5
+  final String username;
+  final bool hasPassword;
 
   const DesktopProfile({
     required this.id,
@@ -223,13 +306,25 @@ class DesktopProfile {
     this.token = '',
     this.defaultName = '',
     this.customName = '',
+    this.desktopId = '',
     this.caSha256 = '',
     this.caHashFile = '',
     this.lastUsedAt = 0,
     this.kind = 'qing',
+    this.proxyType = 'http',
+    this.username = '',
+    this.hasPassword = false,
   });
 
   bool get isQingDesktop => kind != 'generic';
+
+  String get normalizedProxyType =>
+      (!isQingDesktop && proxyType.toLowerCase() == 'socks5') ? 'socks5' : 'http';
+
+  bool get hasAuth => !isQingDesktop && (username.trim().isNotEmpty || hasPassword);
+
+  bool get isPlainHttpExternal =>
+      !isQingDesktop && normalizedProxyType == 'http' && !hasAuth;
 
   String get displayName {
     if (customName.trim().isNotEmpty) return customName.trim();
@@ -247,21 +342,36 @@ class DesktopProfile {
   factory DesktopProfile.fromMap(Map<dynamic, dynamic> m) {
     final ctrl = (m['controlAddr'] as String?) ?? '';
     final sha = (m['caSha256'] as String?) ?? '';
+    final did = (m['desktopId'] as String?) ?? '';
     final rawKind = ((m['kind'] as String?) ?? '').trim();
+    final rawProto = ((m['proxyType'] as String?) ?? 'http').trim().toLowerCase();
+    final rawUser = ((m['username'] as String?) ?? '').trim();
+    final rawHasPassword = m['hasPassword'] == true;
+    final hasExtSignals = rawProto == 'socks5' || rawUser.isNotEmpty || rawHasPassword;
+    // 历史老版本缺省 kind 字段时，仅在存在外部代理明确特征（SOCKS5 或凭据）时判为外部代理，
+    // 其余默认为 Qing 桌面端，避免旧 Qing 记录被误降级为外部代理。
     final kind = rawKind == 'generic' || rawKind == 'qing'
         ? rawKind
-        : (ctrl.trim().isNotEmpty || sha.trim().isNotEmpty ? 'qing' : 'generic');
+        : (hasExtSignals && did.trim().isEmpty && ctrl.trim().isEmpty && sha.trim().isEmpty
+            ? 'generic'
+            : 'qing');
+    final isGen = kind == 'generic';
+    final pType = isGen && rawProto == 'socks5' ? 'socks5' : 'http';
     return DesktopProfile(
       id: (m['id'] as String?) ?? '',
       proxyAddr: (m['proxyAddr'] as String?) ?? '',
-      controlAddr: kind == 'generic' ? '' : ctrl,
-      token: (m['token'] as String?) ?? '',
+      controlAddr: isGen ? '' : ctrl,
+      token: '',
       defaultName: (m['defaultName'] as String?) ?? '',
       customName: (m['customName'] as String?) ?? '',
-      caSha256: sha,
-      caHashFile: (m['caHashFile'] as String?) ?? '',
+      desktopId: isGen ? '' : did.trim(),
+      caSha256: isGen ? '' : sha,
+      caHashFile: isGen ? '' : ((m['caHashFile'] as String?) ?? ''),
       lastUsedAt: (m['lastUsedAt'] as num?)?.toInt() ?? 0,
       kind: kind,
+      proxyType: pType,
+      username: isGen ? rawUser : '',
+      hasPassword: isGen && rawHasPassword,
     );
   }
 }
@@ -278,6 +388,7 @@ class CapturePrefs {
   final String filterMode; // all | whitelist | blacklist
   final List<String> filterPackages;
   final bool blockQuic;
+  final bool captureIpv6;
   final String dnsServer;
   final String upstreamProxy;
   final bool mcpLanEnabled;
@@ -295,6 +406,7 @@ class CapturePrefs {
     this.filterMode = 'all',
     this.filterPackages = const [],
     this.blockQuic = true,
+    this.captureIpv6 = false,
     this.dnsServer = '223.5.5.5',
     this.upstreamProxy = '',
     this.mcpLanEnabled = false,
@@ -346,6 +458,7 @@ class CapturePrefs {
       filterMode: (m['filterMode'] as String?) ?? 'all',
       filterPackages: pkgs,
       blockQuic: m['blockQuic'] != false,
+      captureIpv6: m['captureIpv6'] == true,
       dnsServer: (m['dnsServer'] as String?) ?? '223.5.5.5',
       upstreamProxy: (m['upstreamProxy'] as String?) ?? '',
       mcpLanEnabled: m['mcpLanEnabled'] == true,
@@ -378,6 +491,7 @@ class InstalledApp {
 }
 
 class DiscoveredDesktop {
+  final String desktopId;
   final String name;
   final String host;
   final int proxyPort;
@@ -388,6 +502,7 @@ class DiscoveredDesktop {
   final String caHashFile;
 
   const DiscoveredDesktop({
+    this.desktopId = '',
     required this.name,
     required this.host,
     required this.proxyPort,
@@ -403,6 +518,7 @@ class DiscoveredDesktop {
 
   factory DiscoveredDesktop.fromJson(Map<String, dynamic> m) {
     return DiscoveredDesktop(
+      desktopId: ((m['desktopId'] as String?) ?? '').trim(),
       name: (m['name'] as String?) ?? '',
       host: (m['host'] as String?) ?? '',
       proxyPort: (m['proxyPort'] as num?)?.toInt() ?? 9000,
@@ -698,14 +814,46 @@ class AppMetadata {
   }
 }
 
+class CertProgressEvent {
+  final String opType; // flash | hot_update
+  final String stage;
+  final double progress;
+  final String detail;
+
+  const CertProgressEvent({
+    this.opType = 'hot_update',
+    this.stage = '',
+    this.progress = 0.0,
+    this.detail = '',
+  });
+
+  factory CertProgressEvent.fromMap(Map<dynamic, dynamic> m) {
+    return CertProgressEvent(
+      opType: (m['opType'] as String?) ?? 'hot_update',
+      stage: (m['stage'] as String?) ?? '',
+      progress: ((m['progress'] as num?)?.toDouble() ?? 0.0).clamp(0.0, 1.0),
+      detail: (m['detail'] as String?) ?? '',
+    );
+  }
+}
+
 class NativeBridge {
   static const MethodChannel _ch = MethodChannel('com.qing.proxy/native');
   static const EventChannel _events = EventChannel('com.qing.proxy/events');
+  static const EventChannel _certProgressEvents =
+      EventChannel('com.qing.proxy/cert_progress');
 
   static Stream<CaptureStatus> statusStream() {
     return _events.receiveBroadcastStream().map((ev) {
       if (ev is Map) return CaptureStatus.fromMap(ev);
       return const CaptureStatus();
+    });
+  }
+
+  static Stream<CertProgressEvent> certProgressStream() {
+    return _certProgressEvents.receiveBroadcastStream().map((ev) {
+      if (ev is Map) return CertProgressEvent.fromMap(ev);
+      return const CertProgressEvent();
     });
   }
 
@@ -735,12 +883,17 @@ class NativeBridge {
     String token = '',
     required String defaultName,
     String? customName,
+    String desktopId = '',
     String caSha256 = '',
     String caHashFile = '',
     String? id,
     bool setActive = true,
     bool switchMode = true,
     String kind = 'qing',
+    String proxyType = 'http',
+    String? username,
+    String? password,
+    bool clearPassword = false,
   }) async {
     final res = await _ch.invokeMethod<Map>('upsertDesktop', {
       'proxyAddr': proxyAddr,
@@ -748,12 +901,17 @@ class NativeBridge {
       'token': token,
       'defaultName': defaultName,
       'customName': ?customName,
+      'desktopId': desktopId,
       'caSha256': caSha256,
       'caHashFile': caHashFile,
       'id': ?id,
       'setActive': setActive,
       'switchMode': switchMode,
       'kind': kind,
+      'proxyType': proxyType,
+      'username': ?username,
+      'password': ?password,
+      'clearPassword': clearPassword,
     });
     return Map<String, dynamic>.from(res ?? const {});
   }
@@ -828,6 +986,23 @@ class NativeBridge {
     return res ?? '';
   }
 
+  static Future<Map<String, String>> getAppIconsBase64(
+    List<String> pkgs, {
+    int sizePx = 96,
+  }) async {
+    if (pkgs.isEmpty) return const {};
+    final res = await _ch.invokeMethod<Map>(
+      'getAppIcons',
+      {'pkgs': pkgs, 'sizePx': sizePx},
+    );
+    if (res == null || res.isEmpty) return const {};
+    final out = <String, String>{};
+    res.forEach((k, v) {
+      if (k is String && v is String) out[k] = v;
+    });
+    return out;
+  }
+
   static Future<List<DiscoveredDesktop>> discoverDesktops({
     int timeoutMs = 1500,
   }) async {
@@ -847,6 +1022,30 @@ class NativeBridge {
   static Future<Map<String, dynamic>> pingDesktop(String addr) async {
     final raw = await _ch.invokeMethod<String>('pingDesktop', {'addr': addr});
     if (raw == null || raw.isEmpty) return {'ok': false, 'error': LocaleController.currentL10n.commonNoResponse};
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  static Future<Map<String, dynamic>> probeExternalProxy({
+    required String proxyType,
+    required String proxyAddr,
+    String username = '',
+    String password = '',
+    String profileId = '',
+    bool clearPassword = false,
+    int timeoutMs = 3000,
+  }) async {
+    final raw = await _ch.invokeMethod<String>('probeExternalProxy', {
+      'proxyType': proxyType,
+      'proxyAddr': proxyAddr,
+      'username': username,
+      'password': password,
+      'profileId': profileId,
+      'clearPassword': clearPassword,
+      'timeoutMs': timeoutMs,
+    });
+    if (raw == null || raw.isEmpty) {
+      return {'ok': false, 'error': LocaleController.currentL10n.commonNoResponse};
+    }
     return jsonDecode(raw) as Map<String, dynamic>;
   }
 
@@ -887,10 +1086,37 @@ class NativeBridge {
   static Future<Map<String, dynamic>> requestDesktopStartCapture({
     required String controlAddr,
     String token = '',
+    String profileId = '',
+    String expectedDesktopId = '',
   }) async {
     final res = await _ch.invokeMethod<Map>('requestDesktopStartCapture', {
       'controlAddr': controlAddr,
       'token': token,
+      'profileId': profileId,
+      'expectedDesktopId': expectedDesktopId,
+    });
+    return Map<String, dynamic>.from(res ?? const {});
+  }
+
+  static Future<Map<String, dynamic>> confirmDesktopEndpointUpdate({
+    required String profileId,
+    required String proxyAddr,
+    required String controlAddr,
+    String desktopId = '',
+    String defaultName = '',
+    String caSha256 = '',
+    String caHashFile = '',
+    bool reconnect = true,
+  }) async {
+    final res = await _ch.invokeMethod<Map>('confirmDesktopEndpointUpdate', {
+      'profileId': profileId,
+      'desktopId': desktopId,
+      'proxyAddr': proxyAddr,
+      'controlAddr': controlAddr,
+      'defaultName': defaultName,
+      'caSha256': caSha256,
+      'caHashFile': caHashFile,
+      'reconnect': reconnect,
     });
     return Map<String, dynamic>.from(res ?? const {});
   }

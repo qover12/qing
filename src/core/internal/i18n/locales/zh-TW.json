@@ -727,7 +727,7 @@
   "shell.menu.rule.item_n": "規則{n}",
   "shell.menu.rule.item_n_name": "規則{n}: {name}",
   "shell.menu.rule.manage": "管理規則",
-  "shell.menu.rule.master_off": "{label}總開關已停用，請先啟用",
+  "shell.menu.rule.master_off": "{label}未啟用",
   "shell.menu.rule.mirror": "鏡像",
   "shell.menu.rule.reverseproxy": "反向代理",
   "shell.menu.rule.rewrite": "重寫",

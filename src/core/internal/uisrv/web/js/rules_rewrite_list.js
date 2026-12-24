@@ -1318,6 +1318,7 @@ function rwCtxOpen(x, y){
   hideRwMenuSub();
   // ：定位统一走 ctxPlace（真实尺寸 + 下方放不下向上翻）
   ctxPlace(m, x, y, 6);
+  try{ if(window.LAYER && LAYER.sync) LAYER.sync(); }catch(e){}
 }
 
 let _rwRulesSaving = false;
@@ -1449,6 +1450,7 @@ document.addEventListener('click', async (e) => {
   if(mi.hasAttribute('data-c')){
     const a = mi.getAttribute('data-c');
     if(a === 'toggle'){
+      e.stopPropagation();
       rwCtxAction(a);
       return;
     }

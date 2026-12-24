@@ -235,6 +235,9 @@ func TestHandleUpdateCheck_ManifestFallbackAndProxyAwareness(t *testing.T) {
 
 	appver.Version = "v1.1.0"
 	systemProxySnapshotFunc = func() (bool, string) { return false, "" }
+	for _, envKey := range []string{"HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"} {
+		t.Setenv(envKey, "")
+	}
 
 	var badHits atomic.Int32
 	badSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -316,6 +319,9 @@ func TestHandleUpdateCheck_ManifestFallbackAndProxyAwareness(t *testing.T) {
 func TestSafeSystemProxyURL_SelfLoopBlocked(t *testing.T) {
 	origSysProxy := systemProxySnapshotFunc
 	t.Cleanup(func() { systemProxySnapshotFunc = origSysProxy })
+	for _, envKey := range []string{"HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"} {
+		t.Setenv(envKey, "")
+	}
 
 	srv := &Server{
 		cfg: Config{

@@ -1,4 +1,16 @@
 {
+  "mobile.cert.active_addr_badge": {
+    "desc": "活跃",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.cert.addr_copied_toast": {
+    "desc": "已复制地址：{addr}",
+    "platforms": [
+      "flutter"
+    ]
+  },
   "mobile.cert.badge_module": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:650"
@@ -84,6 +96,219 @@
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:1012"
   },
+  "mobile.cert.err_copied_log": {
+    "desc": "复制日志成功后的短暂提示文案"
+  },
+  "mobile.cert.err_copy_log": {
+    "desc": "报错弹窗中复制完整错误日志按钮"
+  },
+  "mobile.cert.err_details_hide": {
+    "desc": "报错弹窗中收起原始错误详情的按钮文案"
+  },
+  "mobile.cert.err_details_toggle": {
+    "desc": "报错弹窗中展开/收起原始错误详情的按钮文案"
+  },
+  "mobile.cert.err_exit_code_fmt": {
+    "desc": "原始错误详情中的退出码前缀"
+  },
+  "mobile.cert.err_hint_desk_401_403": {
+    "desc": "桌面端拒绝访问的处理建议"
+  },
+  "mobile.cert.err_hint_desk_404": {
+    "desc": "桌面端 404 的处理建议"
+  },
+  "mobile.cert.err_hint_desk_5xx": {
+    "desc": "桌面端 5xx 的处理建议"
+  },
+  "mobile.cert.err_hint_desk_addr_empty": {
+    "desc": "桌面端控制地址为空的处理建议"
+  },
+  "mobile.cert.err_hint_desk_http_other": {
+    "desc": "其他 HTTP 异常状态的处理建议"
+  },
+  "mobile.cert.err_hint_desk_invalid_pem": {
+    "desc": "无效 PEM 证书的处理建议"
+  },
+  "mobile.cert.err_hint_desk_timeout": {
+    "desc": "连接桌面端超时的处理建议"
+  },
+  "mobile.cert.err_hint_desk_unreachable": {
+    "desc": "无法连接桌面端的处理建议"
+  },
+  "mobile.cert.err_hint_hot_failed": {
+    "desc": "其他热更新失败的处理建议"
+  },
+  "mobile.cert.err_hint_hot_invalid_hash": {
+    "desc": "哈希文件名不合法的处理建议"
+  },
+  "mobile.cert.err_hint_hot_invalid_pem": {
+    "desc": "PEM 无效的处理建议"
+  },
+  "mobile.cert.err_hint_hot_lock_busy": {
+    "desc": "锁冲突的处理建议"
+  },
+  "mobile.cert.err_hint_hot_mount_failed": {
+    "desc": "热挂载失败的处理建议"
+  },
+  "mobile.cert.err_hint_hot_script_error": {
+    "desc": "脚本异常的处理建议"
+  },
+  "mobile.cert.err_hint_hot_slot_exhausted": {
+    "desc": "槽位已满的处理建议"
+  },
+  "mobile.cert.err_hint_hot_src_missing": {
+    "desc": "临时源文件缺失的处理建议"
+  },
+  "mobile.cert.err_hint_hot_write_failed": {
+    "desc": "写入模块目录失败的处理建议"
+  },
+  "mobile.cert.err_hint_mod_api_unsupported": {
+    "desc": "Android 版本过低的处理建议"
+  },
+  "mobile.cert.err_hint_mod_bad_action": {
+    "desc": "不支持的模块操作处理建议"
+  },
+  "mobile.cert.err_hint_mod_flash_failed": {
+    "desc": "其他通用刷入失败的处理建议"
+  },
+  "mobile.cert.err_hint_mod_invalid_ca": {
+    "desc": "目标 CA 无效的处理建议"
+  },
+  "mobile.cert.err_hint_mod_no_space": {
+    "desc": "存储空间不足的处理建议"
+  },
+  "mobile.cert.err_hint_mod_not_installed": {
+    "desc": "模块未安装的处理建议"
+  },
+  "mobile.cert.err_hint_mod_pack": {
+    "desc": "打包模块失败的处理建议"
+  },
+  "mobile.cert.err_hint_mod_pending_reboot": {
+    "desc": "模块待重启锁定的处理建议"
+  },
+  "mobile.cert.err_hint_mod_perm_denied": {
+    "desc": "刷入权限不足的处理建议"
+  },
+  "mobile.cert.err_hint_mod_read_only": {
+    "desc": "文件系统只读的处理建议"
+  },
+  "mobile.cert.err_hint_mod_zip_corrupt": {
+    "desc": "模块压缩包损坏的处理建议"
+  },
+  "mobile.cert.err_hint_root_denied": {
+    "desc": "Root 授权被拒的处理建议"
+  },
+  "mobile.cert.err_hint_root_exec": {
+    "desc": "Root 命令执行异常的处理建议"
+  },
+  "mobile.cert.err_hint_root_not_found": {
+    "desc": "未检测到 Root 权限的处理建议"
+  },
+  "mobile.cert.err_manual_hint": {
+    "desc": "未找到 Root 命令行并导出模块包后的步骤说明，含保存路径参数"
+  },
+  "mobile.cert.err_manual_title": {
+    "desc": "未找到 Root 命令行并导出模块包后的引导标题"
+  },
+  "mobile.cert.err_reason_desk_401_403": {
+    "desc": "拉取桌面端 CA 报错：HTTP 401/403 拒绝访问"
+  },
+  "mobile.cert.err_reason_desk_404": {
+    "desc": "拉取桌面端 CA 报错：HTTP 404 接口不存在"
+  },
+  "mobile.cert.err_reason_desk_5xx": {
+    "desc": "拉取桌面端 CA 报错：HTTP 5xx 服务端异常"
+  },
+  "mobile.cert.err_reason_desk_addr_empty": {
+    "desc": "拉取桌面端 CA 报错：控制地址为空"
+  },
+  "mobile.cert.err_reason_desk_http_other": {
+    "desc": "拉取桌面端 CA 报错：其他异常 HTTP 状态码"
+  },
+  "mobile.cert.err_reason_desk_invalid_pem": {
+    "desc": "拉取桌面端 CA 报错：返回内容不是有效 PEM"
+  },
+  "mobile.cert.err_reason_desk_timeout": {
+    "desc": "拉取桌面端 CA 报错：连接超时"
+  },
+  "mobile.cert.err_reason_desk_unreachable": {
+    "desc": "拉取桌面端 CA 报错：无法连接"
+  },
+  "mobile.cert.err_reason_hot_failed": {
+    "desc": "热更新报错：其他通用热更新失败"
+  },
+  "mobile.cert.err_reason_hot_invalid_hash": {
+    "desc": "热更新报错：ctl.sh exit=2 哈希文件名不合法"
+  },
+  "mobile.cert.err_reason_hot_invalid_pem": {
+    "desc": "热更新报错：ctl.sh exit=4/5 非有效 PEM 证书"
+  },
+  "mobile.cert.err_reason_hot_lock_busy": {
+    "desc": "热更新报错：ctl.sh error=busy 锁被占用"
+  },
+  "mobile.cert.err_reason_hot_mount_failed": {
+    "desc": "热更新报错：ctl.sh exit=8 证书已写入但热挂载失败"
+  },
+  "mobile.cert.err_reason_hot_script_error": {
+    "desc": "热更新报错：模块脚本兼容性或语法异常"
+  },
+  "mobile.cert.err_reason_hot_slot_exhausted": {
+    "desc": "热更新报错：ctl.sh exit=7 同名哈希槽位已满"
+  },
+  "mobile.cert.err_reason_hot_src_missing": {
+    "desc": "热更新报错：ctl.sh exit=3 临时证书源文件丢失"
+  },
+  "mobile.cert.err_reason_hot_write_failed": {
+    "desc": "热更新报错：ctl.sh exit=6 写入模块目录失败"
+  },
+  "mobile.cert.err_reason_mod_api_unsupported": {
+    "desc": "模块刷入报错：Android 版本过低不支持"
+  },
+  "mobile.cert.err_reason_mod_bad_action": {
+    "desc": "模块操作报错：不支持的操作类型"
+  },
+  "mobile.cert.err_reason_mod_flash_failed": {
+    "desc": "模块刷入报错：其他通用刷入失败"
+  },
+  "mobile.cert.err_reason_mod_invalid_ca": {
+    "desc": "模块操作报错：目标 CA 证书无效"
+  },
+  "mobile.cert.err_reason_mod_no_space": {
+    "desc": "模块刷入报错：设备存储空间不足"
+  },
+  "mobile.cert.err_reason_mod_not_installed": {
+    "desc": "热更新报错：模块尚未安装"
+  },
+  "mobile.cert.err_reason_mod_pack": {
+    "desc": "模块刷入报错：打包内置模块失败"
+  },
+  "mobile.cert.err_reason_mod_pending_reboot": {
+    "desc": "模块刷入报错：存在待重启状态/锁定"
+  },
+  "mobile.cert.err_reason_mod_perm_denied": {
+    "desc": "模块刷入报错：权限不足或被安全策略拦截"
+  },
+  "mobile.cert.err_reason_mod_read_only": {
+    "desc": "模块刷入报错：文件系统只读"
+  },
+  "mobile.cert.err_reason_mod_zip_corrupt": {
+    "desc": "模块刷入报错：模块压缩包损坏或解压失败"
+  },
+  "mobile.cert.err_reason_root_denied": {
+    "desc": "证书操作报错：Root 授权被拒或超时"
+  },
+  "mobile.cert.err_reason_root_exec": {
+    "desc": "证书操作报错：Root 命令执行异常"
+  },
+  "mobile.cert.err_reason_root_not_found": {
+    "desc": "证书操作报错：未检测到 Root 权限"
+  },
+  "mobile.cert.expand_addrs_tip": {
+    "desc": "展开查看全部 {count} 个关联地址",
+    "platforms": [
+      "flutter"
+    ]
+  },
   "mobile.cert.expired_short": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:253"
@@ -128,6 +353,12 @@
   "mobile.cert.exported_p12": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:1052"
+  },
+  "mobile.cert.extra_addrs_count": {
+    "desc": "+{count} 个关联地址",
+    "platforms": [
+      "flutter"
+    ]
   },
   "mobile.cert.flash_module": {
     "legacy": true,
@@ -325,6 +556,66 @@
   "mobile.cert.permanent_tag": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:871"
+  },
+  "mobile.cert.prog_collapse_hint": {
+    "desc": "证书进度弹窗底部提示点击空白处收起为可拖动浮窗"
+  },
+  "mobile.cert.prog_collapse_tip": {
+    "desc": "证书进度弹窗收起按钮提示"
+  },
+  "mobile.cert.prog_expand_tip": {
+    "desc": "证书进度小浮窗展开提示"
+  },
+  "mobile.cert.prog_pill_flash": {
+    "desc": "刷入模块小浮窗主文案，含百分比参数"
+  },
+  "mobile.cert.prog_pill_hot_update": {
+    "desc": "热更新证书小浮窗主文案，含百分比参数"
+  },
+  "mobile.cert.prog_stage_check_root": {
+    "desc": "证书操作进度阶段：检查 Root 权限"
+  },
+  "mobile.cert.prog_stage_clean_stale": {
+    "desc": "证书操作进度阶段：清理过期或孤立证书"
+  },
+  "mobile.cert.prog_stage_done": {
+    "desc": "证书操作进度阶段：已完成"
+  },
+  "mobile.cert.prog_stage_failed": {
+    "desc": "证书操作进度阶段：失败"
+  },
+  "mobile.cert.prog_stage_fetch_desktop_ca": {
+    "desc": "证书操作进度阶段：拉取桌面端根 CA"
+  },
+  "mobile.cert.prog_stage_flash_module": {
+    "desc": "证书操作进度阶段：刷入模块"
+  },
+  "mobile.cert.prog_stage_hot_mount": {
+    "desc": "证书操作进度阶段：写入并热生效证书"
+  },
+  "mobile.cert.prog_stage_inspect_module": {
+    "desc": "证书操作进度阶段：检测模块与证书"
+  },
+  "mobile.cert.prog_stage_pack_module": {
+    "desc": "证书操作进度阶段：打包模块"
+  },
+  "mobile.cert.prog_stage_patch_scripts": {
+    "desc": "证书操作进度阶段：修补模块脚本兼容性"
+  },
+  "mobile.cert.prog_stage_prepare": {
+    "desc": "证书操作进度阶段：准备中"
+  },
+  "mobile.cert.prog_title_done": {
+    "desc": "证书操作进度弹窗完成标题"
+  },
+  "mobile.cert.prog_title_failed": {
+    "desc": "证书操作进度弹窗失败标题"
+  },
+  "mobile.cert.prog_title_flash": {
+    "desc": "证书模块刷入进度弹窗标题"
+  },
+  "mobile.cert.prog_title_hot_update": {
+    "desc": "证书免重启热更新进度弹窗标题"
   },
   "mobile.cert.reboot_btn": {
     "legacy": true,

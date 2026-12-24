@@ -334,7 +334,8 @@ function imgBindFailActions(f, box, seq){
   stage.querySelectorAll('[data-imgfail]').forEach(function(b){
     b.onclick = function(){
       if(b.dataset.imgfail === 'hex'){
-        state.respView = 'hex';
+        if(window._QDetail && typeof window._QDetail.setTempViewOnce === 'function') window._QDetail.setTempViewOnce('resp', 'body', f, 'hex');
+        else state.respView = 'hex';
         if(state._detailCache) renderDetailBody(state._detailCache);
         return;
       }
@@ -642,7 +643,8 @@ function reqImgBindFailActions(f, box, seq){
   stage.querySelectorAll('[data-reqimgfail]').forEach(function(b){
     b.onclick = function(){
       if(b.dataset.reqimgfail === 'hex'){
-        state.reqBodyView = 'hex';
+        if(window._QDetail && typeof window._QDetail.setTempViewOnce === 'function') window._QDetail.setTempViewOnce('req', 'body', f, 'hex');
+        else state.reqBodyView = 'hex';
         if(state._detailCache) renderDetailBody(state._detailCache);
         return;
       }

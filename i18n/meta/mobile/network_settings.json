@@ -7,6 +7,15 @@
     "legacy": true,
     "ref": "mobile/lib/pages/settings/network_settings_page.dart:105"
   },
+  "mobile.network_settings.capture_ipv6": {
+    "desc": "网络与DNS设置页启用 IPv6 抓包开关标题"
+  },
+  "mobile.network_settings.capture_ipv6_sub": {
+    "desc": "网络与DNS设置页启用 IPv6 抓包开关副标题"
+  },
+  "mobile.network_settings.collab_quic_warn": {
+    "desc": "协同模式下关闭屏蔽 QUIC 时的漏抓风险提示横幅"
+  },
   "mobile.network_settings.custom_dns_hint": {
     "legacy": true,
     "ref": "mobile/lib/pages/settings/network_settings_page.dart:191"
@@ -34,6 +43,9 @@
   "mobile.network_settings.hint_footer": {
     "legacy": true,
     "ref": "mobile/lib/pages/settings/network_settings_page.dart:221"
+  },
+  "mobile.network_settings.hint_footer_live": {
+    "desc": "网络与DNS页底部实时热生效提示"
   },
   "mobile.network_settings.quick_select_dns": {
     "legacy": true,

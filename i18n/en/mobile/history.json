@@ -24,7 +24,7 @@
   "mobile.history.clear_sub": "Keeps starred batches by default (same as desktop)",
   "mobile.history.cleared_all": "Cleared {removed} history batch(es)",
   "mobile.history.cleared_keep_star": "Deleted {removed} batch(es) ({star} starred kept)",
-  "mobile.history.collab_notice": "Collab mode · showing local device history only.",
+  "mobile.history.collab_notice": "Collab mode · Local history only",
   "mobile.history.core_stopped_notice": "Local core stopped. Start capture to view and manage history.",
   "mobile.history.count_items": "{count}",
   "mobile.history.deep_search_tip": "Deep full-text search (headers/body)",

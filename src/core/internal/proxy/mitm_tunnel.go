@@ -77,7 +77,6 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 	}
 
 	f := &Flow{
-		ID:          s.nextID(),
 		Method:      req.Method,
 		Scheme:      "http",
 		Host:        host,
@@ -98,6 +97,9 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 	f.ConnID, f.StreamID = s.assignConnAndStream(clientAddr, req.Proto)
 	setServerAddr(f, host, opt.portOr(80))
 	f.ReqStartMs = start.UnixMilli()
+	// 在 setClient（可能触发本机 TCP 表进程反查）之后、gatewayL7Gate/publishStarted 之前分配 ID，
+	// 与 handlePlainHTTP / handleMITMRequest 保持一致，避免慢查询导致序号跳号或乱序。
+	f.ID = s.nextID()
 
 	// 网关 L7：在 publishStarted 之前判，见 handlePlainHTTP 的说明。
 	// 裸连接路径的「挂起」靠 Peek 等客户端断开。
@@ -837,7 +839,6 @@ func (s *Server) openTunnelFlowOpt(clientAddr, host, sni, statusText, errMsg str
 		display = sni
 	}
 	f := &Flow{
-		ID:         s.nextID(),
 		Method:     "CONNECT",
 		Scheme:     scheme,
 		Host:       hostOnly,
@@ -865,6 +866,7 @@ func (s *Server) openTunnelFlowOpt(clientAddr, host, sni, statusText, errMsg str
 		f.Error = errMsg
 	}
 	f.setClientWithLocalApp(clientAddr, opt.pkg, opt.localApp)
+	f.ID = s.nextID()
 	s.publish(f)
 	return f
 }

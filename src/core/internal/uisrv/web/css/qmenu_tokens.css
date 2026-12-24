@@ -19,7 +19,23 @@
 }
 .menu-drop,.md-sub,.colmenu.sub{min-width:170px}
 .menu-drop{max-height:none;overflow:visible}
-#sysProxyMenu{min-width:200px}
+#sysProxyMenu{width:260px;min-width:260px;max-width:260px}
+/* 顶栏工具右键菜单与文件夹级联子菜单统一固定宽度，长文案省略并交由 #rcTip 悬停显示全文 */
+.bpmenu.rwctx,.qsmenu.rwctx,#gwQMenu,#sslQuickMenu,#sysProxyMenu,.qrf-sub,#rwMenuSub,#bpCtxSub{
+  width:260px;min-width:260px;max-width:260px;box-sizing:border-box;
+  -webkit-user-select:none;user-select:none;
+}
+.bpmenu.rwctx .mi>span:not(.ctxchk):not(.sc):not(.chev),
+.qsmenu.rwctx .mi>span:not(.ctxchk):not(.sc):not(.chev),
+#gwQMenu .item>span:not(.tick):not(.arrow):not(.sc):not(.chev),
+#sslQuickMenu .item>.lbl,
+#sysProxyMenu .item>.lbl,
+.qrf-sub .mi>span:not(.ctxchk):not(.sc):not(.chev),
+.qrf-sub .item>span:not(.tick):not(.arrow):not(.sc):not(.chev),
+.qrf-sub .md-item>.md-lbl,
+.rwsubmenu .rwsub-name{
+  flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
 .menu-drop::-webkit-scrollbar,.md-sub::-webkit-scrollbar,.colmenu::-webkit-scrollbar,
 .bpmenu::-webkit-scrollbar,.cmenu::-webkit-scrollbar,
 .qsmenu::-webkit-scrollbar,.rest-ac-menu::-webkit-scrollbar{width:10px}

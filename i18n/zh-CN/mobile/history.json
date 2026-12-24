@@ -24,7 +24,7 @@
   "mobile.history.clear_sub": "默认保留星标批次（与桌面端一致），可按需切换为全部清空",
   "mobile.history.cleared_all": "已清空 {removed} 个历史批次",
   "mobile.history.cleared_keep_star": "已清理 {removed} 个批次（已保留 {star} 个星标）",
-  "mobile.history.collab_notice": "当前为协同模式 · 仅显示手机本机历史记录。",
+  "mobile.history.collab_notice": "协同模式 · 仅显示本机历史记录",
   "mobile.history.core_stopped_notice": "本地内核尚未启动，启动抓包后即可查看、保存与管理历史记录。",
   "mobile.history.count_items": "{count} 条",
   "mobile.history.deep_search_tip": "内核深度全文搜索（含头/体）",

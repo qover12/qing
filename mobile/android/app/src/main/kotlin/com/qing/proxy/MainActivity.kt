@@ -54,6 +54,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val METHOD_CHANNEL = "com.qing.proxy/native"
         private const val EVENT_CHANNEL = "com.qing.proxy/events"
+        private const val CERT_PROGRESS_CHANNEL = "com.qing.proxy/cert_progress"
         private const val REQ_VPN_CONSENT = 4001
         private const val REQ_POST_NOTIF = 4002
         private const val REQ_PICK_FILE = 4003
@@ -74,7 +75,11 @@ class MainActivity : FlutterActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bgExec = Executors.newCachedThreadPool()
+    // 图标读取专用小线程池，避免首屏同时并发十几个线程解码与写盘
+    private val iconExec = Executors.newFixedThreadPool(3)
     private var eventSink: EventChannel.EventSink? = null
+    @Volatile
+    private var certProgressSink: EventChannel.EventSink? = null
     private var pendingStartResult: MethodChannel.Result? = null
     private var pendingPickFileResult: MethodChannel.Result? = null
     private var pendingPickBinaryResult: MethodChannel.Result? = null
@@ -179,6 +184,33 @@ class MainActivity : FlutterActivity() {
                     NetworkMonitor.setIdleListener(null)
                 }
             })
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, CERT_PROGRESS_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    certProgressSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    certProgressSink = null
+                }
+            })
+    }
+
+    private fun emitCertProgress(opType: String, stage: String, progress: Double, detail: String = "") {
+        val sink = certProgressSink ?: return
+        val payload = mapOf(
+            "opType" to opType,
+            "stage" to stage,
+            "progress" to progress.coerceIn(0.0, 1.0),
+            "detail" to detail,
+        )
+        mainHandler.post {
+            try {
+                sink.success(payload)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun handleMethod(call: MethodCall, result: MethodChannel.Result) {
@@ -226,30 +258,50 @@ class MainActivity : FlutterActivity() {
 
             "savePrefs" -> {
                 val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
-                (args["mode"] as? String)?.let { QingPrefs.setMode(this, it) }
-                (args["collabAddr"] as? String)?.let { QingPrefs.setCollabAddr(this, it) }
-                (args["collabApiAddr"] as? String)?.let { QingPrefs.setCollabApiAddr(this, it) }
+                var modeOrTargetChanged = false
+                var tunOptionsChanged = false
+                (args["mode"] as? String)?.let {
+                    QingPrefs.setMode(this, it)
+                    modeOrTargetChanged = true
+                }
+                (args["collabAddr"] as? String)?.let {
+                    QingPrefs.setCollabAddr(this, it)
+                    modeOrTargetChanged = true
+                }
+                (args["collabApiAddr"] as? String)?.let {
+                    QingPrefs.setCollabApiAddr(this, it)
+                    modeOrTargetChanged = true
+                }
                 (args["collabToken"] as? String)?.let { QingPrefs.setCollabToken(this, it) }
                 (args["collabName"] as? String)?.let { QingPrefs.setCollabName(this, it) }
                 (args["filterMode"] as? String)?.let { QingPrefs.setFilterMode(this, it) }
                 (args["filterPackages"] as? List<*>)?.let { list ->
                     QingPrefs.setFilterPackages(this, list.filterIsInstance<String>())
                 }
-                (args["blockQuic"] as? Boolean)?.let { QingPrefs.setBlockQuic(this, it) }
-                (args["dnsServer"] as? String)?.let { QingPrefs.setDnsServer(this, it) }
+                (args["blockQuic"] as? Boolean)?.let {
+                    QingPrefs.setBlockQuic(this, it)
+                    tunOptionsChanged = true
+                }
+                (args["captureIpv6"] as? Boolean)?.let {
+                    QingPrefs.setCaptureIpv6(this, it)
+                    tunOptionsChanged = true
+                }
+                (args["dnsServer"] as? String)?.let {
+                    QingPrefs.setDnsServer(this, it)
+                    tunOptionsChanged = true
+                }
                 (args["mcpLanEnabled"] as? Boolean)?.let { QingPrefs.setMcpLanEnabled(this, it) }
                 (args["mcpLanPort"] as? Number)?.let { QingPrefs.setMcpLanPort(this, it.toInt()) }
+                // 仅同步上游代理展示摘要到 QingPrefs，不再调用 nativeSetUpstreamProxy 覆盖 Go 内核 config.json。
                 (args["upstreamProxy"] as? String)?.let { u ->
                     QingPrefs.setUpstreamProxy(this, u)
-                    bgExec.execute {
-                        try {
-                            QingCoreJni.nativeSetUpstreamProxy(u)
-                        } catch (_: Exception) {
-                        }
-                    }
                 }
                 if (QingVpnService.running.get()) {
-                    QingVpnService.reloadMode(this)
+                    if (modeOrTargetChanged) {
+                        QingVpnService.reloadMode(this)
+                    } else if (tunOptionsChanged) {
+                        QingVpnService.reloadTunOptions(this)
+                    }
                 } else {
                     QingVpnService.refreshRuntimeTargetCache(this)
                     QingTileService.requestRefresh(this)
@@ -264,12 +316,17 @@ class MainActivity : FlutterActivity() {
                 val token = (args["token"] as? String).orEmpty()
                 val defaultName = (args["defaultName"] as? String).orEmpty()
                 val customName = args["customName"] as? String
+                val desktopId = (args["desktopId"] as? String).orEmpty()
                 val caSha256 = (args["caSha256"] as? String).orEmpty()
                 val caHashFile = (args["caHashFile"] as? String).orEmpty()
                 val id = args["id"] as? String
                 val setActive = (args["setActive"] as? Boolean) ?: true
                 val switchMode = (args["switchMode"] as? Boolean) ?: true
                 val kind = (args["kind"] as? String) ?: QingPrefs.KIND_QING
+                val proxyType = (args["proxyType"] as? String) ?: QingPrefs.PROXY_TYPE_HTTP
+                val username = args["username"] as? String
+                val password = args["password"] as? String
+                val clearPassword = (args["clearPassword"] as? Boolean) ?: false
 
                 val saved = QingPrefs.upsertDesktop(
                     ctx = this,
@@ -277,12 +334,17 @@ class MainActivity : FlutterActivity() {
                     controlAddr = controlAddr,
                     token = token,
                     defaultName = defaultName,
+                    desktopId = desktopId,
                     caSha256 = caSha256,
                     caHashFile = caHashFile,
                     customName = customName,
                     id = id,
                     setActive = setActive,
                     kind = kind,
+                    proxyType = proxyType,
+                    username = username,
+                    password = password,
+                    clearPassword = clearPassword,
                 )
                 if (switchMode) {
                     QingPrefs.setMode(this, QingPrefs.MODE_COLLABORATIVE)
@@ -394,9 +456,18 @@ class MainActivity : FlutterActivity() {
 
             "getAppIcon" -> {
                 val pkg = call.argument<String>("pkg") ?: ""
-                bgExec.execute {
+                iconExec.execute {
                     val b64 = if (pkg.isNotEmpty()) AppScanner.getAppIconBase64(applicationContext, pkg, 96) else ""
                     mainHandler.post { result.success(b64) }
+                }
+            }
+
+            "getAppIcons" -> {
+                val pkgs = call.argument<List<String>>("pkgs") ?: emptyList()
+                val sizePx = call.argument<Int>("sizePx") ?: 96
+                iconExec.execute {
+                    val map = AppScanner.getAppIconsBatch(applicationContext, pkgs, sizePx)
+                    mainHandler.post { result.success(map) }
                 }
             }
 
@@ -405,8 +476,48 @@ class MainActivity : FlutterActivity() {
                 bgExec.execute {
                     try {
                         QingVpnService.ensureCoreStarted(applicationContext)
+                        NetworkMonitor.start(applicationContext)
+                        val extraFuture = if (NetworkMonitor.allLanNetworks().size > 1) {
+                            java.util.concurrent.CompletableFuture.supplyAsync {
+                                NetworkMonitor.discoverDesktopsOnLanNetworks(
+                                    timeoutMs = timeoutMs.coerceAtMost(1200),
+                                    onlySecondary = true,
+                                )
+                            }
+                        } else {
+                            null
+                        }
                         val raw = QingCoreJni.nativeDiscoverDesktops(timeoutMs)
-                        mainHandler.post { result.success(raw) }
+                        val root = try {
+                            org.json.JSONObject(raw)
+                        } catch (_: Exception) {
+                            org.json.JSONObject().put("ok", true).put("desktops", org.json.JSONArray())
+                        }
+                        val arr = root.optJSONArray("desktops") ?: org.json.JSONArray()
+                        val seen = HashSet<String>()
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val host = obj.optString("host", "").trim().lowercase()
+                            val port = obj.optInt("proxyPort", 0)
+                            if (host.isNotEmpty() && port > 0) seen.add("$host:$port")
+                        }
+                        val extra = try {
+                            extraFuture?.get(1500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        } catch (_: Exception) {
+                            null
+                        }
+                        extra?.forEach { obj ->
+                            val host = obj.optString("host", "").trim().lowercase()
+                            val port = obj.optInt("proxyPort", 0)
+                            val key = "$host:$port"
+                            if (host.isNotEmpty() && port > 0 && seen.add(key)) {
+                                arr.put(obj)
+                            }
+                        }
+                        root.put("desktops", arr)
+                        root.put("lanSignature", NetworkMonitor.activeLanSignature())
+                        val merged = root.toString()
+                        mainHandler.post { result.success(merged) }
                     } catch (e: Exception) {
                         mainHandler.post { result.error("DISCOVER_ERR", e.message, null) }
                     }
@@ -422,6 +533,38 @@ class MainActivity : FlutterActivity() {
                         mainHandler.post { result.success(raw) }
                     } catch (e: Exception) {
                         mainHandler.post { result.error("PING_ERR", e.message, null) }
+                    }
+                }
+            }
+
+            "probeExternalProxy" -> {
+                val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
+                val proxyType = (args["proxyType"] as? String) ?: QingPrefs.PROXY_TYPE_HTTP
+                val proxyAddr = (args["proxyAddr"] as? String).orEmpty()
+                val username = (args["username"] as? String).orEmpty()
+                val inputPassword = (args["password"] as? String).orEmpty()
+                val profileId = (args["profileId"] as? String).orEmpty()
+                val clearPassword = (args["clearPassword"] as? Boolean) ?: false
+                val timeoutMs = (args["timeoutMs"] as? Number)?.toInt() ?: 3000
+                bgExec.execute {
+                    try {
+                        QingVpnService.ensureCoreStarted(applicationContext)
+                        val effectivePassword = when {
+                            clearPassword -> ""
+                            inputPassword.isNotEmpty() -> inputPassword
+                            profileId.isNotBlank() -> QingPrefs.getDesktopById(applicationContext, profileId)?.decryptedPassword().orEmpty()
+                            else -> ""
+                        }
+                        val spec = QingPrefs.DesktopProfile.buildExternalProxySpec(
+                            proxyType = proxyType,
+                            proxyAddr = proxyAddr,
+                            username = username,
+                            password = effectivePassword,
+                        )
+                        val raw = QingCoreJni.nativeProbeExternalProxy(spec, timeoutMs)
+                        mainHandler.post { result.success(raw) }
+                    } catch (e: Exception) {
+                        mainHandler.post { result.error("PROBE_ERR", e.message, null) }
                     }
                 }
             }
@@ -480,9 +623,23 @@ class MainActivity : FlutterActivity() {
                                 .orEmpty()
                         }
                         if (targetAddr.isBlank()) {
-                            mainHandler.post { result.success(mapOf("ok" to false, "error" to QingLocaleHelper.getString(applicationContext, R.string.main_err_empty_ctrl_addr))) }
+                            mainHandler.post {
+                                result.success(
+                                    mapOf(
+                                        "ok" to false,
+                                        "errorCode" to "desktop_addr_empty",
+                                        "errorDetail" to "",
+                                        "error" to QingLocaleHelper.getString(applicationContext, R.string.main_err_empty_ctrl_addr),
+                                    )
+                                )
+                            }
                             return@execute
                         }
+                        val emitProg = (method == "module" || method == "auto_module")
+                        val progCb: ((String, Double, String) -> Unit)? = if (emitProg) {
+                            { stage, progress, detail -> emitCertProgress("hot_update", stage, progress, detail) }
+                        } else null
+                        progCb?.invoke("fetch_desktop_ca", 0.10, targetAddr)
                         val fetched = CertManager.fetchDesktopCertBundle(targetAddr)
                         QingPrefs.updateDesktopCertMeta(
                             applicationContext,
@@ -491,12 +648,13 @@ class MainActivity : FlutterActivity() {
                             fetched.hashFile,
                         )
                         val res: Map<String, Any> = when (method) {
-                            "auto_module" -> CertManager.autoAppendCertToActiveModule(applicationContext, fetched)
+                            "auto_module" -> CertManager.autoAppendCertToActiveModule(applicationContext, fetched, progCb)
                             "module" -> CertManager.performModuleAction(
                                 applicationContext,
                                 fetched.pemBytes,
                                 fetched.hashFile,
                                 action = "add",
+                                onProgress = progCb,
                             )
                             "system" -> CertManager.installSystemCertRoot(
                                 applicationContext,
@@ -534,9 +692,29 @@ class MainActivity : FlutterActivity() {
                                 )
                             )
                         }
-                    } catch (e: Exception) {
+                    } catch (e: CertManager.DesktopCertFetchException) {
                         mainHandler.post {
-                            result.success(mapOf("ok" to false, "error" to (e.message ?: QingLocaleHelper.getString(applicationContext, R.string.main_err_fetch_install_cert))))
+                            result.success(
+                                mapOf(
+                                    "ok" to false,
+                                    "errorCode" to e.errorCode,
+                                    "httpCode" to e.httpCode,
+                                    "errorDetail" to e.detail,
+                                    "error" to e.detail,
+                                )
+                            )
+                        }
+                    } catch (e: Exception) {
+                        val detail = e.message ?: QingLocaleHelper.getString(applicationContext, R.string.main_err_fetch_install_cert)
+                        mainHandler.post {
+                            result.success(
+                                mapOf(
+                                    "ok" to false,
+                                    "errorCode" to CertManager.classifyDesktopFetchError(e),
+                                    "errorDetail" to detail,
+                                    "error" to detail,
+                                )
+                            )
                         }
                     }
                 }
@@ -626,22 +804,61 @@ class MainActivity : FlutterActivity() {
             "requestDesktopStartCapture" -> {
                 val controlAddr = call.argument<String>("controlAddr") ?: ""
                 val token = call.argument<String>("token") ?: ""
+                val targetProfileId = call.argument<String>("profileId").orEmpty()
+                val expectedDesktopId = call.argument<String>("expectedDesktopId").orEmpty()
                 bgExec.execute {
+                    val prevProxyAddr = QingPrefs.getCollabAddr(applicationContext)
+                    val active = if (targetProfileId.isNotBlank()) {
+                        QingPrefs.getDesktopById(applicationContext, targetProfileId)
+                    } else {
+                        QingPrefs.getActiveDesktop(applicationContext)
+                    }
                     val res = CollabControlClient.requestDesktopStartCaptureWithRediscover(
-                        applicationContext,
-                        controlAddr,
-                        token,
+                        ctx = applicationContext,
+                        controlAddr = controlAddr,
+                        token = token,
+                        targetProfileId = targetProfileId.ifBlank { active?.id.orEmpty() },
+                        expectedDesktopId = expectedDesktopId.ifBlank { active?.desktopId.orEmpty() },
                     )
-                    val updatedProxyAddr = res.newProxyAddr.ifBlank { QingPrefs.getCollabAddr(applicationContext) }
-                    val updatedControlAddr = res.newControlAddr.ifBlank { QingPrefs.getCollabApiAddr(applicationContext) }
+                    val updatedProxyAddr = QingPrefs.getCollabAddr(applicationContext)
+                    val updatedControlAddr = QingPrefs.getCollabApiAddr(applicationContext)
                     if (res.ok) {
-                        QingVpnService.clearCollabHealthState(applicationContext, dismissNotif = true)
-                        if (QingVpnService.running.get()) {
+                        val endpointChanged = updatedProxyAddr != prevProxyAddr
+                        if (QingVpnService.running.get() && endpointChanged) {
+                            QingVpnService.clearCollabHealthState(applicationContext, dismissNotif = true)
                             QingVpnService.reloadMode(applicationContext)
+                        } else if (QingVpnService.running.get()) {
+                            // 端点未变化时仅更新健康态，不触发重复 reloadMode / 重复 App 同步。
+                            QingVpnService.markCollabConnectedFromExternal(applicationContext)
                         } else {
+                            QingVpnService.clearCollabHealthState(applicationContext, dismissNotif = true)
                             QingVpnService.refreshRuntimeTargetCache(applicationContext)
                             QingVpnService.notifyStateChanged(applicationContext)
                         }
+                    } else if (res.rediscovered && active != null && res.newProxyAddr.isNotBlank()) {
+                        QingVpnService.recordCollabCandidate(
+                            ctx = applicationContext,
+                            profile = active,
+                            newProxyAddr = res.newProxyAddr,
+                            newControlAddr = res.newControlAddr,
+                            candidateName = res.candidateName,
+                            candidateDesktopId = res.candidateDesktopId,
+                            candidateCaSha256 = res.candidateCaSha256,
+                            candidateCaHashFile = res.candidateCaHashFile,
+                            postNotif = false,
+                        )
+                    } else if (res.identityMismatch) {
+                        val title = QingLocaleHelper.getString(applicationContext, R.string.vpn_alert_identity_mismatch_title)
+                        val msg = res.error.ifBlank {
+                            QingLocaleHelper.getString(
+                                applicationContext,
+                                R.string.vpn_alert_identity_mismatch_msg,
+                                active?.displayName ?: controlAddr,
+                                controlAddr,
+                                controlAddr,
+                            )
+                        }
+                        QingVpnService.recordCollabIdentityMismatch(applicationContext, title, msg)
                     }
                     mainHandler.post {
                         result.success(
@@ -649,12 +866,79 @@ class MainActivity : FlutterActivity() {
                                 "ok" to res.ok,
                                 "capturing" to res.capturing,
                                 "proxyPort" to res.proxyPort,
+                                "desktopId" to res.desktopId,
                                 "proxyAddr" to updatedProxyAddr,
                                 "controlAddr" to updatedControlAddr,
                                 "rediscovered" to res.rediscovered,
+                                "identityMismatch" to res.identityMismatch,
+                                "candidateProxyAddr" to res.newProxyAddr,
+                                "candidateControlAddr" to res.newControlAddr,
+                                "candidateName" to res.candidateName,
+                                "candidateDesktopId" to res.candidateDesktopId,
+                                "candidateCaSha256" to res.candidateCaSha256,
+                                "candidateCaHashFile" to res.candidateCaHashFile,
                                 "statusCode" to res.statusCode,
                                 "needsRePair" to res.needsRePair,
                                 "error" to res.error,
+                            )
+                        )
+                    }
+                }
+            }
+
+            "confirmDesktopEndpointUpdate" -> {
+                val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
+                val profileId = (args["profileId"] as? String).orEmpty().trim()
+                val desktopId = (args["desktopId"] as? String).orEmpty().trim()
+                val proxyAddr = (args["proxyAddr"] as? String).orEmpty().trim()
+                val controlAddr = (args["controlAddr"] as? String).orEmpty().trim()
+                val defaultName = (args["defaultName"] as? String).orEmpty().trim()
+                val caSha256 = (args["caSha256"] as? String).orEmpty().trim()
+                val caHashFile = (args["caHashFile"] as? String).orEmpty().trim()
+                val reconnect = (args["reconnect"] as? Boolean) ?: true
+                bgExec.execute {
+                    val updated = QingPrefs.updateDesktopEndpoints(
+                        ctx = applicationContext,
+                        targetId = profileId,
+                        proxyAddr = proxyAddr,
+                        controlAddr = controlAddr,
+                        defaultName = defaultName,
+                        desktopId = desktopId,
+                        caSha256 = caSha256,
+                        caHashFile = caHashFile,
+                        requireIdentityMatch = true,
+                    )
+                    if (updated == null) {
+                        mainHandler.post {
+                            result.success(
+                                mapOf(
+                                    "ok" to false,
+                                    "error" to QingLocaleHelper.getString(applicationContext, R.string.main_err_desktop_update_mismatch),
+                                )
+                            )
+                        }
+                        return@execute
+                    }
+                    QingVpnService.clearCollabHealthState(applicationContext, dismissNotif = true)
+                    if (reconnect) {
+                        val ctrl = updated.effectiveControlAddr
+                        if (ctrl.isNotEmpty()) {
+                            CollabControlClient.requestDesktopStartCapture(ctrl, updated.token, applicationContext)
+                        }
+                    }
+                    if (QingVpnService.running.get()) {
+                        QingVpnService.reloadMode(applicationContext)
+                    } else {
+                        QingVpnService.refreshRuntimeTargetCache(applicationContext)
+                        QingTileService.requestRefresh(applicationContext)
+                        QingVpnService.notifyStateChanged(applicationContext)
+                    }
+                    mainHandler.post {
+                        result.success(
+                            mapOf(
+                                "ok" to true,
+                                "desktop" to updated.toMap(),
+                                "prefs" to QingPrefs.toMap(applicationContext),
                             )
                         )
                     }
@@ -751,6 +1035,14 @@ class MainActivity : FlutterActivity() {
                             val dSha = d.caSha256.replace(":", "").uppercase()
                             if (dSha.isNotEmpty()) knownOwners[dSha] = QingLocaleHelper.getString(applicationContext, R.string.cert_owner_desktop_fmt, d.displayName)
                         }
+                        val progOpType = if (action == "install" || forceReinstall) "flash" else "hot_update"
+                        val emitProg = action == "install" || action == "overwrite" || action == "add"
+                        val progCb: ((String, Double, String) -> Unit)? = if (emitProg) {
+                            { stage, progress, detail ->
+                                val op = if (stage == "pack_module" || stage == "flash_module") "flash" else progOpType
+                                emitCertProgress(op, stage, progress, detail)
+                            }
+                        } else null
                         val res = CertManager.performModuleAction(
                             applicationContext,
                             pem,
@@ -759,10 +1051,22 @@ class MainActivity : FlutterActivity() {
                             deleteNames,
                             forceReinstall,
                             knownOwners,
+                            onProgress = progCb,
                         )
                         mainHandler.post { result.success(res) }
                     } catch (e: Exception) {
-                        mainHandler.post { result.success(mapOf("ok" to false, "error" to (e.message ?: QingLocaleHelper.getString(applicationContext, R.string.main_err_module_op)))) }
+                        val detail = e.message ?: QingLocaleHelper.getString(applicationContext, R.string.main_err_module_op)
+                        val fallbackCode = if (action == "install" || forceReinstall) "module_flash_failed" else "hot_update_failed"
+                        mainHandler.post {
+                            result.success(
+                                mapOf(
+                                    "ok" to false,
+                                    "errorCode" to fallbackCode,
+                                    "errorDetail" to detail,
+                                    "error" to detail,
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -825,19 +1129,8 @@ class MainActivity : FlutterActivity() {
                         QingVpnService.ensureCoreStarted(applicationContext)
                         val snap = QingVpnService.buildStateSnapshot(applicationContext)
                         val (pem, hashFile) = if (collabAddr.isNotBlank()) {
-                            val clean = collabAddr.trim().removePrefix("http://").removePrefix("https://").substringBefore("/")
-                            NetworkMonitor.executeLanAwareHttp(
-                                java.net.URL("http://$clean/api/cert/system"),
-                                connectTimeoutMs = 5000,
-                                readTimeoutMs = 5000,
-                            ) { conn ->
-                                var fname = "qing-desktop.0"
-                                val cd = conn.getHeaderField("Content-Disposition") ?: ""
-                                val m = Regex("filename=\"?([0-9a-fA-F]{8}\\.\\d+)\"?").find(cd)
-                                if (m != null) fname = m.groupValues[1]
-                                val sysBytes = conn.inputStream.readBytes()
-                                Pair(sysBytes, fname)
-                            }
+                            val fetched = CertManager.fetchDesktopCertBundle(collabAddr)
+                            Pair(fetched.pemBytes, fetched.hashFile)
                         } else {
                             val caPath = snap["caPath"] as? String ?: ""
                             val caHash = snap["caHash"] as? String ?: ""

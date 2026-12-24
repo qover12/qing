@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../theme/qing_motion.dart';
 import '../../widgets/qing_ui_kit.dart';
 
 /// 设置页统一柔和彩色圆角图标框（与工具页视觉语言保持一致）。
@@ -115,7 +116,10 @@ class SettingsNavTile extends StatelessWidget {
         enabled ? iconColor : Theme.of(context).colorScheme.outline;
     final chevronColor = Theme.of(context).colorScheme.onSurfaceVariant;
 
-    return ListTile(
+    return QingPressable(
+      pressedScale: 0.985,
+      enabled: enabled && onTap != null,
+      child: ListTile(
       enabled: enabled,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
       minLeadingWidth: 38,
@@ -161,6 +165,7 @@ class SettingsNavTile extends StatelessWidget {
         ],
       ),
       onTap: enabled ? onTap : null,
+      ),
     );
   }
 }

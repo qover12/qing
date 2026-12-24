@@ -4,8 +4,8 @@ import '../core/kernel_api_ext.dart';
 import '../state/capture_controller.dart';
 import '../state/locale_controller.dart';
 import '../state/update_controller.dart';
+import '../theme/qing_motion.dart';
 import '../theme/qing_theme.dart';
-import '../widgets/glass_nav_bar.dart';
 import '../widgets/qing_ui_kit.dart';
 import 'about_page.dart';
 import 'app_filter_page.dart';
@@ -387,15 +387,18 @@ class _SettingsPageState extends State<SettingsPage> {
                         iconColor: accent,
                         icon: Icons.info_outline_rounded,
                         title: AppLocalizations.of(context)!.settingsItemAbout,
-                        titleBadge: hasUpdate
-                            ? QingBadgeTag(
-                                text: AppLocalizations.of(context)!.settingsNewVersionBadge(pendingVer),
-                                color: const Color(0xFFDC2626),
-                              )
-                            : null,
-                        subtitle: hasUpdate
-                            ? AppLocalizations.of(context)!.settingsVersionUpgradable(verLabel, pendingVer)
-                            : AppLocalizations.of(context)!.settingsVersionLabel(verLabel),
+                        titleBadge: QingAnimatedScaleFade(
+                          child: hasUpdate
+                              ? QingBadgeTag(
+                                  key: ValueKey('upd_$pendingVer'),
+                                  text: AppLocalizations.of(context)!
+                                      .settingsNewVersionBadge(pendingVer),
+                                  color: const Color(0xFFDC2626),
+                                )
+                              : null,
+                        ),
+                        subtitle: AppLocalizations.of(context)!
+                            .settingsVersionLabel(verLabel),
                         onTap: () => _pushAndRefresh(
                           AboutPage(
                             ctrl: ctrl,

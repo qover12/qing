@@ -44,6 +44,13 @@ func (c *prefixConn) CloseRead() error {
 // peekConnectionMeta 读取连接首包，尽量提取真实域名（TLS SNI > HTTP Host > DNS 缓存 > 原始目标 IP），
 // 并返回一个无损重放首包的 net.Conn。
 func peekConnectionMeta(conn net.Conn, dstIP string, dstPort int, dnsLookup func(string) string) (string, net.Conn) {
+	target, replay, _ := peekConnectionMetaEx(conn, dstIP, dstPort, dnsLookup)
+	return target, replay
+}
+
+// peekConnectionMetaEx 在 peekConnectionMeta 基础上额外返回首包是否为明文 HTTP/1.x 请求（非 CONNECT），
+// 供通用外部 HTTP 代理对明文 80 等流量采用标准 absolute-form 代理转发。
+func peekConnectionMetaEx(conn net.Conn, dstIP string, dstPort int, dnsLookup func(string) string) (string, net.Conn, bool) {
 	fallback := net.JoinHostPort(dstIP, strconv.Itoa(dstPort))
 
 	// 短超时预读首包：若为服务端先发 banner 的协议（SSH/SMTP 等），超时后立刻透传不阻塞。
@@ -85,25 +92,39 @@ func peekConnectionMeta(conn net.Conn, dstIP string, dstPort int, dnsLookup func
 
 	// 1. TLS ClientHello -> SNI
 	if sni := extractTLSClientHelloSNI(pre); sni != "" {
-		return net.JoinHostPort(sni, strconv.Itoa(dstPort)), replay
+		return net.JoinHostPort(sni, strconv.Itoa(dstPort)), replay, false
 	}
 
 	// 2. 明文 HTTP -> Host 头
+	plainHTTP := isPlainHTTPFirstPacket(pre)
 	if host := extractHTTPHost(pre); host != "" {
 		if _, _, err := net.SplitHostPort(host); err == nil {
-			return host, replay
+			return host, replay, plainHTTP
 		}
-		return net.JoinHostPort(host, strconv.Itoa(dstPort)), replay
+		return net.JoinHostPort(host, strconv.Itoa(dstPort)), replay, plainHTTP
 	}
 
 	// 3. 被动 DNS 缓存兜底
 	if dnsLookup != nil {
 		if domain := dnsLookup(dstIP); domain != "" {
-			return net.JoinHostPort(domain, strconv.Itoa(dstPort)), replay
+			return net.JoinHostPort(domain, strconv.Itoa(dstPort)), replay, plainHTTP
 		}
 	}
 
-	return fallback, replay
+	return fallback, replay, plainHTTP
+}
+
+// isPlainHTTPFirstPacket 判断首包是否为明文 HTTP 请求（排除 CONNECT 隧道）。
+func isPlainHTTPFirstPacket(data []byte) bool {
+	if len(data) < 12 || bytes.HasPrefix(data, []byte("CONNECT ")) {
+		return false
+	}
+	for _, p := range httpMethodPrefixes {
+		if bytes.HasPrefix(data, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // extractTLSClientHelloSNI 从 TLS Record 中提取 ClientHello 的 SNI 域名（零外部依赖）。

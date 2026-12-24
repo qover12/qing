@@ -16,7 +16,7 @@
   "desktop.rule.label.script": "腳本",
   "desktop.rule.label.throttle": "網路限制",
   "desktop.rule.manage_rules": "管理規則",
-  "desktop.rule.master_disabled": "{label}總開關已停用，請先啟用",
+  "desktop.rule.master_disabled": "{label}未啟用",
   "desktop.rule.speed_disabled": "網速限制已停用",
   "desktop.rule.speed_enabled": "網速限制已啟用",
   "desktop.rule.state_disabled": "{label}已停用",

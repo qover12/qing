@@ -580,6 +580,7 @@ function reqHdrTool(tool, f, persist){
 // 用 fixed 浮层原地覆盖单元格展开，避免改变原行高而挤走下方行。
 window.QKVOverlay = (function(){
   const PREF_KEY = 'qing_kv_viewer_prefs';
+  const PREF_VERSION = 2;
   const CODE_PREVIEW_MAX = 256 * 1024;
   const HEX_PREVIEW_MAX = 64 * 1024;
   const HEX_BYTE_UP = Array.from({ length: 256 }, (_, b) => b.toString(16).padStart(2, '0').toUpperCase());
@@ -602,18 +603,23 @@ window.QKVOverlay = (function(){
   }
 
   function loadPrefs(){
+    const def = { v: PREF_VERSION, wrap: true, pretty: false };
     try{
       const raw = localStorage.getItem(PREF_KEY);
-      if(!raw) return { wrap: true, pretty: true };
+      if(!raw) return def;
       const parsed = JSON.parse(raw);
-      return { wrap: parsed.wrap !== false, pretty: parsed.pretty !== false };
+      if(!parsed || parsed.v !== PREF_VERSION){
+        savePrefs(def);
+        return def;
+      }
+      return { v: PREF_VERSION, wrap: parsed.wrap !== false, pretty: parsed.pretty === true };
     }catch(_e){
-      return { wrap: true, pretty: true };
+      return def;
     }
   }
 
   function savePrefs(p){
-    try{ localStorage.setItem(PREF_KEY, JSON.stringify({ wrap: !!p.wrap, pretty: !!p.pretty })); }catch(_e){}
+    try{ localStorage.setItem(PREF_KEY, JSON.stringify({ v: PREF_VERSION, wrap: !!p.wrap, pretty: !!p.pretty })); }catch(_e){}
   }
 
   // 仅将合法 JSON 对象 {...} 或数组 [...] 判为 JSON，避免把纯数字或布尔参数误判成 JSON。
@@ -810,6 +816,12 @@ window.QKVOverlay = (function(){
         close: () => close(true),
       });
     }
+    window.addEventListener('resize', () => {
+      if(mode !== 'ro' || !ov || !ov.classList.contains('open') || !roState || !anchorTd || !anchorTd.isConnected) return;
+      const bodyEl = ov.querySelector('.qkv-ro');
+      const metaEl = ov.querySelector('.qkv-meta');
+      positionViewer(anchorTd, bodyEl, roState.fmt, roState.rawStr, metaEl ? 32 : 0, !!roState.expanded);
+    });
   }
 
   function positionBox(td, contentEl, extraH){
@@ -838,42 +850,70 @@ window.QKVOverlay = (function(){
     });
   }
 
-  function positionViewer(td, bodyEl, fmt, rawStr, metaH){
+  function positionViewer(td, bodyEl, fmt, rawStr, metaH, expanded){
     const rect = td.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const headH = 28;
-    const isRich = fmt === 'json' || fmt === 'xml' || rawStr.length > 80 || rawStr.includes('\n');
-    let targetW = Math.max(Math.round(rect.width), 300);
-    let maxBodyH = 180;
-    if(fmt === 'binary'){
-      targetW = Math.min(648, vw - 16);
-      maxBodyH = 380;
-    } else if(isRich){
-      targetW = Math.min(Math.max(targetW, 500), vw - 16);
-      maxBodyH = 400;
-    } else {
-      targetW = Math.min(Math.max(targetW, 300), 460);
-      maxBodyH = 180;
+    const extraH = metaH || 0;
+    ov.classList.toggle('qkv-expanded', !!expanded);
+    if(expanded){
+      const targetW = Math.max(360, Math.min(vw - 32, Math.round(vw * 0.86)));
+      const targetH = Math.max(240, Math.min(vh - 32, Math.round(vh * 0.84)));
+      const left = Math.max(16, Math.round((vw - targetW) / 2));
+      const top = Math.max(16, Math.round((vh - targetH) / 2));
+      const bodyH = Math.max(140, targetH - headH - extraH - 2);
+      ov.style.setProperty('left', left + 'px');
+      ov.style.setProperty('top', top + 'px');
+      ov.style.setProperty('width', targetW + 'px');
+      ov.style.setProperty('height', targetH + 'px');
+      ov.style.setProperty('min-height', '0px');
+      if(bodyEl){
+        bodyEl.style.setProperty('max-height', bodyH + 'px');
+      }
+      return;
     }
-    const left = Math.max(8, Math.min(Math.round(rect.left), vw - targetW - 8));
-    const top = Math.max(8, Math.round(rect.top - headH));
-    const availBodyH = Math.max(110, vh - top - headH - (metaH || 0) - 12);
+    ov.style.removeProperty('height');
+    const isCode = fmt === 'json' || fmt === 'xml';
+    let targetW = Math.max(Math.round(rect.width), 320);
+    let maxBodyH = 220;
+    if(fmt === 'binary'){
+      targetW = Math.min(Math.max(648, Math.round(vw * 0.56)), vw - 24);
+      maxBodyH = Math.min(Math.round(vh * 0.65), 620);
+    } else if(isCode){
+      targetW = Math.min(Math.max(targetW, Math.min(Math.round(vw * 0.6), 860), 600), vw - 24);
+      maxBodyH = Math.min(Math.round(vh * 0.65), 620);
+    } else if(rawStr.length > 80 || rawStr.includes('\n')){
+      targetW = Math.min(Math.max(targetW, 420), Math.max(560, Math.round(rect.width)));
+      maxBodyH = Math.min(Math.round(vh * 0.45), 360);
+    } else {
+      targetW = Math.min(Math.max(targetW, 320), 520);
+      maxBodyH = 220;
+    }
+    const left = Math.max(12, Math.min(Math.round(rect.left), vw - targetW - 12));
+    const maxAvailH = Math.max(140, vh - headH - extraH - 24);
+    const bodyMaxH = Math.min(maxBodyH, maxAvailH);
+    const initTop = Math.max(12, Math.round(rect.top - headH));
     ov.style.setProperty('left', left + 'px');
-    ov.style.setProperty('top', top + 'px');
+    ov.style.setProperty('top', initTop + 'px');
     ov.style.setProperty('width', targetW + 'px');
     ov.style.setProperty('min-height', '0px');
     if(bodyEl){
-      bodyEl.style.setProperty('max-height', Math.min(maxBodyH, availBodyH) + 'px');
+      bodyEl.style.setProperty('max-height', bodyMaxH + 'px');
     }
-    requestAnimationFrame(() => {
-      if(!ov || !ov.classList.contains('open')) return;
-      const r2 = ov.getBoundingClientRect();
-      if(r2.bottom > window.innerHeight - 8){
-        const shift = Math.min(r2.top - 8, r2.bottom - (window.innerHeight - 8));
-        if(shift > 0) ov.style.setProperty('top', Math.max(8, Math.round(r2.top - shift)) + 'px');
+    // 仅当真实渲染高度超出视口底部时才精准上移，避免短内容被预估高度顶飞到屏幕上方。
+    const r2 = ov.getBoundingClientRect();
+    let finalTop = initTop;
+    if(r2.bottom > vh - 12){
+      finalTop = Math.max(12, Math.round(initTop - (r2.bottom - (vh - 12))));
+      ov.style.setProperty('top', finalTop + 'px');
+    }
+    if(bodyEl){
+      const finalAvail = Math.max(140, vh - finalTop - headH - extraH - 12);
+      if(finalAvail < bodyMaxH){
+        bodyEl.style.setProperty('max-height', finalAvail + 'px');
       }
-    });
+    }
   }
 
   function close(commit, instant){
@@ -901,7 +941,8 @@ window.QKVOverlay = (function(){
         try{ sel.removeAllRanges(); }catch(_e){}
       }
       const wasOpen = ov.classList.contains('open');
-      ov.classList.remove('open', 'qkv-viewer');
+      ov.classList.remove('open', 'qkv-viewer', 'qkv-expanded');
+      ov.style.removeProperty('height');
       if(wasOpen && !instant && window.QMOTION && typeof QMOTION.leaveStyle === 'function'){
         const elRef = ov;
         QMOTION.leaveStyle(elRef, 'menu', () => {
@@ -1127,23 +1168,56 @@ window.QKVOverlay = (function(){
 
     const head = document.createElement('div');
     head.className = 'qkv-head';
+    const expanded = !!roState.expanded;
+    const canPretty = fmt === 'json' || fmt === 'xml';
     head.innerHTML =
       `<div class="qkv-title-wrap">`
       + `<span class="qkv-title">${esc(title)}</span>`
       + `<span class="qkv-subtag">${esc(sizeText)}</span>`
       + `</div>`
       + `<div class="qkv-acts">`
+      + (canPretty
+        ? `<button type="button" class="qkv-toggle-btn${prefs.pretty ? ' is-on' : ''}" data-qkv-act="pretty" aria-pressed="${prefs.pretty ? 'true' : 'false'}" data-tip="${esc(QI18N.t('df.kv_fmt_toggle'))}">${esc(QI18N.t('df.kv_fmt_toggle'))}</button>`
+        : '')
       + `<button type="button" class="qkv-fmt-btn" data-qkv-act="fmt" data-tip="${esc(QI18N.t('df.kv_fmt_tip'))}">${meta.icon}<span>${meta.label}</span><span class="qkv-chev">${qkvIcon('ui_chevron_down')}</span></button>`
+      + `<button type="button" class="qkv-ico-btn${expanded ? ' is-on' : ''}" data-qkv-act="expand" data-tip="${esc(QI18N.t(expanded ? 'df.kv_restore' : 'df.kv_expand'))}">${qkvIcon(expanded ? 'ic_windows_normal' : 'ic_windows_maximum')}</button>`
       + `<button type="button" class="qkv-ico-btn" data-qkv-act="copy" data-tip="${esc(QI18N.t('df.kv_copy_view'))}">${qkvIcon('ic_action_copy')}</button>`
       + `<button type="button" class="qkv-ico-btn" data-qkv-act="save" data-tip="${esc(QI18N.t('df.kv_save_file', { ext: payload.ext }))}">${qkvIcon('ic_action_download')}</button>`
       + `</div>`;
     ov.appendChild(head);
 
+    const prettyBtn = head.querySelector('[data-qkv-act="pretty"]');
+    if(prettyBtn){
+      prettyBtn.onclick = (e) => {
+        e.stopPropagation();
+        if(!roState) return;
+        const nextPrefs = loadPrefs();
+        nextPrefs.pretty = !nextPrefs.pretty;
+        savePrefs(nextPrefs);
+        closeFmtMenu(true);
+        renderReadonlyBody(false);
+      };
+    }
     fmtBtnEl = head.querySelector('[data-qkv-act="fmt"]');
     if(fmtBtnEl){
       fmtBtnEl.onclick = (e) => {
         e.stopPropagation();
         openFmtMenu(fmtBtnEl);
+      };
+    }
+    const expandBtn = head.querySelector('[data-qkv-act="expand"]');
+    if(expandBtn){
+      expandBtn.onclick = (e) => {
+        e.stopPropagation();
+        if(!roState || !anchorTd || !anchorTd.isConnected) return;
+        roState.expanded = !roState.expanded;
+        const nextExp = !!roState.expanded;
+        expandBtn.classList.toggle('is-on', nextExp);
+        expandBtn.setAttribute('data-tip', QI18N.t(nextExp ? 'df.kv_restore' : 'df.kv_expand'));
+        expandBtn.innerHTML = qkvIcon(nextExp ? 'ic_windows_normal' : 'ic_windows_maximum');
+        const bodyEl = ov.querySelector('.qkv-ro');
+        const metaEl = ov.querySelector('.qkv-meta');
+        positionViewer(anchorTd, bodyEl, roState.fmt, roState.rawStr, metaEl ? 32 : 0, nextExp);
       };
     }
     const copyBtn = head.querySelector('[data-qkv-act="copy"]');
@@ -1228,7 +1302,7 @@ window.QKVOverlay = (function(){
     }
 
     ov.classList.add('open');
-    positionViewer(anchorTd, ro, fmt, rawStr, metaH);
+    positionViewer(anchorTd, ro, fmt, rawStr, metaH, !!roState.expanded);
     if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
 
     ro.focus({ preventScroll: true });
@@ -1260,6 +1334,7 @@ window.QKVOverlay = (function(){
       rawStr,
       title,
       fmt: detectDefaultFmt(rawStr),
+      expanded: false,
       opts: opts || null,
     };
     renderReadonlyBody(true);

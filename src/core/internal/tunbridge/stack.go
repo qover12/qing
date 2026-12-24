@@ -45,6 +45,9 @@ type Config struct {
 	ProxyServer *proxy.Server
 	CollabAddr  string
 	BlockQUIC   bool
+	// RejectIPv6 为 true 时在 TUN 入口快速拒绝 IPv6（TCP RST / UDP 不可达），促使双栈 App 毫秒级回落 IPv4；
+	// 零值默认为 false，保持桌面端 Windows TUN 等调用方默认允许 IPv6 抓包。
+	RejectIPv6  bool
 	DNSUpstream string
 	// DNSUpstreams 允许按优先级指定多个上游 DNS（如系统物理网卡 DNS + 用户自定义 DNS + 兜底公共 DNS）。
 	DNSUpstreams []string
@@ -89,10 +92,14 @@ type Bridge struct {
 
 	modeMu       sync.RWMutex
 	mode         string
+	collabTarget CollabTarget
 	collabAddr   string
 	collabHost   string
 	collabPort   int
 	collabCtrlPt int
+
+	blockQuic  atomic.Bool
+	rejectIPv6 atomic.Bool
 
 	dnsMu        sync.RWMutex
 	dnsUpstreams []string
@@ -243,16 +250,8 @@ func (b *Bridge) shouldBypassIP(dstIP string) bool {
 }
 
 func parseCollabTargetParts(addr string) (host string, proxyPort int, ctrlPort int) {
-	norm := normalizeHostPort(addr)
-	if norm == "" {
-		return "", 0, 9001
-	}
-	h, p, err := net.SplitHostPort(norm)
-	if err != nil {
-		return strings.Trim(norm, "[]"), 0, 9001
-	}
-	pn, _ := strconv.Atoi(p)
-	return strings.Trim(h, "[]"), pn, 9001
+	t := ParseCollabTarget(addr)
+	return t.Host, t.Port, t.CtrlPort
 }
 
 // New 创建并启动一个基于给定 TUN ReadWriteCloser 的桥接实例。
@@ -277,8 +276,7 @@ func New(rw io.ReadWriteCloser, cfg Config) (*Bridge, error) {
 		dialer.Resolver = cfg.OutboundResolver
 		collabDialer.Resolver = cfg.OutboundResolver
 	}
-	normCollab := normalizeHostPort(cfg.CollabAddr)
-	cHost, cPort, cCtrl := parseCollabTargetParts(normCollab)
+	parsedTarget := ParseCollabTarget(cfg.CollabAddr)
 	resolveTimeout := cfg.ResolvePackageTimeout
 	if resolveTimeout <= 0 {
 		resolveTimeout = defaultResolvePackageTimeout
@@ -289,16 +287,19 @@ func New(rw io.ReadWriteCloser, cfg Config) (*Bridge, error) {
 		dialer:         dialer,
 		collabDialer:   collabDialer,
 		mode:           cfg.Mode,
-		collabAddr:     normCollab,
-		collabHost:     cHost,
-		collabPort:     cPort,
-		collabCtrlPt:   cCtrl,
+		collabTarget:   parsedTarget,
+		collabAddr:     parsedTarget.DisplayAddr(),
+		collabHost:     parsedTarget.Host,
+		collabPort:     parsedTarget.Port,
+		collabCtrlPt:   parsedTarget.CtrlPort,
 		dnsUpstreams:   normalizeDNSList(cfg.DNSUpstream, cfg.DNSUpstreams),
 		bypassNets:     compileBypassCIDRs(cfg.BypassCIDRs),
 		rw:             rw,
 		resolveTimeout: resolveTimeout,
 		resolveSem:     make(chan struct{}, defaultResolvePackageSlots),
 	}
+	b.blockQuic.Store(cfg.BlockQUIC)
+	b.rejectIPv6.Store(cfg.RejectIPv6)
 
 	if err := b.initStack(); err != nil {
 		_ = rw.Close()
@@ -314,21 +315,31 @@ func New(rw io.ReadWriteCloser, cfg Config) (*Bridge, error) {
 	return b, nil
 }
 
-// SetMode 运行期热切换模式（单体 / 协同）或桌面端目标地址，无需重建 VPN。
+// SetMode 运行期热切换模式（单体 / 协同）或桌面端/外部代理目标配置，无需重建 VPN。
 func (b *Bridge) SetMode(mode, collabAddr string) {
 	if mode != ModeCollaborative {
 		mode = ModeStandalone
 	}
-	norm := normalizeHostPort(collabAddr)
-	cHost, cPort, cCtrl := parseCollabTargetParts(norm)
+	parsed := ParseCollabTarget(collabAddr)
 	b.modeMu.Lock()
 	b.mode = mode
-	b.collabAddr = norm
-	b.collabHost = cHost
-	b.collabPort = cPort
-	b.collabCtrlPt = cCtrl
+	b.collabTarget = parsed
+	b.collabAddr = parsed.DisplayAddr()
+	b.collabHost = parsed.Host
+	b.collabPort = parsed.Port
+	b.collabCtrlPt = parsed.CtrlPort
 	b.modeMu.Unlock()
 	b.resetCollabError()
+}
+
+// SetBlockQUIC 运行期热更新 QUIC (UDP 443) 屏蔽开关，立即生效。
+func (b *Bridge) SetBlockQUIC(on bool) {
+	b.blockQuic.Store(on)
+}
+
+// SetCaptureIPv6 运行期热更新 IPv6 抓包开关；关闭时快速拒绝 IPv6 促使双栈 App 回落 IPv4。
+func (b *Bridge) SetCaptureIPv6(on bool) {
+	b.rejectIPv6.Store(!on)
 }
 
 // SetDNSServers 运行期热更新上游 DNS 列表（物理网络切换时立即生效，无需重建 TUN）。
@@ -357,11 +368,21 @@ func (b *Bridge) currentDNSUpstreams() []string {
 	return out
 }
 
-// Mode 返回当前模式和协同目标地址。
+// Mode 返回当前模式和脱敏后的协同目标地址。
 func (b *Bridge) Mode() (string, string) {
 	b.modeMu.RLock()
 	defer b.modeMu.RUnlock()
 	return b.mode, b.collabAddr
+}
+
+func (b *Bridge) modeAndTarget() (string, CollabTarget) {
+	b.modeMu.RLock()
+	defer b.modeMu.RUnlock()
+	return b.mode, b.collabTarget
+}
+
+func isIPv6Literal(ipStr string) bool {
+	return strings.Contains(ipStr, ":")
 }
 
 func (b *Bridge) isCollabSelfTarget(dstIP string, dstPort int) bool {
@@ -654,6 +675,12 @@ func (b *Bridge) acceptTCPForward(r *tcp.ForwarderRequest) {
 	dstIP := id.LocalAddress.String()
 	dstPort := int(id.LocalPort)
 
+	// 未开启 IPv6 抓包时在 TCP SYN 阶段立即回 RST，促使 Happy Eyeballs 双栈 App 毫秒级回落 IPv4 避免漏抓。
+	if isIPv6Literal(dstIP) && b.rejectIPv6.Load() {
+		r.Complete(true)
+		return
+	}
+
 	var pkg string
 	if dstPort != 53 && dstPort != 853 && b.cfg.ResolvePackage != nil {
 		pkg = b.resolvePackageBounded(6, srcIP, srcPort, dstIP, dstPort)
@@ -703,12 +730,12 @@ func (b *Bridge) acceptTCPForward(r *tcp.ForwarderRequest) {
 		return
 	}
 
-	targetHost, replayConn := peekConnectionMeta(conn, dstIP, dstPort, b.dnsCache.Lookup)
-	mode, collabAddr := b.Mode()
+	targetHost, replayConn, isPlainHTTP := peekConnectionMetaEx(conn, dstIP, dstPort, b.dnsCache.Lookup)
+	mode, collabTarget := b.modeAndTarget()
 
-	if mode == ModeCollaborative && collabAddr != "" {
-		if err := forwardViaCollabWithHook(replayConn, collabAddr, targetHost, pkg, b.collabDialer, b.resetCollabError); err != nil {
-			// 仅传输层连不上桌面端时计入协同断流计数；桌面端正常返回的 403/502 不算断流。
+	if mode == ModeCollaborative && collabTarget.HostPort != "" {
+		if err := forwardViaCollabTargetWithHook(replayConn, collabTarget, targetHost, pkg, isPlainHTTP, b.collabDialer, b.resetCollabError); err != nil {
+			// 仅传输层连不上代理或 407 认证失败时计入协同断流计数；业务拦截（如 403/502）不算断流。
 			if isCollabTransportError(err) {
 				b.recordCollabError(err)
 				b.logRateLimited("collab-dial", "协同转发异常 %s(%s): %v", targetHost, pkg, err)
@@ -756,6 +783,11 @@ func (b *Bridge) handleUDPForward(r *udp.ForwarderRequest) bool {
 	dstPort := int(id.LocalPort)
 	mode, _ := b.Mode()
 
+	// 未开启 IPv6 抓包时快速拒绝 IPv6 UDP（返回 false 由 gVisor 回发 ICMPv6 不可达或丢弃），促使客户端立即回落 IPv4。
+	if isIPv6Literal(dstIP) && b.rejectIPv6.Load() {
+		return false
+	}
+
 	// QUIC/HTTP3 (UDP 443) 策略处理：
 	// - 若命中 BypassCIDRs 或进程豁免名单，直接跳过阻断/MITM，走下方普通 UDP 透传；
 	// - 协同模式下禁止误入手机本机单体 H3 MITM，开启屏蔽时直接丢弃促使客户端回落 TCP 经桌面端抓取；
@@ -764,7 +796,7 @@ func (b *Bridge) handleUDPForward(r *udp.ForwarderRequest) bool {
 	// 避免移动端无条件拦截 QUIC 时对每个 UDP 443 包做无谓的跨 JNI/Binder 查询并阻塞 TUN 读循环。
 	if dstPort == 443 && !b.shouldBypassIP(dstIP) {
 		needMITM := mode != ModeCollaborative && b.cfg.ProxyServer != nil && b.cfg.ProxyServer.QUICMode() == proxy.QUICModeMITM
-		needBlock := b.cfg.BlockQUIC || (mode != ModeCollaborative && b.cfg.ProxyServer != nil && b.cfg.ProxyServer.QUICMode() == proxy.QUICModeBlock)
+		needBlock := b.blockQuic.Load() || (mode != ModeCollaborative && b.cfg.ProxyServer != nil && b.cfg.ProxyServer.QUICMode() == proxy.QUICModeBlock)
 		if needMITM || needBlock {
 			var proc string
 			if b.cfg.ResolvePackage != nil && (b.cfg.BypassProcess != nil || needMITM) {

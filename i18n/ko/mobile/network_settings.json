@@ -1,6 +1,9 @@
 {
   "mobile.network_settings.block_quic": "QUIC 차단 (UDP 443)",
   "mobile.network_settings.block_quic_sub": "앱을 TCP HTTPS/H2로 전환시켜 캡처 완전성을 높입니다",
+  "mobile.network_settings.capture_ipv6": "IPv6 캡처 사용",
+  "mobile.network_settings.capture_ipv6_sub": "끄면 IPv6를 즉시 거부해 듀얼 스택 앱이 누락 없이 IPv4로 폴백합니다. 대상 프록시가 IPv6를 지원할 때만 켜세요.",
+  "mobile.network_settings.collab_quic_warn": "협업/외부 프록시에서 QUIC 차단을 끄면 UDP 443 트래픽이 우회되어 누락됩니다.",
   "mobile.network_settings.custom_dns_hint": "예: 223.5.5.5 (비우면 시스템)",
   "mobile.network_settings.custom_dns_label": "사용자 지정 DNS 주소",
   "mobile.network_settings.dns_ali": "AliDNS 223.5.5.5",
@@ -8,6 +11,7 @@
   "mobile.network_settings.err_invalid_dns": "유효한 IPv4 / IPv6 주소를 입력하세요",
   "mobile.network_settings.err_invalid_dns_snack": "잘못된 DNS 형식입니다. 유효한 IPv4/IPv6 주소를 입력하세요",
   "mobile.network_settings.hint_footer": "팁: 비우고 저장하면 기본 DNS로 돌아갑니다. 다음 VPN 시작 시 적용됩니다.",
+  "mobile.network_settings.hint_footer_live": "팁: 비워 두고 저장하면 현재 네트워크 기본 DNS를 따릅니다. QUIC, IPv6, DNS 변경 사항은 캡처 중에도 즉시 적용됩니다.",
   "mobile.network_settings.quick_select_dns": "자주 사용하는 DNS",
   "mobile.network_settings.saved_custom_dns": "DNS 설정 저장됨: {dns}",
   "mobile.network_settings.saved_system_dns": "시스템 DNS로 전환했습니다",

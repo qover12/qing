@@ -3,6 +3,7 @@ import 'package:qing_mobile/l10n/generated/app_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:qing_mobile/core/native_bridge.dart';
 import 'package:qing_mobile/pages/settings/appearance_settings_page.dart';
 import 'package:qing_mobile/pages/settings/capture_settings_page.dart';
 import 'package:qing_mobile/pages/settings/engine_diagnostics_page.dart';
@@ -286,6 +287,29 @@ void main() {
       await tester.tap(find.text('阿里 223.5.5.5'));
       await tester.pump(const Duration(milliseconds: 200));
       expect(lastSavedPrefs?['dnsServer'], '223.5.5.5');
+
+      // 切换启用 IPv6 抓包开关，保存 captureIpv6=true
+      await tester.tap(find.text('启用 IPv6 抓包'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(lastSavedPrefs?['captureIpv6'], isTrue);
+    });
+
+    testWidgets('NetworkSettingsPage 协同模式关闭屏蔽 QUIC 时显示绕过提醒横幅', (tester) async {
+      final ctrl = CaptureController();
+      addTearDown(ctrl.dispose);
+      ctrl.prefs = const CapturePrefs(
+        mode: 'collaborative',
+        blockQuic: false,
+        captureIpv6: false,
+      );
+
+      await pumpAndAssertNoOverflow(
+        tester,
+        NetworkSettingsPage(ctrl: ctrl),
+        brightness: Brightness.dark,
+      );
+
+      expect(find.textContaining('直连漏抓'), findsOneWidget);
     });
 
     testWidgets('主题全局关闭 Chip 勾选动画，QingSegmentedTabs 与 GlassFloatingNavBar 动画行为稳健', (tester) async {

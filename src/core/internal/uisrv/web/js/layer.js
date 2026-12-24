@@ -40,6 +40,27 @@ var LAYER = (function(){
       target: descTarget(target)
     });
     if(closeLog.length > CLOSE_LOG_MAX) closeLog.splice(0, closeLog.length - CLOSE_LOG_MAX);
+    // 临时诊断：仅记录顶栏工具右键菜单的关闭原因，定位「连点启用/禁用偶发关闭」真因
+    try{
+      var diag = { rwMenu:1, bpCtx:1, gwQMenu:1, msMenu:1, qsTopMenu:1, thIconMenu:1, upIconMenu:1, sslQuickMenu:1, sysProxyMenu:1, subhover:1 };
+      var hitDiag = ids.some(function(x){ return !!diag[x]; });
+      if(hitDiag && typeof fetch === 'function'){
+        var kv = {
+          reason: String(reason || 'api'),
+          ids: ids.join(','),
+          target: descTarget(target) || '-',
+          hasFocus: (document.hasFocus ? String(document.hasFocus()) : '?'),
+          vis: String(document.visibilityState || '?'),
+          iw: window.innerWidth,
+          ih: window.innerHeight
+        };
+        fetch((typeof CORE === 'string' ? CORE : '') + '/api/perf-log', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tag: 'menu-close', kv: kv })
+        }).catch(function(){});
+      }
+    }catch(_diagErr){}
   }
   function clearBlurTimer(){
     if(blurT){ clearTimeout(blurT); blurT = 0; }

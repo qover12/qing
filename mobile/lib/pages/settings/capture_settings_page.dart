@@ -4,12 +4,12 @@ import '../../core/kernel_api.dart';
 import '../../core/kernel_api_ext.dart';
 import '../../state/capture_controller.dart';
 import '../../theme/qing_theme.dart';
-import '../../widgets/glass_nav_bar.dart';
 import '../../widgets/history_storage_sheets.dart';
 import '../../widgets/qing_ui_kit.dart';
 import '../history_page.dart';
 import 'settings_widgets.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../../theme/qing_motion.dart';
 
 /// 二级设置页：抓包与协议解析偏好。
 /// 按语义拆分为：基础抓包与阅读 / 协议与 TLS 传输 / 缓存与会话粘性 / 内存与会话保留。
@@ -143,7 +143,7 @@ class _CaptureSettingsPageState extends State<CaptureSettingsPage> {
     var stickyAuth = st.auth;
     final hostsCtrl = TextEditingController(text: st.hosts);
 
-    await showModalBottomSheet<void>(
+    await showQingSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

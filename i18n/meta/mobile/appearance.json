@@ -35,6 +35,36 @@
     "legacy": true,
     "ref": "mobile/lib/pages/settings/appearance_settings_page.dart:195"
   },
+  "mobile.appearance.nav_glass_balanced": {
+    "desc": "导航通透度预设-标准",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.appearance.nav_glass_clear": {
+    "desc": "导航通透度预设-极透",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.appearance.nav_glass_frosted": {
+    "desc": "导航通透度预设-磨砂",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.appearance.nav_glass_hint": {
+    "desc": "底部导航通透度说明",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.appearance.nav_glass_title": {
+    "desc": "底部导航通透度标题",
+    "platforms": [
+      "flutter"
+    ]
+  },
   "mobile.appearance.preview": {
     "legacy": true,
     "ref": "mobile/lib/pages/settings/appearance_settings_page.dart:229"

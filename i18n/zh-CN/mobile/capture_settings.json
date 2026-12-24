@@ -7,7 +7,7 @@
   "mobile.capture_settings.auto_read_sub": "打开任意流量详情页时自动将该会话标记为已阅",
   "mobile.capture_settings.auto_save_history": "自动保存历史记录",
   "mobile.capture_settings.auto_save_history_sub": "单体抓包每 30 秒增量保存，停止时自动封存（无痕时不落盘）",
-  "mobile.capture_settings.core_not_ready_collab": "当前为协同模式，以下内核项仅作用于本机嵌入式内核，启动单体抓包后可实时调整。",
+  "mobile.capture_settings.core_not_ready_collab": "协同模式下以下设置仅作用于本机，启动单体抓包后可调。",
   "mobile.capture_settings.core_not_ready_local": "协议解析与会话项暂为只读，启动单体抓包后可实时生效。",
   "mobile.capture_settings.core_not_ready_title": "本地内核尚未启动",
   "mobile.capture_settings.data_dir_title": "数据存储目录",

@@ -14,7 +14,7 @@
   "desktop.bp.fill_url": "Enter a URL match pattern",
   "desktop.bp.folder_empty": "(Folder is empty)",
   "desktop.bp.manage_bp": "Manage Breakpoints",
-  "desktop.bp.master_off": "Breakpoints master switch is disabled; enable it first",
+  "desktop.bp.master_off": "Breakpoints disabled",
   "desktop.bp.master_off_toast": "Breakpoints disabled",
   "desktop.bp.master_on": "Breakpoints enabled",
   "desktop.bp.new_bp": "New Breakpoint",

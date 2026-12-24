@@ -27,7 +27,7 @@
   "desktop.gw.hint_app_html": "ヒント: ローカルのプロセス名またはモバイルのパッケージ名に一致します（大文字小文字を区別せず、<b>.exe</b> 省略可、<b>*</b>・<b>?</b> ワイルドカード対応）。空行は無視されます。",
   "desktop.gw.imported_n": "{n} 件のゲートウェイルールをインポート",
   "desktop.gw.load_fail": "ゲートウェイ読込失敗: {msg}",
-  "desktop.gw.master_off": "ゲートウェイが無効です。先に有効化してください",
+  "desktop.gw.master_off": "ゲートウェイは無効",
   "desktop.gw.master_off_toast": "ゲートウェイを無効化",
   "desktop.gw.master_on": "ゲートウェイを有効化",
   "desktop.gw.mock_loaded": "コア未接続のためモックデータを読込",

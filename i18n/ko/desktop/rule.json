@@ -16,7 +16,7 @@
   "desktop.rule.label.script": "스크립트",
   "desktop.rule.label.throttle": "네트워크 제한",
   "desktop.rule.manage_rules": "규칙 관리",
-  "desktop.rule.master_disabled": "{label} 전체 스위치가 꺼져 있습니다",
+  "desktop.rule.master_disabled": "{label} 꺼짐",
   "desktop.rule.speed_disabled": "속도 제한 비활성화됨",
   "desktop.rule.speed_enabled": "속도 제한 활성화됨",
   "desktop.rule.state_disabled": "{label} 비활성화됨",

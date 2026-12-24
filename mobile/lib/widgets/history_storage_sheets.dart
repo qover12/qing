@@ -7,6 +7,7 @@ import '../theme/qing_theme.dart';
 import 'qing_ui_kit.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../state/locale_controller.dart';
+import '../theme/qing_motion.dart';
 
 String formatHistoryRetentionLabel(int days) {
   if (days <= 0) return LocaleController.currentL10n.historyStorageKeepForever;
@@ -56,7 +57,7 @@ bool isAppOwnedStoragePath(
 
 /// 在跳转到系统「所有文件访问权限」设置前展示简洁说明。
 Future<bool> showAllFilesAccessExplainDialog(BuildContext context) async {
-  final ok = await showDialog<bool>(
+  final ok = await showQingDialog<bool>(
     context: context,
     builder: (ctx) {
       final theme = Theme.of(ctx);
@@ -97,7 +98,7 @@ Future<bool> showResetDefaultWithoutMigrationDialog(
   BuildContext context, {
   String? targetLabel,
 }) async {
-  final ok = await showDialog<bool>(
+  final ok = await showQingDialog<bool>(
     context: context,
     builder: (ctx) {
       final theme = Theme.of(ctx);
@@ -184,7 +185,7 @@ Future<int?> showHistoryRetentionSheet(
     }
   }
 
-  final picked = await showModalBottomSheet<int>(
+  final picked = await showQingSheet<int>(
     context: context,
     useSafeArea: true,
     isScrollControlled: true,
@@ -352,7 +353,7 @@ Future<bool?> showClearHistoryConfirmDialog(
   required int starredCount,
 }) async {
   var keepStar = starredCount > 0;
-  return showDialog<bool>(
+  return showQingDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setDlg) {
@@ -663,7 +664,7 @@ Future<({String storagePath, String effectiveStoragePath})?>
     final toLabel = resolveDisplayTarget();
     var removeOld = false;
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showQingDialog<bool>(
       context: sheetCtx,
       builder: (dctx) => StatefulBuilder(
         builder: (dctx, setDlg) {
@@ -799,7 +800,7 @@ Future<({String storagePath, String effectiveStoragePath})?>
     }
   }
 
-  final result = await showModalBottomSheet<
+  final result = await showQingSheet<
       ({String storagePath, String effectiveStoragePath})>(
     context: context,
     useSafeArea: true,

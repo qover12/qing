@@ -19,7 +19,7 @@
   "mobile.permissions.sec_bg": "バックグラウンドと通知",
   "mobile.permissions.sec_shortcuts": "クイックコントロール",
   "mobile.permissions.tile_add_btn": "クイック設定タイルに追加",
-  "mobile.permissions.tile_desc": "通知バーからワンタップで開閉できます。長押しでアプリを開きます。",
+  "mobile.permissions.tile_desc": "通知バーからワンタップで開閉。サブタイトルに現在のモードを表示。",
   "mobile.permissions.tile_manual_fallback": "クイック設定を編集して「Qing キャプチャ」を追加してください",
   "mobile.permissions.tile_req_sent": "追加ダイアログを表示しました（出ない場合は手動で追加してください）",
   "mobile.permissions.tile_title": "クイック設定タイル",

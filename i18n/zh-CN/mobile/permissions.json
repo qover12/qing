@@ -19,7 +19,7 @@
   "mobile.permissions.sec_bg": "后台保活与通知权限",
   "mobile.permissions.sec_shortcuts": "快捷控制入口",
   "mobile.permissions.tile_add_btn": "添加「Qing 抓包」到状态栏磁贴",
-  "mobile.permissions.tile_desc": "下拉手机通知栏即可一键开关抓包，副标题实时显示单体或协同状态，长按磁贴可快速进入 App。",
+  "mobile.permissions.tile_desc": "从通知栏快捷开关抓包，副标题显示当前模式。",
   "mobile.permissions.tile_manual_fallback": "请下拉状态栏编辑并拖入「Qing 抓包」磁贴",
   "mobile.permissions.tile_req_sent": "已弹出系统添加确认（若未弹出可下拉状态栏手动编辑添加「Qing 抓包」）",
   "mobile.permissions.tile_title": "状态栏快捷磁贴",

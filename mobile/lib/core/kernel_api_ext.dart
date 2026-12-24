@@ -1504,9 +1504,12 @@ extension KernelApiDesktopExt on KernelApi {
     return McpStatusData.fromJson(m);
   }
 
-  Future<DesktopMcpInfo?> fetchDesktopMcpInfo() async {
+  Future<DesktopMcpInfo?> fetchDesktopMcpInfo({
+    Duration timeout = const Duration(milliseconds: 1500),
+  }) async {
     try {
-      final (code, body) = await sendRaw('GET', '/qing/collab/mcp-info');
+      final (code, body) =
+          await sendRaw('GET', '/qing/collab/mcp-info', timeout: timeout);
       if (code != 200) return null;
       final m = _tryDecodeMap(body);
       if (m == null || m['ok'] != true) return null;

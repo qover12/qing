@@ -10,8 +10,12 @@ import android.security.KeyChain
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.cert.CertificateFactory
@@ -19,6 +23,7 @@ import java.security.cert.X509Certificate
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -43,6 +48,19 @@ object CertManager {
     private val CERT_FILE_REGEX = Regex("^[0-9a-fA-F]{8}\\.\\d{1,2}$")
     private val HASH8_REGEX = Regex("^[0-9a-fA-F]{8}$")
 
+    data class RootCheckResult(
+        val ok: Boolean,
+        val errorCode: String = "",
+        val detail: String = "",
+    )
+
+    class DesktopCertFetchException(
+        val errorCode: String,
+        val httpCode: Int = 0,
+        val detail: String,
+        cause: Throwable? = null,
+    ) : RuntimeException(detail, cause)
+
     data class FetchedCert(
         val pemBytes: ByteArray,
         val sha256: String, // 带冒号大写
@@ -50,6 +68,58 @@ object CertManager {
         val hashFile: String, // 8 位小端 MD5 + .0
         val subjectCN: String,
     )
+
+    /**
+     * 将模块刷入脚本退出码与输出归类为结构化错误码，供 Flutter 端渲染 5 语种原因与排查建议。
+     */
+    fun classifyModuleFlashError(exitCode: Int, output: String): String {
+        val low = output.lowercase(Locale.US)
+        return when {
+            output.contains("__NO_CLI__") -> "module_no_cli"
+            low.contains("api 26") || low.contains("android 8.0") -> "module_api_unsupported"
+            low.contains("no space left") || low.contains("enospc") || low.contains("not enough space") -> "module_no_space"
+            low.contains("read-only file system") || low.contains("erofs") -> "module_read_only"
+            low.contains("unzip") || low.contains("corrupt") || low.contains("bad archive") || low.contains("invalid zip") -> "module_zip_corrupt"
+            low.contains("reboot") || low.contains("pending") || low.contains("already updated") -> "module_pending_reboot"
+            low.contains("permission denied") || low.contains("eacces") || low.contains("operation not permitted") -> "module_perm_denied"
+            exitCode == 127 -> "module_no_cli"
+            else -> "module_flash_failed"
+        }
+    }
+
+    /**
+     * 将 ctl.sh put 热更新退出码与输出归类为结构化错误码。
+     */
+    fun classifyHotUpdateError(exitCode: Int, output: String): String {
+        val low = output.lowercase(Locale.US)
+        return when {
+            low.contains("error=busy") || low.contains("lock") && low.contains("busy") -> "hot_lock_busy"
+            low.contains("bad file descriptor") || low.contains("flock") || low.contains("syntax error") -> "hot_script_error"
+            low.contains("no space left") || low.contains("enospc") -> "module_no_space"
+            low.contains("read-only file system") || low.contains("erofs") -> "module_read_only"
+            exitCode == 2 -> "hot_invalid_hash"
+            exitCode == 3 -> "hot_src_missing"
+            exitCode == 4 || exitCode == 5 -> "hot_invalid_pem"
+            exitCode == 6 -> "hot_write_failed"
+            exitCode == 7 -> "hot_slot_exhausted"
+            exitCode == 8 -> "hot_mount_failed"
+            exitCode == 127 || low.contains("not found") -> "hot_script_error"
+            else -> "hot_update_failed"
+        }
+    }
+
+    fun classifyDesktopFetchError(t: Throwable, httpCode: Int = 0): String {
+        if (httpCode in 401..401 || httpCode == 403) return "desktop_http_401_403"
+        if (httpCode == 404) return "desktop_http_404"
+        if (httpCode in 500..599) return "desktop_http_5xx"
+        if (httpCode > 0) return "desktop_http_other"
+        return when (t) {
+            is DesktopCertFetchException -> t.errorCode
+            is SocketTimeoutException -> "desktop_timeout"
+            is ConnectException, is UnknownHostException, is NoRouteToHostException -> "desktop_unreachable"
+            else -> "desktop_unreachable"
+        }
+    }
 
     fun inspectStatus(
         ctx: Context,
@@ -73,12 +143,13 @@ object CertManager {
         val hasRoot = checkRootAvailable()
         val rootFramework = if (hasRoot) detectRootFramework() else ""
 
-        // 建立已知有效指纹映射表（本机独立 CA + 所有已保存桌面端 CA）
+        // 建立已知有效指纹映射表（本机独立 CA + 所有已保存 Qing 桌面端 CA，过滤通用外部代理）
+        val qingDesktops = knownDesktops.filter { it.isQingDesktop }
         val knownOwners = HashMap<String, String>()
         if (sha256Compact.isNotEmpty()) {
             knownOwners[sha256Compact] = QingLocaleHelper.getString(ctx, R.string.cert_owner_local)
         }
-        for (d in knownDesktops) {
+        for (d in qingDesktops) {
             val dSha = d.caSha256.replace(":", "").uppercase(Locale.US)
             if (dSha.isNotEmpty() && !knownOwners.containsKey(dSha)) {
                 knownOwners[dSha] = QingLocaleHelper.getString(ctx, R.string.cert_owner_desktop_fmt, d.displayName)
@@ -109,8 +180,8 @@ object CertManager {
         }
         val moduleShaSet = moduleShaToFile.keys
 
-        // 4. 检测每台已保存桌面端根 CA 的安装状态（仅在系统信任库真实命中时才算生效，避免模块未重启/挂载失败误报）
-        val desktopCerts = knownDesktops.map { d ->
+        // 4. 检测每台已保存 Qing 桌面端根 CA 的安装状态（外部代理不提供 Qing 证书管理端口，直接过滤）
+        val desktopCerts = qingDesktops.map { d ->
             val dSha = d.caSha256.replace(":", "").uppercase(Locale.US)
             val dHash = d.caHashFile.trim().ifBlank { moduleShaToFile[dSha].orEmpty() }
             val inMod = dSha.isNotEmpty() && moduleShaSet.contains(dSha)
@@ -552,9 +623,18 @@ object CertManager {
         deleteNames: List<String> = emptyList(),
         forceReinstall: Boolean = false,
         knownOwners: Map<String, String> = emptyMap(),
+        onProgress: ((stage: String, progress: Double, detail: String) -> Unit)? = null,
     ): Map<String, Any> {
-        if (!checkRootAvailable()) {
-            return mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_no_root))
+        onProgress?.invoke("check_root", 0.08, "")
+        val rootCheck = checkRootDetailed()
+        if (!rootCheck.ok) {
+            onProgress?.invoke("failed", 0.08, rootCheck.detail)
+            return mapOf(
+                "ok" to false,
+                "errorCode" to rootCheck.errorCode,
+                "errorDetail" to rootCheck.detail,
+                "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_no_root),
+            )
         }
         val act = action.lowercase(Locale.US).ifEmpty { "install" }
         val cleanNames = deleteNames.filter { CERT_FILE_REGEX.matches(it) }
@@ -568,15 +648,25 @@ object CertManager {
             if (curCert != null) computeAndroidCertHash(curCert) else ""
         }
         if (finalHashFile.isBlank() || !CERT_FILE_REGEX.matches(finalHashFile) || pemBytes.isEmpty()) {
-            return mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_invalid_ca))
+            val detail = "hash=$finalHashFile, bytes=${pemBytes.size}"
+            onProgress?.invoke("failed", 0.12, detail)
+            return mapOf(
+                "ok" to false,
+                "errorCode" to "module_invalid_ca",
+                "errorDetail" to detail,
+                "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_invalid_ca),
+            )
         }
         val hash8 = finalHashFile.substringBefore(".")
+        onProgress?.invoke("inspect_module", 0.22, "")
         val framework = detectRootFramework()
         val curSha = if (curCert != null) certSha256(curCert).replace(":", "").uppercase(Locale.US) else ""
         val modInfo = inspectCertModule(curSha, knownOwners)
 
-        fun putTargetCA(): Pair<Boolean, String> {
+        fun putTargetCA(): Triple<Int, Boolean, String> {
+            onProgress?.invoke("patch_scripts", 0.48, "")
             ensureModuleScriptsCompatible(ctx, modInfo.versionCode)
+            onProgress?.invoke("hot_mount", 0.68, finalHashFile)
             val tmp = File(ctx.cacheDir, "qing-mod-ca-$hash8.pem")
             tmp.writeBytes(pemBytes)
             val cmd = """
@@ -586,35 +676,70 @@ object CertManager {
                   mkdir -p "$MODULE_STORE_DIR" && cp -f "${tmp.absolutePath}" "$MODULE_STORE_DIR/$finalHashFile" && chmod 644 "$MODULE_STORE_DIR/$finalHashFile"
                 fi
             """.trimIndent()
-            val (rc, out) = runRootCommand(cmd)
-            return Pair(rc == 0, out.trim())
+            var step = 0
+            val (rc, out) = runRootCommandStreaming(cmd) { line ->
+                step++
+                val pct = (0.70 + (step * 0.04)).coerceAtMost(0.94)
+                onProgress?.invoke("hot_mount", pct, line)
+            }
+            return Triple(rc, rc == 0, out.trim())
         }
 
         when (act) {
             "install" -> {
+                onProgress?.invoke("pack_module", 0.44, MODULE_TARGET_VERSION)
                 val zipBytes = buildCertModuleZip(ctx, pemBytes, finalHashFile)
-                    ?: return mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_pack_module))
-                return flashModuleZip(ctx, zipBytes, framework, finalHashFile)
+                    ?: run {
+                        onProgress?.invoke("failed", 0.44, MODULE_ASSET_NAME)
+                        return mapOf(
+                            "ok" to false,
+                            "errorCode" to "module_pack_failed",
+                            "errorDetail" to "asset=$MODULE_ASSET_NAME, file=$finalHashFile",
+                            "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_pack_module),
+                        )
+                    }
+                return flashModuleZip(ctx, zipBytes, framework, finalHashFile, onProgress)
             }
             "add" -> {
                 if (!modInfo.installed) {
+                    onProgress?.invoke("pack_module", 0.44, MODULE_TARGET_VERSION)
                     val zipBytes = buildCertModuleZip(ctx, pemBytes, finalHashFile)
-                        ?: return mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_pack_module))
-                    return flashModuleZip(ctx, zipBytes, framework, finalHashFile)
+                        ?: run {
+                            onProgress?.invoke("failed", 0.44, MODULE_ASSET_NAME)
+                            return mapOf(
+                                "ok" to false,
+                                "errorCode" to "module_pack_failed",
+                                "errorDetail" to "asset=$MODULE_ASSET_NAME, file=$finalHashFile",
+                                "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_pack_module),
+                            )
+                        }
+                    return flashModuleZip(ctx, zipBytes, framework, finalHashFile, onProgress)
                 }
                 if (cleanNames.isNotEmpty()) {
+                    onProgress?.invoke("clean_stale", 0.36, "${cleanNames.size}")
                     deleteStaleCerts(ctx, cleanNames)
                 }
-                val (ok, out) = putTargetCA()
+                val (rc, ok, out) = putTargetCA()
+                onProgress?.invoke(if (ok) "done" else "failed", if (ok) 1.0 else 0.94, "")
                 return if (ok) {
                     mapOf("ok" to true, "needsReboot" to false, "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_module_hot_added, finalHashFile))
                 } else {
-                    mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_module_write, out))
+                    mapOf(
+                        "ok" to false,
+                        "errorCode" to classifyHotUpdateError(rc, out),
+                        "exitCode" to rc,
+                        "errorDetail" to out,
+                        "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_module_write, out),
+                    )
                 }
             }
             "clean_stale" -> {
                 if (!modInfo.installed) {
-                    return mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_module_not_installed))
+                    return mapOf(
+                        "ok" to false,
+                        "errorCode" to "module_not_installed",
+                        "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_module_not_installed),
+                    )
                 }
                 val staleOnly = modInfo.certs
                     .filter {
@@ -637,20 +762,50 @@ object CertManager {
                     }
                     .mapNotNull { it["fileName"] as? String }
                 if (!modInfo.installed || forceReinstall || modInfo.versionCode < MODULE_HOTPATCH_MIN_VERSION_CODE) {
-                    if (staleOnly.isNotEmpty()) deleteStaleCerts(ctx, staleOnly, force = true)
+                    if (staleOnly.isNotEmpty()) {
+                        onProgress?.invoke("clean_stale", 0.34, "${staleOnly.size}")
+                        deleteStaleCerts(ctx, staleOnly, force = true)
+                    }
+                    onProgress?.invoke("pack_module", 0.44, MODULE_TARGET_VERSION)
                     val zipBytes = buildCertModuleZip(ctx, pemBytes, finalHashFile)
-                        ?: return mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_pack_module))
-                    return flashModuleZip(ctx, zipBytes, framework, finalHashFile)
+                        ?: run {
+                            onProgress?.invoke("failed", 0.44, MODULE_ASSET_NAME)
+                            return mapOf(
+                                "ok" to false,
+                                "errorCode" to "module_pack_failed",
+                                "errorDetail" to "asset=$MODULE_ASSET_NAME, file=$finalHashFile",
+                                "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_pack_module),
+                            )
+                        }
+                    return flashModuleZip(ctx, zipBytes, framework, finalHashFile, onProgress)
                 }
-                if (staleOnly.isNotEmpty()) deleteStaleCerts(ctx, staleOnly, force = true)
-                val (ok, out) = putTargetCA()
+                if (staleOnly.isNotEmpty()) {
+                    onProgress?.invoke("clean_stale", 0.36, "${staleOnly.size}")
+                    deleteStaleCerts(ctx, staleOnly, force = true)
+                }
+                val (rc, ok, out) = putTargetCA()
+                onProgress?.invoke(if (ok) "done" else "failed", if (ok) 1.0 else 0.94, "")
                 return if (ok) {
                     mapOf("ok" to true, "needsReboot" to false, "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_module_cleaned))
                 } else {
-                    mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_module_write, out))
+                    mapOf(
+                        "ok" to false,
+                        "errorCode" to classifyHotUpdateError(rc, out),
+                        "exitCode" to rc,
+                        "errorDetail" to out,
+                        "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_module_write, out),
+                    )
                 }
             }
-            else -> return mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_unsupported_module_action, act))
+            else -> {
+                onProgress?.invoke("failed", 0.22, act)
+                return mapOf(
+                    "ok" to false,
+                    "errorCode" to "module_bad_action",
+                    "errorDetail" to act,
+                    "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_unsupported_module_action, act),
+                )
+            }
         }
     }
 
@@ -713,10 +868,16 @@ object CertManager {
     /**
      * 配对桌面端后：若证书模块已激活且具备 Root，自动免重启热追加桌面端根 CA（与本机及其他桌面端 CA 共存）。
      */
-    fun autoAppendCertToActiveModule(ctx: Context, cert: FetchedCert): Map<String, Any> {
+    fun autoAppendCertToActiveModule(
+        ctx: Context,
+        cert: FetchedCert,
+        onProgress: ((stage: String, progress: Double, detail: String) -> Unit)? = null,
+    ): Map<String, Any> {
+        onProgress?.invoke("check_root", 0.20, "")
         if (!checkRootAvailable()) {
             return mapOf("ok" to true, "autoInstalled" to false, "needsManualInstall" to true, "reason" to "no_root")
         }
+        onProgress?.invoke("inspect_module", 0.34, "")
         val modInfo = inspectCertModule(cert.sha256Compact, emptyMap())
         if (!modInfo.installed || modInfo.state != "active") {
             return mapOf("ok" to true, "autoInstalled" to false, "needsManualInstall" to true, "reason" to "module_not_active")
@@ -725,6 +886,7 @@ object CertManager {
             it["expired"] != true && (it["sha256"] as? String).equals(cert.sha256Compact, ignoreCase = true)
         }
         if (alreadyIn) {
+            onProgress?.invoke("done", 1.0, cert.hashFile)
             return mapOf(
                 "ok" to true,
                 "autoInstalled" to true,
@@ -732,7 +894,7 @@ object CertManager {
                 "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_desktop_ca_exists, cert.hashFile),
             )
         }
-        val res = performModuleAction(ctx, cert.pemBytes, cert.hashFile, action = "add")
+        val res = performModuleAction(ctx, cert.pemBytes, cert.hashFile, action = "add", onProgress = onProgress)
         return if (res["ok"] == true) {
             mapOf(
                 "ok" to true,
@@ -745,6 +907,9 @@ object CertManager {
                 "ok" to true,
                 "autoInstalled" to false,
                 "needsManualInstall" to true,
+                "errorCode" to ((res["errorCode"] as? String) ?: ""),
+                "exitCode" to ((res["exitCode"] as? Int) ?: 0),
+                "errorDetail" to ((res["errorDetail"] as? String) ?: ""),
                 "error" to ((res["error"] as? String) ?: QingLocaleHelper.getString(ctx, R.string.cert_err_auto_write_module)),
             )
         }
@@ -873,7 +1038,9 @@ object CertManager {
         zipBytes: ByteArray,
         framework: String,
         certFileName: String,
+        onProgress: ((stage: String, progress: Double, detail: String) -> Unit)? = null,
     ): Map<String, Any> {
+        onProgress?.invoke("flash_module", 0.58, framework.ifEmpty { "root" })
         val tmpZip = File(ctx.cacheDir, "qing-cert-module.zip")
         tmpZip.writeBytes(zipBytes)
         val p = tmpZip.absolutePath
@@ -883,8 +1050,17 @@ object CertManager {
             "apatch" -> """if command -v apd >/dev/null 2>&1; then apd module install "$p"; elif [ -x /data/adb/apd ]; then /data/adb/apd module install "$p"; elif command -v magisk >/dev/null 2>&1; then magisk --install-module "$p"; else echo "__NO_CLI__"; exit 127; fi"""
             else -> """if command -v magisk >/dev/null 2>&1; then magisk --install-module "$p"; elif command -v ksud >/dev/null 2>&1; then ksud module install "$p"; elif [ -x /data/adb/ksud ]; then /data/adb/ksud module install "$p"; elif command -v apd >/dev/null 2>&1; then apd module install "$p"; elif [ -x /data/adb/apd ]; then /data/adb/apd module install "$p"; else echo "__NO_CLI__"; exit 127; fi"""
         }
-        val (rc, out) = runRootCommand(cmd)
+        var lineCount = 0
+        val (rc, out) = runRootCommandStreaming(cmd) { rawLine ->
+            val clean = rawLine.trim()
+            if (clean.isEmpty() || clean == "__NO_CLI__") return@runRootCommandStreaming
+            lineCount++
+            // 按真实输出行数渐进推进至 0.95，避免长时间停在固定百分比造成假死感。
+            val pct = (0.60 + 0.35 * (1.0 - Math.exp(-lineCount / 10.0))).coerceAtMost(0.95)
+            onProgress?.invoke("flash_module", pct, clean)
+        }
         if (rc == 0) {
+            onProgress?.invoke("done", 1.0, certFileName)
             return mapOf(
                 "ok" to true,
                 "needsReboot" to true,
@@ -894,15 +1070,28 @@ object CertManager {
         }
         if (out.contains("__NO_CLI__")) {
             val saved = saveToDownloads(ctx, zipBytes, "qing-cert-module.zip", "application/zip")
+            onProgress?.invoke("failed", 0.95, saved)
             return mapOf(
-                "ok" to true,
+                "ok" to false,
                 "manualFallback" to true,
                 "needsReboot" to true,
+                "errorCode" to "module_no_cli",
+                "exitCode" to rc,
                 "savedPath" to saved,
-                "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_module_saved_manual, saved),
+                "errorDetail" to saved,
+                "error" to QingLocaleHelper.getString(ctx, R.string.cert_msg_module_saved_manual, saved),
             )
         }
-        return mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_module_flash, rc, out.trim()))
+        val errDetail = out.trim()
+        val errCode = classifyModuleFlashError(rc, errDetail)
+        onProgress?.invoke("failed", 0.95, errDetail)
+        return mapOf(
+            "ok" to false,
+            "errorCode" to errCode,
+            "exitCode" to rc,
+            "errorDetail" to errDetail,
+            "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_module_flash, rc, errDetail),
+        )
     }
 
     fun rebootDevice(): Map<String, Any> {
@@ -916,6 +1105,32 @@ object CertManager {
             val out = p.inputStream.bufferedReader().readText()
             val code = p.waitFor()
             Pair(code, out)
+        } catch (e: Exception) {
+            Pair(-1, e.message ?: "su failed")
+        }
+    }
+
+    private fun runRootCommandStreaming(
+        script: String,
+        onLine: (String) -> Unit,
+    ): Pair<Int, String> {
+        return try {
+            val p = ProcessBuilder("su", "-c", script).redirectErrorStream(true).start()
+            val sb = StringBuilder()
+            p.inputStream.bufferedReader().use { reader ->
+                var line = reader.readLine()
+                while (line != null) {
+                    if (sb.isNotEmpty()) sb.append('\n')
+                    sb.append(line)
+                    try {
+                        onLine(line)
+                    } catch (_: Exception) {
+                    }
+                    line = reader.readLine()
+                }
+            }
+            val code = p.waitFor()
+            Pair(code, sb.toString())
         } catch (e: Exception) {
             Pair(-1, e.message ?: "su failed")
         }
@@ -971,10 +1186,42 @@ object CertManager {
         return Pair(userOut, systemOut)
     }
 
-    fun checkRootAvailable(): Boolean {
-        val (code, out) = runRootCommand("id")
-        return code == 0 && out.contains("uid=0")
+    fun checkRootDetailed(): RootCheckResult {
+        return try {
+            val p = ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start()
+            val finished = p.waitFor(10, TimeUnit.SECONDS)
+            if (!finished) {
+                p.destroyForcibly()
+                return RootCheckResult(false, "root_denied", "su id timed out after 10s")
+            }
+            val out = p.inputStream.bufferedReader().readText().trim()
+            val code = p.exitValue()
+            if (code == 0 && out.contains("uid=0")) {
+                RootCheckResult(true)
+            } else {
+                val low = out.lowercase(Locale.US)
+                val errCode = when {
+                    low.contains("denied") || low.contains("not allowed") || low.contains("rejected") || low.contains("timeout") -> "root_denied"
+                    low.contains("permission") -> "root_denied"
+                    code == 127 || low.contains("not found") || low.contains("no such file") -> "root_not_found"
+                    out.isEmpty() -> "root_denied"
+                    else -> "root_exec_failed"
+                }
+                RootCheckResult(false, errCode, "exit=$code ${out.take(240)}".trim())
+            }
+        } catch (e: Exception) {
+            val msg = e.message.orEmpty()
+            val low = msg.lowercase(Locale.US)
+            val errCode = if (low.contains("no such file") || low.contains("not found") || low.contains("error=2")) {
+                "root_not_found"
+            } else {
+                "root_exec_failed"
+            }
+            RootCheckResult(false, errCode, msg.ifEmpty { "su failed" })
+        }
     }
+
+    fun checkRootAvailable(): Boolean = checkRootDetailed().ok
 
     /**
      * 导出用户证书（同步存一份到 Downloads，并拉起系统 KeyChain 安装界面）。
@@ -1108,24 +1355,63 @@ object CertManager {
 
     /**
      * 协同模式：从桌面端常驻管理端口拉取桌面端根 CA 证书并本地计算 SHA-256 与 Android 哈希文件名。
+     * 优先请求新版协同专用端点 /qing/collab/cert（不校验 ListenIP），遇到老版桌面端 404 时自动回退 /api/cert/download。
      */
     fun fetchDesktopCertBundle(controlAddr: String): FetchedCert {
         val clean = controlAddr.trim().removePrefix("http://").removePrefix("https://").substringBefore("/")
-        val url = URL("http://$clean/api/cert/download?format=pem")
-        val pem = NetworkMonitor.executeLanAwareHttp(url, connectTimeoutMs = 5000, readTimeoutMs = 5000) { conn ->
-            conn.requestMethod = "GET"
-            if (conn.responseCode !in 200..299) {
-                throw IllegalStateException("Failed to download desktop CA: HTTP ${conn.responseCode}")
-            }
-            conn.inputStream.readBytes()
+        if (clean.isEmpty()) {
+            throw DesktopCertFetchException("desktop_addr_empty", detail = "Empty desktop control address")
         }
-        val cert = parsePemCert(pem) ?: throw IllegalStateException("Desktop returned an invalid PEM certificate")
+        val candidates = listOf(
+            URL("http://$clean/qing/collab/cert?format=pem"),
+            URL("http://$clean/api/cert/download?format=pem"),
+        )
+        var pem: ByteArray? = null
+        var lastEx: DesktopCertFetchException? = null
+        for ((idx, url) in candidates.withIndex()) {
+            try {
+                pem = NetworkMonitor.executeLanAwareHttp(url, connectTimeoutMs = 4000, readTimeoutMs = 5000) { conn ->
+                    conn.requestMethod = "GET"
+                    val code = conn.responseCode
+                    if (code !in 200..299) {
+                        val errBody = conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }?.trim().orEmpty()
+                        val detail = "HTTP $code ($clean)" + if (errBody.isNotEmpty()) ": ${errBody.take(180)}" else ""
+                        throw DesktopCertFetchException(
+                            errorCode = classifyDesktopFetchError(RuntimeException(detail), httpCode = code),
+                            httpCode = code,
+                            detail = detail,
+                        )
+                    }
+                    conn.inputStream.readBytes()
+                }
+                break
+            } catch (e: DesktopCertFetchException) {
+                lastEx = e
+                // 仅当新版端点返回 404（老版本桌面端）时回退 /api/cert/download；其余错误直接抛出。
+                if (idx == 0 && e.httpCode == 404) {
+                    continue
+                }
+                throw e
+            } catch (e: Exception) {
+                val detail = "$clean: ${e.message ?: e.javaClass.simpleName}"
+                throw DesktopCertFetchException(
+                    errorCode = classifyDesktopFetchError(e),
+                    detail = detail,
+                    cause = e,
+                )
+            }
+        }
+        val pemBytes = pem ?: throw (lastEx ?: DesktopCertFetchException("desktop_unreachable", detail = clean))
+        val cert = parsePemCert(pemBytes) ?: throw DesktopCertFetchException(
+            errorCode = "desktop_invalid_pem",
+            detail = "Invalid PEM response from $clean (${pemBytes.size} bytes)",
+        )
         val sha = certSha256(cert)
         val shaCompact = sha.replace(":", "").uppercase(Locale.US)
         val hashFile = computeAndroidCertHash(cert)
         val cn = extractCN(cert.subjectX500Principal.name)
         return FetchedCert(
-            pemBytes = pem,
+            pemBytes = pemBytes,
             sha256 = sha,
             sha256Compact = shaCompact,
             hashFile = hashFile,

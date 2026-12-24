@@ -285,7 +285,7 @@ void main() {
     expect(find.byTooltip('历史记录'), findsOneWidget);
 
     await assertNoOverflow(tester, HistoryPage(ctrl: ctrl), Brightness.light);
-    expect(find.text('当前为协同模式 · 仅显示手机本机历史记录。'), findsOneWidget);
+    expect(find.text('协同模式 · 仅显示本机历史记录'), findsOneWidget);
   });
 
   testWidgets('清空历史弹窗默认保留星标并可切换全清', (tester) async {

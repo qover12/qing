@@ -19,6 +19,7 @@
   "desktop.cap.sysproxy_on": "システムプロキシを有効にしました",
   "desktop.cap.sysproxy_reset_fail": "システムプロキシのリセットに失敗しました：{msg}",
   "desktop.cap.sysproxy_reset_ok": "システムプロキシをリセットし、直接接続に戻しました",
+  "desktop.cap.sysproxy_reset_still_active": "システムプロキシのリセットを試みましたが、外部プログラムにより有効なままです（{addr}）",
   "desktop.cap.tip_pause": "キャプチャを一時停止",
   "desktop.cap.tip_start": "キャプチャを開始",
   "desktop.cap.toggle_retrying": "切り替え失敗: コア応答なし、再接続中…"

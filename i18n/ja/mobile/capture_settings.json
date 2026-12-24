@@ -7,7 +7,7 @@
   "mobile.capture_settings.auto_read_sub": "フロー詳細を開くたびに既読マークを付けます",
   "mobile.capture_settings.auto_save_history": "履歴を自動保存",
   "mobile.capture_settings.auto_save_history_sub": "単体キャプチャ中 30 秒毎に自動保存（シークレット時は無効）",
-  "mobile.capture_settings.core_not_ready_collab": "連携モード中です。以下はローカル単体キャプチャ開始後に適用されます",
+  "mobile.capture_settings.core_not_ready_collab": "協同モード：以下は単体キャプチャ起動時のローカル設定です。",
   "mobile.capture_settings.core_not_ready_local": "プロトコル設定はローカルキャプチャ開始後に変更できます",
   "mobile.capture_settings.core_not_ready_title": "ローカルコア未起動",
   "mobile.capture_settings.data_dir_title": "データ保存ディレクトリ",

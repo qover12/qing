@@ -7,7 +7,7 @@
   "mobile.capture_settings.auto_read_sub": "開啟任意流量詳情頁時自動將該工作階段標記為已閱",
   "mobile.capture_settings.auto_save_history": "自動儲存歷史記錄",
   "mobile.capture_settings.auto_save_history_sub": "單體抓包每 30 秒增量儲存，停止時自動封存（無痕時不落盤）",
-  "mobile.capture_settings.core_not_ready_collab": "目前為協同模式，以下核心項僅作用於本機內嵌核心，啟動單體抓包後可即時調整。",
+  "mobile.capture_settings.core_not_ready_collab": "協同模式下以下設定僅作用於本機，啟動單體抓包後可調。",
   "mobile.capture_settings.core_not_ready_local": "協定解析與工作階段項暫為唯讀，啟動單體抓包後可即時生效。",
   "mobile.capture_settings.core_not_ready_title": "本機核心尚未啟動",
   "mobile.capture_settings.data_dir_title": "資料儲存目錄",

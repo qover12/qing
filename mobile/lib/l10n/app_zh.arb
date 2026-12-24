@@ -624,6 +624,26 @@
   "appearanceCustomAccentTitle": "自定义强调色 (HEX)",
   "appearanceLanguage": "界面语言",
   "appearanceLanguageHint": "选择「跟随系统」时将自动匹配系统语言（未支持语言回退为英文）；切换后立即生效。",
+  "appearanceNavGlassBalanced": "标准",
+  "@appearanceNavGlassBalanced": {
+    "description": "导航通透度预设-标准"
+  },
+  "appearanceNavGlassClear": "通透玻璃",
+  "@appearanceNavGlassClear": {
+    "description": "导航通透度预设-极透"
+  },
+  "appearanceNavGlassFrosted": "磨砂玻璃",
+  "@appearanceNavGlassFrosted": {
+    "description": "导航通透度预设-磨砂"
+  },
+  "appearanceNavGlassHint": "选择底部悬浮导航栏材质：通透玻璃折射更清晰，磨砂玻璃雾面更柔和。",
+  "@appearanceNavGlassHint": {
+    "description": "底部导航通透度说明"
+  },
+  "appearanceNavGlassTitle": "底部导航玻璃",
+  "@appearanceNavGlassTitle": {
+    "description": "底部导航通透度标题"
+  },
   "appearancePreview": "实时预览",
   "appearanceThemeDark": "深色",
   "appearanceThemeLight": "浅色",
@@ -1165,18 +1185,118 @@
   },
   "captureListClearListTitle": "清空当前流量列表",
   "captureListClearSelHighlight": "清除所选高亮",
+  "captureListCollabCandidateSummary": "目标「{name}」：{oldAddr} → {newAddr}",
+  "@captureListCollabCandidateSummary": {
+    "description": "抓包页协同异常卡片中展示候选新旧地址对比的摘要行",
+    "placeholders": {
+      "name": {
+        "type": "Object"
+      },
+      "oldAddr": {
+        "type": "Object"
+      },
+      "newAddr": {
+        "type": "Object"
+      }
+    }
+  },
+  "captureListCollabCheckingHint": "正在快速探测目标可达性与状态",
+  "@captureListCollabCheckingHint": {
+    "description": "正在快速探测目标可达性与状态"
+  },
+  "captureListCollabCheckingTitle": "正在检测协同目标…",
+  "@captureListCollabCheckingTitle": {
+    "description": "正在检测协同目标…"
+  },
+  "captureListCollabConfigureBtn": "去配置目标",
+  "@captureListCollabConfigureBtn": {
+    "description": "去配置目标"
+  },
   "captureListCollabDesktopBtn": "协同桌面端",
+  "captureListCollabDesktopStoppedHint": "点击「开始抓包」将自动唤起桌面端并开始转发",
+  "@captureListCollabDesktopStoppedHint": {
+    "description": "点击「开始抓包」将自动唤起桌面端并开始转发"
+  },
+  "captureListCollabDesktopStoppedTitle": "桌面端已连接（未开启抓包）",
+  "@captureListCollabDesktopStoppedTitle": {
+    "description": "桌面端已连接（未开启抓包）"
+  },
   "captureListCollabDisconnected": "协同连接已断开",
-  "captureListCollabExplain": "协同模式下，手机流量经本地 TUN 携带真实应用包名直达桌面端 qing；即使电脑端当前未开抓包，点击「开始抓包」也会自动通知桌面端开启。",
+  "captureListCollabExplain": "协同模式下，流量经本地 TUN 携带应用包名直达桌面端；点击「开始抓包」将自动开启桌面端抓包。",
   "captureListCollabForwardErr": "协同转发异常（待恢复）",
   "captureListCollabForwarding": "正在协同转发至桌面端",
   "captureListCollabHealthy": "桌面端连接正常 · 后台自动守护中",
+  "captureListCollabIdentityMismatch": "目标地址对应另一台电脑",
+  "@captureListCollabIdentityMismatch": {
+    "description": "协同异常卡片身份冲突标题"
+  },
+  "captureListCollabIpChanged": "检测到桌面端新地址",
+  "@captureListCollabIpChanged": {
+    "description": "抓包页协同异常卡片：检测到同台桌面端新 IP 时的标题"
+  },
   "captureListCollabNotConfigured": "尚未配置协同 / 外部代理地址",
+  "captureListCollabPreflightIdMismatch": "目标设备身份与已保存记录不一致，可能 IP 已被其他设备占用，请重新配对或切换目标",
+  "@captureListCollabPreflightIdMismatch": {
+    "description": "目标设备身份与已保存记录不一致，可能 IP 已被其他设备占用，请重新配对或切换目标"
+  },
+  "captureListCollabPreflightOkHint": "桌面端在线且抓包中，可立即开始",
+  "@captureListCollabPreflightOkHint": {
+    "description": "桌面端在线且抓包中，可立即开始"
+  },
+  "captureListCollabPreflightTimeout": "连接超时",
+  "@captureListCollabPreflightTimeout": {
+    "description": "连接超时"
+  },
+  "captureListCollabPreflightUnreachable": "当前无法连接到桌面端：{reason}",
+  "@captureListCollabPreflightUnreachable": {
+    "description": "当前无法连接到桌面端：{reason}",
+    "placeholders": {
+      "reason": {
+        "type": "Object"
+      }
+    }
+  },
   "captureListCollabReady": "协同模式就绪",
+  "captureListCollabRecheckBtn": "重新检测",
+  "@captureListCollabRecheckBtn": {
+    "description": "重新检测"
+  },
   "captureListCollabReconnecting": "正在自动重连桌面端…",
   "captureListCollabRestored": "已恢复与桌面端协同抓包",
+  "captureListCollabStartConfirmForce": "仍要开始",
+  "@captureListCollabStartConfirmForce": {
+    "description": "仍要开始"
+  },
+  "captureListCollabStartConfirmTitle": "目标当前未就绪",
+  "@captureListCollabStartConfirmTitle": {
+    "description": "目标当前未就绪"
+  },
   "captureListCollabStopped": "桌面端抓包已关闭",
   "captureListCollabTokenInvalid": "协同连接需要更新",
+  "captureListCollabUnconfiguredTitle": "未配置协同目标",
+  "@captureListCollabUnconfiguredTitle": {
+    "description": "未配置协同目标"
+  },
+  "captureListCollabUpdateReconnectBtn": "更新为新地址并重连",
+  "@captureListCollabUpdateReconnectBtn": {
+    "description": "抓包页协同异常卡片：用户手动确认更新新 IP 并重连的按钮文案"
+  },
+  "captureListCollabUpdatedReconnected": "已将「{name}」更新为 {addr} 并恢复协同抓包",
+  "@captureListCollabUpdatedReconnected": {
+    "description": "用户点击更新新地址并重连成功后的 SnackBar 提示",
+    "placeholders": {
+      "name": {
+        "type": "Object"
+      },
+      "addr": {
+        "type": "Object"
+      }
+    }
+  },
+  "captureListCollabWakeBtn": "唤起桌面端",
+  "@captureListCollabWakeBtn": {
+    "description": "唤起桌面端"
+  },
   "captureListComboSub": "支持多维组合过滤与同步桌面端保存筛选",
   "captureListComboTitle": "组合筛选与排序",
   "captureListCopiedFullUrl": "已复制完整 URL",
@@ -1218,7 +1338,7 @@
   "captureListEditNoteHint": "输入备注内容，留空可清除备注",
   "captureListEditNoteTitle": "编辑会话备注",
   "captureListEditReplay": "编辑并重发 (Composer)",
-  "captureListEmptyIdleSub": "支持免 Root 单体抓包、桌面端 qing 协同转发，以及状态栏快捷磁贴一键启停。",
+  "captureListEmptyIdleSub": "支持免 Root 单体抓包、桌面端协同转发与快捷磁贴启停。",
   "captureListEmptyIdleTitle": "点击右下角「开始抓包」或下拉状态栏磁贴",
   "captureListEmptyListeningSub": "打开任意浏览器或目标 App 发起请求即可实时显示。\n若 HTTPS 无法解密，请先在「证书」页安装根 CA。",
   "captureListEmptyListeningTitle": "正在监听流量，等待请求进入…",
@@ -1276,8 +1396,34 @@
       }
     }
   },
+  "captureListExtCheckingTitle": "正在检测外部代理…",
+  "@captureListExtCheckingTitle": {
+    "description": "正在检测外部代理…"
+  },
   "captureListExtForwarding": "正在转发至外部代理",
   "captureListExtHealthy": "外部代理转发运行中（不探测目标在线状态）",
+  "captureListExtPreflightOkHint": "代理可达，可立即开始转发",
+  "@captureListExtPreflightOkHint": {
+    "description": "代理可达，可立即开始转发"
+  },
+  "captureListExtPreflightOkLatency": "代理可达 · 延迟 {ms} ms",
+  "@captureListExtPreflightOkLatency": {
+    "description": "代理可达 · 延迟 {ms} ms",
+    "placeholders": {
+      "ms": {
+        "type": "Object"
+      }
+    }
+  },
+  "captureListExtPreflightUnreachable": "当前无法连接到外部代理：{reason}",
+  "@captureListExtPreflightUnreachable": {
+    "description": "当前无法连接到外部代理：{reason}",
+    "placeholders": {
+      "reason": {
+        "type": "Object"
+      }
+    }
+  },
   "captureListExtProxyErr": "外部代理转发异常",
   "captureListExtReady": "外部代理就绪",
   "captureListFieldAll": "全部字段",
@@ -1473,7 +1619,7 @@
   "captureSettingsAutoReadSub": "打开任意流量详情页时自动将该会话标记为已阅",
   "captureSettingsAutoSaveHistory": "自动保存历史记录",
   "captureSettingsAutoSaveHistorySub": "单体抓包每 30 秒增量保存，停止时自动封存（无痕时不落盘）",
-  "captureSettingsCoreNotReadyCollab": "当前为协同模式，以下内核项仅作用于本机嵌入式内核，启动单体抓包后可实时调整。",
+  "captureSettingsCoreNotReadyCollab": "协同模式下以下设置仅作用于本机，启动单体抓包后可调。",
   "captureSettingsCoreNotReadyLocal": "协议解析与会话项暂为只读，启动单体抓包后可实时生效。",
   "captureSettingsCoreNotReadyTitle": "本地内核尚未启动",
   "captureSettingsDataDirTitle": "数据存储目录",
@@ -1549,6 +1695,19 @@
   "captureSettingsTitle": "抓包与协议",
   "captureSettingsTlsLegacy": "兼容旧版 TLS 1.0 / 1.1",
   "captureSettingsTlsLegacySub": "仅在调试老旧服务端握手失败时开启",
+  "certActiveAddrBadge": "活跃",
+  "@certActiveAddrBadge": {
+    "description": "活跃"
+  },
+  "certAddrCopiedToast": "已复制地址：{addr}",
+  "@certAddrCopiedToast": {
+    "description": "已复制地址：{addr}",
+    "placeholders": {
+      "addr": {
+        "type": "Object"
+      }
+    }
+  },
   "certBadgeModule": "模块生效",
   "certBadgeNotInstalled": "未安装",
   "certBadgeSystem": "系统生效",
@@ -1598,6 +1757,301 @@
     }
   },
   "certDetailsTitle": "本机证书详情与模块内共存证书",
+  "certErrCopiedLog": "已复制",
+  "@certErrCopiedLog": {
+    "description": "复制日志成功后的短暂提示文案"
+  },
+  "certErrCopyLog": "复制日志",
+  "@certErrCopyLog": {
+    "description": "报错弹窗中复制完整错误日志按钮"
+  },
+  "certErrDetailsHide": "收起详情",
+  "@certErrDetailsHide": {
+    "description": "报错弹窗中收起原始错误详情的按钮文案"
+  },
+  "certErrDetailsToggle": "查看原始详情",
+  "@certErrDetailsToggle": {
+    "description": "报错弹窗中展开/收起原始错误详情的按钮文案"
+  },
+  "certErrExitCodeFmt": "退出码：{code}",
+  "@certErrExitCodeFmt": {
+    "description": "原始错误详情中的退出码前缀",
+    "placeholders": {
+      "code": {
+        "type": "Object"
+      }
+    }
+  },
+  "certErrHintDesk401403": "请确保手机与电脑同属私网/局域网且配对有效；必要时在「协同」页重新扫码配对。",
+  "@certErrHintDesk401403": {
+    "description": "桌面端拒绝访问的处理建议"
+  },
+  "certErrHintDesk404": "请核对控制端口是否正确，并确认桌面端 Qing 已更新到支持移动端协同的版本。",
+  "@certErrHintDesk404": {
+    "description": "桌面端 404 的处理建议"
+  },
+  "certErrHintDesk5xx": "桌面端可能尚未完成根证书初始化，请重启桌面端 Qing 后重试。",
+  "@certErrHintDesk5xx": {
+    "description": "桌面端 5xx 的处理建议"
+  },
+  "certErrHintDeskAddrEmpty": "请先在「协同」页重新扫码或手动连接桌面端后再安装证书。",
+  "@certErrHintDeskAddrEmpty": {
+    "description": "桌面端控制地址为空的处理建议"
+  },
+  "certErrHintDeskHttpOther": "请检查桌面端状态与控制端口设置，展开原始详情可查看具体状态码。",
+  "@certErrHintDeskHttpOther": {
+    "description": "其他 HTTP 异常状态的处理建议"
+  },
+  "certErrHintDeskInvalidPem": "请确认控制端口未被其他服务占用，或尝试在桌面端重新生成根 CA 后重试。",
+  "@certErrHintDeskInvalidPem": {
+    "description": "无效 PEM 证书的处理建议"
+  },
+  "certErrHintDeskTimeout": "请确认手机与电脑处于同一局域网、桌面端 Qing 正在运行，并检查电脑防火墙是否放行控制端口。",
+  "@certErrHintDeskTimeout": {
+    "description": "连接桌面端超时的处理建议"
+  },
+  "certErrHintDeskUnreachable": "桌面端可能已关闭或 IP 地址已变更，请前往「协同」页重新扫描发现或更新地址。",
+  "@certErrHintDeskUnreachable": {
+    "description": "无法连接桌面端的处理建议"
+  },
+  "certErrHintHotFailed": "请展开原始详情查看脚本输出，或尝试重新刷入模块并重启一次。",
+  "@certErrHintHotFailed": {
+    "description": "其他热更新失败的处理建议"
+  },
+  "certErrHintHotInvalidHash": "请刷新证书状态或重新生成本机根 CA 后重试。",
+  "@certErrHintHotInvalidHash": {
+    "description": "哈希文件名不合法的处理建议"
+  },
+  "certErrHintHotInvalidPem": "请确保证书包含完整的 BEGIN CERTIFICATE 内容；桌面端证书请确认控制端口正确。",
+  "@certErrHintHotInvalidPem": {
+    "description": "PEM 无效的处理建议"
+  },
+  "certErrHintHotLockBusy": "可能有另一项证书操作正在执行，或残留了旧锁文件；请等待几秒后重试，若持续出现可重启设备。",
+  "@certErrHintHotLockBusy": {
+    "description": "锁冲突的处理建议"
+  },
+  "certErrHintHotMountFailed": "证书已写入模块目录但未能即时注入当前命名空间。可尝试重启设备使其生效，或重新刷入最新模块。",
+  "@certErrHintHotMountFailed": {
+    "description": "热挂载失败的处理建议"
+  },
+  "certErrHintHotScriptError": "已安装的旧版模块脚本与当前系统 shell 不兼容，建议重新刷入模块并重启一次以修复。",
+  "@certErrHintHotScriptError": {
+    "description": "脚本异常的处理建议"
+  },
+  "certErrHintHotSlotExhausted": "模块内同名证书过多（≥100），请先在「高级详情」清理过期/孤立证书后重试。",
+  "@certErrHintHotSlotExhausted": {
+    "description": "槽位已满的处理建议"
+  },
+  "certErrHintHotSrcMissing": "应用缓存可能被系统回收或无权读取，请重试一次。",
+  "@certErrHintHotSrcMissing": {
+    "description": "临时源文件缺失的处理建议"
+  },
+  "certErrHintHotWriteFailed": "请检查 /data/adb/cacerts-store 空间与权限，必要时重新刷入模块后重试。",
+  "@certErrHintHotWriteFailed": {
+    "description": "写入模块目录失败的处理建议"
+  },
+  "certErrHintModApiUnsupported": "qing-cert-magisk 模块需要 Android 8.0 (API 26) 及以上版本；旧系统请改用用户证书或手动导入系统目录。",
+  "@certErrHintModApiUnsupported": {
+    "description": "Android 版本过低的处理建议"
+  },
+  "certErrHintModBadAction": "请刷新页面后重试，或更新到最新版本的 Qing。",
+  "@certErrHintModBadAction": {
+    "description": "不支持的模块操作处理建议"
+  },
+  "certErrHintModFlashFailed": "请展开原始详情查看 Root 管理器输出，或复制日志反馈排查；也可尝试在管理器内手动刷入。",
+  "@certErrHintModFlashFailed": {
+    "description": "其他通用刷入失败的处理建议"
+  },
+  "certErrHintModInvalidCa": "请下拉/点击右上角刷新证书状态，或在高级详情中重新生成本机根 CA 后重试。",
+  "@certErrHintModInvalidCa": {
+    "description": "目标 CA 无效的处理建议"
+  },
+  "certErrHintModNoSpace": "请清理 /data 分区或手机存储中的无用文件与缓存，确保至少有数十 MB 可用空间后重试。",
+  "@certErrHintModNoSpace": {
+    "description": "存储空间不足的处理建议"
+  },
+  "certErrHintModNotInstalled": "请先点击「刷入模块」完成首次安装并重启一次，之后即可免重启热更新证书。",
+  "@certErrHintModNotInstalled": {
+    "description": "模块未安装的处理建议"
+  },
+  "certErrHintModPack": "可能是安装包资源异常或应用缓存空间不足，请清理手机空间或重新安装 Qing APK 后重试。",
+  "@certErrHintModPack": {
+    "description": "打包模块失败的处理建议"
+  },
+  "certErrHintModPendingReboot": "请先重启设备让上一次模块变更生效，重启后再进行刷入或热更新。",
+  "@certErrHintModPendingReboot": {
+    "description": "模块待重启锁定的处理建议"
+  },
+  "certErrHintModPermDenied": "请确认 Qing 拥有完整 Root 权限，并检查 Magisk/KernelSU/APatch 是否处于异常/安全模式。",
+  "@certErrHintModPermDenied": {
+    "description": "刷入权限不足的处理建议"
+  },
+  "certErrHintModReadOnly": "当前 /data/adb 或目标挂载点无法写入。若在模拟器中请开启「可写系统盘」并重启，或检查 Root 挂载模式。",
+  "@certErrHintModReadOnly": {
+    "description": "文件系统只读的处理建议"
+  },
+  "certErrHintModZipCorrupt": "请检查应用缓存空间并重试刷入；若反复出现请重新安装最新版 Qing APK。",
+  "@certErrHintModZipCorrupt": {
+    "description": "模块压缩包损坏的处理建议"
+  },
+  "certErrHintRootDenied": "请打开 Magisk / KernelSU / APatch 超级用户管理页面，为 Qing 授予 Root 权限后重试。",
+  "@certErrHintRootDenied": {
+    "description": "Root 授权被拒的处理建议"
+  },
+  "certErrHintRootExec": "可能是 su 环境异常或被安全策略拦截，请重启 Root 管理器或设备后重试；也可复制详情日志排查。",
+  "@certErrHintRootExec": {
+    "description": "Root 命令执行异常的处理建议"
+  },
+  "certErrHintRootNotFound": "请确认已安装 Magisk / KernelSU / APatch，或在模拟器设置中开启 Root；无 Root 设备可改用「免 Root 用户证书」。",
+  "@certErrHintRootNotFound": {
+    "description": "未检测到 Root 权限的处理建议"
+  },
+  "certErrManualHint": "未检测到 magisk / ksud / apd 命令行工具。已将模块包保存至：{path}。请打开 Magisk / KernelSU / APatch，选择「从本地安装」刷入该文件并重启设备。",
+  "@certErrManualHint": {
+    "description": "未找到 Root 命令行并导出模块包后的步骤说明，含保存路径参数",
+    "placeholders": {
+      "path": {
+        "type": "Object"
+      }
+    }
+  },
+  "certErrManualTitle": "需手动刷入模块",
+  "@certErrManualTitle": {
+    "description": "未找到 Root 命令行并导出模块包后的引导标题"
+  },
+  "certErrReasonDesk401403": "桌面端拒绝访问证书接口",
+  "@certErrReasonDesk401403": {
+    "description": "拉取桌面端 CA 报错：HTTP 401/403 拒绝访问"
+  },
+  "certErrReasonDesk404": "桌面端未提供证书下载接口 (HTTP 404)",
+  "@certErrReasonDesk404": {
+    "description": "拉取桌面端 CA 报错：HTTP 404 接口不存在"
+  },
+  "certErrReasonDesk5xx": "桌面端服务内部错误 (HTTP 5xx)",
+  "@certErrReasonDesk5xx": {
+    "description": "拉取桌面端 CA 报错：HTTP 5xx 服务端异常"
+  },
+  "certErrReasonDeskAddrEmpty": "桌面端控制地址为空",
+  "@certErrReasonDeskAddrEmpty": {
+    "description": "拉取桌面端 CA 报错：控制地址为空"
+  },
+  "certErrReasonDeskHttpOther": "桌面端返回异常 HTTP 状态",
+  "@certErrReasonDeskHttpOther": {
+    "description": "拉取桌面端 CA 报错：其他异常 HTTP 状态码"
+  },
+  "certErrReasonDeskInvalidPem": "桌面端返回了无效的证书内容",
+  "@certErrReasonDeskInvalidPem": {
+    "description": "拉取桌面端 CA 报错：返回内容不是有效 PEM"
+  },
+  "certErrReasonDeskTimeout": "连接桌面端超时",
+  "@certErrReasonDeskTimeout": {
+    "description": "拉取桌面端 CA 报错：连接超时"
+  },
+  "certErrReasonDeskUnreachable": "无法连接桌面端",
+  "@certErrReasonDeskUnreachable": {
+    "description": "拉取桌面端 CA 报错：无法连接"
+  },
+  "certErrReasonHotFailed": "热更新证书失败",
+  "@certErrReasonHotFailed": {
+    "description": "热更新报错：其他通用热更新失败"
+  },
+  "certErrReasonHotInvalidHash": "证书哈希文件名不合法",
+  "@certErrReasonHotInvalidHash": {
+    "description": "热更新报错：ctl.sh exit=2 哈希文件名不合法"
+  },
+  "certErrReasonHotInvalidPem": "证书文件格式无效或过小",
+  "@certErrReasonHotInvalidPem": {
+    "description": "热更新报错：ctl.sh exit=4/5 非有效 PEM 证书"
+  },
+  "certErrReasonHotLockBusy": "证书模块正忙（锁冲突）",
+  "@certErrReasonHotLockBusy": {
+    "description": "热更新报错：ctl.sh error=busy 锁被占用"
+  },
+  "certErrReasonHotMountFailed": "热挂载到系统信任库失败",
+  "@certErrReasonHotMountFailed": {
+    "description": "热更新报错：ctl.sh exit=8 证书已写入但热挂载失败"
+  },
+  "certErrReasonHotScriptError": "模块脚本兼容性异常",
+  "@certErrReasonHotScriptError": {
+    "description": "热更新报错：模块脚本兼容性或语法异常"
+  },
+  "certErrReasonHotSlotExhausted": "同名哈希证书槽位已满",
+  "@certErrReasonHotSlotExhausted": {
+    "description": "热更新报错：ctl.sh exit=7 同名哈希槽位已满"
+  },
+  "certErrReasonHotSrcMissing": "临时证书源文件缺失",
+  "@certErrReasonHotSrcMissing": {
+    "description": "热更新报错：ctl.sh exit=3 临时证书源文件丢失"
+  },
+  "certErrReasonHotWriteFailed": "写入模块证书目录失败",
+  "@certErrReasonHotWriteFailed": {
+    "description": "热更新报错：ctl.sh exit=6 写入模块目录失败"
+  },
+  "certErrReasonModApiUnsupported": "当前 Android 版本不支持该模块",
+  "@certErrReasonModApiUnsupported": {
+    "description": "模块刷入报错：Android 版本过低不支持"
+  },
+  "certErrReasonModBadAction": "不支持的模块操作",
+  "@certErrReasonModBadAction": {
+    "description": "模块操作报错：不支持的操作类型"
+  },
+  "certErrReasonModFlashFailed": "刷入证书模块失败",
+  "@certErrReasonModFlashFailed": {
+    "description": "模块刷入报错：其他通用刷入失败"
+  },
+  "certErrReasonModInvalidCa": "目标 CA 证书无效",
+  "@certErrReasonModInvalidCa": {
+    "description": "模块操作报错：目标 CA 证书无效"
+  },
+  "certErrReasonModNoSpace": "设备存储空间不足",
+  "@certErrReasonModNoSpace": {
+    "description": "模块刷入报错：设备存储空间不足"
+  },
+  "certErrReasonModNotInstalled": "证书模块尚未安装",
+  "@certErrReasonModNotInstalled": {
+    "description": "热更新报错：模块尚未安装"
+  },
+  "certErrReasonModPack": "打包内置证书模块失败",
+  "@certErrReasonModPack": {
+    "description": "模块刷入报错：打包内置模块失败"
+  },
+  "certErrReasonModPendingReboot": "模块存在待重启或更新锁定",
+  "@certErrReasonModPendingReboot": {
+    "description": "模块刷入报错：存在待重启状态/锁定"
+  },
+  "certErrReasonModPermDenied": "刷入权限不足或被系统拦截",
+  "@certErrReasonModPermDenied": {
+    "description": "模块刷入报错：权限不足或被安全策略拦截"
+  },
+  "certErrReasonModReadOnly": "目标分区为只读文件系统",
+  "@certErrReasonModReadOnly": {
+    "description": "模块刷入报错：文件系统只读"
+  },
+  "certErrReasonModZipCorrupt": "模块压缩包损坏或解压失败",
+  "@certErrReasonModZipCorrupt": {
+    "description": "模块刷入报错：模块压缩包损坏或解压失败"
+  },
+  "certErrReasonRootDenied": "Root 授权被拒绝或超时",
+  "@certErrReasonRootDenied": {
+    "description": "证书操作报错：Root 授权被拒或超时"
+  },
+  "certErrReasonRootExec": "Root 环境执行异常",
+  "@certErrReasonRootExec": {
+    "description": "证书操作报错：Root 命令执行异常"
+  },
+  "certErrReasonRootNotFound": "未检测到 Root 权限",
+  "@certErrReasonRootNotFound": {
+    "description": "证书操作报错：未检测到 Root 权限"
+  },
+  "certExpandAddrsTip": "展开查看全部 {count} 个关联地址",
+  "@certExpandAddrsTip": {
+    "description": "展开查看全部 {count} 个关联地址",
+    "placeholders": {
+      "count": {
+        "type": "Object"
+      }
+    }
+  },
   "certExpiredShort": "已过期",
   "certExpiresTag": "有效期至 {date} · {tag}",
   "@certExpiresTag": {
@@ -1637,6 +2091,15 @@
     }
   },
   "certExportedP12": "已导出 qing-ca.p12 并拉起分享",
+  "certExtraAddrsCount": "+{count} 个关联地址",
+  "@certExtraAddrsCount": {
+    "description": "+{count} 个关联地址",
+    "placeholders": {
+      "count": {
+        "type": "Object"
+      }
+    }
+  },
   "certFlashModule": "刷入模块",
   "certForceDeleteBtn": "强制删除",
   "certForceDeleteShort": "强制删除在用证书",
@@ -1741,6 +2204,96 @@
   "certPairedDeskSec": "已配对桌面端证书（多电脑共存）",
   "certPairedDeskSub": "协同抓包时需信任对应电脑根 CA",
   "certPermanentTag": "永久生效",
+  "certProgCollapseHint": "点击空白处收起为可拖动浮窗",
+  "@certProgCollapseHint": {
+    "description": "证书进度弹窗底部提示点击空白处收起为可拖动浮窗"
+  },
+  "certProgCollapseTip": "收起为浮窗",
+  "@certProgCollapseTip": {
+    "description": "证书进度弹窗收起按钮提示"
+  },
+  "certProgExpandTip": "展开查看进度",
+  "@certProgExpandTip": {
+    "description": "证书进度小浮窗展开提示"
+  },
+  "certProgPillFlash": "刷入模块 · {pct}%",
+  "@certProgPillFlash": {
+    "description": "刷入模块小浮窗主文案，含百分比参数",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
+  "certProgPillHotUpdate": "热更新证书 · {pct}%",
+  "@certProgPillHotUpdate": {
+    "description": "热更新证书小浮窗主文案，含百分比参数",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
+  "certProgStageCheckRoot": "正在检查 Root 权限与环境…",
+  "@certProgStageCheckRoot": {
+    "description": "证书操作进度阶段：检查 Root 权限"
+  },
+  "certProgStageCleanStale": "正在清理过期/孤立证书…",
+  "@certProgStageCleanStale": {
+    "description": "证书操作进度阶段：清理过期或孤立证书"
+  },
+  "certProgStageDone": "已完成",
+  "@certProgStageDone": {
+    "description": "证书操作进度阶段：已完成"
+  },
+  "certProgStageFailed": "执行失败",
+  "@certProgStageFailed": {
+    "description": "证书操作进度阶段：失败"
+  },
+  "certProgStageFetchDesktopCa": "正在拉取桌面端根 CA…",
+  "@certProgStageFetchDesktopCa": {
+    "description": "证书操作进度阶段：拉取桌面端根 CA"
+  },
+  "certProgStageFlashModule": "正在刷入证书模块…",
+  "@certProgStageFlashModule": {
+    "description": "证书操作进度阶段：刷入模块"
+  },
+  "certProgStageHotMount": "正在写入并热生效证书…",
+  "@certProgStageHotMount": {
+    "description": "证书操作进度阶段：写入并热生效证书"
+  },
+  "certProgStageInspectModule": "正在检测已安装模块与证书…",
+  "@certProgStageInspectModule": {
+    "description": "证书操作进度阶段：检测模块与证书"
+  },
+  "certProgStagePackModule": "正在打包证书模块…",
+  "@certProgStagePackModule": {
+    "description": "证书操作进度阶段：打包模块"
+  },
+  "certProgStagePatchScripts": "正在检查并修补模块脚本…",
+  "@certProgStagePatchScripts": {
+    "description": "证书操作进度阶段：修补模块脚本兼容性"
+  },
+  "certProgStagePrepare": "正在准备…",
+  "@certProgStagePrepare": {
+    "description": "证书操作进度阶段：准备中"
+  },
+  "certProgTitleDone": "操作完成",
+  "@certProgTitleDone": {
+    "description": "证书操作进度弹窗完成标题"
+  },
+  "certProgTitleFailed": "操作失败",
+  "@certProgTitleFailed": {
+    "description": "证书操作进度弹窗失败标题"
+  },
+  "certProgTitleFlash": "正在刷入证书模块",
+  "@certProgTitleFlash": {
+    "description": "证书模块刷入进度弹窗标题"
+  },
+  "certProgTitleHotUpdate": "正在热更新证书",
+  "@certProgTitleHotUpdate": {
+    "description": "证书免重启热更新进度弹窗标题"
+  },
   "certRebootBtn": "重启",
   "certRebootMsg": "确定立即重启设备以激活已刷入的系统证书模块吗？",
   "certRebootTitle": "立即重启设备",
@@ -1822,6 +2375,14 @@
   "certTitle": "CA 证书管理",
   "certUserCertBtn": "用户证书",
   "collabActiveTag": "当前启用",
+  "collabAddExtDesc": "支持 HTTP / SOCKS5 协议与用户名密码认证（跳过 Qing 9001 端口探测），适用于 Charles、Fiddler、Clash 等外部代理。",
+  "@collabAddExtDesc": {
+    "description": "添加外部代理模式说明文案"
+  },
+  "collabAddQingDesc": "扫描桌面端二维码、点击下方局域网发现，或输入电脑 IP:端口连接 Qing 桌面端（失败直接提示，不会降级覆写为外部代理）。",
+  "@collabAddQingDesc": {
+    "description": "添加 Qing 桌面端模式说明文案"
+  },
   "collabAddTargetDesc": "无需配对令牌。直接输入 IP:端口（或扫码/局域网发现），自动识别 Qing 桌面端；若为其他支持 HTTP 代理的桌面抓包工具，将自动保存为通用 HTTP 代理。",
   "collabAddTargetTitle": "添加协同 / 外部代理",
   "collabAddrHint": "例如 192.168.1.100:8888 或 192.168.1.10:9000",
@@ -1845,10 +2406,18 @@
       }
     }
   },
+  "collabAuthTag": "已认证",
+  "@collabAuthTag": {
+    "description": "外部代理已配置认证徽标"
+  },
   "collabBroadcastingHint": "正在局域网广播发现桌面端 qing…",
   "collabCaActiveNote": " · 该电脑根 CA 已在模块中生效",
   "collabCaAutoAddedNote": " · 已自动热追加该电脑根 CA 至证书模块（免重启，与本机 CA 共存）",
   "collabCaNeedInstallNote": " · 请前往「证书」页安装该桌面端根 CA 以解密 HTTPS",
+  "collabClearPassword": "清除已保存密码",
+  "@collabClearPassword": {
+    "description": "编辑外部代理时清除已保存密码开关"
+  },
   "collabConnectBtn": "连接",
   "collabConnectSaveBtn": "连接并保存",
   "collabConnectedDeskMsg": "已连接 Qing 桌面端：{name} · {hint}{cert}",
@@ -1880,10 +2449,214 @@
   },
   "collabDeskCapturing": "桌面端抓包监听运行中",
   "collabDeskStoppedHint": "桌面端当前未开抓包（点击「开始抓包」将自动尝试开启）",
+  "collabDiscIdMismatch": "地址「{addr}」的身份标识与已配对的「{name}」不一致，已拦截防串台",
+  "@collabDiscIdMismatch": {
+    "description": "协同页探测到目标地址 desktopId 与已配对桌面端不一致时的拦截提示",
+    "placeholders": {
+      "addr": {
+        "type": "Object"
+      },
+      "name": {
+        "type": "Object"
+      }
+    }
+  },
+  "collabDiscNonQingPort": "地址「{addr}」响应的不是 Qing 桌面端（可能被其他代理占用）。未自动转为外部代理，请手动切换。",
+  "@collabDiscNonQingPort": {
+    "description": "协同页探测端口返回非 Qing 桌面端响应时的提示",
+    "placeholders": {
+      "addr": {
+        "type": "Object"
+      }
+    }
+  },
+  "collabDiscOfflineRemoved": "桌面端「{name}」（{addr}）已关闭或不可达，已从发现列表移除",
+  "@collabDiscOfflineRemoved": {
+    "description": "协同页点击局域网发现条目后检测离线不可达并从发现列表移除时的提示",
+    "placeholders": {
+      "name": {
+        "type": "Object"
+      },
+      "addr": {
+        "type": "Object"
+      }
+    }
+  },
+  "collabDiscSavedAliasHint": "已保存为「{name}」（原 {addr}）",
+  "@collabDiscSavedAliasHint": {
+    "description": "协同页局域网发现列表：展示该发现项对应的已保存自定义名称与旧地址",
+    "placeholders": {
+      "name": {
+        "type": "Object"
+      },
+      "addr": {
+        "type": "Object"
+      }
+    }
+  },
   "collabDiscStateIdle": "已就绪(停抓中)",
   "collabDiscStateRun": "抓包运行中",
+  "collabDiscTagIpChanged": "地址已变更",
+  "@collabDiscTagIpChanged": {
+    "description": "协同页局域网发现列表：按 desktopId 命中已保存条目但 IP 已变化时的徽章"
+  },
+  "collabDiscTagSaved": "已保存",
+  "@collabDiscTagSaved": {
+    "description": "协同页局域网发现列表：该设备已保存且地址一致时的徽章"
+  },
+  "collabDiscUpdateBtn": "更新地址",
+  "@collabDiscUpdateBtn": {
+    "description": "协同页局域网发现列表：命中同 desktopId 且地址已变更条目时的按钮文案"
+  },
+  "collabEditExtTip": "编辑外部代理",
+  "@collabEditExtTip": {
+    "description": "已保存外部代理卡片编辑按钮提示"
+  },
+  "collabEditExtTitle": "编辑外部代理",
+  "@collabEditExtTitle": {
+    "description": "编辑外部代理弹窗标题"
+  },
+  "collabEpActiveBadge": "当前",
+  "@collabEpActiveBadge": {
+    "description": "当前"
+  },
+  "collabEpDeleteConfirm": "确定移除备用地址 {addr} 吗？",
+  "@collabEpDeleteConfirm": {
+    "description": "确定移除备用地址 {addr} 吗？",
+    "placeholders": {
+      "addr": {
+        "type": "Object"
+      }
+    }
+  },
+  "collabEpDeleteTitle": "删除端点",
+  "@collabEpDeleteTitle": {
+    "description": "删除端点"
+  },
+  "collabEpDiscMultiHint": "已配对 · 有新地址",
+  "@collabEpDiscMultiHint": {
+    "description": "已配对 · 有新地址"
+  },
+  "collabEpDiscTapHint": "点选地址后连接",
+  "@collabEpDiscTapHint": {
+    "description": "点选地址后连接"
+  },
+  "collabEpExtraCount": "+{count} 个地址",
+  "@collabEpExtraCount": {
+    "description": "+{count} 个地址",
+    "placeholders": {
+      "count": {
+        "type": "Object"
+      }
+    }
+  },
+  "collabEpIdConflict": "该地址对应另一台桌面端，未切换",
+  "@collabEpIdConflict": {
+    "description": "该地址对应另一台桌面端，未切换"
+  },
+  "collabEpKeepOneHint": "至少保留 1 个地址；如需移除整台电脑请使用删除按钮",
+  "@collabEpKeepOneHint": {
+    "description": "至少保留 1 个地址；如需移除整台电脑请使用删除按钮"
+  },
+  "collabEpLabelHint": "例如：有线 / 公司 Wi-Fi / 调试端口",
+  "@collabEpLabelHint": {
+    "description": "例如：有线 / 公司 Wi-Fi / 调试端口"
+  },
+  "collabEpLabelTitle": "端点备注标签",
+  "@collabEpLabelTitle": {
+    "description": "端点备注标签"
+  },
+  "collabEpManageBtn": "管理端点",
+  "@collabEpManageBtn": {
+    "description": "管理端点"
+  },
+  "collabEpManageTitle": "管理端点 · {name}",
+  "@collabEpManageTitle": {
+    "description": "管理端点 · {name}",
+    "placeholders": {
+      "name": {
+        "type": "Object"
+      }
+    }
+  },
+  "collabEpNewIpBadge": "新 IP",
+  "@collabEpNewIpBadge": {
+    "description": "新 IP"
+  },
+  "collabEpNewPortBadge": "新端口",
+  "@collabEpNewPortBadge": {
+    "description": "新端口"
+  },
+  "collabEpPickerTitle": "切换协同目标与端点",
+  "@collabEpPickerTitle": {
+    "description": "切换协同目标与端点"
+  },
+  "collabEpProbeFail": "{addr} 不可达：{err}（未切换）",
+  "@collabEpProbeFail": {
+    "description": "{addr} 不可达：{err}（未切换）",
+    "placeholders": {
+      "addr": {
+        "type": "Object"
+      },
+      "err": {
+        "type": "Object"
+      }
+    }
+  },
+  "collabEpRemovedToast": "已移除端点 {addr}",
+  "@collabEpRemovedToast": {
+    "description": "已移除端点 {addr}",
+    "placeholders": {
+      "addr": {
+        "type": "Object"
+      }
+    }
+  },
+  "collabEpReprobeBtn": "重新探测",
+  "@collabEpReprobeBtn": {
+    "description": "重新探测"
+  },
+  "collabEpSavedLabel": "已保存端点标签",
+  "@collabEpSavedLabel": {
+    "description": "已保存端点标签"
+  },
+  "collabEpSectionHint": "当前与备用地址（先探测，通了即切）",
+  "@collabEpSectionHint": {
+    "description": "当前与备用地址（先探测，通了即切）"
+  },
+  "collabEpSwitchBtn": "切换电脑 / 外部代理 ({count})",
+  "@collabEpSwitchBtn": {
+    "description": "切换电脑 / 外部代理 ({count})",
+    "placeholders": {
+      "count": {
+        "type": "Object"
+      }
+    }
+  },
+  "collabEpSwitchedToast": "已切换至 {addr}",
+  "@collabEpSwitchedToast": {
+    "description": "已切换至 {addr}",
+    "placeholders": {
+      "addr": {
+        "type": "Object"
+      }
+    }
+  },
+  "collabEpUpdateSwitchBtn": "更新并切换",
+  "@collabEpUpdateSwitchBtn": {
+    "description": "更新并切换"
+  },
   "collabErrInvalidAddr": "请输入有效的 IP:端口 或扫描二维码",
   "collabErrNeedPort": "请输入完整代理地址（包含端口，例如 192.168.1.100:8888）",
+  "collabExtUpdatedToast": "已更新外部代理「{name}」",
+  "@collabExtUpdatedToast": {
+    "description": "编辑外部代理成功轻提示",
+    "placeholders": {
+      "name": {
+        "type": "Object"
+      }
+    }
+  },
   "collabLanDiscoveryTitle": "局域网 / 宿主机自动发现",
   "collabNoLanFound": "暂未自动发现桌面端。请确认电脑端 qing 已启动，或直接扫码/手动输入电脑 IP。",
   "collabNoteNameHint": "例如：开发机 / 测试机（留空自动识别或使用 IP:端口）",
@@ -1896,11 +2669,55 @@
       }
     }
   },
+  "collabPasswordHint": "经系统 Keystore 加密保存",
+  "@collabPasswordHint": {
+    "description": "外部代理密码本地加密存储说明"
+  },
+  "collabPasswordKeepHint": "留空则保留当前已保存密码",
+  "@collabPasswordKeepHint": {
+    "description": "编辑外部代理时密码留空保留说明"
+  },
+  "collabPasswordLabel": "密码 (可选)",
+  "@collabPasswordLabel": {
+    "description": "外部代理认证密码输入框标签"
+  },
+  "collabProbeFailMsg": "测试 {addr} 未通过：{err}\n\n是否仍要保存该外部代理？（例如目标抓包工具尚未启动）",
+  "@collabProbeFailMsg": {
+    "description": "外部代理握手探测失败询问是否仍要保存",
+    "placeholders": {
+      "addr": {
+        "type": "Object"
+      },
+      "err": {
+        "type": "Object"
+      }
+    }
+  },
+  "collabProbeFailTitle": "外部代理握手未通过",
+  "@collabProbeFailTitle": {
+    "description": "外部代理握手探测未通过确认弹窗标题"
+  },
+  "collabProtoLabel": "代理协议",
+  "@collabProtoLabel": {
+    "description": "外部代理协议选择标签"
+  },
   "collabPushFail": "推送失败：{err}",
   "@collabPushFail": {
     "placeholders": {
       "err": {
         "type": "String"
+      }
+    }
+  },
+  "collabQingConnectFail": "无法连接 Qing 桌面端（{addr}）：{err}。请确认电脑端 Qing 已启动且同局域网；若为第三方代理请切换至「外部代理」。",
+  "@collabQingConnectFail": {
+    "description": "Qing 桌面端直连失败错误提示（不降级）",
+    "placeholders": {
+      "addr": {
+        "type": "Object"
+      },
+      "err": {
+        "type": "Object"
       }
     }
   },
@@ -1956,6 +2773,14 @@
       }
     }
   },
+  "collabSaveAnywayBtn": "仍要保存",
+  "@collabSaveAnywayBtn": {
+    "description": "外部代理探测失败弹窗确认保存按钮"
+  },
+  "collabSaveExtBtn": "测试并保存",
+  "@collabSaveExtBtn": {
+    "description": "添加外部代理按钮文案"
+  },
   "collabSavedExtMsg": "已保存为通用外部代理：{name}（{addr}）· 可配合其他支持 HTTP 代理的桌面抓包工具使用，点击「开始抓包」即可转发流量",
   "@collabSavedExtMsg": {
     "placeholders": {
@@ -1964,6 +2789,39 @@
       },
       "addr": {
         "type": "String"
+      }
+    }
+  },
+  "collabSavedExtOffline": "已保存外部代理（暂未连通）：{name}（{proto} · {addr}）",
+  "@collabSavedExtOffline": {
+    "description": "外部代理未连通仍强制保存反馈文案",
+    "placeholders": {
+      "name": {
+        "type": "Object"
+      },
+      "proto": {
+        "type": "Object"
+      },
+      "addr": {
+        "type": "Object"
+      }
+    }
+  },
+  "collabSavedExtProbeOk": "外部代理握手正常（{ms} ms）：{name}（{proto} · {addr}）",
+  "@collabSavedExtProbeOk": {
+    "description": "外部代理握手成功并保存反馈文案",
+    "placeholders": {
+      "ms": {
+        "type": "Object"
+      },
+      "name": {
+        "type": "Object"
+      },
+      "proto": {
+        "type": "Object"
+      },
+      "addr": {
+        "type": "Object"
       }
     }
   },
@@ -1993,6 +2851,10 @@
   },
   "collabScanQrBtn": "扫描桌面端二维码添加/连接",
   "collabSearching": "搜索中…",
+  "collabSwitchToExtAction": "切到外部代理",
+  "@collabSwitchToExtAction": {
+    "description": "协同页检测到非 Qing 端口时 SnackBar 的切换外部代理动作按钮"
+  },
   "collabSwitchedCollab": "已切换至协同模式",
   "collabSwitchedStandalone": "已切回单体抓包模式",
   "collabSwitchedTarget": "已切换协同目标至「{name}」",
@@ -2007,8 +2869,24 @@
   "collabTagQingDesktop": "Qing 桌面端",
   "collabTitle": "协同桌面端 qing",
   "collabToggleCollabOff": "切换为「协同模式」",
-  "collabToggleCollabOn": "当前已设为「协同模式」（点击切回单体）",
-  "collabToggleCollabSub": "协同模式下拦截与网络控制只走桌面端设置，切回单体自动使用手机本机规则",
+  "collabToggleCollabOn": "协同模式（点击切回单体）",
+  "collabToggleCollabSub": "协同模式下拦截与网络控制由桌面端管理，切回单体恢复本机规则。",
+  "collabTypeExt": "外部代理",
+  "@collabTypeExt": {
+    "description": "协同页添加目标类型切换：外部代理"
+  },
+  "collabTypeQing": "Qing 桌面端",
+  "@collabTypeQing": {
+    "description": "协同页添加目标类型切换：Qing 桌面端"
+  },
+  "collabUsernameHint": "留空表示免认证",
+  "@collabUsernameHint": {
+    "description": "外部代理认证用户名提示"
+  },
+  "collabUsernameLabel": "用户名 (可选)",
+  "@collabUsernameLabel": {
+    "description": "外部代理认证用户名输入框标签"
+  },
   "composerAddHeaders": "添加请求头",
   "composerAddMultipart": "添加 Multipart 分片",
   "composerApiKeyInHeader": "放入 Header",
@@ -3197,7 +4075,7 @@
       }
     }
   },
-  "historyCollabNotice": "当前为协同模式 · 仅显示手机本机历史记录。",
+  "historyCollabNotice": "协同模式 · 仅显示本机历史记录",
   "historyCoreStoppedNotice": "本地内核尚未启动，启动抓包后即可查看、保存与管理历史记录。",
   "historyCountItems": "{count} 条",
   "@historyCountItems": {
@@ -3758,7 +4636,7 @@
       }
     }
   },
-  "mcpCollabHosted": "当前为协同模式（数据由桌面端托管）",
+  "mcpCollabHosted": "协同模式 · 由桌面端托管",
   "mcpConfigBtn": "配置",
   "mcpCopiedAdb": "已复制 adb forward 命令",
   "mcpCopiedDeskEp": "已复制桌面端 MCP 端点 URL",
@@ -3970,6 +4848,18 @@
   "navTools": "工具",
   "networkSettingsBlockQuic": "屏蔽 QUIC (UDP 443)",
   "networkSettingsBlockQuicSub": "促使 App 回落至 TCP HTTPS/H2，大幅提升抓包完整率",
+  "networkSettingsCaptureIpv6": "启用 IPv6 抓包",
+  "@networkSettingsCaptureIpv6": {
+    "description": "网络与DNS设置页启用 IPv6 抓包开关标题"
+  },
+  "networkSettingsCaptureIpv6Sub": "关闭时快速拒绝 IPv6 促使双栈 App 回落 IPv4 避免漏抓；开启后双栈均纳入抓包（需确保目标代理支持 IPv6）",
+  "@networkSettingsCaptureIpv6Sub": {
+    "description": "网络与DNS设置页启用 IPv6 抓包开关副标题"
+  },
+  "networkSettingsCollabQuicWarn": "协同 / 外部代理下关闭「屏蔽 QUIC」会导致 UDP 443 直连漏抓。",
+  "@networkSettingsCollabQuicWarn": {
+    "description": "协同模式下关闭屏蔽 QUIC 时的漏抓风险提示横幅"
+  },
   "networkSettingsCustomDnsHint": "例如 223.5.5.5（留空跟随系统）",
   "networkSettingsCustomDnsLabel": "自定义 DNS 地址",
   "networkSettingsDnsAli": "阿里 223.5.5.5",
@@ -3977,6 +4867,10 @@
   "networkSettingsErrInvalidDns": "请输入合法的 IPv4 / IPv6 地址",
   "networkSettingsErrInvalidDnsSnack": "DNS 地址格式无效，请输入合法的 IPv4/IPv6 地址",
   "networkSettingsHintFooter": "提示：留空保存将恢复跟随当前网络默认 DNS；修改将在下次启动 VPN 抓包时生效。",
+  "networkSettingsHintFooterLive": "提示：留空保存将恢复跟随当前网络默认 DNS；修改 QUIC、IPv6 与 DNS 配置在抓包运行中实时热生效。",
+  "@networkSettingsHintFooterLive": {
+    "description": "网络与DNS页底部实时热生效提示"
+  },
   "networkSettingsQuickSelectDns": "快速选择常用 DNS",
   "networkSettingsSavedCustomDns": "已保存 DNS 配置：{dns}",
   "@networkSettingsSavedCustomDns": {
@@ -4010,7 +4904,7 @@
   "permissionsSecBg": "后台保活与通知权限",
   "permissionsSecShortcuts": "快捷控制入口",
   "permissionsTileAddBtn": "添加「Qing 抓包」到状态栏磁贴",
-  "permissionsTileDesc": "下拉手机通知栏即可一键开关抓包，副标题实时显示单体或协同状态，长按磁贴可快速进入 App。",
+  "permissionsTileDesc": "从通知栏快捷开关抓包，副标题显示当前模式。",
   "permissionsTileManualFallback": "请下拉状态栏编辑并拖入「Qing 抓包」磁贴",
   "permissionsTileReqSent": "已弹出系统添加确认（若未弹出可下拉状态栏手动编辑添加「Qing 抓包」）",
   "permissionsTileTitle": "状态栏快捷磁贴",
@@ -4051,7 +4945,7 @@
   "rewriteBodyModeFile": "本地文件",
   "rewriteBodyModeText": "文本",
   "rewriteClipNoHeaders": "剪贴板中未识别到有效 Header（支持 Name: Value 或 JSON）",
-  "rewriteCollabUploadTip": "协同模式下会自动将手机选中的文件上传至桌面端配置目录并关联绝对路径。",
+  "rewriteCollabUploadTip": "协同模式下所选文件将自动上传至桌面端。",
   "rewriteCopiedHeaders": "已复制 {count} 条头部",
   "@rewriteCopiedHeaders": {
     "placeholders": {
@@ -4376,7 +5270,7 @@
   "rewriteLoadFailTitle": "加载重写规则失败",
   "rewriteLocalFileLabel": "本地文件路径（上传后自动填入）",
   "rewriteMasterOff": "重写已禁用",
-  "rewriteMasterOffBanner": "重写总开关已禁用，下方规则暂不生效（仍可编辑与启停）。",
+  "rewriteMasterOffBanner": "重写未启用，下方规则暂不生效。",
   "rewriteMasterOn": "重写已启用",
   "rewriteMatchAdvBtn": "高级表达式",
   "rewriteMatchCondLabel": "匹配条件",
@@ -5350,7 +6244,7 @@
   "throttleEditorModeLabel": "限速模式",
   "throttleEditorNameHint": "例：弱网测试 / 支付接口最小耗时 2 秒",
   "throttleEditorNewTitle": "新建网速限制方案",
-  "throttleEmptySub": "可点上方内置弱网预设一键启用，或点右下角「新建限速」自定义带宽/丢包/延迟放行与最小耗时。",
+  "throttleEmptySub": "选择上方预设一键启用，或点右下角「新建限速」自定义。",
   "throttleEmptyTitle": "暂无限速方案",
   "throttleErrNeedBothHostPath": "域名+路径组合模式请同时填写域名与路径",
   "throttleErrNeedDelay": "延迟放行模式请至少填写一个大于 0 的毫秒数",
@@ -5608,8 +6502,8 @@
       }
     }
   },
-  "toolsCollabBannerAnon": "协同模式 · 由桌面端统一控制",
-  "toolsCollabBannerDesc": "协同模式下，重写、断点、网关、网速限制全部走桌面端设置，手机端对应项已置灰禁用。",
+  "toolsCollabBannerAnon": "协同模式 · 由桌面端控制",
+  "toolsCollabBannerDesc": "协同模式下，重写、断点、网关、网速限制由桌面端控制，本机不可用。",
   "toolsCollabBannerNamed": "协同模式 · 由桌面端「{name}」控制",
   "@toolsCollabBannerNamed": {
     "placeholders": {
@@ -5619,7 +6513,7 @@
     }
   },
   "toolsComposerSub": "手动构造或编辑请求，经内嵌代理发送并即时查看响应",
-  "toolsDesktopControlled": "协同模式下由桌面端统一控制",
+  "toolsDesktopControlled": "协同模式下不可用，由桌面端控制",
   "toolsFetchRulesFail": "无法连接桌面端拉取规则，请确认电脑端 qing 已启动",
   "toolsGwReadFail": "读取网关配置失败，已取消开关修改（防止覆盖既有规则）",
   "toolsGwSaveToggleFail": "保存网关开关失败：{err}",
@@ -5662,7 +6556,7 @@
   "toolsRwToggleFail": "保存重写总开关失败，请确认本地内核已就绪",
   "toolsSecAi": "AI 与自动化",
   "toolsSecDebug": "调试工具",
-  "toolsSecInterceptCollab": "拦截与网络控制（协同模式下已置灰，只走桌面端设置）",
+  "toolsSecInterceptCollab": "拦截与网络控制（协同模式下不可用，由桌面端控制）",
   "toolsSecInterceptLocal": "拦截与网络控制（本机嵌入式内核生效）",
   "toolsSslSub": "域名包含/排除解密策略与 Pinning 拒认自动绕过表",
   "toolsSyncBpCount": "断点拦截 ({count} 条)",
@@ -5673,7 +6567,7 @@
       }
     }
   },
-  "toolsSyncDialogSub": "勾选要保存到手机本地的规则模块，切回单体抓包模式后即可使用。",
+  "toolsSyncDialogSub": "勾选要保存到本机的规则，切回单体模式后生效。",
   "toolsSyncDialogTitle": "同步桌面端规则到本机",
   "toolsSyncFail": "同步失败",
   "toolsSyncGwCount": "网关控制 ({count} 条)",

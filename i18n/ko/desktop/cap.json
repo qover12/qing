@@ -19,6 +19,7 @@
   "desktop.cap.sysproxy_on": "시스템 프록시 켜짐",
   "desktop.cap.sysproxy_reset_fail": "시스템 프록시 재설정 실패: {msg}",
   "desktop.cap.sysproxy_reset_ok": "시스템 프록시를 초기화하고 직접 연결로 복구했습니다",
+  "desktop.cap.sysproxy_reset_still_active": "시스템 프록시 재설정을 시도했지만 외부 프로그램에 의해 계속 활성화되어 있습니다({addr})",
   "desktop.cap.tip_pause": "캡처 일시정지",
   "desktop.cap.tip_start": "캡처 시작",
   "desktop.cap.toggle_retrying": "전환 실패: 코어 응답 없음, 재연결 중…"

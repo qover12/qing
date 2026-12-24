@@ -13,6 +13,7 @@ import '../widgets/glass_nav_bar.dart';
 import '../widgets/qing_ui_kit.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../state/locale_controller.dart';
+import '../theme/qing_motion.dart';
 
 /// 断点拦截与实时执行器页面（与桌面端对齐）：
 /// - Tab 1「挂起队列」：结构化 Query / Headers / 表单（含表单内嵌 JSON 格式化弹窗）与原始文本切换、
@@ -240,7 +241,7 @@ class _BreakpointPageState extends State<BreakpointPage>
 
   Future<void> _renameRule(BreakpointRule r) async {
     final ctrl = TextEditingController(text: r.name);
-    final next = await showDialog<String>(
+    final next = await showQingDialog<String>(
       context: context,
       builder: (dctx) => AlertDialog(
         title: Text(AppLocalizations.of(dctx)!.breakpointRenameTitle),
@@ -312,7 +313,7 @@ class _BreakpointPageState extends State<BreakpointPage>
 
   Future<void> _moveRulesToFolder(List<BreakpointRule> targets) async {
     if (targets.isEmpty) return;
-    final dest = await showModalBottomSheet<String>(
+    final dest = await showQingSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -428,7 +429,7 @@ class _BreakpointPageState extends State<BreakpointPage>
     final ctrl = TextEditingController(
       text: (_timeoutSec > 0 ? _timeoutSec : 60).toString(),
     );
-    final res = await showDialog<int>(
+    final res = await showQingDialog<int>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(AppLocalizations.of(ctx)!.breakpointTimeoutTitle),
@@ -488,7 +489,7 @@ class _BreakpointPageState extends State<BreakpointPage>
 
   Future<void> _openFolderManager() async {
     final nameCtrl = TextEditingController();
-    await showModalBottomSheet<void>(
+    await showQingSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -624,7 +625,7 @@ class _BreakpointPageState extends State<BreakpointPage>
                                         size: 17),
                                     onPressed: () async {
                                       final rc = TextEditingController(text: f);
-                                      final nn = await showDialog<String>(
+                                      final nn = await showQingDialog<String>(
                                         context: ctx,
                                         builder: (dctx) => AlertDialog(
                                           title: Text(AppLocalizations.of(dctx)!.gatewayRenameFolderTitle),
@@ -757,7 +758,7 @@ class _BreakpointPageState extends State<BreakpointPage>
   }
 
   Future<void> _openPendingEditor(PendingBreakpointItem p) async {
-    final done = await showModalBottomSheet<bool>(
+    final done = await showQingSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -776,7 +777,7 @@ class _BreakpointPageState extends State<BreakpointPage>
     BreakpointRule? existing,
     FlowItem? prefill,
   }) async {
-    final saved = await showModalBottomSheet<BreakpointRule>(
+    final saved = await showQingSheet<BreakpointRule>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -1862,7 +1863,7 @@ class _PendingBreakpointSheetState extends State<_PendingBreakpointSheet> {
   }
 
   void _showImageZoomDialog(Uint8List bytes, String title) {
-    showDialog<void>(
+    showQingDialog<void>(
       context: context,
       builder: (dctx) => Dialog.fullscreen(
         backgroundColor: Colors.black,
@@ -1957,7 +1958,7 @@ class _PendingBreakpointSheetState extends State<_PendingBreakpointSheet> {
       return;
     }
     final ctrl = TextEditingController(text: text);
-    final saved = await showDialog<String>(
+    final saved = await showQingDialog<String>(
       context: context,
       builder: (dctx) => AlertDialog(
         title: Text(

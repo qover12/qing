@@ -1,11 +1,13 @@
 package tunbridge
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -18,6 +20,7 @@ type discoverProbe struct {
 
 // DiscoveredDesktop 表示发现到的局域网（或宿主机）桌面端 qing 实例。
 type DiscoveredDesktop struct {
+	DesktopID  string   `json:"desktopId,omitempty"`
 	Name       string   `json:"name"`
 	Host       string   `json:"host"`
 	ProxyPort  int      `json:"proxyPort"`
@@ -33,6 +36,7 @@ type DiscoveredDesktop struct {
 type discoverReply struct {
 	Qing       bool     `json:"qing"`
 	Version    int      `json:"version"`
+	DesktopID  string   `json:"desktopId,omitempty"`
 	Name       string   `json:"name"`
 	ProxyPort  int      `json:"proxyPort"`
 	UIPort     int      `json:"uiPort"`
@@ -64,16 +68,22 @@ func DiscoverDesktopsWithProtect(timeout time.Duration, protectLanFD func(fd int
 		}
 		key := net.JoinHostPort(d.Host, strconv.Itoa(d.ProxyPort))
 		mu.Lock()
+		defer mu.Unlock()
+		// 不再按 desktopId 先到先得丢弃：多网卡桌面端需保留全部回复的候选 IP，
+		// 由移动端按 desktopId 聚合展示并优先探测同子网地址，避免不可达网卡吞掉可用地址。
 		if _, ok := seen[key]; !ok {
 			seen[key] = struct{}{}
 			results = append(results, d)
 		}
-		mu.Unlock()
 	}
 
 	var wg sync.WaitGroup
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
-	// 1. 局域网 UDP 广播探测（双轮间隔重发，抵御 Wi-Fi 广播丢包）
+	// 1. 局域网 UDP 广播探测：
+	//    - 收到首条有效回复后仅保留短暂聚合窗口（150ms）即返回，避免空等完整 timeout；
+	//    - 尚未收到回复时按短间隔补发广播，抵御 Wi-Fi 广播丢包。
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -93,22 +103,36 @@ func DiscoverDesktopsWithProtect(timeout time.Duration, protectLanFD func(fd int
 		}
 		sendAll()
 
+		var gotReply atomic.Bool
 		stopResend := make(chan struct{})
 		defer close(stopResend)
-		if timeout >= 500*time.Millisecond {
+		if timeout >= 350*time.Millisecond {
 			go func() {
-				timer := time.NewTimer(260 * time.Millisecond)
-				defer timer.Stop()
-				select {
-				case <-timer.C:
-					sendAll()
-				case <-stopResend:
+				// 多桌面端环境下收到第一台回复后仍补发一次广播（120ms），抵御 Wi-Fi 广播单包丢失导致其余桌面端漏扫。
+				delays := []time.Duration{120 * time.Millisecond, 260 * time.Millisecond}
+				for i, d := range delays {
+					timer := time.NewTimer(d)
+					select {
+					case <-timer.C:
+						if i > 0 && gotReply.Load() {
+							return
+						}
+						sendAll()
+					case <-stopResend:
+						timer.Stop()
+						return
+					case <-ctx.Done():
+						timer.Stop()
+						return
+					}
 				}
 			}()
 		}
 
-		_ = conn.SetReadDeadline(time.Now().Add(timeout))
+		overallDeadline := time.Now().Add(timeout)
+		_ = conn.SetReadDeadline(overallDeadline)
 		buf := make([]byte, 4096)
+		const settleWindow = 360 * time.Millisecond
 		for {
 			n, from, err := conn.ReadFromUDP(buf)
 			if err != nil {
@@ -130,6 +154,7 @@ func DiscoverDesktopsWithProtect(timeout time.Duration, protectLanFD func(fd int
 				uiPort = 9001
 			}
 			addResult(DiscoveredDesktop{
+				DesktopID:  strings.TrimSpace(rep.DesktopID),
 				Name:       rep.Name,
 				Host:       host,
 				ProxyPort:  rep.ProxyPort,
@@ -141,49 +166,66 @@ func DiscoverDesktopsWithProtect(timeout time.Duration, protectLanFD func(fd int
 				CAHashFile: strings.TrimSpace(rep.CAHashFile),
 				IPs:        rep.IPs,
 			})
+			if gotReply.CompareAndSwap(false, true) {
+				// 局域网已命中桌面端时立即取消宿主机探测；保留 360ms 聚合窗口给同网段其他桌面端回复。
+				cancel()
+			}
+			settleDeadline := time.Now().Add(settleWindow)
+			if settleDeadline.Before(overallDeadline) {
+				_ = conn.SetReadDeadline(settleDeadline)
+			}
 		}
 	}()
 
-	// 2. 模拟器宿主机快速探测（10.0.2.2:9001 / 9000 / 8888）
+	// 2. 模拟器宿主机并行快探（10.0.2.2:9001 / 9000 / 8888），任一命中或局域网已发现即立即取消。
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		probeTimeout := 450 * time.Millisecond
+		probeTimeout := 250 * time.Millisecond
 		if timeout < probeTimeout {
 			probeTimeout = timeout
 		}
+		probeCtx, probeCancel := context.WithCancel(ctx)
+		defer probeCancel()
 		dialer := NewProtectedDialer(probeTimeout, nil, protectLanFD, true)
+		var emuWG sync.WaitGroup
 		for _, port := range []int{9001, 9000, 8888} {
-			addr := net.JoinHostPort("10.0.2.2", strconv.Itoa(port))
-			res, err := PingCollabWithDialer(addr, probeTimeout, dialer)
-			if err == nil && res != nil && res.Qing {
-				name := res.Name
-				if name == "" {
-					name = "本机电脑 (10.0.2.2)"
+			emuWG.Add(1)
+			go func(p int) {
+				defer emuWG.Done()
+				addr := net.JoinHostPort("10.0.2.2", strconv.Itoa(p))
+				res, err := PingCollabWithContext(probeCtx, addr, probeTimeout, dialer)
+				if err == nil && res != nil && res.Qing {
+					name := res.Name
+					if name == "" {
+						name = "本机电脑 (10.0.2.2)"
+					}
+					pPort := res.ProxyPort
+					if pPort <= 0 {
+						pPort = 9000
+					}
+					uiPort := res.UIPort
+					if uiPort <= 0 {
+						uiPort = 9001
+					}
+					addResult(DiscoveredDesktop{
+						DesktopID:  strings.TrimSpace(res.DesktopID),
+						Name:       name,
+						Host:       "10.0.2.2",
+						ProxyPort:  pPort,
+						UIPort:     uiPort,
+						Capturing:  res.Capturing,
+						ProxyType:  "http",
+						Version:    res.Version,
+						CASha256:   strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(res.CASha256), ":", "")),
+						CAHashFile: strings.TrimSpace(res.CAHashFile),
+						IPs:        res.IPs,
+					})
+					probeCancel()
 				}
-				pPort := res.ProxyPort
-				if pPort <= 0 {
-					pPort = 9000
-				}
-				uiPort := res.UIPort
-				if uiPort <= 0 {
-					uiPort = 9001
-				}
-				addResult(DiscoveredDesktop{
-					Name:       name,
-					Host:       "10.0.2.2",
-					ProxyPort:  pPort,
-					UIPort:     uiPort,
-					Capturing:  res.Capturing,
-					ProxyType:  "http",
-					Version:    res.Version,
-					CASha256:   strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(res.CASha256), ":", "")),
-					CAHashFile: strings.TrimSpace(res.CAHashFile),
-					IPs:        res.IPs,
-				})
-				break
-			}
+			}(port)
 		}
+		emuWG.Wait()
 	}()
 
 	wg.Wait()

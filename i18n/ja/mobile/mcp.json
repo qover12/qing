@@ -25,7 +25,7 @@
   "mobile.mcp.clear_ai_msg": "すべての AI 規則と履歴を消去します",
   "mobile.mcp.clear_ai_title": "AI 設定クリア",
   "mobile.mcp.clients_running": "{count} クライアント接続中",
-  "mobile.mcp.collab_hosted": "連携モード（デスクトップ管理）",
+  "mobile.mcp.collab_hosted": "協同モード · デスクトップ管理",
   "mobile.mcp.config_btn": "設定",
   "mobile.mcp.copied_adb": "adb コマンドをコピーしました",
   "mobile.mcp.copied_desk_ep": "エンドポイント URL をコピーしました",

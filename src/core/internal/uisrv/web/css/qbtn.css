@@ -105,17 +105,17 @@
 :where(.btn,.qicon):focus-visible{outline:none;box-shadow:var(--btn-ring-inset)}
 
 /* ---------- 4. 玻璃浮层内 .btn 透明质感（从 qdlg.css 收口） ---------- */
-:is(.rpd,.redlg,.namedlg,.cgdlg,.bpdlg,.thdlg,#gwDlg,.qr-dialog,.cp-box,#qsMask .box,.qs-env-mask .box,#qdDecodePopover,#qdIpPopover,#qdStatusPopover,#qkvOverlay,.thdev-pop,body.aiwin .ai-hist) .btn:not(.primary):not(.danger):not(.ghost){
+:is(.rpd,.redlg,.namedlg,.cgdlg,.bpdlg,.thdlg,#gwDlg,.qr-dialog,.cp-box,#qsMask .box,.qs-env-mask .box,#qdDecodePopover,#qdIpPopover,#qdStatusPopover,#qdAutoBypassPopover,#qkvOverlay,.thdev-pop,body.aiwin .ai-hist) .btn:not(.primary):not(.danger):not(.ghost){
   background:var(--btn-glass-bg);
   border-color:var(--btn-glass-bd);
   box-shadow:var(--btn-glass-sh);
 }
-:is(.rpd,.redlg,.namedlg,.cgdlg,.bpdlg,.thdlg,#gwDlg,.qr-dialog,.cp-box,#qsMask .box,.qs-env-mask .box,#qdDecodePopover,#qdIpPopover,#qdStatusPopover,#qkvOverlay,.thdev-pop,body.aiwin .ai-hist) .btn:not(.primary):not(.danger):not(.ghost):not(:disabled):not([aria-disabled="true"]):hover{
+:is(.rpd,.redlg,.namedlg,.cgdlg,.bpdlg,.thdlg,#gwDlg,.qr-dialog,.cp-box,#qsMask .box,.qs-env-mask .box,#qdDecodePopover,#qdIpPopover,#qdStatusPopover,#qdAutoBypassPopover,#qkvOverlay,.thdev-pop,body.aiwin .ai-hist) .btn:not(.primary):not(.danger):not(.ghost):not(:disabled):not([aria-disabled="true"]):hover{
   background:var(--btn-glass-bg-hover);
   border-color:var(--btn-glass-bd-hover);
   box-shadow:var(--btn-glass-sh-hover);
 }
-:is(.rpd,.redlg,.namedlg,.cgdlg,.bpdlg,.thdlg,#gwDlg,.qr-dialog,.cp-box,#qsMask .box,.qs-env-mask .box,#qdDecodePopover,#qdIpPopover,#qdStatusPopover,#qkvOverlay,.thdev-pop,body.aiwin .ai-hist) .btn:not(.primary):not(.danger):not(.ghost):not(:disabled):not([aria-disabled="true"]):active{
+:is(.rpd,.redlg,.namedlg,.cgdlg,.bpdlg,.thdlg,#gwDlg,.qr-dialog,.cp-box,#qsMask .box,.qs-env-mask .box,#qdDecodePopover,#qdIpPopover,#qdStatusPopover,#qdAutoBypassPopover,#qkvOverlay,.thdev-pop,body.aiwin .ai-hist) .btn:not(.primary):not(.danger):not(.ghost):not(:disabled):not([aria-disabled="true"]):active{
   background:var(--btn-glass-bg-active);
   box-shadow:var(--btn-glass-sh-active);
 }

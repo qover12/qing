@@ -10,6 +10,7 @@ import '../widgets/rewrite_dynamic_assist_sheet.dart';
 import '../widgets/rewrite_modify_assist_sheet.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../state/locale_controller.dart';
+import '../theme/qing_motion.dart';
 
 /// 重写规则管理页（与桌面端全量对齐）：
 /// - 实时搜索（名称 / URL / Filter / 重定向目标 / 文件夹）
@@ -229,7 +230,7 @@ class _RewritePageState extends State<RewritePage> {
 
   Future<void> _renameRule(RewriteRule r) async {
     final ctrl = TextEditingController(text: r.name);
-    final next = await showDialog<String>(
+    final next = await showQingDialog<String>(
       context: context,
       builder: (dctx) => AlertDialog(
         title: Text(AppLocalizations.of(dctx)!.rewriteRenameTitle),
@@ -294,7 +295,7 @@ class _RewritePageState extends State<RewritePage> {
 
   Future<void> _moveRulesToFolder(List<RewriteRule> targets) async {
     if (targets.isEmpty) return;
-    final dest = await showModalBottomSheet<String>(
+    final dest = await showQingSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -440,7 +441,7 @@ class _RewritePageState extends State<RewritePage> {
 
   Future<void> _openFolderManager() async {
     final nameCtrl = TextEditingController();
-    await showModalBottomSheet<void>(
+    await showQingSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -588,7 +589,7 @@ class _RewritePageState extends State<RewritePage> {
                                     onPressed: () async {
                                       final rc =
                                           TextEditingController(text: f);
-                                      final nn = await showDialog<String>(
+                                      final nn = await showQingDialog<String>(
                                         context: ctx,
                                         builder: (dctx) => AlertDialog(
                                           title: Text(AppLocalizations.of(dctx)!.gatewayRenameFolderTitle),
@@ -689,7 +690,7 @@ class _RewritePageState extends State<RewritePage> {
   }
 
   Future<void> _openEditor({RewriteRule? existing, FlowItem? prefill}) async {
-    final saved = await showModalBottomSheet<RewriteRule>(
+    final saved = await showQingSheet<RewriteRule>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -1484,7 +1485,7 @@ class _RewriteEditorSheetState extends State<_RewriteEditorSheet> {
   }
 
   Future<void> _openDynamicAssist() async {
-    await showModalBottomSheet<void>(
+    await showQingSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -1506,7 +1507,7 @@ class _RewriteEditorSheetState extends State<_RewriteEditorSheet> {
   }
 
   Future<void> _openModifyAssist() async {
-    await showModalBottomSheet<void>(
+    await showQingSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -1542,7 +1543,7 @@ class _RewriteEditorSheetState extends State<_RewriteEditorSheet> {
 
   Future<void> _openStatusPicker() async {
     final codes = kRewriteStatusTexts.keys.toList()..sort();
-    final picked = await showModalBottomSheet<int>(
+    final picked = await showQingSheet<int>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

@@ -10,6 +10,7 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/glass_nav_bar.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../state/locale_controller.dart';
+import '../theme/qing_motion.dart';
 
 /// 移动端 MCP（Model Context Protocol）服务器管理页：
 /// - 单体模式：管理本机回环 + 独立局域网 MCP 端点、令牌、AI 独立功能、AI 调试端口、设备与调试会话；
@@ -62,28 +63,63 @@ class _McpPageState extends State<McpPage> {
     _toast(tip);
   }
 
-  Future<void> _refresh() async {
+  int _desktopInfoSeq = 0;
+
+  bool _isDesktopKnownOffline() {
+    final c = widget.ctrl;
+    if (c.collabAlertKind == 'unreachable' ||
+        c.collabAlertKind == 'desktop_stopped' ||
+        c.collabAlertKind == 'identity_mismatch') {
+      return true;
+    }
+    final st = c.status.collabState;
+    return st == 'unreachable' ||
+        st == 'desktop_stopped' ||
+        st == 'identity_mismatch';
+  }
+
+  Future<void> _loadDesktopMcpInfoAsync({required bool forceProbe}) async {
+    final isCollab = widget.ctrl.prefs.mode == 'collaborative';
+    final seq = ++_desktopInfoSeq;
+    if (!isCollab || !widget.ctrl.isCollabRulesActive) {
+      if (mounted && _desktopInfo != null) {
+        setState(() => _desktopInfo = null);
+      }
+      return;
+    }
+    if (!forceProbe && _isDesktopKnownOffline()) {
+      if (mounted && _desktopInfo != null) {
+        setState(() => _desktopInfo = null);
+      }
+      return;
+    }
+    final desk = await widget.ctrl.desktopApi.fetchDesktopMcpInfo(
+      timeout: const Duration(milliseconds: 1500),
+    );
+    if (!mounted || seq != _desktopInfoSeq) return;
+    if (_desktopInfo != desk) {
+      setState(() => _desktopInfo = desk);
+    }
+  }
+
+  Future<void> _refresh({bool forceDesktopProbe = false}) async {
     _syncLocalApiAddr();
     setState(() {
       _loading = _status == null;
       _loadError = '';
     });
+    // 桌面端 MCP 信息独立异步拉取，绝不阻塞本机 MCP 页面首屏渲染。
+    _loadDesktopMcpInfoAsync(forceProbe: forceDesktopProbe);
     try {
-      final isCollab = widget.ctrl.prefs.mode == 'collaborative';
       final results = await Future.wait<dynamic>([
         _localApi.fetchMcpStatus(),
         _localApi.fetchMcpTokens(),
         _localApi.fetchMcpAiProxy(),
-        if (isCollab && widget.ctrl.isCollabRulesActive)
-          widget.ctrl.desktopApi.fetchDesktopMcpInfo()
-        else
-          Future<DesktopMcpInfo?>.value(null),
       ]);
       if (!mounted) return;
       final st = results[0] as McpStatusData?;
       final tokPair = results[1] as (bool, List<McpTokenItem>);
       final proxyTuple = results[2] as (bool, int, String);
-      final desk = results[3] as DesktopMcpInfo?;
       setState(() {
         _status = st;
         _tokenEnabled = st?.tokenEnabled ?? tokPair.$1;
@@ -91,7 +127,6 @@ class _McpPageState extends State<McpPage> {
         _aiProxyEnabled = proxyTuple.$1;
         _aiProxyPort = proxyTuple.$2 > 0 ? proxyTuple.$2 : 9002;
         _aiProxyAddr = proxyTuple.$3;
-        _desktopInfo = desk;
         _loading = false;
         if (st != null && st.lan.enabled && st.lan.endpoints.isNotEmpty) {
           if (_selectedEndpointMode == 'local') {
@@ -178,7 +213,7 @@ class _McpPageState extends State<McpPage> {
   Future<void> _editLanPortDialog() async {
     final curPort = _status?.lan.port ?? widget.ctrl.prefs.mcpLanPort;
     final ctrl = TextEditingController(text: '$curPort');
-    final port = await showDialog<int>(
+    final port = await showQingDialog<int>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(AppLocalizations.of(ctx)!.mcpSetPortTitle),
@@ -229,7 +264,7 @@ class _McpPageState extends State<McpPage> {
 
   Future<void> _createTokenDialog() async {
     final ctrl = TextEditingController();
-    final name = await showDialog<String>(
+    final name = await showQingDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(AppLocalizations.of(ctx)!.mcpNewTokenTitle),
@@ -264,7 +299,7 @@ class _McpPageState extends State<McpPage> {
       _toast('${LocaleController.currentL10n.composerCreateBtn}: $err');
       return;
     }
-    await showDialog<void>(
+    await showQingDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(AppLocalizations.of(ctx)!.mcpTokenCreatedTitle),
@@ -314,7 +349,7 @@ class _McpPageState extends State<McpPage> {
   Future<void> _editAiProxyDialog() async {
     var enabled = _aiProxyEnabled;
     final ctrl = TextEditingController(text: '$_aiProxyPort');
-    final res = await showDialog<(bool, int)>(
+    final res = await showQingDialog<(bool, int)>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
@@ -371,7 +406,7 @@ class _McpPageState extends State<McpPage> {
   Future<void> _openDevicesSheet() async {
     var devices = await _localApi.fetchMcpDevices();
     if (!mounted) return;
-    await showModalBottomSheet<void>(
+    await showQingSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -443,7 +478,7 @@ class _McpPageState extends State<McpPage> {
                               icon: const Icon(Icons.edit_outlined, size: 18),
                               onPressed: () async {
                                 final c = TextEditingController(text: d.name);
-                                final name = await showDialog<String>(
+                                final name = await showQingDialog<String>(
                                   context: ctx,
                                   builder: (dCtx) => AlertDialog(
                                     title: Text(AppLocalizations.of(ctx)!.mcpEditAliasTitle),
@@ -495,7 +530,7 @@ class _McpPageState extends State<McpPage> {
     var rules = await _localApi.fetchMcpAiRules();
     var changes = await _localApi.fetchMcpAiChanges();
     if (!mounted) return;
-    await showModalBottomSheet<void>(
+    await showQingSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -626,7 +661,7 @@ class _McpPageState extends State<McpPage> {
         actions: [
           IconButton(
             tooltip: AppLocalizations.of(context)!.diagnosticsRefreshTip,
-            onPressed: _refresh,
+            onPressed: () => _refresh(forceDesktopProbe: true),
             icon: const Icon(Icons.refresh_rounded),
           ),
         ],
@@ -637,10 +672,10 @@ class _McpPageState extends State<McpPage> {
               ? RulesLoadErrorView(
                   title: AppLocalizations.of(context)!.mcpLoadFailTitle,
                   message: _loadError,
-                  onRetry: _refresh,
+                  onRetry: () => _refresh(forceDesktopProbe: true),
                 )
               : RefreshIndicator(
-                  onRefresh: _refresh,
+                  onRefresh: () => _refresh(forceDesktopProbe: true),
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(12, 8, 12, 28),
                     children: [

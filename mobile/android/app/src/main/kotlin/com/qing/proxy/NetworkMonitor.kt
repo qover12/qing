@@ -150,19 +150,215 @@ object NetworkMonitor {
         return list.map { it.first }.toTypedArray()
     }
 
-    fun bestLanNetwork(): Network? {
+    fun allLanNetworks(): List<Network> {
         val list = orderedPhysicalEntries()
+        val out = ArrayList<Network>(list.size)
         for ((net, caps) in list) {
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
                 caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
             ) {
-                return net
+                out.add(net)
             }
         }
-        return null
+        return out
+    }
+
+    fun bestLanNetwork(): Network? = allLanNetworks().firstOrNull()
+
+    /**
+     * 双 Wi-Fi / 有线+Wi-Fi 场景下，优先选择与目标 IPv4 同子网的物理网卡，
+     * 避免默认绑主 Wi-Fi 导致副 Wi-Fi 上的桌面端不可达。
+     */
+    fun bestLanNetworkForHost(rawHost: String): Network? {
+        val lans = allLanNetworks()
+        if (lans.isEmpty()) return null
+        if (lans.size == 1) return lans[0]
+        val host = rawHost.trim().trim('[', ']')
+        val targetBytes = try {
+            val addr = InetAddress.getByName(host)
+            if (addr is Inet4Address) addr.address else null
+        } catch (_: Exception) {
+            null
+        }
+        if (targetBytes != null) {
+            for (net in lans) {
+                val lp = linkMap[net] ?: continue
+                for (la in lp.linkAddresses) {
+                    val localAddr = la.address
+                    if (localAddr !is Inet4Address) continue
+                    val prefix = la.prefixLength
+                    if (prefix !in 1..32) continue
+                    if (sameIpv4Subnet(localAddr.address, targetBytes, prefix)) {
+                        return net
+                    }
+                }
+            }
+        }
+        return lans[0]
+    }
+
+    private fun sameIpv4Subnet(a: ByteArray, b: ByteArray, prefixLen: Int): Boolean {
+        if (a.size != 4 || b.size != 4) return false
+        var remaining = prefixLen
+        for (i in 0 until 4) {
+            if (remaining <= 0) return true
+            val bits = if (remaining >= 8) 8 else remaining
+            val mask = (0xFF shl (8 - bits)) and 0xFF
+            if ((a[i].toInt() and mask) != (b[i].toInt() and mask)) return false
+            remaining -= bits
+        }
+        return true
     }
 
     fun hasLanTransport(): Boolean = bestLanNetwork() != null
+
+    /**
+     * 生成当前所有物理 LAN 网卡的稳定签名（网卡 + IPv4 列表），
+     * 用于在双 Wi-Fi 或切热点/换 Wi-Fi 时准确感知网络变化。
+     */
+    fun activeLanSignature(): String {
+        val lans = allLanNetworks()
+        if (lans.isEmpty()) return ""
+        return lans.joinToString("|") { net ->
+            val ips = linkMap[net]?.linkAddresses
+                ?.mapNotNull { la ->
+                    val a = la.address
+                    if (a is Inet4Address) "${a.hostAddress}/${la.prefixLength}" else null
+                }
+                ?.sorted()
+                ?.joinToString(",")
+                .orEmpty()
+            "${net.networkHandle}:$ips"
+        }
+    }
+
+    /**
+     * 双 Wi-Fi / 有线+Wi-Fi 场景：在副 LAN 网卡上通过 Network.bindSocket 发起 UDP 19099 广播发现，
+     * 补足底层 Go socket 仅能绑定单一主 LAN 网卡的盲区。
+     */
+    fun discoverDesktopsOnLanNetworks(timeoutMs: Int = 900, onlySecondary: Boolean = false): List<org.json.JSONObject> {
+        val lans = allLanNetworks()
+        val targets = if (onlySecondary) {
+            if (lans.size <= 1) return emptyList() else lans.drop(1)
+        } else {
+            lans
+        }
+        if (targets.isEmpty()) return emptyList()
+
+        val probe = """{"qing_discover":1}""".toByteArray(Charsets.UTF_8)
+        val deadlineMs = timeoutMs.coerceIn(300, 2000)
+        val results = java.util.concurrent.CopyOnWriteArrayList<org.json.JSONObject>()
+        val threads = targets.map { net ->
+            Thread({
+                var sock: java.net.DatagramSocket? = null
+                try {
+                    sock = java.net.DatagramSocket()
+                    net.bindSocket(sock)
+                    sock.broadcast = true
+                    sock.soTimeout = 250
+
+                    val bcastAddrs = LinkedHashSet<InetAddress>()
+                    bcastAddrs.add(InetAddress.getByName("255.255.255.255"))
+                    linkMap[net]?.linkAddresses?.forEach { la ->
+                        val a = la.address
+                        if (a is Inet4Address && la.prefixLength in 1..30) {
+                            computeIpv4Broadcast(a.address, la.prefixLength)?.let { bcastAddrs.add(it) }
+                        }
+                    }
+
+                    fun sendProbe() {
+                        for (ip in bcastAddrs) {
+                            try {
+                                val pkt = java.net.DatagramPacket(probe, probe.size, ip, 19099)
+                                sock.send(pkt)
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+
+                    sendProbe()
+                    val endAt = System.currentTimeMillis() + deadlineMs
+                    var resent = false
+                    val buf = ByteArray(4096)
+                    while (System.currentTimeMillis() < endAt) {
+                        if (!resent && endAt - System.currentTimeMillis() < deadlineMs - 140) {
+                            resent = true
+                            sendProbe()
+                        }
+                        try {
+                            val pkt = java.net.DatagramPacket(buf, buf.size)
+                            sock.receive(pkt)
+                            val host = pkt.address?.hostAddress?.trim().orEmpty()
+                            if (host.isEmpty()) continue
+                            val text = String(pkt.data, pkt.offset, pkt.length, Charsets.UTF_8)
+                            val j = org.json.JSONObject(text)
+                            if (!j.optBoolean("qing", false)) continue
+                            val pPort = j.optInt("proxyPort", 0)
+                            if (pPort <= 0) continue
+                            val out = org.json.JSONObject().apply {
+                                put("desktopId", j.optString("desktopId", "").trim())
+                                put("name", j.optString("name", host).ifBlank { host })
+                                put("host", host)
+                                put("proxyPort", pPort)
+                                put("uiPort", j.optInt("uiPort", 9001).let { if (it > 0) it else 9001 })
+                                put("capturing", j.optBoolean("capturing", false))
+                                put("proxyType", j.optString("proxyType", "http").ifBlank { "http" })
+                                put("version", j.optInt("version", 0))
+                                val sha = j.optString("caSha256", "").trim().replace(":", "").uppercase()
+                                if (sha.isNotEmpty()) put("caSha256", sha)
+                                val hf = j.optString("caHashFile", "").trim()
+                                if (hf.isNotEmpty()) put("caHashFile", hf)
+                                j.optJSONArray("ips")?.let { put("ips", it) }
+                            }
+                            results.add(out)
+                        } catch (_: java.net.SocketTimeoutException) {
+                            continue
+                        } catch (_: Exception) {
+                            break
+                        }
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    try {
+                        sock?.close()
+                    } catch (_: Exception) {
+                    }
+                }
+            }, "qing-lan-disc-${net.networkHandle}").apply {
+                isDaemon = true
+                start()
+            }
+        }
+        val joinEnd = System.currentTimeMillis() + deadlineMs + 300L
+        for (t in threads) {
+            val left = joinEnd - System.currentTimeMillis()
+            if (left > 0) {
+                try {
+                    t.join(left)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+        }
+        return results
+    }
+
+    private fun computeIpv4Broadcast(ip: ByteArray, prefixLen: Int): InetAddress? {
+        if (ip.size != 4 || prefixLen !in 1..30) return null
+        val out = ByteArray(4)
+        var remaining = prefixLen
+        for (i in 0 until 4) {
+            val bits = remaining.coerceIn(0, 8)
+            val mask = if (bits == 0) 0 else ((0xFF shl (8 - bits)) and 0xFF)
+            out[i] = ((ip[i].toInt() and 0xFF) or (mask.inv() and 0xFF)).toByte()
+            remaining -= bits
+        }
+        return try {
+            InetAddress.getByAddress(out)
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     fun activeNetworkLabel(ctx: Context? = appCtx): String {
         val list = orderedPhysicalEntries()
@@ -360,7 +556,7 @@ object NetworkMonitor {
         val host = url.host.orEmpty()
         val preferLan = isLanHost(host) && !host.equals("127.0.0.1") && !host.equals("localhost", ignoreCase = true)
         if (preferLan) {
-            val lanNet = bestLanNetwork()
+            val lanNet = bestLanNetworkForHost(host)
             if (lanNet != null) {
                 var lanConn: HttpURLConnection? = null
                 try {
@@ -409,7 +605,7 @@ object NetworkMonitor {
         val host = url.host.orEmpty()
         val preferLan = isLanHost(host) && !host.equals("127.0.0.1") && !host.equals("localhost", ignoreCase = true)
         if (preferLan) {
-            val lanNet = bestLanNetwork()
+            val lanNet = bestLanNetworkForHost(host)
             if (lanNet != null) {
                 try {
                     return (lanNet.openConnection(url, Proxy.NO_PROXY) as HttpURLConnection).apply {

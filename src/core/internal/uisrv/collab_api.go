@@ -16,6 +16,7 @@ import (
 
 	"qing/core/internal/i18n"
 	"qing/core/internal/proxy"
+	"qing/core/internal/sysops"
 )
 
 // collabPairToken 返回当前桌面端持久化的局域网协同配对令牌（首次访问时生成并写入 config.json）。
@@ -47,6 +48,70 @@ func (a *Server) collabPairToken() string {
 	a.collabMu.Unlock()
 	a.saveConfig()
 	return tok
+}
+
+func (a *Server) machineFingerprint() string {
+	if a.machineFingerprintFn != nil {
+		return strings.TrimSpace(a.machineFingerprintFn())
+	}
+	return strings.TrimSpace(sysops.MachineFingerprint())
+}
+
+// desktopID 返回当前桌面端持久化唯一标识（与 CA 证书完全解耦）：
+//   - 首次访问生成随机 ID（dt-<24hex>）并绑定当前机器指纹哈希落盘至 config.json；
+//   - 同一台电脑重启、改主机名或换网卡 IP 均保持稳定；
+//   - 若检测到 config.json 被整包拷贝到另一台电脑（机器指纹哈希变化），自动重生成新 ID 防止多机撞车；
+//   - 若当前环境无法读取机器指纹（返回空串），安全降级复用既有 ID，绝不误重置。
+func (a *Server) desktopID() string {
+	a.collabMu.Lock()
+	if a.desktopIDCache != "" {
+		id := a.desktopIDCache
+		a.collabMu.Unlock()
+		return id
+	}
+	curHash := a.machineFingerprint()
+
+	a.cfgMu.Lock()
+	existingID := strings.TrimSpace(a.cfg.DesktopID)
+	savedHash := strings.TrimSpace(a.cfg.DesktopMachineHash)
+	needSave := false
+
+	machineChanged := curHash != "" && savedHash != "" && !strings.EqualFold(savedHash, curHash)
+	if existingID != "" && !machineChanged {
+		a.desktopIDCache = existingID
+		if savedHash == "" && curHash != "" {
+			a.cfg.DesktopMachineHash = curHash
+			needSave = true
+		}
+		a.cfgMu.Unlock()
+		a.collabMu.Unlock()
+		if needSave {
+			a.saveConfig()
+		}
+		return existingID
+	}
+
+	b := make([]byte, 12)
+	if _, err := rand.Read(b); err != nil {
+		a.cfgMu.Unlock()
+		a.collabMu.Unlock()
+		panic("qing: failed to generate desktop id: " + err.Error())
+	}
+	newID := "dt-" + hex.EncodeToString(b)
+	a.desktopIDCache = newID
+	a.cfg.DesktopID = newID
+	if curHash != "" {
+		a.cfg.DesktopMachineHash = curHash
+	} else {
+		a.cfg.DesktopMachineHash = ""
+	}
+	needSave = true
+	a.cfgMu.Unlock()
+	a.collabMu.Unlock()
+	if needSave {
+		a.saveConfig()
+	}
+	return newID
 }
 
 func isLoopbackRemote(remoteAddr string) bool {
@@ -90,6 +155,7 @@ func (a *Server) registerCollabRoutes() {
 	a.mux.HandleFunc("/qing/appinfo", a.handleQingAppInfo)
 	a.mux.HandleFunc("/qing/appinfo/missing", a.handleQingAppInfoMissing)
 	a.mux.HandleFunc("/qing/collab/pair-cert", a.handleCollabPairCert)
+	a.mux.HandleFunc("/qing/collab/cert", a.handleCollabCert)
 	a.mux.HandleFunc("/qing/collab/start-capture", a.handleCollabStartCapture)
 	a.mux.HandleFunc("/qing/collab/rules-bundle", a.handleCollabRulesBundle)
 	a.mux.HandleFunc("/qing/collab/rewrite", a.handleCollabRewrite)
@@ -135,6 +201,9 @@ func (a *Server) serveCollabOnPortal(w http.ResponseWriter, r *http.Request) boo
 		return true
 	case "/qing/collab/pair-cert":
 		a.handleCollabPairCert(w, r)
+		return true
+	case "/qing/collab/cert":
+		a.handleCollabCert(w, r)
 		return true
 	case "/qing/collab/start-capture":
 		a.handleCollabStartCapture(w, r)
@@ -201,6 +270,23 @@ func (a *Server) serveCollabOnPortal(w http.ResponseWriter, r *http.Request) boo
 		return true
 	}
 	return false
+}
+
+// handleCollabCert 为局域网协同 App 导出桌面端根 CA 公钥证书（仅校验私有局域网来源，不校验 ListenIP）。
+// 解决桌面端绑定旧网卡或 127.0.0.1 时，手机配对后拉取证书被 /api/cert/download 的 certHostAllowed 403 拦截的问题。
+func (a *Server) handleCollabCert(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !a.checkCollabAccess(w, r, true) {
+		return
+	}
+	if a.certMgr == nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": a.tReq(r, i18n.KeyCoreCollabCertNotReady)})
+		return
+	}
+	a.handleCertDownload(w, r)
 }
 
 // handleCollabPairCert 为配对手机签发一张专属二级子 CA（同一根 CA 信任链，不暴露桌面根私钥）。
@@ -329,6 +415,7 @@ func (a *Server) handleCollabStartCapture(w http.ResponseWriter, r *http.Request
 			"capturing":  true,
 			"proxyPort":  port,
 			"uiPort":     a.uiPortNumber(),
+			"desktopId":  a.desktopID(),
 			"instanceId": a.serverInstanceID(),
 			"listen":     liveAddr,
 			"alreadyOn":  true,
@@ -365,6 +452,7 @@ func (a *Server) handleCollabStartCapture(w http.ResponseWriter, r *http.Request
 		"capturing":  true,
 		"proxyPort":  port,
 		"uiPort":     a.uiPortNumber(),
+		"desktopId":  a.desktopID(),
 		"instanceId": a.serverInstanceID(),
 		"listen":     addr,
 	})

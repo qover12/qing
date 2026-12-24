@@ -14,7 +14,7 @@
   "mobile.throttle.editor_mode_label": "限速模式",
   "mobile.throttle.editor_name_hint": "例：弱網測試 / 支付介面最小耗時 2 秒",
   "mobile.throttle.editor_new_title": "新增網速限制方案",
-  "mobile.throttle.empty_sub": "可點上方內建弱網預設一鍵啟用，或點右下角「新增限速」自訂頻寬/丟包/延遲放行與最小耗時。",
+  "mobile.throttle.empty_sub": "選擇上方預設一鍵啟用，或點右下角「新增限速」自訂。",
   "mobile.throttle.empty_title": "暫無限速方案",
   "mobile.throttle.err_need_both_host_path": "網域+路徑組合模式請同時填寫網域與路徑",
   "mobile.throttle.err_need_delay": "延遲放行模式請至少填寫一個大於 0 的毫秒數",

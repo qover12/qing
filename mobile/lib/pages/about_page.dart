@@ -7,10 +7,10 @@ import '../core/native_bridge.dart';
 import '../state/capture_controller.dart';
 import '../state/update_controller.dart';
 import '../theme/qing_theme.dart';
-import '../widgets/glass_nav_bar.dart';
 import '../widgets/qing_ui_kit.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../state/locale_controller.dart';
+import '../theme/qing_motion.dart';
 
 /// 独立二级「关于」页面：
 /// - 展示品牌图标、版本、运行平台、设备型号、Go 内核信息与签名状态；
@@ -123,7 +123,7 @@ class _AboutPageState extends State<AboutPage> {
     _openingSheet = true;
     widget.updateCtrl.syncDownloadStatus();
     try {
-      await showModalBottomSheet<void>(
+      await showQingSheet<void>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
@@ -140,7 +140,7 @@ class _AboutPageState extends State<AboutPage> {
   }
 
   Future<void> _showFeedbackMenu() async {
-    final action = await showModalBottomSheet<String>(
+    final action = await showQingSheet<String>(
       context: context,
       useSafeArea: true,
       showDragHandle: true,

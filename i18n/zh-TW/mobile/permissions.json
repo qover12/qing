@@ -19,7 +19,7 @@
   "mobile.permissions.sec_bg": "背景保活與通知權限",
   "mobile.permissions.sec_shortcuts": "快捷控制入口",
   "mobile.permissions.tile_add_btn": "新增「Qing 抓包」到狀態列圖塊",
-  "mobile.permissions.tile_desc": "下拉手機通知列即可一鍵開關抓包，副標題即時顯示單體或協同狀態，長按圖塊可快速進入 App。",
+  "mobile.permissions.tile_desc": "從通知列快捷開關抓包，副標題顯示目前模式。",
   "mobile.permissions.tile_manual_fallback": "請下拉狀態列編輯並拖入「Qing 抓包」圖塊",
   "mobile.permissions.tile_req_sent": "已彈出系統新增確認（若未彈出可下拉狀態列手動編輯新增「Qing 抓包」）",
   "mobile.permissions.tile_title": "狀態列快捷圖塊",

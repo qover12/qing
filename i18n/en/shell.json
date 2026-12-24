@@ -132,7 +132,7 @@
   "shell.menu.rule.item_n": "Rule {n}",
   "shell.menu.rule.item_n_name": "Rule {n}: {name}",
   "shell.menu.rule.manage": "Manage Rules",
-  "shell.menu.rule.master_off": "{label} master switch is off. Enable it first.",
+  "shell.menu.rule.master_off": "{label} disabled",
   "shell.menu.rule.mirror": "Mirror",
   "shell.menu.rule.reverseproxy": "Reverse Proxy",
   "shell.menu.rule.rewrite": "Rewrite",

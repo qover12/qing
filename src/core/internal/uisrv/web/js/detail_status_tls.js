@@ -770,6 +770,9 @@ function renderDetailStatus(f, opts){
 
   renderStatusChip('resp', _detStatusModels.resp);
   renderStatusChip('req', _detStatusModels.req);
+  if(window._QDetail && typeof window._QDetail.syncAutoBypassChip === 'function'){
+    window._QDetail.syncAutoBypassChip(f);
+  }
 
   // 仅高价值异常点亮红点（TLS/SNI 放行、旧连接重试、QUIC 阻断、弱网命中静默不亮）
   detDot('#respTabs .subtab[data-stab="console"]', !!g.consoleAlert.length && detHasDot(id, 'resp:console'));

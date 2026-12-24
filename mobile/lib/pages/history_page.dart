@@ -6,11 +6,11 @@ import '../core/native_bridge.dart';
 import '../state/capture_controller.dart';
 import '../theme/qing_theme.dart';
 import '../widgets/confirm_dialog.dart';
-import '../widgets/glass_nav_bar.dart';
 import '../widgets/history_storage_sheets.dart';
 import '../widgets/qing_ui_kit.dart';
 import 'flow_detail_page.dart';
 import '../l10n/generated/app_localizations.dart';
+import '../theme/qing_motion.dart';
 
 /// 历史批次与 HAR / `.flow` 归档管理页：
 /// - 统一展示批次数、总会话数、磁盘占用、自动保存状态、保留策略与存储目录
@@ -177,7 +177,7 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   Future<void> _openCleanupSheet() async {
-    await showModalBottomSheet<void>(
+    await showQingSheet<void>(
       context: context,
       useSafeArea: true,
       showDragHandle: true,
@@ -381,7 +381,7 @@ class _HistoryPageState extends State<HistoryPage> {
     required String filePrefix,
     required String title,
   }) async {
-    await showModalBottomSheet<void>(
+    await showQingSheet<void>(
       context: context,
       useSafeArea: true,
       showDragHandle: true,
@@ -518,7 +518,7 @@ class _HistoryPageState extends State<HistoryPage> {
 
   Future<void> _renameBatch(HistoryBatchItem b) async {
     final ctrl = TextEditingController(text: _formatBatchTitle(b));
-    final next = await showDialog<String>(
+    final next = await showQingDialog<String>(
       context: context,
       builder: (ctx) {
         final accent = Theme.of(ctx).colorScheme.primary;
@@ -1702,7 +1702,7 @@ class _FlowCollectionPageState extends State<_FlowCollectionPage> {
 
   Future<void> _showItemActions(FlowItem f) async {
     if (widget.batchId.isEmpty) return;
-    await showModalBottomSheet<void>(
+    await showQingSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -1740,7 +1740,7 @@ class _FlowCollectionPageState extends State<_FlowCollectionPage> {
                 onTap: () async {
                   Navigator.pop(ctx);
                   final rc = TextEditingController(text: f.remark);
-                  final next = await showDialog<String>(
+                  final next = await showQingDialog<String>(
                     context: context,
                     builder: (dctx) => AlertDialog(
                       title: Text(AppLocalizations.of(dctx)!.historyFlowRemarkLabel),

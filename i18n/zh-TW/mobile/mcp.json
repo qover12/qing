@@ -25,7 +25,7 @@
   "mobile.mcp.clear_ai_msg": "將清空所有 AI 獨立規則及還原記錄，不可復原。",
   "mobile.mcp.clear_ai_title": "清空 AI 獨立設定",
   "mobile.mcp.clients_running": "{count} 個 MCP 實例正在執行",
-  "mobile.mcp.collab_hosted": "目前為協同模式（資料由桌面端託管）",
+  "mobile.mcp.collab_hosted": "協同模式 · 由桌面端託管",
   "mobile.mcp.config_btn": "設定",
   "mobile.mcp.copied_adb": "已複製 adb forward 命令",
   "mobile.mcp.copied_desk_ep": "已複製桌面端 MCP 端點 URL",

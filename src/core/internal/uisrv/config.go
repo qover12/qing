@@ -239,6 +239,11 @@ type Config struct {
 
 	// CollabToken 持久化局域网协同配对令牌，避免桌面端重启后已配对手机令牌失效。
 	CollabToken string `json:"collabToken,omitempty"`
+	// DesktopID 持久化桌面端唯一身份标识（与 CA 证书解耦），用于移动端精准识别同一台电脑、防止多机串台。
+	DesktopID string `json:"desktopId,omitempty"`
+	// DesktopMachineHash 记录签发 DesktopID 时的本机机器指纹哈希；
+	// 检测到 config.json 被整包拷贝到另一台电脑时自动重生成 DesktopID。
+	DesktopMachineHash string `json:"desktopMachineHash,omitempty"`
 
 	// UpdateSource / UpdateCustomMirror 持久化检查更新与下载所使用的线路偏好：
 	// UpdateSource 取值 auto（默认）| cn | github | custom；
@@ -931,6 +936,12 @@ func (a *Server) loadConfig() {
 	}
 	if tok := strings.TrimSpace(saved.CollabToken); tok != "" {
 		a.cfg.CollabToken = tok
+	}
+	if did := strings.TrimSpace(saved.DesktopID); did != "" {
+		a.cfg.DesktopID = did
+	}
+	if mh := strings.TrimSpace(saved.DesktopMachineHash); mh != "" {
+		a.cfg.DesktopMachineHash = mh
 	}
 	if src := normalizeUpdateSourceMode(saved.UpdateSource); src != "" {
 		a.cfg.UpdateSource = src

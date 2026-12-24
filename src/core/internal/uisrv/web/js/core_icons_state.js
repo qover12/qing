@@ -196,18 +196,18 @@ const state = {
   coreOnline: false,
   // 响应区多视图状态（本轮 UI 优化）
   respSub: 'body',        // body | headers | raw（保留兼容）
-  respView: 'json',       // json | raw | hex
-  respRawView: 'text',    // 响应「原始」子视图：text | hex（与响应体独立）
+  respView: '',           // 由 respSubViewPrefs 按类别决定默认子视图
+  respRawView: '',        // 响应「原始」子视图：text | hex（由 respSubViewPrefs.raw 决定默认）
   reqWrapDet: _initDetailWrap.req,       // 请求侧自动折行
   respWrapDet: _initDetailWrap.resp,     // 响应侧自动折行
   wrapDet: _initDetailWrap.resp,         // 兼容字段：最近一次切换的折行状态
   _detailCache: null,     // 当前详情完整对象（供视图切换复用）
   // ---- 请求区多视图状态（本轮）----
   reqSub: 'overview',     // overview | raw | headers | body | cookies（保留兼容）
-  reqBodyView: 'text',      // multiparts | urlencode | text | hex（实际可用集合见 reqBodyTabs）
-  reqRawView: 'text',       // 「原始」子视图：text | hex
-  reqSubViewPrefs: { raw:'text', json:'json', form:'urlencode', image:'image', previewText:'text', previewMedia:'preview', decoded:'decoded', binary:'hex', text:'text' },
-  respSubViewPrefs: { raw:'text', json:'json', form:'urlencode', image:'image', previewText:'raw', previewMedia:'preview', decoded:'decoded', binary:'hex', text:'text' },
+  reqBodyView: '',          // 由 reqSubViewPrefs 按类别决定默认子视图
+  reqRawView: '',           // 「原始」子视图：text | hex（由 reqSubViewPrefs.raw 决定默认）
+  reqSubViewPrefs: { raw:'text', json:'json', formUrlencode:'urlencode', formMultipart:'multiparts', image:'image', previewText:'text', previewMedia:'preview', decoded:'decoded', binary:'hex', text:'text' },
+  respSubViewPrefs: { raw:'text', json:'json', formUrlencode:'urlencode', formMultipart:'multiparts', image:'image', previewText:'raw', previewMedia:'preview', decoded:'decoded', binary:'hex', text:'text' },
   // 见 SPEC/ref §10
   reqHdrView: hdrViewPref(),
   respHdrView: hdrViewPref(),      // table | text（表格视图 / 文本视图）

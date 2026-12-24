@@ -727,7 +727,7 @@
   "shell.menu.rule.item_n": "ルール{n}",
   "shell.menu.rule.item_n_name": "ルール{n}: {name}",
   "shell.menu.rule.manage": "ルール管理",
-  "shell.menu.rule.master_off": "{label}のマスタースイッチが無効です。先に有効にしてください。",
+  "shell.menu.rule.master_off": "{label}は無効",
   "shell.menu.rule.mirror": "ミラー",
   "shell.menu.rule.reverseproxy": "リバースプロキシ",
   "shell.menu.rule.rewrite": "リライト",

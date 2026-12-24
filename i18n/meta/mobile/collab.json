@@ -3,6 +3,12 @@
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:734"
   },
+  "mobile.collab.add_ext_desc": {
+    "desc": "添加外部代理模式说明文案"
+  },
+  "mobile.collab.add_qing_desc": {
+    "desc": "添加 Qing 桌面端模式说明文案"
+  },
   "mobile.collab.add_target_desc": {
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:428"
@@ -34,6 +40,9 @@
       "count": "String"
     }
   },
+  "mobile.collab.auth_tag": {
+    "desc": "外部代理已配置认证徽标"
+  },
   "mobile.collab.broadcasting_hint": {
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:545"
@@ -49,6 +58,9 @@
   "mobile.collab.ca_need_install_note": {
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:197"
+  },
+  "mobile.collab.clear_password": {
+    "desc": "编辑外部代理时清除已保存密码开关"
   },
   "mobile.collab.connect_btn": {
     "legacy": true,
@@ -102,6 +114,18 @@
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:206"
   },
+  "mobile.collab.disc_id_mismatch": {
+    "desc": "协同页探测到目标地址 desktopId 与已配对桌面端不一致时的拦截提示"
+  },
+  "mobile.collab.disc_non_qing_port": {
+    "desc": "协同页探测端口返回非 Qing 桌面端响应时的提示"
+  },
+  "mobile.collab.disc_offline_removed": {
+    "desc": "协同页点击局域网发现条目后检测离线不可达并从发现列表移除时的提示"
+  },
+  "mobile.collab.disc_saved_alias_hint": {
+    "desc": "协同页局域网发现列表：展示该发现项对应的已保存自定义名称与旧地址"
+  },
   "mobile.collab.disc_state_idle": {
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:563"
@@ -110,6 +134,159 @@
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:563"
   },
+  "mobile.collab.disc_tag_ip_changed": {
+    "desc": "协同页局域网发现列表：按 desktopId 命中已保存条目但 IP 已变化时的徽章"
+  },
+  "mobile.collab.disc_tag_saved": {
+    "desc": "协同页局域网发现列表：该设备已保存且地址一致时的徽章"
+  },
+  "mobile.collab.disc_update_btn": {
+    "desc": "协同页局域网发现列表：命中同 desktopId 且地址已变更条目时的按钮文案"
+  },
+  "mobile.collab.edit_ext_tip": {
+    "desc": "已保存外部代理卡片编辑按钮提示"
+  },
+  "mobile.collab.edit_ext_title": {
+    "desc": "编辑外部代理弹窗标题"
+  },
+  "mobile.collab.ep_active_badge": {
+    "desc": "当前",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_delete_confirm": {
+    "desc": "确定移除备用地址 {addr} 吗？",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_delete_title": {
+    "desc": "删除端点",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_disc_multi_hint": {
+    "desc": "已配对 · 有新地址",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_disc_tap_hint": {
+    "desc": "点选地址后连接",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_extra_count": {
+    "desc": "+{count} 个地址",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_id_conflict": {
+    "desc": "该地址对应另一台桌面端，未切换",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_keep_one_hint": {
+    "desc": "至少保留 1 个地址；如需移除整台电脑请使用删除按钮",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_label_hint": {
+    "desc": "例如：有线 / 公司 Wi-Fi / 调试端口",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_label_title": {
+    "desc": "端点备注标签",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_manage_btn": {
+    "desc": "管理端点",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_manage_title": {
+    "desc": "管理端点 · {name}",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_new_ip_badge": {
+    "desc": "新 IP",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_new_port_badge": {
+    "desc": "新端口",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_picker_title": {
+    "desc": "切换协同目标与端点",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_probe_fail": {
+    "desc": "{addr} 不可达：{err}（未切换）",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_removed_toast": {
+    "desc": "已移除端点 {addr}",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_reprobe_btn": {
+    "desc": "重新探测",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_saved_label": {
+    "desc": "已保存端点标签",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_section_hint": {
+    "desc": "当前与备用地址（先探测，通了即切）",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_switch_btn": {
+    "desc": "切换电脑 / 外部代理 ({count})",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_switched_toast": {
+    "desc": "已切换至 {addr}",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.collab.ep_update_switch_btn": {
+    "desc": "更新并切换",
+    "platforms": [
+      "flutter"
+    ]
+  },
   "mobile.collab.err_invalid_addr": {
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:84"
@@ -117,6 +294,9 @@
   "mobile.collab.err_need_port": {
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:128"
+  },
+  "mobile.collab.ext_updated_toast": {
+    "desc": "编辑外部代理成功轻提示"
   },
   "mobile.collab.lan_discovery_title": {
     "legacy": true,
@@ -141,12 +321,33 @@
       "name": "String"
     }
   },
+  "mobile.collab.password_hint": {
+    "desc": "外部代理密码本地加密存储说明"
+  },
+  "mobile.collab.password_keep_hint": {
+    "desc": "编辑外部代理时密码留空保留说明"
+  },
+  "mobile.collab.password_label": {
+    "desc": "外部代理认证密码输入框标签"
+  },
+  "mobile.collab.probe_fail_msg": {
+    "desc": "外部代理握手探测失败询问是否仍要保存"
+  },
+  "mobile.collab.probe_fail_title": {
+    "desc": "外部代理握手探测未通过确认弹窗标题"
+  },
+  "mobile.collab.proto_label": {
+    "desc": "外部代理协议选择标签"
+  },
   "mobile.collab.push_fail": {
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:338",
     "types": {
       "err": "String"
     }
+  },
+  "mobile.collab.qing_connect_fail": {
+    "desc": "Qing 桌面端直连失败错误提示（不降级）"
   },
   "mobile.collab.refresh_lan_tip": {
     "legacy": true,
@@ -220,6 +421,12 @@
       "name": "String"
     }
   },
+  "mobile.collab.save_anyway_btn": {
+    "desc": "外部代理探测失败弹窗确认保存按钮"
+  },
+  "mobile.collab.save_ext_btn": {
+    "desc": "添加外部代理按钮文案"
+  },
   "mobile.collab.saved_ext_msg": {
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:148",
@@ -227,6 +434,12 @@
       "addr": "String",
       "name": "String"
     }
+  },
+  "mobile.collab.saved_ext_offline": {
+    "desc": "外部代理未连通仍强制保存反馈文案"
+  },
+  "mobile.collab.saved_ext_probe_ok": {
+    "desc": "外部代理握手成功并保存反馈文案"
   },
   "mobile.collab.saved_ext_toast": {
     "legacy": true,
@@ -256,6 +469,9 @@
   "mobile.collab.searching": {
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:535"
+  },
+  "mobile.collab.switch_to_ext_action": {
+    "desc": "协同页检测到非 Qing 端口时 SnackBar 的切换外部代理动作按钮"
   },
   "mobile.collab.switched_collab": {
     "legacy": true,
@@ -295,5 +511,17 @@
   "mobile.collab.toggle_collab_sub": {
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:623"
+  },
+  "mobile.collab.type_ext": {
+    "desc": "协同页添加目标类型切换：外部代理"
+  },
+  "mobile.collab.type_qing": {
+    "desc": "协同页添加目标类型切换：Qing 桌面端"
+  },
+  "mobile.collab.username_hint": {
+    "desc": "外部代理认证用户名提示"
+  },
+  "mobile.collab.username_label": {
+    "desc": "外部代理认证用户名输入框标签"
   }
 }

@@ -1,7 +1,7 @@
 {
   "desktop.rw.any_url": "（任意のURL）",
   "desktop.rw.exclude_prefix": "除外 {v}",
-  "desktop.rw.master_off": "リライトが無効です。先に有効化してください",
+  "desktop.rw.master_off": "書き換えは無効",
   "desktop.rw.master_off_toast": "リライトを無効化しました",
   "desktop.rw.master_on_toast": "リライトを有効化しました",
   "desktop.rw.mod_n_items": "{n}件の変更",

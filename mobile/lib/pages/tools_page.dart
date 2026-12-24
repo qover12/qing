@@ -14,6 +14,7 @@ import 'ssl_proxying_page.dart';
 import 'throttle_page.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../state/locale_controller.dart';
+import '../theme/qing_motion.dart';
 
 /// 调试与拦截工作台总入口：
 /// - 单体模式：直接管理手机本地嵌入式内核规则；
@@ -149,7 +150,7 @@ class _ToolsPageState extends State<ToolsPage> {
     var syncSsl = bundle.sslProxyingJson != null;
     var overwrite = false;
 
-    final confirmed = await showModalBottomSheet<bool>(
+    final confirmed = await showQingSheet<bool>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -775,8 +776,11 @@ class _ToolsPageState extends State<ToolsPage> {
   }) {
     final effectiveColor =
         disabled ? Theme.of(context).colorScheme.outline : color;
-    return ListTile(
+    return QingPressable(
+      pressedScale: 0.985,
       enabled: !disabled,
+      child: ListTile(
+        enabled: !disabled,
       leading: Badge(
         isLabelVisible: !disabled && badgeCount > 0,
         label: Text('$badgeCount'),
@@ -818,6 +822,7 @@ class _ToolsPageState extends State<ToolsPage> {
         onChanged: disabled ? null : onToggle,
       ),
       onTap: disabled ? null : onTap,
+      ),
     );
   }
 }

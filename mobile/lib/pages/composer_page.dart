@@ -14,6 +14,7 @@ import '../widgets/glass_nav_bar.dart';
 import '../widgets/qing_ui_kit.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../state/locale_controller.dart';
+import '../theme/qing_motion.dart';
 
 class _KvRow {
   final TextEditingController keyCtrl;
@@ -510,7 +511,7 @@ class _ComposerPageState extends State<ComposerPage> {
       return;
     }
     var count = 5;
-    final confirmed = await showDialog<int>(
+    final confirmed = await showQingDialog<int>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
@@ -681,7 +682,7 @@ class _ComposerPageState extends State<ComposerPage> {
 
   Future<void> _showImportCurlDialog() async {
     final ctrl = TextEditingController();
-    final cmd = await showDialog<String>(
+    final cmd = await showQingDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(AppLocalizations.of(ctx)!.composerImportCurlTitle),
@@ -733,7 +734,7 @@ class _ComposerPageState extends State<ComposerPage> {
     var hist = await widget.ctrl.api.fetchRestHistory();
     if (!mounted) return;
 
-    await showModalBottomSheet<void>(
+    await showQingSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -751,7 +752,7 @@ class _ComposerPageState extends State<ComposerPage> {
             final nameCtrl = TextEditingController(
               text: '$_method ${Uri.tryParse(_urlCtrl.text.trim())?.path ?? ""}',
             );
-            final name = await showDialog<String>(
+            final name = await showQingDialog<String>(
               context: ctx,
               builder: (dctx) => AlertDialog(
                 title: Text(AppLocalizations.of(dctx)!.composerSaveToColTitle),
@@ -963,7 +964,7 @@ class _ComposerPageState extends State<ComposerPage> {
     final builtins = await widget.ctrl.api.fetchRestBuiltins();
     if (!mounted) return;
 
-    await showModalBottomSheet<void>(
+    await showQingSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -980,7 +981,7 @@ class _ComposerPageState extends State<ComposerPage> {
             final nameCtrl = TextEditingController();
             final kCtrl = TextEditingController(text: 'baseUrl');
             final vCtrl = TextEditingController(text: 'https://api.example.com');
-            final ok = await showDialog<bool>(
+            final ok = await showQingDialog<bool>(
               context: ctx,
               builder: (dctx) => AlertDialog(
                 title: Text(AppLocalizations.of(dctx)!.composerNewEnvTitle),
@@ -1096,7 +1097,7 @@ class _ComposerPageState extends State<ComposerPage> {
   Future<void> _showCookiesSheet() async {
     var cookies = await widget.ctrl.api.fetchRestCookies();
     if (!mounted) return;
-    await showModalBottomSheet<void>(
+    await showQingSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

@@ -315,9 +315,9 @@ func QingStopCore() *C.char {
 }
 
 //export QingStartTun
-func QingStartTun(tunFd C.int, mtu C.int, cMode *C.char, cCollabAddr *C.char, blockQuic C.int, cDns *C.char) *C.char {
+func QingStartTun(tunFd C.int, mtu C.int, cMode *C.char, cCollabAddr *C.char, blockQuic C.int, captureIPv6 C.int, cDns *C.char) *C.char {
 	mode := strings.TrimSpace(C.GoString(cMode))
-	collabAddr := strings.TrimSpace(C.GoString(cCollabAddr))
+	collabSpec := strings.TrimSpace(C.GoString(cCollabAddr))
 	dnsCsv := strings.TrimSpace(C.GoString(cDns))
 
 	rt.mu.Lock()
@@ -355,8 +355,9 @@ func QingStartTun(tunFd C.int, mtu C.int, cMode *C.char, cCollabAddr *C.char, bl
 		MTU:            m,
 		Mode:           mode,
 		ProxyServer:    rt.proxySrv,
-		CollabAddr:     collabAddr,
+		CollabAddr:     collabSpec,
 		BlockQUIC:      blockQuic != 0,
+		RejectIPv6:     captureIPv6 == 0,
 		DNSUpstream:    dnsCsv,
 		DNSUpstreams:   dnsList,
 		ResolvePackage: queryPackageFromJNI,
@@ -371,7 +372,8 @@ func QingStartTun(tunFd C.int, mtu C.int, cMode *C.char, cCollabAddr *C.char, bl
 	rt.bridge = b
 	rt.tunRunning = true
 	rt.mode = mode
-	rt.collabAddr = collabAddr
+	// status 仅存脱敏后的 host:port，绝不回传代理认证密码。
+	rt.collabAddr = tunbridge.ParseCollabTarget(collabSpec).DisplayAddr()
 	return jsonOut(rt.statusLocked())
 }
 
@@ -391,7 +393,7 @@ func QingStopTun() *C.char {
 //export QingUpdateMode
 func QingUpdateMode(cMode *C.char, cCollabAddr *C.char) *C.char {
 	mode := strings.TrimSpace(C.GoString(cMode))
-	collabAddr := strings.TrimSpace(C.GoString(cCollabAddr))
+	collabSpec := strings.TrimSpace(C.GoString(cCollabAddr))
 	if mode != tunbridge.ModeCollaborative {
 		mode = tunbridge.ModeStandalone
 	}
@@ -400,10 +402,24 @@ func QingUpdateMode(cMode *C.char, cCollabAddr *C.char) *C.char {
 	defer rt.mu.Unlock()
 
 	rt.mode = mode
-	rt.collabAddr = collabAddr
+	rt.collabAddr = tunbridge.ParseCollabTarget(collabSpec).DisplayAddr()
 	if rt.bridge != nil {
-		rt.bridge.SetMode(mode, collabAddr)
+		rt.bridge.SetMode(mode, collabSpec)
 	}
+	return jsonOut(rt.statusLocked())
+}
+
+//export QingUpdateTunOptions
+func QingUpdateTunOptions(blockQuic C.int, captureIPv6 C.int) *C.char {
+	rt.mu.Lock()
+	br := rt.bridge
+	rt.mu.Unlock()
+	if br != nil {
+		br.SetBlockQUIC(blockQuic != 0)
+		br.SetCaptureIPv6(captureIPv6 != 0)
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
 	return jsonOut(rt.statusLocked())
 }
 
@@ -453,12 +469,29 @@ func QingDiscoverDesktops(timeoutMs C.int) *C.char {
 //export QingPingDesktop
 func QingPingDesktop(cAddr *C.char) *C.char {
 	addr := strings.TrimSpace(C.GoString(cAddr))
-	dialer := tunbridge.NewProtectedDialer(3*time.Second, protectFDFromJNI, protectLanFDFromJNI, true)
-	res, err := tunbridge.PingCollabWithDialer(addr, 3*time.Second, dialer)
+	const pingTimeout = 1500 * time.Millisecond
+	dialer := tunbridge.NewProtectedDialer(pingTimeout, protectFDFromJNI, protectLanFDFromJNI, true)
+	res, err := tunbridge.PingCollabWithDialer(addr, pingTimeout, dialer)
 	if err != nil {
 		return jsonErr(err)
 	}
 	return jsonOut(map[string]any{"ok": true, "info": res})
+}
+
+//export QingProbeExternalProxy
+func QingProbeExternalProxy(cSpec *C.char, timeoutMs C.int) *C.char {
+	spec := strings.TrimSpace(C.GoString(cSpec))
+	ms := int(timeoutMs)
+	if ms <= 0 {
+		ms = 3000
+	}
+	timeout := time.Duration(ms) * time.Millisecond
+	dialer := tunbridge.NewProtectedDialer(timeout, protectFDFromJNI, protectLanFDFromJNI, true)
+	latencyMs, err := tunbridge.ProbeExternalProxy(spec, timeout, dialer)
+	if err != nil {
+		return jsonErr(err)
+	}
+	return jsonOut(map[string]any{"ok": true, "latencyMs": latencyMs})
 }
 
 //export QingPushAppInfo

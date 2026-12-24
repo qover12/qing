@@ -288,12 +288,19 @@ Java_com_qing_proxy_QingCoreJni_nativeStopCore(JNIEnv* env, jobject thiz) {
 JNIEXPORT jstring JNICALL
 Java_com_qing_proxy_QingCoreJni_nativeStartTun(
     JNIEnv* env, jobject thiz, jint tunFd, jint mtu, jstring mode,
-    jstring collabAddr, jboolean blockQuic, jstring dnsServer) {
+    jstring collabAddr, jboolean blockQuic, jboolean captureIpv6, jstring dnsServer) {
     (void)thiz;
     char* cMode = jstring_to_cstr(env, mode);
     char* cCollab = jstring_to_cstr(env, collabAddr);
     char* cDns = jstring_to_cstr(env, dnsServer);
-    char* res = QingStartTun((int)tunFd, (int)mtu, cMode, cCollab, blockQuic == JNI_TRUE ? 1 : 0, cDns);
+    char* res = QingStartTun(
+        (int)tunFd,
+        (int)mtu,
+        cMode,
+        cCollab,
+        blockQuic == JNI_TRUE ? 1 : 0,
+        captureIpv6 == JNI_TRUE ? 1 : 0,
+        cDns);
     free(cMode);
     free(cCollab);
     free(cDns);
@@ -329,6 +336,16 @@ Java_com_qing_proxy_QingCoreJni_nativeUpdateNetwork(
 }
 
 JNIEXPORT jstring JNICALL
+Java_com_qing_proxy_QingCoreJni_nativeUpdateTunOptions(
+    JNIEnv* env, jobject thiz, jboolean blockQuic, jboolean captureIpv6) {
+    (void)thiz;
+    char* res = QingUpdateTunOptions(
+        blockQuic == JNI_TRUE ? 1 : 0,
+        captureIpv6 == JNI_TRUE ? 1 : 0);
+    return cstr_to_jstring_and_free(env, res);
+}
+
+JNIEXPORT jstring JNICALL
 Java_com_qing_proxy_QingCoreJni_nativeGetStatus(JNIEnv* env, jobject thiz) {
     (void)thiz;
     return cstr_to_jstring_and_free(env, QingGetStatus());
@@ -346,6 +363,15 @@ Java_com_qing_proxy_QingCoreJni_nativePingDesktop(JNIEnv* env, jobject thiz, jst
     char* cAddr = jstring_to_cstr(env, addr);
     char* res = QingPingDesktop(cAddr);
     free(cAddr);
+    return cstr_to_jstring_and_free(env, res);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_qing_proxy_QingCoreJni_nativeProbeExternalProxy(JNIEnv* env, jobject thiz, jstring spec, jint timeoutMs) {
+    (void)thiz;
+    char* cSpec = jstring_to_cstr(env, spec);
+    char* res = QingProbeExternalProxy(cSpec, (int)timeoutMs);
+    free(cSpec);
     return cstr_to_jstring_and_free(env, res);
 }
 

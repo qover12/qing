@@ -25,7 +25,7 @@
   "mobile.mcp.clear_ai_msg": "모든 AI 독립 규칙 및 기록을 비웁니다",
   "mobile.mcp.clear_ai_title": "AI 독립 설정 비우기",
   "mobile.mcp.clients_running": "MCP 인스턴스 {count}개 실행 중",
-  "mobile.mcp.collab_hosted": "협업 모드(데스크톱 관리)",
+  "mobile.mcp.collab_hosted": "협업 모드 · 데스크톱 호스팅",
   "mobile.mcp.config_btn": "설정",
   "mobile.mcp.copied_adb": "adb forward 명령 복사됨",
   "mobile.mcp.copied_desk_ep": "데스크톱 MCP 엔드포인트 복사됨",

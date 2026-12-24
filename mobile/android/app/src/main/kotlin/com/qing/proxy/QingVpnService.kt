@@ -53,6 +53,7 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
         const val ACTION_START = "com.qing.proxy.ACTION_START"
         const val ACTION_STOP = "com.qing.proxy.ACTION_STOP"
         const val ACTION_RELOAD_MODE = "com.qing.proxy.ACTION_RELOAD_MODE"
+        const val ACTION_RELOAD_TUN_OPTIONS = "com.qing.proxy.ACTION_RELOAD_TUN_OPTIONS"
         const val ACTION_RECONNECT_COLLAB = "com.qing.proxy.ACTION_RECONNECT_COLLAB"
 
         private val coreLock = Any()
@@ -71,13 +72,39 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
 
         // 原生协同健康状态真源（即使 Flutter UI 退后台被挂起也持续更新并推送通知）
         @Volatile
-        var collabState: String = "" // "" | connected | reconnecting | desktop_stopped | unreachable | token_invalid
+        var collabState: String = "" // "" | connected | reconnecting | desktop_stopped | unreachable | ip_changed | identity_mismatch
             private set
         @Volatile
         var collabMessage: String = ""
             private set
         @Volatile
         var collabNeedsRePair: Boolean = false
+            private set
+
+        // 检测到同 desktopId 的候选新地址（仅暂存在运行时状态中，等待用户手动确认后再落盘，绝不静默覆写）
+        @Volatile
+        var collabCandidateProfileId: String = ""
+            private set
+        @Volatile
+        var collabCandidateDesktopId: String = ""
+            private set
+        @Volatile
+        var collabCandidateName: String = ""
+            private set
+        @Volatile
+        var collabCandidateOldAddr: String = ""
+            private set
+        @Volatile
+        var collabCandidateNewProxyAddr: String = ""
+            private set
+        @Volatile
+        var collabCandidateNewControlAddr: String = ""
+            private set
+        @Volatile
+        var collabCandidateCaSha256: String = ""
+            private set
+        @Volatile
+        var collabCandidateCaHashFile: String = ""
             private set
 
         val pendingBpCount = AtomicInteger(0)
@@ -175,7 +202,13 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
 
         fun refreshRuntimeTargetCache(ctx: Context) {
             cachedActiveMode = QingPrefs.getMode(ctx)
-            cachedCollabApiAddr = QingPrefs.getCollabApiAddr(ctx).ifEmpty { QingPrefs.getCollabAddr(ctx) }
+            val active = QingPrefs.getActiveDesktop(ctx)
+            // 外部通用代理（kind=generic）绝不回填 collabApiAddr，防止 AppSyncManager 误向外部代理刷 /qing/appinfo。
+            cachedCollabApiAddr = if (active != null && !active.isQingDesktop) {
+                ""
+            } else {
+                QingPrefs.getCollabApiAddr(ctx).ifEmpty { QingPrefs.getCollabAddr(ctx) }
+            }
         }
 
         fun ensureNotificationChannels(ctx: Context) {
@@ -290,10 +323,8 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                     false
                 }
                 refreshRuntimeTargetCache(appCtx)
-                val upstream = QingPrefs.getUpstreamProxy(appCtx)
-                if (coreStarted && upstream.isNotEmpty()) {
-                    QingCoreJni.nativeSetUpstreamProxy(upstream)
-                }
+                // 单体上游代理以嵌入式 Go 内核 config.json 为唯一真源（由 uisrv.New 自动加载），
+                // 不再在启动时从 QingPrefs 反向覆写，避免覆盖用户的开关与预设分流配置。
                 if (coreStarted && QingPrefs.isMcpLanEnabled(appCtx)) {
                     try {
                         QingCoreJni.nativeSetMCPLan(true, QingPrefs.getMcpLanPort(appCtx), false)
@@ -324,6 +355,12 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
             ctx.startService(intent)
         }
 
+        fun reloadTunOptions(ctx: Context) {
+            if (!running.get()) return
+            val intent = Intent(ctx, QingVpnService::class.java).setAction(ACTION_RELOAD_TUN_OPTIONS)
+            ctx.startService(intent)
+        }
+
         fun triggerCollabReconnect(ctx: Context) {
             if (!running.get()) {
                 CollabControlClient.startCaptureWithDesktopWakeup(ctx)
@@ -333,10 +370,94 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
             ctx.startService(intent)
         }
 
+        fun clearCollabCandidate() {
+            collabCandidateProfileId = ""
+            collabCandidateDesktopId = ""
+            collabCandidateName = ""
+            collabCandidateOldAddr = ""
+            collabCandidateNewProxyAddr = ""
+            collabCandidateNewControlAddr = ""
+            collabCandidateCaSha256 = ""
+            collabCandidateCaHashFile = ""
+        }
+
+        fun recordCollabCandidate(
+            ctx: Context,
+            profile: QingPrefs.DesktopProfile,
+            newProxyAddr: String,
+            newControlAddr: String,
+            candidateName: String,
+            candidateDesktopId: String,
+            candidateCaSha256: String = "",
+            candidateCaHashFile: String = "",
+            postNotif: Boolean = true,
+        ) {
+            val appCtx = ctx.applicationContext
+            if (QingPrefs.getActiveDesktopId(appCtx) != profile.id) return
+            val msg = QingLocaleHelper.getString(
+                appCtx,
+                R.string.vpn_alert_ip_changed_msg,
+                profile.displayName,
+                profile.proxyAddr,
+                newProxyAddr,
+            )
+            val title = QingLocaleHelper.getString(appCtx, R.string.vpn_alert_ip_changed_title)
+            val changed = collabState != "ip_changed" ||
+                collabMessage != msg ||
+                collabCandidateProfileId != profile.id ||
+                collabCandidateNewProxyAddr != newProxyAddr ||
+                collabCandidateNewControlAddr != newControlAddr
+            collabState = "ip_changed"
+            collabMessage = msg
+            collabNeedsRePair = false
+            collabCandidateProfileId = profile.id
+            collabCandidateDesktopId = candidateDesktopId.ifBlank { profile.desktopId }
+            collabCandidateName = candidateName.ifBlank { profile.defaultName }
+            collabCandidateOldAddr = profile.proxyAddr
+            collabCandidateNewProxyAddr = newProxyAddr
+            collabCandidateNewControlAddr = newControlAddr
+            collabCandidateCaSha256 = candidateCaSha256
+            collabCandidateCaHashFile = candidateCaHashFile
+            if (postNotif) {
+                showCollabAlertNotification(appCtx, title, msg, needsRePair = false)
+            }
+            if (changed) {
+                notifyStateChanged(appCtx)
+            }
+        }
+
+        fun recordCollabIdentityMismatch(ctx: Context, title: String, message: String) {
+            val appCtx = ctx.applicationContext
+            collabState = "identity_mismatch"
+            collabMessage = message
+            collabNeedsRePair = false
+            clearCollabCandidate()
+            showCollabAlertNotification(appCtx, title, message, needsRePair = false)
+            notifyStateChanged(appCtx)
+        }
+
+        fun markCollabConnectedFromExternal(ctx: Context) {
+            val appCtx = ctx.applicationContext
+            collabState = "connected"
+            collabMessage = ""
+            collabNeedsRePair = false
+            clearCollabCandidate()
+            clearCollabAlertNotification(appCtx)
+            try {
+                val inst = activeServiceInstance
+                if (inst != null && running.get()) {
+                    inst.updateForegroundNotification()
+                }
+            } catch (_: Exception) {
+            }
+            notifyStateChanged(appCtx)
+        }
+
         fun clearCollabHealthState(ctx: Context, dismissNotif: Boolean = true) {
             collabState = ""
             collabMessage = ""
             collabNeedsRePair = false
+            clearCollabCandidate()
             if (dismissNotif) {
                 clearCollabAlertNotification(ctx)
             }
@@ -472,6 +593,14 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                 "collabState" to collabState,
                 "collabMessage" to collabMessage,
                 "collabNeedsRePair" to collabNeedsRePair,
+                "collabCandidateProfileId" to collabCandidateProfileId,
+                "collabCandidateDesktopId" to collabCandidateDesktopId,
+                "collabCandidateName" to collabCandidateName,
+                "collabCandidateOldAddr" to collabCandidateOldAddr,
+                "collabCandidateNewProxyAddr" to collabCandidateNewProxyAddr,
+                "collabCandidateNewControlAddr" to collabCandidateNewControlAddr,
+                "collabCandidateCaSha256" to collabCandidateCaSha256,
+                "collabCandidateCaHashFile" to collabCandidateCaHashFile,
                 "underlyingNetwork" to NetworkMonitor.activeNetworkLabel(),
                 "overlayRunning" to QingOverlayService.isRunning.get(),
                 "pendingBreakpoints" to pendingBpCount.get(),
@@ -555,25 +684,54 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
             ACTION_RELOAD_MODE -> {
                 refreshRuntimeTargetCache(this)
                 val mode = cachedActiveMode
-                val collabAddr = QingPrefs.getCollabAddr(this)
+                val collabSpec = QingPrefs.getActiveCollabTunSpec(this)
                 val collabApiAddr = cachedCollabApiAddr
                 collabFailStreak = 0
                 lastDesktopInstanceId = ""
                 lastDesktopCapturingSeen = false
+                clearCollabCandidate()
                 if (mode != QingPrefs.MODE_COLLABORATIVE) {
                     stopCollabSupervisor()
                     clearCollabHealthState(this, dismissNotif = true)
+                } else if (collabApiAddr.isEmpty()) {
+                    // 切到外部代理时立即恢复正常指示，避免沿用上一台 Qing 桌面端的告警状态。
+                    collabState = "connected"
+                    collabMessage = ""
+                    collabNeedsRePair = false
+                    clearCollabAlertNotification(this)
                 }
                 updateForegroundNotification()
                 vpnExec.execute {
-                    QingCoreJni.nativeUpdateMode(mode, collabAddr)
+                    QingCoreJni.nativeUpdateMode(mode, collabSpec)
+                    QingCoreJni.nativeUpdateTunOptions(
+                        QingPrefs.isBlockQuic(applicationContext),
+                        QingPrefs.isCaptureIpv6(applicationContext),
+                    )
+                    val dnsCsv = NetworkMonitor.activeDnsServers(QingPrefs.getDnsServer(applicationContext)).joinToString(",")
+                    QingCoreJni.nativeUpdateNetwork(dnsCsv)
                     notifyStateChanged(this)
-                    if (mode == QingPrefs.MODE_COLLABORATIVE && collabApiAddr.isNotEmpty()) {
-                        startCollabSupervisor(initialDelayMs = 200L, allowAutoWakeup = true)
-                        AppSyncManager.syncTargetAsync(applicationContext, collabApiAddr, delayMs = 250L)
+                    if (mode == QingPrefs.MODE_COLLABORATIVE) {
+                        startCollabSupervisor(initialDelayMs = 200L, allowAutoWakeup = collabApiAddr.isNotEmpty())
+                        if (collabApiAddr.isNotEmpty()) {
+                            AppSyncManager.syncTargetAsync(applicationContext, collabApiAddr, delayMs = 250L)
+                        }
                     } else {
                         AppSyncManager.syncTargetAsync(applicationContext, "", delayMs = 250L)
                     }
+                }
+                return START_STICKY
+            }
+            ACTION_RELOAD_TUN_OPTIONS -> {
+                vpnExec.execute {
+                    val blockQuic = QingPrefs.isBlockQuic(applicationContext)
+                    val captureIpv6 = QingPrefs.isCaptureIpv6(applicationContext)
+                    val dnsCsv = NetworkMonitor.activeDnsServers(QingPrefs.getDnsServer(applicationContext)).joinToString(",")
+                    try {
+                        QingCoreJni.nativeUpdateTunOptions(blockQuic, captureIpv6)
+                        QingCoreJni.nativeUpdateNetwork(dnsCsv)
+                    } catch (_: Exception) {
+                    }
+                    notifyStateChanged(this)
                 }
                 return START_STICKY
             }
@@ -682,13 +840,19 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
         var collabAddr = QingPrefs.getCollabAddr(this)
         var collabApiAddr = cachedCollabApiAddr
 
-        // 系统重建（START_STICKY）时仅针对 Qing 桌面端软尝试校准监听与端口
+        // 系统重建（START_STICKY）时仅针对 Qing 桌面端软尝试校准同主机监听端口（绝不静默改写 IP）
         val activeDesk = QingPrefs.getActiveDesktop(this)
         if (isStickyRestart && mode == QingPrefs.MODE_COLLABORATIVE && (activeDesk == null || activeDesk.isQingDesktop)) {
             val token = QingPrefs.getCollabToken(this)
             val ctrl = collabApiAddr.ifBlank { CollabControlClient.replacePort(collabAddr, 9001) }
             if (ctrl.isNotBlank()) {
-                val res = CollabControlClient.requestDesktopStartCaptureWithRediscover(this, ctrl, token)
+                val res = CollabControlClient.requestDesktopStartCaptureWithRediscover(
+                    ctx = this,
+                    controlAddr = ctrl,
+                    token = token,
+                    targetProfileId = activeDesk?.id.orEmpty(),
+                    expectedDesktopId = activeDesk?.desktopId.orEmpty(),
+                )
                 if (res.ok) {
                     refreshRuntimeTargetCache(this)
                     collabAddr = QingPrefs.getCollabAddr(this)
@@ -701,6 +865,8 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
         val dnsList = NetworkMonitor.activeDnsServers(userDns)
         val dnsCsv = dnsList.joinToString(",")
         val blockQuic = QingPrefs.isBlockQuic(this)
+        val captureIpv6 = QingPrefs.isCaptureIpv6(this)
+        val collabSpec = QingPrefs.getActiveCollabTunSpec(this)
 
         val builder = Builder()
             .setSession("Qing Capture")
@@ -708,6 +874,28 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
             .addAddress("10.215.0.1", 30)
             .addRoute("0.0.0.0", 0)
             .allowBypass()
+
+        // 统一接管 IPv6 路由：未开启「启用 IPv6 抓包」时由 Go tunbridge 在入口快速拒绝促使双栈 App 回落 IPv4，
+        // 避免 Happy Eyeballs 双栈 App 绕过 VPN 导致静默漏抓；开启后双栈正常纳入抓包。
+        try {
+            builder.addAddress("fd18:7169:6e67::1", 126)
+            builder.addRoute("::", 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val v6Excludes = listOf(
+                    "::1" to 128,
+                    "fe80::" to 10,
+                    "ff00::" to 8,
+                )
+                for ((netStr, prefix) in v6Excludes) {
+                    try {
+                        builder.excludeRoute(IpPrefix(InetAddress.getByName(netStr), prefix))
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "IPv6 VPN route setup skipped: ${e.message}")
+        }
 
         // Android 13+ 支持显式排除广播/组播/回环/链路本地路由，减少无效包进 TUN 并保护 UDP 19099 局域网发现。
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -824,8 +1012,9 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
             pfd.fd,
             1500,
             mode,
-            collabAddr,
+            collabSpec,
             blockQuic,
+            captureIpv6,
             dnsCsv,
         )
         Log.i(TAG, "nativeStartTun => $res")
@@ -865,9 +1054,11 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
             stopCollabSupervisor()
         }
 
-        // 4. 轻量差异同步：仅补齐目标端缺失的应用名与 64x64 图标（双端已有持久缓存时 0 字节传输）
-        if (mode == QingPrefs.MODE_COLLABORATIVE && collabApiAddr.isNotEmpty()) {
-            AppSyncManager.syncTargetAsync(applicationContext, collabApiAddr, delayMs = 400L)
+        // 4. 轻量差异同步：仅针对 Qing 桌面端或单体本机内核同步应用名与 64x64 图标，绝不向外部代理发请求
+        if (mode == QingPrefs.MODE_COLLABORATIVE) {
+            if (collabApiAddr.isNotEmpty()) {
+                AppSyncManager.syncTargetAsync(applicationContext, collabApiAddr, delayMs = 400L)
+            }
         } else {
             AppSyncManager.syncTargetAsync(applicationContext, "", delayMs = 400L)
         }
@@ -974,14 +1165,22 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
             val tunLastErr = statusJson.optString("collabLastError", "").trim()
 
             val active = QingPrefs.getActiveDesktop(ctx)
-            val proxyAddr = QingPrefs.getCollabAddr(ctx).trim()
+            val targetId = active?.id.orEmpty()
+            val targetDesktopId = active?.desktopId.orEmpty()
+            val proxyAddr = active?.proxyAddr?.trim().orEmpty().ifBlank { QingPrefs.getCollabAddr(ctx).trim() }
             if (active != null && !active.isQingDesktop) {
                 if (consecFailures >= 3) {
+                    val isAuthErr = tunLastErr.contains("407", ignoreCase = true) ||
+                        tunLastErr.contains("auth", ignoreCase = true)
                     val detail = if (tunLastErr.isNotEmpty()) "（$tunLastErr）" else ""
                     updateCollabAlert(
                         state = "unreachable",
                         title = QingLocaleHelper.getString(ctx, R.string.vpn_alert_ext_proxy_title),
-                        message = QingLocaleHelper.getString(ctx, R.string.vpn_alert_ext_proxy_msg, proxyAddr, consecFailures, detail),
+                        message = if (isAuthErr) {
+                            QingLocaleHelper.getString(ctx, R.string.vpn_alert_ext_auth_msg, proxyAddr, tunLastErr)
+                        } else {
+                            QingLocaleHelper.getString(ctx, R.string.vpn_alert_ext_proxy_msg, proxyAddr, consecFailures, detail)
+                        },
                         needsRePair = false,
                         postNotif = true,
                     )
@@ -991,9 +1190,10 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                 return 10_000L
             }
 
-            val ctrlAddr = QingPrefs.getCollabApiAddr(ctx).trim()
+            val ctrlAddr = active?.effectiveControlAddr?.trim().orEmpty()
+                .ifBlank { QingPrefs.getCollabApiAddr(ctx).trim() }
                 .ifBlank { CollabControlClient.replacePort(proxyAddr, 9001) }
-            val token = QingPrefs.getCollabToken(ctx).trim()
+            val token = active?.token?.trim().orEmpty().ifBlank { QingPrefs.getCollabToken(ctx).trim() }
 
             if (ctrlAddr.isEmpty()) {
                 updateCollabAlert(
@@ -1006,35 +1206,64 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                 return 10_000L
             }
 
+            fun isStillSameTarget(): Boolean =
+                targetId.isEmpty() || QingPrefs.getActiveDesktopId(ctx) == targetId
+
             if (forceWakeup) {
-                val wake = CollabControlClient.requestDesktopStartCaptureWithRediscover(ctx, ctrlAddr, token)
+                val wake = CollabControlClient.requestDesktopStartCaptureWithRediscover(
+                    ctx = ctx,
+                    controlAddr = ctrlAddr,
+                    token = token,
+                    targetProfileId = targetId,
+                    expectedDesktopId = targetDesktopId,
+                )
+                if (!isStillSameTarget()) return 3_000L
                 if (wake.ok) {
+                    val nextProxy = if (wake.proxyPort > 0) {
+                        CollabControlClient.replacePort(ctrlAddr, wake.proxyPort)
+                    } else {
+                        QingPrefs.getCollabAddr(ctx)
+                    }
                     applyRecoveredDesktopTarget(
                         ctx = ctx,
-                        newProxyAddr = wake.newProxyAddr.ifBlank {
-                            if (wake.proxyPort > 0) {
-                                CollabControlClient.replacePort(
-                                    wake.newControlAddr.ifBlank { ctrlAddr },
-                                    wake.proxyPort,
-                                )
-                            } else {
-                                QingPrefs.getCollabAddr(ctx)
-                            }
-                        },
-                        newControlAddr = wake.newControlAddr.ifBlank { ctrlAddr },
+                        newProxyAddr = nextProxy,
+                        newControlAddr = ctrlAddr,
                         instanceId = wake.instanceId,
                     )
                     return 8_000L
                 }
-                if (wake.needsRePair || wake.statusCode == 401) {
-                    updateCollabAlert(
-                        state = "token_invalid",
-                        title = QingLocaleHelper.getString(ctx, R.string.vpn_alert_reauth_title),
-                        message = wake.error.ifEmpty { QingLocaleHelper.getString(ctx, R.string.vpn_alert_reauth_msg) },
-                        needsRePair = true,
+                if (wake.rediscovered && active != null && wake.newProxyAddr.isNotBlank()) {
+                    recordCollabCandidate(
+                        ctx = ctx,
+                        profile = active,
+                        newProxyAddr = wake.newProxyAddr,
+                        newControlAddr = wake.newControlAddr,
+                        candidateName = wake.candidateName,
+                        candidateDesktopId = wake.candidateDesktopId,
+                        candidateCaSha256 = wake.candidateCaSha256,
+                        candidateCaHashFile = wake.candidateCaHashFile,
                         postNotif = true,
                     )
-                    return 10_000L
+                    updateForegroundNotification()
+                    return 8_000L
+                }
+                if (wake.identityMismatch && active != null) {
+                    updateCollabAlert(
+                        state = "identity_mismatch",
+                        title = QingLocaleHelper.getString(ctx, R.string.vpn_alert_identity_mismatch_title),
+                        message = wake.error.ifEmpty {
+                            QingLocaleHelper.getString(
+                                ctx,
+                                R.string.vpn_alert_identity_mismatch_msg,
+                                active.displayName,
+                                ctrlAddr,
+                                ctrlAddr,
+                            )
+                        },
+                        needsRePair = false,
+                        postNotif = true,
+                    )
+                    return 8_000L
                 }
             }
 
@@ -1044,30 +1273,91 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
             } catch (_: Exception) {
                 JSONObject()
             }
+            if (!isStillSameTarget()) return 3_000L
 
             if (pingObj.optBoolean("ok", false)) {
                 collabFailStreak = 0
                 val info = pingObj.optJSONObject("info") ?: JSONObject()
                 val deskCapturing = info.optBoolean("capturing", false)
                 val deskProxyPort = info.optInt("proxyPort", 0)
+                val deskId = info.optString("desktopId", "").trim()
                 val deskInstanceId = info.optString("instanceId", "").trim()
                 val deskName = info.optString("name", "").trim()
                 val deskSha = info.optString("caSha256", "").trim()
                 val deskHashFile = info.optString("caHashFile", "").trim()
 
-                if (deskProxyPort > 0) {
-                    val expectedProxy = CollabControlClient.replacePort(ctrlAddr, deskProxyPort)
-                    if (expectedProxy.isNotEmpty() && expectedProxy != QingPrefs.getCollabAddr(ctx)) {
-                        QingPrefs.updateActiveDesktopEndpoints(
+                // 身份校验：若旧 IP 当前响应的是另一台 desktopId 的电脑，绝不静默覆盖，改为查候选新地址或提示冲突。
+                if (active != null &&
+                    targetDesktopId.isNotBlank() &&
+                    deskId.isNotBlank() &&
+                    !targetDesktopId.equals(deskId, ignoreCase = true)
+                ) {
+                    val found = if (allowRediscover) {
+                        CollabControlClient.findCandidateDesktopByIdentity(
                             ctx = ctx,
-                            proxyAddr = expectedProxy,
-                            controlAddr = ctrlAddr,
-                            defaultName = deskName,
-                            caSha256 = deskSha,
-                            caHashFile = deskHashFile,
+                            expectedDesktopId = targetDesktopId,
+                            currentControlAddr = ctrlAddr,
+                            timeoutMs = 1200,
                         )
+                    } else null
+                    if (!isStillSameTarget()) return 3_000L
+                    if (found != null) {
+                        recordCollabCandidate(
+                            ctx = ctx,
+                            profile = active,
+                            newProxyAddr = found.proxyAddr,
+                            newControlAddr = found.controlAddr,
+                            candidateName = found.name,
+                            candidateDesktopId = found.desktopId,
+                            candidateCaSha256 = found.caSha256,
+                            candidateCaHashFile = found.caHashFile,
+                            postNotif = true,
+                        )
+                        updateForegroundNotification()
+                        return 8_000L
+                    }
+                    updateCollabAlert(
+                        state = "identity_mismatch",
+                        title = QingLocaleHelper.getString(ctx, R.string.vpn_alert_identity_mismatch_title),
+                        message = QingLocaleHelper.getString(
+                            ctx,
+                            R.string.vpn_alert_identity_mismatch_msg,
+                            active.displayName,
+                            ctrlAddr,
+                            deskName.ifEmpty { ctrlAddr },
+                        ),
+                        needsRePair = false,
+                        postNotif = true,
+                    )
+                    return 8_000L
+                }
+
+                // 仅在同一目标条目上同步同主机端口变化或懒补全 desktopId/指纹，绝不改动主机 IP。
+                val expectedProxy = if (deskProxyPort > 0) {
+                    CollabControlClient.replacePort(ctrlAddr, deskProxyPort)
+                } else {
+                    proxyAddr
+                }
+                val portChanged = expectedProxy.isNotEmpty() && expectedProxy != proxyAddr
+                val needMetaHeal = active != null && (
+                    (active.desktopId.isEmpty() && deskId.isNotEmpty()) ||
+                        (deskSha.isNotEmpty() && !active.caSha256.equals(deskSha.replace(":", ""), ignoreCase = true))
+                    )
+                if (targetId.isNotBlank() && (portChanged || needMetaHeal)) {
+                    val updated = QingPrefs.updateDesktopEndpoints(
+                        ctx = ctx,
+                        targetId = targetId,
+                        proxyAddr = expectedProxy,
+                        controlAddr = ctrlAddr,
+                        defaultName = deskName,
+                        desktopId = deskId,
+                        caSha256 = deskSha,
+                        caHashFile = deskHashFile,
+                        requireIdentityMatch = true,
+                    )
+                    if (updated != null && portChanged && isStillSameTarget()) {
                         refreshRuntimeTargetCache(ctx)
-                        QingCoreJni.nativeUpdateMode(QingPrefs.MODE_COLLABORATIVE, expectedProxy)
+                        QingCoreJni.nativeUpdateMode(QingPrefs.MODE_COLLABORATIVE, QingPrefs.getActiveCollabTunSpec(ctx))
                         updateForegroundNotification()
                     }
                 }
@@ -1087,16 +1377,6 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                             }
                             applyRecoveredDesktopTarget(ctx, nextProxy, ctrlAddr, wake.instanceId.ifEmpty { deskInstanceId })
                             return 8_000L
-                        }
-                        if (wake.needsRePair || wake.statusCode == 401) {
-                            updateCollabAlert(
-                                state = "token_invalid",
-                                title = QingLocaleHelper.getString(ctx, R.string.vpn_alert_reauth_title),
-                                message = wake.error.ifEmpty { QingLocaleHelper.getString(ctx, R.string.vpn_alert_reauth_desktop_msg) },
-                                needsRePair = true,
-                                postNotif = true,
-                            )
-                            return 10_000L
                         }
                     }
                     if (deskInstanceId.isNotEmpty()) {
@@ -1124,16 +1404,6 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                         }
                         applyRecoveredDesktopTarget(ctx, nextProxy, ctrlAddr, repair.instanceId.ifEmpty { deskInstanceId })
                         return 5_000L
-                    }
-                    if (repair.needsRePair || repair.statusCode == 401) {
-                        updateCollabAlert(
-                            state = "token_invalid",
-                            title = QingLocaleHelper.getString(ctx, R.string.vpn_alert_reauth_title),
-                            message = repair.error.ifEmpty { QingLocaleHelper.getString(ctx, R.string.vpn_alert_reauth_desktop_msg) },
-                            needsRePair = true,
-                            postNotif = true,
-                        )
-                        return 10_000L
                     }
                     val detail = if (tunLastErr.isNotEmpty()) "（$tunLastErr）" else ""
                     updateCollabAlert(
@@ -1167,48 +1437,45 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                 return 6_000L
             }
 
-            if (allowRediscover && (collabFailStreak == 1 || collabFailStreak % 2 == 1)) {
-                val found = CollabControlClient.tryRediscoverActiveDesktop(
+            if (allowRediscover && active != null && targetDesktopId.isNotBlank() &&
+                (collabFailStreak == 1 || collabFailStreak % 2 == 1)
+            ) {
+                val found = CollabControlClient.findCandidateDesktopByIdentity(
                     ctx = ctx,
-                    expectedSha256 = active?.caSha256.orEmpty(),
-                    expectedName = active?.defaultName.orEmpty(),
+                    expectedDesktopId = targetDesktopId,
                     currentControlAddr = ctrlAddr,
                     timeoutMs = 1200,
                 )
+                if (!isStillSameTarget()) return 3_000L
                 if (found != null) {
-                    var targetProxy = found.proxyAddr
-                    var instId = ""
-                    if (!found.capturing) {
-                        val wake = CollabControlClient.requestDesktopStartCapture(found.controlAddr, token)
-                        if (wake.ok) {
-                            if (wake.proxyPort > 0) {
-                                targetProxy = CollabControlClient.replacePort(found.controlAddr, wake.proxyPort)
-                            }
-                            instId = wake.instanceId
-                        }
-                    }
-                    QingPrefs.updateActiveDesktopEndpoints(
+                    // 彻底禁止静默改写已保存 IP：仅写入运行时候选地址，提示用户手动确认后再更新并重连。
+                    recordCollabCandidate(
                         ctx = ctx,
-                        proxyAddr = targetProxy,
-                        controlAddr = found.controlAddr,
-                        defaultName = found.name,
-                        caSha256 = found.caSha256,
-                        caHashFile = found.caHashFile,
+                        profile = active,
+                        newProxyAddr = found.proxyAddr,
+                        newControlAddr = found.controlAddr,
+                        candidateName = found.name,
+                        candidateDesktopId = found.desktopId,
+                        candidateCaSha256 = found.caSha256,
+                        candidateCaHashFile = found.caHashFile,
+                        postNotif = true,
                     )
-                    applyRecoveredDesktopTarget(ctx, targetProxy, found.controlAddr, instId)
+                    updateForegroundNotification()
                     return 8_000L
                 }
             }
 
             val pingErr = pingObj.optString("error", "").trim()
-            val detail = tunLastErr.ifEmpty {
-                pingErr.ifEmpty { QingLocaleHelper.getString(ctx, R.string.collab_err_check_lan_hint) }
+            val rawDetail = tunLastErr.ifEmpty { pingErr }
+            val detail = formatReadableCollabError(ctx, rawDetail).ifEmpty {
+                QingLocaleHelper.getString(ctx, R.string.collab_err_check_lan_hint)
             }
+            val endpointLabel = formatCollabAlertEndpoint(ctx, proxyAddr, ctrlAddr)
             if (collabFailStreak >= 2 || consecFailures >= 2) {
                 updateCollabAlert(
                     state = "unreachable",
                     title = QingLocaleHelper.getString(ctx, R.string.vpn_alert_disconnected_title),
-                    message = QingLocaleHelper.getString(ctx, R.string.vpn_alert_disconnected_msg, ctrlAddr, detail),
+                    message = QingLocaleHelper.getString(ctx, R.string.vpn_alert_disconnected_msg, endpointLabel, detail),
                     needsRePair = false,
                     postNotif = true,
                 )
@@ -1238,9 +1505,9 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
         instanceId: String,
     ) {
         refreshRuntimeTargetCache(ctx)
-        val effectiveProxy = newProxyAddr.ifBlank { QingPrefs.getCollabAddr(ctx) }
-        if (effectiveProxy.isNotEmpty()) {
-            QingCoreJni.nativeUpdateMode(QingPrefs.MODE_COLLABORATIVE, effectiveProxy)
+        val effectiveSpec = QingPrefs.getActiveCollabTunSpec(ctx).ifBlank { newProxyAddr }
+        if (effectiveSpec.isNotEmpty()) {
+            QingCoreJni.nativeUpdateMode(QingPrefs.MODE_COLLABORATIVE, effectiveSpec)
         }
         if (instanceId.isNotEmpty()) {
             lastDesktopInstanceId = instanceId
@@ -1255,10 +1522,12 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
     }
 
     private fun markCollabHealthy(ctx: Context) {
-        val changed = collabState != "connected" || collabMessage.isNotEmpty() || collabNeedsRePair
+        val hadCandidate = collabCandidateNewProxyAddr.isNotEmpty()
+        val changed = collabState != "connected" || collabMessage.isNotEmpty() || collabNeedsRePair || hadCandidate
         collabState = "connected"
         collabMessage = ""
         collabNeedsRePair = false
+        clearCollabCandidate()
         if (lastNotifKey.isNotEmpty()) {
             lastNotifKey = ""
             clearCollabAlertNotification(ctx)
@@ -1291,6 +1560,58 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
         if (changed) {
             updateForegroundNotification()
             notifyStateChanged(ctx)
+        }
+    }
+
+    private fun formatCollabAlertEndpoint(
+        ctx: Context,
+        proxyAddr: String,
+        ctrlAddr: String,
+    ): String {
+        val cleanProxy = proxyAddr.trim()
+        val cleanCtrl = ctrlAddr.trim()
+        if (cleanProxy.isEmpty()) return cleanCtrl
+        if (cleanCtrl.isEmpty() || cleanProxy == cleanCtrl) return cleanProxy
+        val ctrlPort = extractAddrPort(cleanCtrl)
+        return if (ctrlPort.isNotEmpty() && ctrlPort != extractAddrPort(cleanProxy)) {
+            QingLocaleHelper.getString(ctx, R.string.collab_endpoint_dual_fmt, cleanProxy, ctrlPort)
+        } else {
+            cleanProxy
+        }
+    }
+
+    private fun extractAddrPort(addr: String): String {
+        val s = addr.trim().removePrefix("http://").removePrefix("https://").substringBefore("/")
+        val idx = s.lastIndexOf(':')
+        if (idx <= 0 || idx >= s.length - 1) return ""
+        val p = s.substring(idx + 1).trim()
+        return if (p.all { it.isDigit() }) p else ""
+    }
+
+    private fun formatReadableCollabError(ctx: Context, rawErr: String): String {
+        val s = rawErr.trim()
+        if (s.isEmpty()) return ""
+        val lower = s.lowercase()
+        return when {
+            "context deadline exceeded" in lower ||
+                "i/o timeout" in lower ||
+                "timed out" in lower ||
+                "timeout" in lower -> QingLocaleHelper.getString(ctx, R.string.collab_err_timeout)
+            "connection refused" in lower ||
+                "econnrefused" in lower -> QingLocaleHelper.getString(ctx, R.string.collab_err_refused)
+            "no route to host" in lower ||
+                "network is unreachable" in lower ||
+                "host is unreachable" in lower ||
+                "enetunreach" in lower ||
+                "ehostunreach" in lower -> QingLocaleHelper.getString(ctx, R.string.collab_err_unreachable_net)
+            "connection reset" in lower ||
+                "econnreset" in lower -> QingLocaleHelper.getString(ctx, R.string.collab_err_reset)
+            lower == "eof" ||
+                "unexpected eof" in lower -> QingLocaleHelper.getString(ctx, R.string.collab_err_eof)
+            else -> {
+                // 去除 Go http.Client 透出的 `Get "http://...": ` 原始请求前缀
+                s.replace(Regex("""^(Get|Post|Put|Delete|Head)\s+"https?://[^"]+":\s*"""), "").trim()
+            }
         }
     }
 
@@ -1553,7 +1874,8 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                 "connecting" -> QingLocaleHelper.getString(this, R.string.vpn_title_connecting)
                 "reconnecting" -> QingLocaleHelper.getString(this, R.string.vpn_title_reconnecting)
                 "desktop_stopped" -> QingLocaleHelper.getString(this, R.string.vpn_title_desktop_stopped)
-                "unreachable", "token_invalid" -> QingLocaleHelper.getString(this, R.string.vpn_title_collab_error)
+                "ip_changed" -> QingLocaleHelper.getString(this, R.string.vpn_alert_ip_changed_title)
+                "unreachable", "identity_mismatch" -> QingLocaleHelper.getString(this, R.string.vpn_title_collab_error)
                 else -> QingLocaleHelper.getString(this, R.string.vpn_title_collab_running)
             }
         } else {

@@ -77,6 +77,9 @@
       "web"
     ]
   },
+  "desktop.cap.sysproxy_reset_still_active": {
+    "desc": "强制重置系统代理后仍检测到外部代理或 PAC 处于激活状态时的 Toast 提示"
+  },
   "desktop.cap.tip_pause": {
     "desc": "暂停抓包提示"
   },

@@ -14,7 +14,7 @@
   "desktop.bp.fill_url": "URLを入力してください",
   "desktop.bp.folder_empty": "（フォルダーは空です）",
   "desktop.bp.manage_bp": "ブレークポイント管理",
-  "desktop.bp.master_off": "ブレークポイントが無効です。先に有効化してください",
+  "desktop.bp.master_off": "ブレークポイントは無効",
   "desktop.bp.master_off_toast": "ブレークポイントを無効化しました",
   "desktop.bp.master_on": "ブレークポイントを有効化しました",
   "desktop.bp.new_bp": "新規ブレークポイント",

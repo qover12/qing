@@ -188,11 +188,17 @@
   "android.cert_unknown_cn": {
     "legacy": true
   },
+  "android.collab_endpoint_dual_fmt": {
+    "desc": "协同断连提示中同时标注代理端口与控制端口"
+  },
   "android.collab_err_check_lan_hint": {
     "legacy": true
   },
   "android.collab_err_empty_ctrl": {
     "legacy": true
+  },
+  "android.collab_err_eof": {
+    "desc": "协同连接意外断开短语"
   },
   "android.collab_err_forbidden_detail": {
     "androidFormat": {
@@ -205,6 +211,9 @@
   },
   "android.collab_err_forbidden_lan": {
     "legacy": true
+  },
+  "android.collab_err_refused": {
+    "desc": "协同连接被拒绝短语"
   },
   "android.collab_err_remote_start_detail": {
     "androidFormat": {
@@ -226,6 +235,12 @@
     ],
     "legacy": true
   },
+  "android.collab_err_reset": {
+    "desc": "协同连接被重置短语"
+  },
+  "android.collab_err_timeout": {
+    "desc": "协同连接超时短语"
+  },
   "android.collab_err_token_expired_401": {
     "legacy": true
   },
@@ -243,6 +258,9 @@
     ],
     "legacy": true
   },
+  "android.collab_err_unreachable_net": {
+    "desc": "协同网络不可达短语"
+  },
   "android.collab_title_start_failed": {
     "legacy": true
   },
@@ -251,6 +269,9 @@
   },
   "android.main_err_desktop_not_found": {
     "legacy": true
+  },
+  "android.main_err_desktop_update_mismatch": {
+    "desc": "用户确认更新桌面端新地址时发现目标条目已变化或不存在的报错"
   },
   "android.main_err_empty_ctrl_addr": {
     "legacy": true
@@ -503,8 +524,14 @@
   "android.overlay_summary_desktop_stopped": {
     "legacy": true
   },
+  "android.overlay_summary_identity_mismatch": {
+    "desc": "悬浮窗检测到目标身份冲突时的摘要文案"
+  },
   "android.overlay_summary_idle": {
     "legacy": true
+  },
+  "android.overlay_summary_ip_changed": {
+    "desc": "悬浮窗检测到桌面端 IP 变更候选地址时的摘要文案"
   },
   "android.overlay_summary_local_running": {
     "legacy": true
@@ -601,6 +628,9 @@
   "android.vpn_alert_disconnected_title": {
     "legacy": true
   },
+  "android.vpn_alert_ext_auth_msg": {
+    "desc": "外部代理 407 或 SOCKS5 认证失败告警正文"
+  },
   "android.vpn_alert_ext_proxy_msg": {
     "androidFormat": {
       "p1": "s",
@@ -630,6 +660,18 @@
   },
   "android.vpn_alert_forward_err_title": {
     "legacy": true
+  },
+  "android.vpn_alert_identity_mismatch_msg": {
+    "desc": "目标 IP 响应的 desktopId 与当前已保存条目不一致时的告警详情"
+  },
+  "android.vpn_alert_identity_mismatch_title": {
+    "desc": "目标 IP 当前响应的是另一台 desktopId 桌面端时的告警标题"
+  },
+  "android.vpn_alert_ip_changed_msg": {
+    "desc": "协同模式检测到同 desktopId 桌面端新地址但不静默覆盖时的说明文案"
+  },
+  "android.vpn_alert_ip_changed_title": {
+    "desc": "协同模式检测到同 desktopId 桌面端换了新 IP 时的通知与状态标题"
   },
   "android.vpn_alert_no_target_msg": {
     "legacy": true

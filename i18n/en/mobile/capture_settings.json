@@ -7,7 +7,7 @@
   "mobile.capture_settings.auto_read_sub": "Automatically mark a flow as read when viewing its details",
   "mobile.capture_settings.auto_save_history": "Auto-save history",
   "mobile.capture_settings.auto_save_history_sub": "Saves every 30s during capture and seals on stop (off in Incognito)",
-  "mobile.capture_settings.core_not_ready_collab": "In collab mode, these apply only to the local core once standalone capture starts.",
+  "mobile.capture_settings.core_not_ready_collab": "Collab mode: these apply only to local standalone capture.",
   "mobile.capture_settings.core_not_ready_local": "Protocol and session options are read-only until local capture starts.",
   "mobile.capture_settings.core_not_ready_title": "Local Core Not Started",
   "mobile.capture_settings.data_dir_title": "Data Directory",

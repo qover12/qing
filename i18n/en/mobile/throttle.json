@@ -14,7 +14,7 @@
   "mobile.throttle.editor_mode_label": "Mode",
   "mobile.throttle.editor_name_hint": "e.g. Slow 3G / Payment min 2s",
   "mobile.throttle.editor_new_title": "New Throttle Profile",
-  "mobile.throttle.empty_sub": "Tap a preset above or New Throttle below to customize bandwidth, loss, delay, or min duration.",
+  "mobile.throttle.empty_sub": "Pick a preset above or tap New Throttle to customize.",
   "mobile.throttle.empty_title": "No Throttle Profiles",
   "mobile.throttle.err_need_both_host_path": "Enter both host and path",
   "mobile.throttle.err_need_delay": "Enter at least one delay > 0 ms",

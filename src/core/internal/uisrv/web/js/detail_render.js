@@ -363,16 +363,28 @@
 
   // 按页签与内容类别独立记录子视图偏好，避免切到不同内容类型的会话时互相污染。
   const _lastSyncedView = { reqBody: null, reqRaw: null, respBody: null, respRaw: null };
+  // 临时覆盖（如图片加载失败点 Hex 查看）：仅对当前会话生效，不写入 SubViewPrefs。
+  const _tempView = { reqBody: null, reqRaw: null, respBody: null, respRaw: null };
   // 一次性标记「这次子视图重绘来自用户点击」：syncToolbar 消费后立刻清零，
   // 这样数据刷新/程序化切换只瞬时落位，不会跟着播滑动。
   let _subViewAnimSide = '';
+
+  function flowViewKeyOf(f){
+    return f ? flowRefKey(f.id, flowSource(f)) : '';
+  }
+
+  function setTempViewOnce(side, tab, f, view){
+    const slot = side + (tab === 'raw' ? 'Raw' : 'Body');
+    _tempView[slot] = (f && view) ? { flowKey: flowViewKeyOf(f), view } : null;
+  }
 
   function viewCategoryOf(side, tab, views){
     if(tab === 'raw') return 'raw';
     if(!views || !views.length) return 'text';
     if(views.includes('decoded')) return 'decoded';
     if(views.includes('image')) return 'image';
-    if(views.includes('multiparts') || views.includes('urlencode')) return 'form';
+    if(views.includes('multiparts')) return 'formMultipart';
+    if(views.includes('urlencode')) return 'formUrlencode';
     if(views.includes('json') || views.includes('tree')) return 'json';
     if(views.includes('preview')){
       return (views.includes('raw') || views.includes('text')) ? 'previewText' : 'previewMedia';
@@ -409,9 +421,20 @@
 
     // 兼容外部调用方直接改写 state.respView / state.reqBodyView 等字段切子视图
     if(rawVal && rawVal !== _lastSyncedView[slot] && views.includes(rawVal)){
+      _tempView[slot] = null;
       setSubViewPref(side, cat, rawVal);
       _lastSyncedView[slot] = rawVal;
       return rawVal;
+    }
+
+    const tmp = _tempView[slot];
+    if(tmp){
+      if(tmp.flowKey === flowViewKeyOf(f) && views.includes(tmp.view)){
+        state[stateProp] = tmp.view;
+        _lastSyncedView[slot] = tmp.view;
+        return tmp.view;
+      }
+      _tempView[slot] = null;
     }
 
     const pref = getSubViewPref(side, cat);
@@ -482,6 +505,7 @@
             const nextV = el.getAttribute(attr);
             const cat = viewCategoryOf(side, curTab, curViews);
             const slot = side + (curTab === 'raw' ? 'Raw' : 'Body');
+            _tempView[slot] = null;
             setSubViewPref(side, cat, nextV);
             if(side === 'req'){
               if(curTab === 'body') state.reqBodyView = nextV;
@@ -1150,6 +1174,7 @@
 
   // DOM 就绪后自动接管页签、焦点追踪（兼容主窗口与 /detail 独立窗口）
   _QD.currentViewKeyOf = currentViewKeyOf;
+  _QD.setTempViewOnce = setTempViewOnce;
   function bootDetailModule(){
     bindSubTabsNew();
     bindPaneFocusTrack();

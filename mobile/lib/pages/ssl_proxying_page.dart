@@ -7,6 +7,7 @@ import '../widgets/glass_nav_bar.dart';
 import '../widgets/qing_ui_kit.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../state/locale_controller.dart';
+import '../theme/qing_motion.dart';
 
 /// SSL 代理策略与 Pinning 自动绕过管理页（`/api/sslproxying` & `/api/sslproxying/autobypass`）。
 class SslProxyingPage extends StatefulWidget {
@@ -79,7 +80,7 @@ class _SslProxyingPageState extends State<SslProxyingPage> {
     var mode = existing?.mode ?? 'exclude';
     var silent = existing?.silent ?? false;
 
-    final saved = await showModalBottomSheet<SSLProxyingProfile>(
+    final saved = await showQingSheet<SSLProxyingProfile>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

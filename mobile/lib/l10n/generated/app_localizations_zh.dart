@@ -783,6 +783,21 @@ class AppLocalizationsZh extends AppLocalizations {
       '选择「跟随系统」时将自动匹配系统语言（未支持语言回退为英文）；切换后立即生效。';
 
   @override
+  String get appearanceNavGlassBalanced => '标准';
+
+  @override
+  String get appearanceNavGlassClear => '通透玻璃';
+
+  @override
+  String get appearanceNavGlassFrosted => '磨砂玻璃';
+
+  @override
+  String get appearanceNavGlassHint => '选择底部悬浮导航栏材质：通透玻璃折射更清晰，磨砂玻璃雾面更柔和。';
+
+  @override
+  String get appearanceNavGlassTitle => '底部导航玻璃';
+
+  @override
   String get appearancePreview => '实时预览';
 
   @override
@@ -1466,14 +1481,38 @@ class AppLocalizationsZh extends AppLocalizations {
   String get captureListClearSelHighlight => '清除所选高亮';
 
   @override
+  String captureListCollabCandidateSummary(
+    Object name,
+    Object oldAddr,
+    Object newAddr,
+  ) {
+    return '目标「$name」：$oldAddr → $newAddr';
+  }
+
+  @override
+  String get captureListCollabCheckingHint => '正在快速探测目标可达性与状态';
+
+  @override
+  String get captureListCollabCheckingTitle => '正在检测协同目标…';
+
+  @override
+  String get captureListCollabConfigureBtn => '去配置目标';
+
+  @override
   String get captureListCollabDesktopBtn => '协同桌面端';
+
+  @override
+  String get captureListCollabDesktopStoppedHint => '点击「开始抓包」将自动唤起桌面端并开始转发';
+
+  @override
+  String get captureListCollabDesktopStoppedTitle => '桌面端已连接（未开启抓包）';
 
   @override
   String get captureListCollabDisconnected => '协同连接已断开';
 
   @override
   String get captureListCollabExplain =>
-      '协同模式下，手机流量经本地 TUN 携带真实应用包名直达桌面端 qing；即使电脑端当前未开抓包，点击「开始抓包」也会自动通知桌面端开启。';
+      '协同模式下，流量经本地 TUN 携带应用包名直达桌面端；点击「开始抓包」将自动开启桌面端抓包。';
 
   @override
   String get captureListCollabForwardErr => '协同转发异常（待恢复）';
@@ -1485,10 +1524,34 @@ class AppLocalizationsZh extends AppLocalizations {
   String get captureListCollabHealthy => '桌面端连接正常 · 后台自动守护中';
 
   @override
+  String get captureListCollabIdentityMismatch => '目标地址对应另一台电脑';
+
+  @override
+  String get captureListCollabIpChanged => '检测到桌面端新地址';
+
+  @override
   String get captureListCollabNotConfigured => '尚未配置协同 / 外部代理地址';
 
   @override
+  String get captureListCollabPreflightIdMismatch =>
+      '目标设备身份与已保存记录不一致，可能 IP 已被其他设备占用，请重新配对或切换目标';
+
+  @override
+  String get captureListCollabPreflightOkHint => '桌面端在线且抓包中，可立即开始';
+
+  @override
+  String get captureListCollabPreflightTimeout => '连接超时';
+
+  @override
+  String captureListCollabPreflightUnreachable(Object reason) {
+    return '当前无法连接到桌面端：$reason';
+  }
+
+  @override
   String get captureListCollabReady => '协同模式就绪';
+
+  @override
+  String get captureListCollabRecheckBtn => '重新检测';
 
   @override
   String get captureListCollabReconnecting => '正在自动重连桌面端…';
@@ -1497,10 +1560,30 @@ class AppLocalizationsZh extends AppLocalizations {
   String get captureListCollabRestored => '已恢复与桌面端协同抓包';
 
   @override
+  String get captureListCollabStartConfirmForce => '仍要开始';
+
+  @override
+  String get captureListCollabStartConfirmTitle => '目标当前未就绪';
+
+  @override
   String get captureListCollabStopped => '桌面端抓包已关闭';
 
   @override
   String get captureListCollabTokenInvalid => '协同连接需要更新';
+
+  @override
+  String get captureListCollabUnconfiguredTitle => '未配置协同目标';
+
+  @override
+  String get captureListCollabUpdateReconnectBtn => '更新为新地址并重连';
+
+  @override
+  String captureListCollabUpdatedReconnected(Object name, Object addr) {
+    return '已将「$name」更新为 $addr 并恢复协同抓包';
+  }
+
+  @override
+  String get captureListCollabWakeBtn => '唤起桌面端';
 
   @override
   String get captureListComboSub => '支持多维组合过滤与同步桌面端保存筛选';
@@ -1566,8 +1649,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get captureListEditReplay => '编辑并重发 (Composer)';
 
   @override
-  String get captureListEmptyIdleSub =>
-      '支持免 Root 单体抓包、桌面端 qing 协同转发，以及状态栏快捷磁贴一键启停。';
+  String get captureListEmptyIdleSub => '支持免 Root 单体抓包、桌面端协同转发与快捷磁贴启停。';
 
   @override
   String get captureListEmptyIdleTitle => '点击右下角「开始抓包」或下拉状态栏磁贴';
@@ -1628,10 +1710,26 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get captureListExtCheckingTitle => '正在检测外部代理…';
+
+  @override
   String get captureListExtForwarding => '正在转发至外部代理';
 
   @override
   String get captureListExtHealthy => '外部代理转发运行中（不探测目标在线状态）';
+
+  @override
+  String get captureListExtPreflightOkHint => '代理可达，可立即开始转发';
+
+  @override
+  String captureListExtPreflightOkLatency(Object ms) {
+    return '代理可达 · 延迟 $ms ms';
+  }
+
+  @override
+  String captureListExtPreflightUnreachable(Object reason) {
+    return '当前无法连接到外部代理：$reason';
+  }
 
   @override
   String get captureListExtProxyErr => '外部代理转发异常';
@@ -2004,8 +2102,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '单体抓包每 30 秒增量保存，停止时自动封存（无痕时不落盘）';
 
   @override
-  String get captureSettingsCoreNotReadyCollab =>
-      '当前为协同模式，以下内核项仅作用于本机嵌入式内核，启动单体抓包后可实时调整。';
+  String get captureSettingsCoreNotReadyCollab => '协同模式下以下设置仅作用于本机，启动单体抓包后可调。';
 
   @override
   String get captureSettingsCoreNotReadyLocal => '协议解析与会话项暂为只读，启动单体抓包后可实时生效。';
@@ -2154,6 +2251,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get captureSettingsTlsLegacySub => '仅在调试老旧服务端握手失败时开启';
 
   @override
+  String get certActiveAddrBadge => '活跃';
+
+  @override
+  String certAddrCopiedToast(Object addr) {
+    return '已复制地址：$addr';
+  }
+
+  @override
   String get certBadgeModule => '模块生效';
 
   @override
@@ -2216,6 +2321,243 @@ class AppLocalizationsZh extends AppLocalizations {
   String get certDetailsTitle => '本机证书详情与模块内共存证书';
 
   @override
+  String get certErrCopiedLog => '已复制';
+
+  @override
+  String get certErrCopyLog => '复制日志';
+
+  @override
+  String get certErrDetailsHide => '收起详情';
+
+  @override
+  String get certErrDetailsToggle => '查看原始详情';
+
+  @override
+  String certErrExitCodeFmt(Object code) {
+    return '退出码：$code';
+  }
+
+  @override
+  String get certErrHintDesk401403 => '请确保手机与电脑同属私网/局域网且配对有效；必要时在「协同」页重新扫码配对。';
+
+  @override
+  String get certErrHintDesk404 => '请核对控制端口是否正确，并确认桌面端 Qing 已更新到支持移动端协同的版本。';
+
+  @override
+  String get certErrHintDesk5xx => '桌面端可能尚未完成根证书初始化，请重启桌面端 Qing 后重试。';
+
+  @override
+  String get certErrHintDeskAddrEmpty => '请先在「协同」页重新扫码或手动连接桌面端后再安装证书。';
+
+  @override
+  String get certErrHintDeskHttpOther => '请检查桌面端状态与控制端口设置，展开原始详情可查看具体状态码。';
+
+  @override
+  String get certErrHintDeskInvalidPem =>
+      '请确认控制端口未被其他服务占用，或尝试在桌面端重新生成根 CA 后重试。';
+
+  @override
+  String get certErrHintDeskTimeout =>
+      '请确认手机与电脑处于同一局域网、桌面端 Qing 正在运行，并检查电脑防火墙是否放行控制端口。';
+
+  @override
+  String get certErrHintDeskUnreachable =>
+      '桌面端可能已关闭或 IP 地址已变更，请前往「协同」页重新扫描发现或更新地址。';
+
+  @override
+  String get certErrHintHotFailed => '请展开原始详情查看脚本输出，或尝试重新刷入模块并重启一次。';
+
+  @override
+  String get certErrHintHotInvalidHash => '请刷新证书状态或重新生成本机根 CA 后重试。';
+
+  @override
+  String get certErrHintHotInvalidPem =>
+      '请确保证书包含完整的 BEGIN CERTIFICATE 内容；桌面端证书请确认控制端口正确。';
+
+  @override
+  String get certErrHintHotLockBusy =>
+      '可能有另一项证书操作正在执行，或残留了旧锁文件；请等待几秒后重试，若持续出现可重启设备。';
+
+  @override
+  String get certErrHintHotMountFailed =>
+      '证书已写入模块目录但未能即时注入当前命名空间。可尝试重启设备使其生效，或重新刷入最新模块。';
+
+  @override
+  String get certErrHintHotScriptError =>
+      '已安装的旧版模块脚本与当前系统 shell 不兼容，建议重新刷入模块并重启一次以修复。';
+
+  @override
+  String get certErrHintHotSlotExhausted =>
+      '模块内同名证书过多（≥100），请先在「高级详情」清理过期/孤立证书后重试。';
+
+  @override
+  String get certErrHintHotSrcMissing => '应用缓存可能被系统回收或无权读取，请重试一次。';
+
+  @override
+  String get certErrHintHotWriteFailed =>
+      '请检查 /data/adb/cacerts-store 空间与权限，必要时重新刷入模块后重试。';
+
+  @override
+  String get certErrHintModApiUnsupported =>
+      'qing-cert-magisk 模块需要 Android 8.0 (API 26) 及以上版本；旧系统请改用用户证书或手动导入系统目录。';
+
+  @override
+  String get certErrHintModBadAction => '请刷新页面后重试，或更新到最新版本的 Qing。';
+
+  @override
+  String get certErrHintModFlashFailed =>
+      '请展开原始详情查看 Root 管理器输出，或复制日志反馈排查；也可尝试在管理器内手动刷入。';
+
+  @override
+  String get certErrHintModInvalidCa =>
+      '请下拉/点击右上角刷新证书状态，或在高级详情中重新生成本机根 CA 后重试。';
+
+  @override
+  String get certErrHintModNoSpace =>
+      '请清理 /data 分区或手机存储中的无用文件与缓存，确保至少有数十 MB 可用空间后重试。';
+
+  @override
+  String get certErrHintModNotInstalled =>
+      '请先点击「刷入模块」完成首次安装并重启一次，之后即可免重启热更新证书。';
+
+  @override
+  String get certErrHintModPack =>
+      '可能是安装包资源异常或应用缓存空间不足，请清理手机空间或重新安装 Qing APK 后重试。';
+
+  @override
+  String get certErrHintModPendingReboot => '请先重启设备让上一次模块变更生效，重启后再进行刷入或热更新。';
+
+  @override
+  String get certErrHintModPermDenied =>
+      '请确认 Qing 拥有完整 Root 权限，并检查 Magisk/KernelSU/APatch 是否处于异常/安全模式。';
+
+  @override
+  String get certErrHintModReadOnly =>
+      '当前 /data/adb 或目标挂载点无法写入。若在模拟器中请开启「可写系统盘」并重启，或检查 Root 挂载模式。';
+
+  @override
+  String get certErrHintModZipCorrupt =>
+      '请检查应用缓存空间并重试刷入；若反复出现请重新安装最新版 Qing APK。';
+
+  @override
+  String get certErrHintRootDenied =>
+      '请打开 Magisk / KernelSU / APatch 超级用户管理页面，为 Qing 授予 Root 权限后重试。';
+
+  @override
+  String get certErrHintRootExec =>
+      '可能是 su 环境异常或被安全策略拦截，请重启 Root 管理器或设备后重试；也可复制详情日志排查。';
+
+  @override
+  String get certErrHintRootNotFound =>
+      '请确认已安装 Magisk / KernelSU / APatch，或在模拟器设置中开启 Root；无 Root 设备可改用「免 Root 用户证书」。';
+
+  @override
+  String certErrManualHint(Object path) {
+    return '未检测到 magisk / ksud / apd 命令行工具。已将模块包保存至：$path。请打开 Magisk / KernelSU / APatch，选择「从本地安装」刷入该文件并重启设备。';
+  }
+
+  @override
+  String get certErrManualTitle => '需手动刷入模块';
+
+  @override
+  String get certErrReasonDesk401403 => '桌面端拒绝访问证书接口';
+
+  @override
+  String get certErrReasonDesk404 => '桌面端未提供证书下载接口 (HTTP 404)';
+
+  @override
+  String get certErrReasonDesk5xx => '桌面端服务内部错误 (HTTP 5xx)';
+
+  @override
+  String get certErrReasonDeskAddrEmpty => '桌面端控制地址为空';
+
+  @override
+  String get certErrReasonDeskHttpOther => '桌面端返回异常 HTTP 状态';
+
+  @override
+  String get certErrReasonDeskInvalidPem => '桌面端返回了无效的证书内容';
+
+  @override
+  String get certErrReasonDeskTimeout => '连接桌面端超时';
+
+  @override
+  String get certErrReasonDeskUnreachable => '无法连接桌面端';
+
+  @override
+  String get certErrReasonHotFailed => '热更新证书失败';
+
+  @override
+  String get certErrReasonHotInvalidHash => '证书哈希文件名不合法';
+
+  @override
+  String get certErrReasonHotInvalidPem => '证书文件格式无效或过小';
+
+  @override
+  String get certErrReasonHotLockBusy => '证书模块正忙（锁冲突）';
+
+  @override
+  String get certErrReasonHotMountFailed => '热挂载到系统信任库失败';
+
+  @override
+  String get certErrReasonHotScriptError => '模块脚本兼容性异常';
+
+  @override
+  String get certErrReasonHotSlotExhausted => '同名哈希证书槽位已满';
+
+  @override
+  String get certErrReasonHotSrcMissing => '临时证书源文件缺失';
+
+  @override
+  String get certErrReasonHotWriteFailed => '写入模块证书目录失败';
+
+  @override
+  String get certErrReasonModApiUnsupported => '当前 Android 版本不支持该模块';
+
+  @override
+  String get certErrReasonModBadAction => '不支持的模块操作';
+
+  @override
+  String get certErrReasonModFlashFailed => '刷入证书模块失败';
+
+  @override
+  String get certErrReasonModInvalidCa => '目标 CA 证书无效';
+
+  @override
+  String get certErrReasonModNoSpace => '设备存储空间不足';
+
+  @override
+  String get certErrReasonModNotInstalled => '证书模块尚未安装';
+
+  @override
+  String get certErrReasonModPack => '打包内置证书模块失败';
+
+  @override
+  String get certErrReasonModPendingReboot => '模块存在待重启或更新锁定';
+
+  @override
+  String get certErrReasonModPermDenied => '刷入权限不足或被系统拦截';
+
+  @override
+  String get certErrReasonModReadOnly => '目标分区为只读文件系统';
+
+  @override
+  String get certErrReasonModZipCorrupt => '模块压缩包损坏或解压失败';
+
+  @override
+  String get certErrReasonRootDenied => 'Root 授权被拒绝或超时';
+
+  @override
+  String get certErrReasonRootExec => 'Root 环境执行异常';
+
+  @override
+  String get certErrReasonRootNotFound => '未检测到 Root 权限';
+
+  @override
+  String certExpandAddrsTip(Object count) {
+    return '展开查看全部 $count 个关联地址';
+  }
+
+  @override
   String get certExpiredShort => '已过期';
 
   @override
@@ -2246,6 +2588,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get certExportedP12 => '已导出 qing-ca.p12 并拉起分享';
+
+  @override
+  String certExtraAddrsCount(Object count) {
+    return '+$count 个关联地址';
+  }
 
   @override
   String get certFlashModule => '刷入模块';
@@ -2397,6 +2744,70 @@ class AppLocalizationsZh extends AppLocalizations {
   String get certPermanentTag => '永久生效';
 
   @override
+  String get certProgCollapseHint => '点击空白处收起为可拖动浮窗';
+
+  @override
+  String get certProgCollapseTip => '收起为浮窗';
+
+  @override
+  String get certProgExpandTip => '展开查看进度';
+
+  @override
+  String certProgPillFlash(Object pct) {
+    return '刷入模块 · $pct%';
+  }
+
+  @override
+  String certProgPillHotUpdate(Object pct) {
+    return '热更新证书 · $pct%';
+  }
+
+  @override
+  String get certProgStageCheckRoot => '正在检查 Root 权限与环境…';
+
+  @override
+  String get certProgStageCleanStale => '正在清理过期/孤立证书…';
+
+  @override
+  String get certProgStageDone => '已完成';
+
+  @override
+  String get certProgStageFailed => '执行失败';
+
+  @override
+  String get certProgStageFetchDesktopCa => '正在拉取桌面端根 CA…';
+
+  @override
+  String get certProgStageFlashModule => '正在刷入证书模块…';
+
+  @override
+  String get certProgStageHotMount => '正在写入并热生效证书…';
+
+  @override
+  String get certProgStageInspectModule => '正在检测已安装模块与证书…';
+
+  @override
+  String get certProgStagePackModule => '正在打包证书模块…';
+
+  @override
+  String get certProgStagePatchScripts => '正在检查并修补模块脚本…';
+
+  @override
+  String get certProgStagePrepare => '正在准备…';
+
+  @override
+  String get certProgTitleDone => '操作完成';
+
+  @override
+  String get certProgTitleFailed => '操作失败';
+
+  @override
+  String get certProgTitleFlash => '正在刷入证书模块';
+
+  @override
+  String get certProgTitleHotUpdate => '正在热更新证书';
+
+  @override
   String get certRebootBtn => '重启';
 
   @override
@@ -2500,6 +2911,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get collabActiveTag => '当前启用';
 
   @override
+  String get collabAddExtDesc =>
+      '支持 HTTP / SOCKS5 协议与用户名密码认证（跳过 Qing 9001 端口探测），适用于 Charles、Fiddler、Clash 等外部代理。';
+
+  @override
+  String get collabAddQingDesc =>
+      '扫描桌面端二维码、点击下方局域网发现，或输入电脑 IP:端口连接 Qing 桌面端（失败直接提示，不会降级覆写为外部代理）。';
+
+  @override
   String get collabAddTargetDesc =>
       '无需配对令牌。直接输入 IP:端口（或扫码/局域网发现），自动识别 Qing 桌面端；若为其他支持 HTTP 代理的桌面抓包工具，将自动保存为通用 HTTP 代理。';
 
@@ -2523,6 +2942,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get collabAuthTag => '已认证';
+
+  @override
   String get collabBroadcastingHint => '正在局域网广播发现桌面端 qing…';
 
   @override
@@ -2533,6 +2955,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get collabCaNeedInstallNote => ' · 请前往「证书」页安装该桌面端根 CA 以解密 HTTPS';
+
+  @override
+  String get collabClearPassword => '清除已保存密码';
 
   @override
   String get collabConnectBtn => '连接';
@@ -2572,16 +2997,139 @@ class AppLocalizationsZh extends AppLocalizations {
   String get collabDeskStoppedHint => '桌面端当前未开抓包（点击「开始抓包」将自动尝试开启）';
 
   @override
+  String collabDiscIdMismatch(Object addr, Object name) {
+    return '地址「$addr」的身份标识与已配对的「$name」不一致，已拦截防串台';
+  }
+
+  @override
+  String collabDiscNonQingPort(Object addr) {
+    return '地址「$addr」响应的不是 Qing 桌面端（可能被其他代理占用）。未自动转为外部代理，请手动切换。';
+  }
+
+  @override
+  String collabDiscOfflineRemoved(Object name, Object addr) {
+    return '桌面端「$name」（$addr）已关闭或不可达，已从发现列表移除';
+  }
+
+  @override
+  String collabDiscSavedAliasHint(Object name, Object addr) {
+    return '已保存为「$name」（原 $addr）';
+  }
+
+  @override
   String get collabDiscStateIdle => '已就绪(停抓中)';
 
   @override
   String get collabDiscStateRun => '抓包运行中';
 
   @override
+  String get collabDiscTagIpChanged => '地址已变更';
+
+  @override
+  String get collabDiscTagSaved => '已保存';
+
+  @override
+  String get collabDiscUpdateBtn => '更新地址';
+
+  @override
+  String get collabEditExtTip => '编辑外部代理';
+
+  @override
+  String get collabEditExtTitle => '编辑外部代理';
+
+  @override
+  String get collabEpActiveBadge => '当前';
+
+  @override
+  String collabEpDeleteConfirm(Object addr) {
+    return '确定移除备用地址 $addr 吗？';
+  }
+
+  @override
+  String get collabEpDeleteTitle => '删除端点';
+
+  @override
+  String get collabEpDiscMultiHint => '已配对 · 有新地址';
+
+  @override
+  String get collabEpDiscTapHint => '点选地址后连接';
+
+  @override
+  String collabEpExtraCount(Object count) {
+    return '+$count 个地址';
+  }
+
+  @override
+  String get collabEpIdConflict => '该地址对应另一台桌面端，未切换';
+
+  @override
+  String get collabEpKeepOneHint => '至少保留 1 个地址；如需移除整台电脑请使用删除按钮';
+
+  @override
+  String get collabEpLabelHint => '例如：有线 / 公司 Wi-Fi / 调试端口';
+
+  @override
+  String get collabEpLabelTitle => '端点备注标签';
+
+  @override
+  String get collabEpManageBtn => '管理端点';
+
+  @override
+  String collabEpManageTitle(Object name) {
+    return '管理端点 · $name';
+  }
+
+  @override
+  String get collabEpNewIpBadge => '新 IP';
+
+  @override
+  String get collabEpNewPortBadge => '新端口';
+
+  @override
+  String get collabEpPickerTitle => '切换协同目标与端点';
+
+  @override
+  String collabEpProbeFail(Object addr, Object err) {
+    return '$addr 不可达：$err（未切换）';
+  }
+
+  @override
+  String collabEpRemovedToast(Object addr) {
+    return '已移除端点 $addr';
+  }
+
+  @override
+  String get collabEpReprobeBtn => '重新探测';
+
+  @override
+  String get collabEpSavedLabel => '已保存端点标签';
+
+  @override
+  String get collabEpSectionHint => '当前与备用地址（先探测，通了即切）';
+
+  @override
+  String collabEpSwitchBtn(Object count) {
+    return '切换电脑 / 外部代理 ($count)';
+  }
+
+  @override
+  String collabEpSwitchedToast(Object addr) {
+    return '已切换至 $addr';
+  }
+
+  @override
+  String get collabEpUpdateSwitchBtn => '更新并切换';
+
+  @override
   String get collabErrInvalidAddr => '请输入有效的 IP:端口 或扫描二维码';
 
   @override
   String get collabErrNeedPort => '请输入完整代理地址（包含端口，例如 192.168.1.100:8888）';
+
+  @override
+  String collabExtUpdatedToast(Object name) {
+    return '已更新外部代理「$name」';
+  }
 
   @override
   String get collabLanDiscoveryTitle => '局域网 / 宿主机自动发现';
@@ -2601,8 +3149,33 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get collabPasswordHint => '经系统 Keystore 加密保存';
+
+  @override
+  String get collabPasswordKeepHint => '留空则保留当前已保存密码';
+
+  @override
+  String get collabPasswordLabel => '密码 (可选)';
+
+  @override
+  String collabProbeFailMsg(Object addr, Object err) {
+    return '测试 $addr 未通过：$err\n\n是否仍要保存该外部代理？（例如目标抓包工具尚未启动）';
+  }
+
+  @override
+  String get collabProbeFailTitle => '外部代理握手未通过';
+
+  @override
+  String get collabProtoLabel => '代理协议';
+
+  @override
   String collabPushFail(String err) {
     return '推送失败：$err';
+  }
+
+  @override
+  String collabQingConnectFail(Object addr, Object err) {
+    return '无法连接 Qing 桌面端（$addr）：$err。请确认电脑端 Qing 已启动且同局域网；若为第三方代理请切换至「外部代理」。';
   }
 
   @override
@@ -2658,8 +3231,29 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get collabSaveAnywayBtn => '仍要保存';
+
+  @override
+  String get collabSaveExtBtn => '测试并保存';
+
+  @override
   String collabSavedExtMsg(String name, String addr) {
     return '已保存为通用外部代理：$name（$addr）· 可配合其他支持 HTTP 代理的桌面抓包工具使用，点击「开始抓包」即可转发流量';
+  }
+
+  @override
+  String collabSavedExtOffline(Object name, Object proto, Object addr) {
+    return '已保存外部代理（暂未连通）：$name（$proto · $addr）';
+  }
+
+  @override
+  String collabSavedExtProbeOk(
+    Object ms,
+    Object name,
+    Object proto,
+    Object addr,
+  ) {
+    return '外部代理握手正常（$ms ms）：$name（$proto · $addr）';
   }
 
   @override
@@ -2682,6 +3276,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get collabSearching => '搜索中…';
+
+  @override
+  String get collabSwitchToExtAction => '切到外部代理';
 
   @override
   String get collabSwitchedCollab => '已切换至协同模式';
@@ -2707,10 +3304,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get collabToggleCollabOff => '切换为「协同模式」';
 
   @override
-  String get collabToggleCollabOn => '当前已设为「协同模式」（点击切回单体）';
+  String get collabToggleCollabOn => '协同模式（点击切回单体）';
 
   @override
-  String get collabToggleCollabSub => '协同模式下拦截与网络控制只走桌面端设置，切回单体自动使用手机本机规则';
+  String get collabToggleCollabSub => '协同模式下拦截与网络控制由桌面端管理，切回单体恢复本机规则。';
+
+  @override
+  String get collabTypeExt => '外部代理';
+
+  @override
+  String get collabTypeQing => 'Qing 桌面端';
+
+  @override
+  String get collabUsernameHint => '留空表示免认证';
+
+  @override
+  String get collabUsernameLabel => '用户名 (可选)';
 
   @override
   String get composerAddHeaders => '添加请求头';
@@ -4254,7 +4863,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get historyCollabNotice => '当前为协同模式 · 仅显示手机本机历史记录。';
+  String get historyCollabNotice => '协同模式 · 仅显示本机历史记录';
 
   @override
   String get historyCoreStoppedNotice => '本地内核尚未启动，启动抓包后即可查看、保存与管理历史记录。';
@@ -4955,7 +5564,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get mcpCollabHosted => '当前为协同模式（数据由桌面端托管）';
+  String get mcpCollabHosted => '协同模式 · 由桌面端托管';
 
   @override
   String get mcpConfigBtn => '配置';
@@ -5234,6 +5843,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get networkSettingsBlockQuicSub => '促使 App 回落至 TCP HTTPS/H2，大幅提升抓包完整率';
 
   @override
+  String get networkSettingsCaptureIpv6 => '启用 IPv6 抓包';
+
+  @override
+  String get networkSettingsCaptureIpv6Sub =>
+      '关闭时快速拒绝 IPv6 促使双栈 App 回落 IPv4 避免漏抓；开启后双栈均纳入抓包（需确保目标代理支持 IPv6）';
+
+  @override
+  String get networkSettingsCollabQuicWarn =>
+      '协同 / 外部代理下关闭「屏蔽 QUIC」会导致 UDP 443 直连漏抓。';
+
+  @override
   String get networkSettingsCustomDnsHint => '例如 223.5.5.5（留空跟随系统）';
 
   @override
@@ -5255,6 +5875,10 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get networkSettingsHintFooter =>
       '提示：留空保存将恢复跟随当前网络默认 DNS；修改将在下次启动 VPN 抓包时生效。';
+
+  @override
+  String get networkSettingsHintFooterLive =>
+      '提示：留空保存将恢复跟随当前网络默认 DNS；修改 QUIC、IPv6 与 DNS 配置在抓包运行中实时热生效。';
 
   @override
   String get networkSettingsQuickSelectDns => '快速选择常用 DNS';
@@ -5338,8 +5962,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get permissionsTileAddBtn => '添加「Qing 抓包」到状态栏磁贴';
 
   @override
-  String get permissionsTileDesc =>
-      '下拉手机通知栏即可一键开关抓包，副标题实时显示单体或协同状态，长按磁贴可快速进入 App。';
+  String get permissionsTileDesc => '从通知栏快捷开关抓包，副标题显示当前模式。';
 
   @override
   String get permissionsTileManualFallback => '请下拉状态栏编辑并拖入「Qing 抓包」磁贴';
@@ -5424,7 +6047,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get rewriteClipNoHeaders => '剪贴板中未识别到有效 Header（支持 Name: Value 或 JSON）';
 
   @override
-  String get rewriteCollabUploadTip => '协同模式下会自动将手机选中的文件上传至桌面端配置目录并关联绝对路径。';
+  String get rewriteCollabUploadTip => '协同模式下所选文件将自动上传至桌面端。';
 
   @override
   String rewriteCopiedHeaders(int count) {
@@ -5772,7 +6395,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get rewriteMasterOff => '重写已禁用';
 
   @override
-  String get rewriteMasterOffBanner => '重写总开关已禁用，下方规则暂不生效（仍可编辑与启停）。';
+  String get rewriteMasterOffBanner => '重写未启用，下方规则暂不生效。';
 
   @override
   String get rewriteMasterOn => '重写已启用';
@@ -6937,8 +7560,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get throttleEditorNewTitle => '新建网速限制方案';
 
   @override
-  String get throttleEmptySub =>
-      '可点上方内置弱网预设一键启用，或点右下角「新建限速」自定义带宽/丢包/延迟放行与最小耗时。';
+  String get throttleEmptySub => '选择上方预设一键启用，或点右下角「新建限速」自定义。';
 
   @override
   String get throttleEmptyTitle => '暂无限速方案';
@@ -7229,11 +7851,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get toolsCollabBannerAnon => '协同模式 · 由桌面端统一控制';
+  String get toolsCollabBannerAnon => '协同模式 · 由桌面端控制';
 
   @override
-  String get toolsCollabBannerDesc =>
-      '协同模式下，重写、断点、网关、网速限制全部走桌面端设置，手机端对应项已置灰禁用。';
+  String get toolsCollabBannerDesc => '协同模式下，重写、断点、网关、网速限制由桌面端控制，本机不可用。';
 
   @override
   String toolsCollabBannerNamed(String name) {
@@ -7244,7 +7865,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get toolsComposerSub => '手动构造或编辑请求，经内嵌代理发送并即时查看响应';
 
   @override
-  String get toolsDesktopControlled => '协同模式下由桌面端统一控制';
+  String get toolsDesktopControlled => '协同模式下不可用，由桌面端控制';
 
   @override
   String get toolsFetchRulesFail => '无法连接桌面端拉取规则，请确认电脑端 qing 已启动';
@@ -7316,7 +7937,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get toolsSecDebug => '调试工具';
 
   @override
-  String get toolsSecInterceptCollab => '拦截与网络控制（协同模式下已置灰，只走桌面端设置）';
+  String get toolsSecInterceptCollab => '拦截与网络控制（协同模式下不可用，由桌面端控制）';
 
   @override
   String get toolsSecInterceptLocal => '拦截与网络控制（本机嵌入式内核生效）';
@@ -7330,7 +7951,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get toolsSyncDialogSub => '勾选要保存到手机本地的规则模块，切回单体抓包模式后即可使用。';
+  String get toolsSyncDialogSub => '勾选要保存到本机的规则，切回单体模式后生效。';
 
   @override
   String get toolsSyncDialogTitle => '同步桌面端规则到本机';
@@ -8527,6 +9148,21 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
       '選擇「跟隨系統」時將自動匹配系統語言（未支援語言回退為英文）；切換後立即生效。';
 
   @override
+  String get appearanceNavGlassBalanced => '標準';
+
+  @override
+  String get appearanceNavGlassClear => '通透玻璃';
+
+  @override
+  String get appearanceNavGlassFrosted => '磨砂玻璃';
+
+  @override
+  String get appearanceNavGlassHint => '選擇底部懸浮導覽列材質：通透玻璃折射更清晰，磨砂玻璃霧面更柔和。';
+
+  @override
+  String get appearanceNavGlassTitle => '底部導覽玻璃';
+
+  @override
   String get appearancePreview => '即時預覽';
 
   @override
@@ -9210,14 +9846,38 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get captureListClearSelHighlight => '清除所選高光';
 
   @override
+  String captureListCollabCandidateSummary(
+    Object name,
+    Object oldAddr,
+    Object newAddr,
+  ) {
+    return '目標「$name」：$oldAddr → $newAddr';
+  }
+
+  @override
+  String get captureListCollabCheckingHint => '正在快速探測目標可達性與狀態';
+
+  @override
+  String get captureListCollabCheckingTitle => '正在偵測協同目標…';
+
+  @override
+  String get captureListCollabConfigureBtn => '前往設定目標';
+
+  @override
   String get captureListCollabDesktopBtn => '協同桌面端';
+
+  @override
+  String get captureListCollabDesktopStoppedHint => '點擊「開始抓包」將自動喚起桌面端並開始轉發';
+
+  @override
+  String get captureListCollabDesktopStoppedTitle => '桌面端已連線（未開啟抓包）';
 
   @override
   String get captureListCollabDisconnected => '協同連線已中斷';
 
   @override
   String get captureListCollabExplain =>
-      '協同模式下，手機流量經本機 TUN 攜帶真實應用程式套件名直達桌面端 qing；即使電腦端目前未開抓包，點擊「開始抓包」也會自動通知桌面端開啟。';
+      '協同模式下，流量經本機 TUN 攜帶應用套件名稱直達桌面端；點擊「開始抓包」將自動開啟桌面端抓包。';
 
   @override
   String get captureListCollabForwardErr => '協同轉發異常（待恢復）';
@@ -9229,10 +9889,34 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get captureListCollabHealthy => '桌面端連線正常 · 背景自動守護中';
 
   @override
+  String get captureListCollabIdentityMismatch => '目標位址對應另一台電腦';
+
+  @override
+  String get captureListCollabIpChanged => '偵測到桌面端新位址';
+
+  @override
   String get captureListCollabNotConfigured => '尚未設定協同 / 外部代理位址';
 
   @override
+  String get captureListCollabPreflightIdMismatch =>
+      '目標裝置身分與已儲存紀錄不一致，可能 IP 已被其他裝置佔用，請重新配對或切換目標';
+
+  @override
+  String get captureListCollabPreflightOkHint => '桌面端在線且抓包中，可立即開始';
+
+  @override
+  String get captureListCollabPreflightTimeout => '連線逾時';
+
+  @override
+  String captureListCollabPreflightUnreachable(Object reason) {
+    return '目前無法連線到桌面端：$reason';
+  }
+
+  @override
   String get captureListCollabReady => '協同模式就緒';
+
+  @override
+  String get captureListCollabRecheckBtn => '重新偵測';
 
   @override
   String get captureListCollabReconnecting => '正在自動重連桌面端…';
@@ -9241,10 +9925,30 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get captureListCollabRestored => '已恢復與桌面端協同抓包';
 
   @override
+  String get captureListCollabStartConfirmForce => '仍要開始';
+
+  @override
+  String get captureListCollabStartConfirmTitle => '目標目前未就緒';
+
+  @override
   String get captureListCollabStopped => '桌面端抓包已關閉';
 
   @override
   String get captureListCollabTokenInvalid => '協同連線需要更新';
+
+  @override
+  String get captureListCollabUnconfiguredTitle => '未設定協同目標';
+
+  @override
+  String get captureListCollabUpdateReconnectBtn => '更新為新位址並重連';
+
+  @override
+  String captureListCollabUpdatedReconnected(Object name, Object addr) {
+    return '已將「$name」更新為 $addr 並恢復協同抓包';
+  }
+
+  @override
+  String get captureListCollabWakeBtn => '喚起桌面端';
 
   @override
   String get captureListComboSub => '支援多維組合過濾與同步桌面端儲存篩選';
@@ -9310,8 +10014,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get captureListEditReplay => '編輯並重發 (Composer)';
 
   @override
-  String get captureListEmptyIdleSub =>
-      '支援免 Root 單體抓包、桌面端 qing 協同轉發，以及狀態列快捷圖塊一鍵啟停。';
+  String get captureListEmptyIdleSub => '支援免 Root 單體抓包、桌面端協同轉發與快捷圖塊啟停。';
 
   @override
   String get captureListEmptyIdleTitle => '點擊右下角「開始抓包」或下拉狀態列圖塊';
@@ -9372,10 +10075,26 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
+  String get captureListExtCheckingTitle => '正在偵測外部代理…';
+
+  @override
   String get captureListExtForwarding => '正在轉發至外部代理';
 
   @override
   String get captureListExtHealthy => '外部代理轉發執行中（不探測目標線上狀態）';
+
+  @override
+  String get captureListExtPreflightOkHint => '代理可達，可立即開始轉發';
+
+  @override
+  String captureListExtPreflightOkLatency(Object ms) {
+    return '代理可達 · 延遲 $ms ms';
+  }
+
+  @override
+  String captureListExtPreflightUnreachable(Object reason) {
+    return '目前無法連線到外部代理：$reason';
+  }
 
   @override
   String get captureListExtProxyErr => '外部代理轉發異常';
@@ -9748,8 +10467,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
       '單體抓包每 30 秒增量儲存，停止時自動封存（無痕時不落盤）';
 
   @override
-  String get captureSettingsCoreNotReadyCollab =>
-      '目前為協同模式，以下核心項僅作用於本機內嵌核心，啟動單體抓包後可即時調整。';
+  String get captureSettingsCoreNotReadyCollab => '協同模式下以下設定僅作用於本機，啟動單體抓包後可調。';
 
   @override
   String get captureSettingsCoreNotReadyLocal => '協定解析與工作階段項暫為唯讀，啟動單體抓包後可即時生效。';
@@ -9898,6 +10616,14 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get captureSettingsTlsLegacySub => '僅在除錯老舊伺服端交握失敗時開啟';
 
   @override
+  String get certActiveAddrBadge => '使用中';
+
+  @override
+  String certAddrCopiedToast(Object addr) {
+    return '已複製位址：$addr';
+  }
+
+  @override
   String get certBadgeModule => '模組生效';
 
   @override
@@ -9960,6 +10686,241 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get certDetailsTitle => '本機憑證詳情與模組內共存憑證';
 
   @override
+  String get certErrCopiedLog => '已複製';
+
+  @override
+  String get certErrCopyLog => '複製日誌';
+
+  @override
+  String get certErrDetailsHide => '收起詳情';
+
+  @override
+  String get certErrDetailsToggle => '查看原始詳情';
+
+  @override
+  String certErrExitCodeFmt(Object code) {
+    return '退出碼：$code';
+  }
+
+  @override
+  String get certErrHintDesk401403 => '請確保手機與電腦同屬私網/區域網路且配對有效；必要時在「協同」頁重新掃碼配對。';
+
+  @override
+  String get certErrHintDesk404 => '請核對控制埠是否正確，並確認桌面端 Qing 已更新到支援行動端協同的版本。';
+
+  @override
+  String get certErrHintDesk5xx => '桌面端可能尚未完成根憑證初始化，請重啟桌面端 Qing 後重試。';
+
+  @override
+  String get certErrHintDeskAddrEmpty => '請先在「協同」頁重新掃碼或手動連接桌面端後再安裝憑證。';
+
+  @override
+  String get certErrHintDeskHttpOther => '請檢查桌面端狀態與控制埠設定，展開原始詳情可查看具體狀態碼。';
+
+  @override
+  String get certErrHintDeskInvalidPem => '請確認控制埠未被其他服務佔用，或嘗試在桌面端重新產生根 CA 後重試。';
+
+  @override
+  String get certErrHintDeskTimeout =>
+      '請確認手機與電腦處於同一區域網路、桌面端 Qing 正在執行，並檢查電腦防火牆是否放行控制埠。';
+
+  @override
+  String get certErrHintDeskUnreachable =>
+      '桌面端可能已關閉或 IP 位址已變更，請前往「協同」頁重新掃描發現或更新位址。';
+
+  @override
+  String get certErrHintHotFailed => '請展開原始詳情查看腳本輸出，或嘗試重新刷入模組並重啟一次。';
+
+  @override
+  String get certErrHintHotInvalidHash => '請重新整理憑證狀態或重新產生本機根 CA 後重試。';
+
+  @override
+  String get certErrHintHotInvalidPem =>
+      '請確保憑證包含完整的 BEGIN CERTIFICATE 內容；桌面端憑證請確認控制埠正確。';
+
+  @override
+  String get certErrHintHotLockBusy =>
+      '可能有另一項憑證操作正在執行，或殘留了舊鎖檔；請等待幾秒後重試，若持續出現可重啟裝置。';
+
+  @override
+  String get certErrHintHotMountFailed =>
+      '憑證已寫入模組目錄但未能即時注入目前命名空間。可嘗試重啟裝置使其生效，或重新刷入最新模組。';
+
+  @override
+  String get certErrHintHotScriptError =>
+      '已安裝的舊版模組腳本與目前系統 shell 不相容，建議重新刷入模組並重啟一次以修復。';
+
+  @override
+  String get certErrHintHotSlotExhausted =>
+      '模組內同名憑證過多（≥100），請先在「進階詳情」清理過期/孤立憑證後重試。';
+
+  @override
+  String get certErrHintHotSrcMissing => '應用快取可能被系統回收或無權讀取，請重試一次。';
+
+  @override
+  String get certErrHintHotWriteFailed =>
+      '請檢查 /data/adb/cacerts-store 空間與權限，必要時重新刷入模組後重試。';
+
+  @override
+  String get certErrHintModApiUnsupported =>
+      'qing-cert-magisk 模組需要 Android 8.0 (API 26) 及以上版本；舊系統請改用使用者憑證或手動匯入系統目錄。';
+
+  @override
+  String get certErrHintModBadAction => '請重新整理頁面後重試，或更新到最新版本的 Qing。';
+
+  @override
+  String get certErrHintModFlashFailed =>
+      '請展開原始詳情查看 Root 管理器輸出，或複製日誌回饋排查；也可嘗試在管理器內手動刷入。';
+
+  @override
+  String get certErrHintModInvalidCa => '請點擊右上角重新整理憑證狀態，或在進階詳情中重新產生本機根 CA 後重試。';
+
+  @override
+  String get certErrHintModNoSpace =>
+      '請清理 /data 分區或手機儲存中的無用檔案與快取，確保至少有數十 MB 可用空間後重試。';
+
+  @override
+  String get certErrHintModNotInstalled =>
+      '請先點擊「刷入模組」完成首次安裝並重啟一次，之後即可免重啟熱更新憑證。';
+
+  @override
+  String get certErrHintModPack =>
+      '可能是安裝包資源異常或應用快取空間不足，請清理手機空間或重新安裝 Qing APK 後重試。';
+
+  @override
+  String get certErrHintModPendingReboot => '請先重啟裝置讓上一次模組變更生效，重啟後再進行刷入或熱更新。';
+
+  @override
+  String get certErrHintModPermDenied =>
+      '請確認 Qing 擁有完整 Root 權限，並檢查 Magisk/KernelSU/APatch 是否處於異常/安全模式。';
+
+  @override
+  String get certErrHintModReadOnly =>
+      '目前 /data/adb 或目標掛載點無法寫入。若在模擬器中請開啟「可寫系統碟」並重啟，或檢查 Root 掛載模式。';
+
+  @override
+  String get certErrHintModZipCorrupt =>
+      '請檢查應用快取空間並重試刷入；若反覆出現請重新安裝最新版 Qing APK。';
+
+  @override
+  String get certErrHintRootDenied =>
+      '請開啟 Magisk / KernelSU / APatch 超級使用者管理頁面，為 Qing 授予 Root 權限後重試。';
+
+  @override
+  String get certErrHintRootExec =>
+      '可能是 su 環境異常或被安全策略攔截，請重啟 Root 管理器或裝置後重試；也可複製詳情日誌排查。';
+
+  @override
+  String get certErrHintRootNotFound =>
+      '請確認已安裝 Magisk / KernelSU / APatch，或在模擬器設定中開啟 Root；無 Root 裝置可改用「免 Root 使用者憑證」。';
+
+  @override
+  String certErrManualHint(Object path) {
+    return '未偵測到 magisk / ksud / apd 命令列工具。已將模組包儲存至：$path。請開啟 Magisk / KernelSU / APatch，選擇「從本機安裝」刷入該檔案並重啟裝置。';
+  }
+
+  @override
+  String get certErrManualTitle => '需手動刷入模組';
+
+  @override
+  String get certErrReasonDesk401403 => '桌面端拒絕存取憑證介面';
+
+  @override
+  String get certErrReasonDesk404 => '桌面端未提供憑證下載介面 (HTTP 404)';
+
+  @override
+  String get certErrReasonDesk5xx => '桌面端服務內部錯誤 (HTTP 5xx)';
+
+  @override
+  String get certErrReasonDeskAddrEmpty => '桌面端控制位址為空';
+
+  @override
+  String get certErrReasonDeskHttpOther => '桌面端回傳異常 HTTP 狀態';
+
+  @override
+  String get certErrReasonDeskInvalidPem => '桌面端回傳了無效的憑證內容';
+
+  @override
+  String get certErrReasonDeskTimeout => '連接桌面端逾時';
+
+  @override
+  String get certErrReasonDeskUnreachable => '無法連接桌面端';
+
+  @override
+  String get certErrReasonHotFailed => '熱更新憑證失敗';
+
+  @override
+  String get certErrReasonHotInvalidHash => '憑證雜湊檔名不合法';
+
+  @override
+  String get certErrReasonHotInvalidPem => '憑證檔案格式無效或過小';
+
+  @override
+  String get certErrReasonHotLockBusy => '憑證模組忙碌中（鎖衝突）';
+
+  @override
+  String get certErrReasonHotMountFailed => '熱掛載到系統信任庫失敗';
+
+  @override
+  String get certErrReasonHotScriptError => '模組腳本相容性異常';
+
+  @override
+  String get certErrReasonHotSlotExhausted => '同名雜湊憑證槽位已滿';
+
+  @override
+  String get certErrReasonHotSrcMissing => '暫存憑證來源檔遺失';
+
+  @override
+  String get certErrReasonHotWriteFailed => '寫入模組憑證目錄失敗';
+
+  @override
+  String get certErrReasonModApiUnsupported => '目前 Android 版本不支援該模組';
+
+  @override
+  String get certErrReasonModBadAction => '不支援的模組操作';
+
+  @override
+  String get certErrReasonModFlashFailed => '刷入憑證模組失敗';
+
+  @override
+  String get certErrReasonModInvalidCa => '目標 CA 憑證無效';
+
+  @override
+  String get certErrReasonModNoSpace => '裝置儲存空間不足';
+
+  @override
+  String get certErrReasonModNotInstalled => '憑證模組尚未安裝';
+
+  @override
+  String get certErrReasonModPack => '打包內建憑證模組失敗';
+
+  @override
+  String get certErrReasonModPendingReboot => '模組存在待重啟或更新鎖定';
+
+  @override
+  String get certErrReasonModPermDenied => '刷入權限不足或被系統攔截';
+
+  @override
+  String get certErrReasonModReadOnly => '目標分區為唯讀檔案系統';
+
+  @override
+  String get certErrReasonModZipCorrupt => '模組壓縮包損壞或解壓失敗';
+
+  @override
+  String get certErrReasonRootDenied => 'Root 授權被拒絕或逾時';
+
+  @override
+  String get certErrReasonRootExec => 'Root 環境執行異常';
+
+  @override
+  String get certErrReasonRootNotFound => '未偵測到 Root 權限';
+
+  @override
+  String certExpandAddrsTip(Object count) {
+    return '展開檢視全部 $count 個關聯位址';
+  }
+
+  @override
   String get certExpiredShort => '已過期';
 
   @override
@@ -9990,6 +10951,11 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get certExportedP12 => '已匯出 qing-ca.p12 並拉起分享';
+
+  @override
+  String certExtraAddrsCount(Object count) {
+    return '+$count 個關聯位址';
+  }
 
   @override
   String get certFlashModule => '刷入模組';
@@ -10141,6 +11107,70 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get certPermanentTag => '永久生效';
 
   @override
+  String get certProgCollapseHint => '點擊空白處收起為可拖動浮窗';
+
+  @override
+  String get certProgCollapseTip => '收起為浮窗';
+
+  @override
+  String get certProgExpandTip => '展開查看進度';
+
+  @override
+  String certProgPillFlash(Object pct) {
+    return '刷入模組 · $pct%';
+  }
+
+  @override
+  String certProgPillHotUpdate(Object pct) {
+    return '熱更新憑證 · $pct%';
+  }
+
+  @override
+  String get certProgStageCheckRoot => '正在檢查 Root 權限與環境…';
+
+  @override
+  String get certProgStageCleanStale => '正在清理過期/孤立憑證…';
+
+  @override
+  String get certProgStageDone => '已完成';
+
+  @override
+  String get certProgStageFailed => '執行失敗';
+
+  @override
+  String get certProgStageFetchDesktopCa => '正在拉取桌面端根 CA…';
+
+  @override
+  String get certProgStageFlashModule => '正在刷入憑證模組…';
+
+  @override
+  String get certProgStageHotMount => '正在寫入並熱生效憑證…';
+
+  @override
+  String get certProgStageInspectModule => '正在檢測已安裝模組與憑證…';
+
+  @override
+  String get certProgStagePackModule => '正在打包憑證模組…';
+
+  @override
+  String get certProgStagePatchScripts => '正在檢查並修補模組腳本…';
+
+  @override
+  String get certProgStagePrepare => '正在準備…';
+
+  @override
+  String get certProgTitleDone => '操作完成';
+
+  @override
+  String get certProgTitleFailed => '操作失敗';
+
+  @override
+  String get certProgTitleFlash => '正在刷入憑證模組';
+
+  @override
+  String get certProgTitleHotUpdate => '正在熱更新憑證';
+
+  @override
   String get certRebootBtn => '重啟';
 
   @override
@@ -10244,6 +11274,14 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get collabActiveTag => '目前啟用';
 
   @override
+  String get collabAddExtDesc =>
+      '支援 HTTP / SOCKS5 協定與使用者名稱密碼驗證（跳過 Qing 9001 連接埠探測），適用於 Charles、Fiddler、Clash 等外部代理。';
+
+  @override
+  String get collabAddQingDesc =>
+      '掃描桌面端二維碼、點擊下方區域網路發現，或輸入電腦 IP:連接埠連線 Qing 桌面端（失敗直接提示，不會降級覆寫為外部代理）。';
+
+  @override
   String get collabAddTargetDesc =>
       '無需配對權杖。直接輸入 IP:連接埠（或掃碼/區域網路發現），自動識別 Qing 桌面端；若為其他支援 HTTP 代理的桌面抓包工具，將自動儲存為通用 HTTP 代理。';
 
@@ -10267,6 +11305,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
+  String get collabAuthTag => '已驗證';
+
+  @override
   String get collabBroadcastingHint => '正在區域網路廣播發現桌面端 qing…';
 
   @override
@@ -10277,6 +11318,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get collabCaNeedInstallNote => ' · 請前往「憑證」頁安裝該桌面端根 CA 以解密 HTTPS';
+
+  @override
+  String get collabClearPassword => '清除已儲存的密碼';
 
   @override
   String get collabConnectBtn => '連線';
@@ -10316,16 +11360,139 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get collabDeskStoppedHint => '桌面端目前未開抓包（點擊「開始抓包」將自動嘗試開啟）';
 
   @override
+  String collabDiscIdMismatch(Object addr, Object name) {
+    return '位址「$addr」的身分識別與已配對的「$name」不一致，已攔截防串台';
+  }
+
+  @override
+  String collabDiscNonQingPort(Object addr) {
+    return '位址「$addr」回應的不是 Qing 桌面端（可能被其他代理佔用）。未自動轉為外部代理，請手動切換。';
+  }
+
+  @override
+  String collabDiscOfflineRemoved(Object name, Object addr) {
+    return '桌面端「$name」（$addr）已關閉或無法連線，已從探索列表移除';
+  }
+
+  @override
+  String collabDiscSavedAliasHint(Object name, Object addr) {
+    return '已儲存為「$name」（原 $addr）';
+  }
+
+  @override
   String get collabDiscStateIdle => '已就緒(停抓中)';
 
   @override
   String get collabDiscStateRun => '抓包執行中';
 
   @override
+  String get collabDiscTagIpChanged => '位址已變更';
+
+  @override
+  String get collabDiscTagSaved => '已儲存';
+
+  @override
+  String get collabDiscUpdateBtn => '更新位址';
+
+  @override
+  String get collabEditExtTip => '編輯外部代理';
+
+  @override
+  String get collabEditExtTitle => '編輯外部代理';
+
+  @override
+  String get collabEpActiveBadge => '目前';
+
+  @override
+  String collabEpDeleteConfirm(Object addr) {
+    return '確定移除備用位址 $addr 嗎？';
+  }
+
+  @override
+  String get collabEpDeleteTitle => '刪除端點';
+
+  @override
+  String get collabEpDiscMultiHint => '已配對 · 有新位址';
+
+  @override
+  String get collabEpDiscTapHint => '點選位址後連線';
+
+  @override
+  String collabEpExtraCount(Object count) {
+    return '+$count 個位址';
+  }
+
+  @override
+  String get collabEpIdConflict => '該位址對應另一台桌面端，未切換';
+
+  @override
+  String get collabEpKeepOneHint => '至少保留 1 個位址；如需移除整台電腦請使用刪除按鈕';
+
+  @override
+  String get collabEpLabelHint => '例如：有線 / 公司 Wi-Fi / 偵錯連接埠';
+
+  @override
+  String get collabEpLabelTitle => '端點備註標籤';
+
+  @override
+  String get collabEpManageBtn => '管理端點';
+
+  @override
+  String collabEpManageTitle(Object name) {
+    return '管理端點 · $name';
+  }
+
+  @override
+  String get collabEpNewIpBadge => '新 IP';
+
+  @override
+  String get collabEpNewPortBadge => '新連接埠';
+
+  @override
+  String get collabEpPickerTitle => '切換協同目標與端點';
+
+  @override
+  String collabEpProbeFail(Object addr, Object err) {
+    return '$addr 無法連線：$err（未切換）';
+  }
+
+  @override
+  String collabEpRemovedToast(Object addr) {
+    return '已移除端點 $addr';
+  }
+
+  @override
+  String get collabEpReprobeBtn => '重新探測';
+
+  @override
+  String get collabEpSavedLabel => '已儲存端點標籤';
+
+  @override
+  String get collabEpSectionHint => '目前與備用位址（先探測，通了即切）';
+
+  @override
+  String collabEpSwitchBtn(Object count) {
+    return '切換電腦 / 外部代理 ($count)';
+  }
+
+  @override
+  String collabEpSwitchedToast(Object addr) {
+    return '已切換至 $addr';
+  }
+
+  @override
+  String get collabEpUpdateSwitchBtn => '更新並切換';
+
+  @override
   String get collabErrInvalidAddr => '請輸入有效的 IP:連接埠 或掃描 QR 碼';
 
   @override
   String get collabErrNeedPort => '請輸入完整代理位址（包含連接埠，例如 192.168.1.100:8888）';
+
+  @override
+  String collabExtUpdatedToast(Object name) {
+    return '已更新外部代理「$name」';
+  }
 
   @override
   String get collabLanDiscoveryTitle => '區域網路 / 宿主機自動發現';
@@ -10345,8 +11512,33 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
+  String get collabPasswordHint => '經系統 Keystore 加密儲存';
+
+  @override
+  String get collabPasswordKeepHint => '留空則保留目前儲存的密碼';
+
+  @override
+  String get collabPasswordLabel => '密碼 (選填)';
+
+  @override
+  String collabProbeFailMsg(Object addr, Object err) {
+    return '測試 $addr 未通過：$err\n\n是否仍要儲存該外部代理？（例如目標抓包工具尚未啟動）';
+  }
+
+  @override
+  String get collabProbeFailTitle => '外部代理交握未通過';
+
+  @override
+  String get collabProtoLabel => '代理協定';
+
+  @override
   String collabPushFail(String err) {
     return '推送失敗：$err';
+  }
+
+  @override
+  String collabQingConnectFail(Object addr, Object err) {
+    return '無法連線 Qing 桌面端（$addr）：$err。請確認電腦端 Qing 已啟動且同區域網路；若為第三方代理請切換至「外部代理」。';
   }
 
   @override
@@ -10402,8 +11594,29 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
+  String get collabSaveAnywayBtn => '仍要儲存';
+
+  @override
+  String get collabSaveExtBtn => '測試並儲存';
+
+  @override
   String collabSavedExtMsg(String name, String addr) {
     return '已儲存為通用外部代理：$name（$addr）· 可配合其他支援 HTTP 代理的桌面抓包工具使用，點擊「開始抓包」即可轉發流量';
+  }
+
+  @override
+  String collabSavedExtOffline(Object name, Object proto, Object addr) {
+    return '已儲存外部代理（暫未連通）：$name（$proto · $addr）';
+  }
+
+  @override
+  String collabSavedExtProbeOk(
+    Object ms,
+    Object name,
+    Object proto,
+    Object addr,
+  ) {
+    return '外部代理交握正常（$ms ms）：$name（$proto · $addr）';
   }
 
   @override
@@ -10426,6 +11639,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get collabSearching => '搜尋中…';
+
+  @override
+  String get collabSwitchToExtAction => '切到外部代理';
 
   @override
   String get collabSwitchedCollab => '已切換至協同模式';
@@ -10451,10 +11667,22 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get collabToggleCollabOff => '切換為「協同模式」';
 
   @override
-  String get collabToggleCollabOn => '目前已設為「協同模式」（點擊切回單體）';
+  String get collabToggleCollabOn => '協同模式（點擊切回單體）';
 
   @override
-  String get collabToggleCollabSub => '協同模式下攔截與網路控制只走桌面端設定，切回單體自動使用手機本機規則';
+  String get collabToggleCollabSub => '協同模式下攔截與網路控制由桌面端管理，切回單體恢復本機規則。';
+
+  @override
+  String get collabTypeExt => '外部代理';
+
+  @override
+  String get collabTypeQing => 'Qing 桌面端';
+
+  @override
+  String get collabUsernameHint => '留空表示免驗證';
+
+  @override
+  String get collabUsernameLabel => '使用者名稱 (選填)';
 
   @override
   String get composerAddHeaders => '新增請求標頭';
@@ -11998,7 +13226,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get historyCollabNotice => '目前為協同模式 · 僅顯示手機本機歷史記錄。';
+  String get historyCollabNotice => '協同模式 · 僅顯示本機歷史紀錄';
 
   @override
   String get historyCoreStoppedNotice => '本機核心尚未啟動，啟動抓包後即可檢視、儲存與管理歷史記錄。';
@@ -12699,7 +13927,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get mcpCollabHosted => '目前為協同模式（資料由桌面端託管）';
+  String get mcpCollabHosted => '協同模式 · 由桌面端託管';
 
   @override
   String get mcpConfigBtn => '設定';
@@ -12978,6 +14206,17 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get networkSettingsBlockQuicSub => '促使 App 回落至 TCP HTTPS/H2，大幅提升抓包完整率';
 
   @override
+  String get networkSettingsCaptureIpv6 => '啟用 IPv6 抓包';
+
+  @override
+  String get networkSettingsCaptureIpv6Sub =>
+      '關閉時快速拒絕 IPv6 促使雙堆疊 App 回落 IPv4 避免漏抓；開啟後雙堆疊均納入抓包（需確保目標代理支援 IPv6）';
+
+  @override
+  String get networkSettingsCollabQuicWarn =>
+      '協同 / 外部代理下關閉「封鎖 QUIC」會導致 UDP 443 直連漏抓。';
+
+  @override
   String get networkSettingsCustomDnsHint => '例如 223.5.5.5（留空跟隨系統）';
 
   @override
@@ -12999,6 +14238,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String get networkSettingsHintFooter =>
       '提示：留空儲存將恢復跟隨目前網路預設 DNS；修改將在下次啟動 VPN 抓包時生效。';
+
+  @override
+  String get networkSettingsHintFooterLive =>
+      '提示：留空儲存將恢復跟隨目前網路預設 DNS；修改 QUIC、IPv6 與 DNS 設定在抓包執行中即時熱生效。';
 
   @override
   String get networkSettingsQuickSelectDns => '快速選擇常用 DNS';
@@ -13082,8 +14325,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get permissionsTileAddBtn => '新增「Qing 抓包」到狀態列圖塊';
 
   @override
-  String get permissionsTileDesc =>
-      '下拉手機通知列即可一鍵開關抓包，副標題即時顯示單體或協同狀態，長按圖塊可快速進入 App。';
+  String get permissionsTileDesc => '從通知列快捷開關抓包，副標題顯示目前模式。';
 
   @override
   String get permissionsTileManualFallback => '請下拉狀態列編輯並拖入「Qing 抓包」圖塊';
@@ -13168,7 +14410,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get rewriteClipNoHeaders => '剪貼簿中未識別到有效 Header（支援 Name: Value 或 JSON）';
 
   @override
-  String get rewriteCollabUploadTip => '協同模式下會自動將手機選取的檔案上傳至桌面端設定目錄並關聯絕對路徑。';
+  String get rewriteCollabUploadTip => '協同模式下所選檔案將自動上傳至桌面端。';
 
   @override
   String rewriteCopiedHeaders(int count) {
@@ -13516,7 +14758,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get rewriteMasterOff => '重寫已禁用';
 
   @override
-  String get rewriteMasterOffBanner => '重寫總開關已禁用，下方規則暫不生效（仍可編輯與啟停）。';
+  String get rewriteMasterOffBanner => '重寫未啟用，下方規則暫不生效。';
 
   @override
   String get rewriteMasterOn => '重寫已啟用';
@@ -14681,7 +15923,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get throttleEditorNewTitle => '新增網速限制方案';
 
   @override
-  String get throttleEmptySub => '可點上方內建弱網預設一鍵啟用，或點右下角「新增限速」自訂頻寬/丟包/延遲放行與最小耗時。';
+  String get throttleEmptySub => '選擇上方預設一鍵啟用，或點右下角「新增限速」自訂。';
 
   @override
   String get throttleEmptyTitle => '暫無限速方案';
@@ -14972,11 +16214,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get toolsCollabBannerAnon => '協同模式 · 由桌面端統一控制';
+  String get toolsCollabBannerAnon => '協同模式 · 由桌面端控制';
 
   @override
-  String get toolsCollabBannerDesc =>
-      '協同模式下，重寫、斷點、閘道、網速限制全部走桌面端設定，手機端對應項已置灰禁用。';
+  String get toolsCollabBannerDesc => '協同模式下，重寫、斷點、閘道、網速限制由桌面端控制，本機不可用。';
 
   @override
   String toolsCollabBannerNamed(String name) {
@@ -14987,7 +16228,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get toolsComposerSub => '手動建構或編輯請求，經內嵌代理傳送並即時檢視回應';
 
   @override
-  String get toolsDesktopControlled => '協同模式下由桌面端統一控制';
+  String get toolsDesktopControlled => '協同模式下不可用，由桌面端控制';
 
   @override
   String get toolsFetchRulesFail => '無法連線桌面端拉取規則，請確認電腦端 qing 已啟動';
@@ -15059,7 +16300,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get toolsSecDebug => '除錯工具';
 
   @override
-  String get toolsSecInterceptCollab => '攔截與網路控制（協同模式下已置灰，只走桌面端設定）';
+  String get toolsSecInterceptCollab => '攔截與網路控制（協同模式下不可用，由桌面端控制）';
 
   @override
   String get toolsSecInterceptLocal => '攔截與網路控制（本機內嵌核心生效）';
@@ -15073,7 +16314,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get toolsSyncDialogSub => '勾選要儲存到手機本機的規則模組，切回單體抓包模式後即可使用。';
+  String get toolsSyncDialogSub => '勾選要儲存到本機的規則，切回單體模式後生效。';
 
   @override
   String get toolsSyncDialogTitle => '同步桌面端規則到本機';

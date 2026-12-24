@@ -14,7 +14,7 @@
   "desktop.bp.fill_url": "請填寫 URL",
   "desktop.bp.folder_empty": "（此資料夾為空）",
   "desktop.bp.manage_bp": "管理中斷點",
-  "desktop.bp.master_off": "中斷點總開關已停用，請先啟用",
+  "desktop.bp.master_off": "斷點未啟用",
   "desktop.bp.master_off_toast": "中斷點已停用",
   "desktop.bp.master_on": "中斷點已啟用",
   "desktop.bp.new_bp": "新增中斷點",

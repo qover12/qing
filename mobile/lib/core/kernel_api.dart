@@ -2617,7 +2617,11 @@ class KernelApi {
 
   void updateAddr(String apiAddr, {String? token}) {
     final clean = apiAddr.trim();
-    if (clean.isNotEmpty) {
+    if (clean.isEmpty) {
+      if (collabMode) {
+        baseUrl = '';
+      }
+    } else {
       baseUrl = clean.startsWith('http') ? clean : 'http://$clean';
     }
     if (token != null) {
@@ -2689,18 +2693,21 @@ class KernelApi {
     String path, {
     Object? jsonBody,
     String? rawJson,
+    Duration? timeout,
   }) =>
-      _request(method, path, jsonBody: jsonBody, rawJson: rawJson);
+      _request(method, path, jsonBody: jsonBody, rawJson: rawJson, timeout: timeout);
 
   Future<(int, String)> _request(
     String method,
     String path, {
     Object? jsonBody,
     String? rawJson,
+    Duration? timeout,
   }) async {
     final mapped = _mapPath(path);
     final uri = Uri.parse('$baseUrl$mapped');
-    final req = await _client.openUrl(method, uri);
+    final openFuture = _client.openUrl(method, uri);
+    final req = timeout != null ? await openFuture.timeout(timeout) : await openFuture;
     req.headers.set(
       HttpHeaders.acceptLanguageHeader,
       LocaleController.effectiveLocaleCode,
@@ -2717,8 +2724,10 @@ class KernelApi {
     } else if (jsonBody != null) {
       req.add(utf8.encode(jsonEncode(jsonBody)));
     }
-    final resp = await req.close();
-    final body = await resp.transform(utf8.decoder).join();
+    final closeFuture = req.close();
+    final resp = timeout != null ? await closeFuture.timeout(timeout) : await closeFuture;
+    final bodyFuture = resp.transform(utf8.decoder).join();
+    final body = timeout != null ? await bodyFuture.timeout(timeout) : await bodyFuture;
     return (resp.statusCode, body);
   }
 

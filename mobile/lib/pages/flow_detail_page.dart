@@ -8,7 +8,6 @@ import '../core/kernel_api_ext.dart';
 import '../core/native_bridge.dart';
 import '../state/capture_controller.dart';
 import '../theme/qing_theme.dart';
-import '../widgets/glass_nav_bar.dart';
 import '../widgets/qing_ui_kit.dart';
 import '../widgets/ws_sse_detail_view.dart';
 import 'breakpoint_page.dart';
@@ -19,6 +18,7 @@ import 'rewrite_page.dart';
 import 'throttle_page.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../state/locale_controller.dart';
+import '../theme/qing_motion.dart';
 
 class FlowDetailPage extends StatefulWidget {
   final FlowItem flowSummary;
@@ -311,7 +311,7 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
       );
       return;
     }
-    showModalBottomSheet<void>(
+    showQingSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -382,7 +382,7 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
     final pretty = result != null
         ? const JsonEncoder.withIndent('  ').convert(result)
         : AppLocalizations.of(context)!.flowDetailDecodeErrEmpty;
-    showModalBottomSheet<void>(
+    showQingSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -426,7 +426,7 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
     final ctrl = TextEditingController(
       text: const JsonEncoder.withIndent('  ').convert(cfg),
     );
-    final saved = await showDialog<String>(
+    final saved = await showQingDialog<String>(
       context: context,
       builder: (dctx) => AlertDialog(
         scrollable: true,
@@ -470,7 +470,7 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
   Future<void> _editRemark() async {
     final f = _flow;
     final editCtrl = TextEditingController(text: f.remark);
-    final result = await showDialog<String>(
+    final result = await showQingDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(AppLocalizations.of(ctx)!.flowDetailNoteTitle),
@@ -517,7 +517,7 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
 
   Future<void> _pickHighlight() async {
     final f = _flow;
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showQingSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -551,8 +551,8 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
 
   void _openImageViewer(Uint8List bytes) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
+      qingImageRoute<void>(
+        Scaffold(
           backgroundColor: Colors.black,
           appBar: AppBar(
             backgroundColor: Colors.black,
@@ -1527,7 +1527,7 @@ class _FlowDetailPageState extends State<FlowDetailPage> {
                         ),
                         onPressed: () {
                           final pretty = _tryPrettyJson(entries[i].value);
-                          showModalBottomSheet<void>(
+                          showQingSheet<void>(
                             context: context,
                             isScrollControlled: true,
                             showDragHandle: true,

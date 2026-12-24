@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -23,6 +26,7 @@ type CollabPingResult struct {
 	Version     int      `json:"version"`
 	API         string   `json:"api"`
 	Apps        int      `json:"apps"`
+	DesktopID   string   `json:"desktopId,omitempty"`
 	InstanceID  string   `json:"instanceId,omitempty"`
 	Name        string   `json:"name,omitempty"`
 	ProxyPort   int      `json:"proxyPort,omitempty"`
@@ -74,19 +78,147 @@ func tuneTCPConn(c net.Conn) {
 	_ = tc.SetKeepAlivePeriod(15 * time.Second)
 }
 
-// forwardViaCollab 将 TUN 截获的 TCP 连接经由 HTTP CONNECT 转发到桌面端 qing 代理，
-// 并附带 X-Qing-App-Package 请求头以便桌面端识别真实安卓应用。
-func forwardViaCollab(clientConn net.Conn, collabAddr, targetHost, pkg string, dialer *net.Dialer) error {
-	return forwardViaCollabWithHook(clientConn, collabAddr, targetHost, pkg, dialer, nil)
+// CollabTarget 描述解析后的协同桌面端或外部代理转发目标。
+// 兼容裸 host:port（默认按 Qing HTTP 代理）及带协议/认证/控制端口参数的 URI：
+//   - qing://192.168.1.10:9000?ctrl=9001
+//   - http://user:pass@192.168.1.10:8888?kind=generic
+//   - socks5://user:pass@192.168.1.10:1080?kind=generic
+type CollabTarget struct {
+	Kind     string // "qing" | "generic"
+	Scheme   string // "http" | "socks5"
+	Host     string
+	Port     int
+	HostPort string
+	CtrlPort int // 仅 Qing 桌面端有效（用于防自环），外部代理恒为 0
+	Username string
+	Password string
 }
 
-// forwardViaCollabWithHook 与 forwardViaCollab 等价，但在确认桌面端代理可达后立即回调 onConnected，
-// 便于上层立刻清除连续失败计数；仅桌面端传输层不可达才返回 CollabTransportError。
-func forwardViaCollabWithHook(clientConn net.Conn, collabAddr, targetHost, pkg string, dialer *net.Dialer, onConnected func()) error {
+// IsGeneric 判断目标是否为外部通用代理（非 Qing 桌面端）。
+func (t CollabTarget) IsGeneric() bool {
+	return t.Kind == "generic" || t.Scheme == "socks5"
+}
+
+// DisplayAddr 返回不含任何凭据的安全展示地址（host:port），供状态接口与日志使用。
+func (t CollabTarget) DisplayAddr() string {
+	return t.HostPort
+}
+
+// ProxyAuthHeader 构造 HTTP 代理 Basic 认证头；未配置凭据时返回空串。
+func (t CollabTarget) ProxyAuthHeader() string {
+	if t.Username == "" && t.Password == "" {
+		return ""
+	}
+	token := base64.StdEncoding.EncodeToString([]byte(t.Username + ":" + t.Password))
+	return "Basic " + token
+}
+
+// ParseCollabTarget 解析协同目标或外部代理配置字符串（支持带认证的 http/socks5 URI 与裸 host:port）。
+func ParseCollabTarget(raw string) CollabTarget {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return CollabTarget{}
+	}
+	hasScheme := strings.Contains(s, "://")
+	parseInput := s
+	if !hasScheme {
+		parseInput = "http://" + s
+	}
+	u, err := url.Parse(parseInput)
+	if err != nil || u.Hostname() == "" {
+		norm := normalizeHostPort(s)
+		h, pStr, splitErr := net.SplitHostPort(norm)
+		p := 0
+		if splitErr == nil {
+			p, _ = strconv.Atoi(pStr)
+		} else {
+			h = strings.Trim(norm, "[]")
+		}
+		hp := norm
+		if h != "" && p > 0 {
+			hp = net.JoinHostPort(h, strconv.Itoa(p))
+		}
+		return CollabTarget{
+			Kind:     "qing",
+			Scheme:   "http",
+			Host:     h,
+			Port:     p,
+			HostPort: hp,
+			CtrlPort: 9001,
+		}
+	}
+
+	rawScheme := strings.ToLower(strings.TrimSpace(u.Scheme))
+	scheme := "http"
+	kind := "qing"
+	switch rawScheme {
+	case "socks5", "socks5h":
+		scheme = "socks5"
+		kind = "generic"
+	case "qing":
+		scheme = "http"
+		kind = "qing"
+	case "http", "https":
+		scheme = "http"
+	default:
+		scheme = "http"
+	}
+
+	q := u.Query()
+	if qKind := strings.ToLower(strings.TrimSpace(q.Get("kind"))); qKind == "generic" {
+		kind = "generic"
+	} else if qKind == "qing" && scheme == "http" {
+		kind = "qing"
+	}
+
+	var username, password string
+	if u.User != nil {
+		username = u.User.Username()
+		password, _ = u.User.Password()
+		if (username != "" || password != "") && strings.TrimSpace(q.Get("kind")) == "" {
+			kind = "generic"
+		}
+	}
+
+	host := strings.Trim(strings.TrimSpace(u.Hostname()), "[]")
+	port := 0
+	if ps := strings.TrimSpace(u.Port()); ps != "" {
+		port, _ = strconv.Atoi(ps)
+	}
+	hostPort := host
+	if host != "" && port > 0 {
+		hostPort = net.JoinHostPort(host, strconv.Itoa(port))
+	}
+
+	ctrlPort := 0
+	if kind != "generic" {
+		ctrlPort = 9001
+		for _, k := range []string{"ctrl", "ui"} {
+			if cpStr := strings.TrimSpace(q.Get(k)); cpStr != "" {
+				if cp, convErr := strconv.Atoi(cpStr); convErr == nil && cp > 0 && cp <= 65535 {
+					ctrlPort = cp
+					break
+				}
+			}
+		}
+	}
+
+	return CollabTarget{
+		Kind:     kind,
+		Scheme:   scheme,
+		Host:     host,
+		Port:     port,
+		HostPort: hostPort,
+		CtrlPort: ctrlPort,
+		Username: username,
+		Password: password,
+	}
+}
+
+func dialProxyWithRetry(addr string, dialer *net.Dialer) (net.Conn, error) {
 	if dialer == nil {
 		dialer = &net.Dialer{Timeout: 6 * time.Second, KeepAlive: 15 * time.Second}
 	}
-
 	// Wi-Fi 瞬时切换或桌面端短暂重载监听时，首次拨号偶发瞬断；做 1 次短退避重试避免单包丢流。
 	var (
 		proxyConn net.Conn
@@ -98,17 +230,60 @@ func forwardViaCollabWithHook(clientConn net.Conn, collabAddr, targetHost, pkg s
 			perTry = 3 * time.Second
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), perTry)
-		proxyConn, err = dialer.DialContext(ctx, "tcp", collabAddr)
+		proxyConn, err = dialer.DialContext(ctx, "tcp", addr)
 		cancel()
 		if err == nil {
-			break
+			return proxyConn, nil
 		}
 		if attempt == 0 {
 			time.Sleep(180 * time.Millisecond)
 		}
 	}
+	return nil, err
+}
+
+// forwardViaCollab 将 TUN 截获的 TCP 连接经由协同/外部代理转发，
+// Qing 桌面端自动附带 X-Qing-App-Package 请求头以便桌面端识别真实安卓应用。
+func forwardViaCollab(clientConn net.Conn, collabAddr, targetHost, pkg string, dialer *net.Dialer) error {
+	return forwardViaCollabWithHook(clientConn, collabAddr, targetHost, pkg, dialer, nil)
+}
+
+// forwardViaCollabWithHook 与 forwardViaCollab 等价，但在确认代理可达后立即回调 onConnected。
+func forwardViaCollabWithHook(clientConn net.Conn, collabAddr, targetHost, pkg string, dialer *net.Dialer, onConnected func()) error {
+	return forwardViaCollabTargetWithHook(clientConn, ParseCollabTarget(collabAddr), targetHost, pkg, false, dialer, onConnected)
+}
+
+// forwardViaCollabTargetWithHook 按目标类型（Qing / 外部 HTTP / 外部 SOCKS5）与明文 HTTP 标记执行转发。
+func forwardViaCollabTargetWithHook(
+	clientConn net.Conn,
+	target CollabTarget,
+	targetHost, pkg string,
+	isPlainHTTP bool,
+	dialer *net.Dialer,
+	onConnected func(),
+) error {
+	if target.HostPort == "" {
+		return &CollabTransportError{Err: fmt.Errorf("proxy target address is empty")}
+	}
+	if target.Scheme == "socks5" {
+		return forwardViaSocks5(clientConn, target, targetHost, dialer, onConnected)
+	}
+	if target.IsGeneric() && isPlainHTTP {
+		return forwardPlainHTTPViaProxy(clientConn, target, targetHost, dialer, onConnected)
+	}
+	return forwardViaHTTPConnect(clientConn, target, targetHost, pkg, dialer, onConnected)
+}
+
+func forwardViaHTTPConnect(
+	clientConn net.Conn,
+	target CollabTarget,
+	targetHost, pkg string,
+	dialer *net.Dialer,
+	onConnected func(),
+) error {
+	proxyConn, err := dialProxyWithRetry(target.HostPort, dialer)
 	if err != nil {
-		return &CollabTransportError{Err: fmt.Errorf("连接桌面代理 %s 失败: %w", collabAddr, err)}
+		return &CollabTransportError{Err: fmt.Errorf("dial proxy %s failed: %w", target.DisplayAddr(), err)}
 	}
 	defer proxyConn.Close()
 	tuneTCPConn(proxyConn)
@@ -119,7 +294,12 @@ func forwardViaCollabWithHook(clientConn net.Conn, collabAddr, targetHost, pkg s
 	reqBuf.WriteString(" HTTP/1.1\r\nHost: ")
 	reqBuf.WriteString(targetHost)
 	reqBuf.WriteString("\r\nProxy-Connection: keep-alive\r\n")
-	if pkg != "" {
+	if auth := target.ProxyAuthHeader(); auth != "" {
+		reqBuf.WriteString("Proxy-Authorization: ")
+		reqBuf.WriteString(auth)
+		reqBuf.WriteString("\r\n")
+	}
+	if !target.IsGeneric() && pkg != "" {
 		reqBuf.WriteString("X-Qing-App-Package: ")
 		reqBuf.WriteString(pkg)
 		reqBuf.WriteString("\r\n")
@@ -128,7 +308,7 @@ func forwardViaCollabWithHook(clientConn net.Conn, collabAddr, targetHost, pkg s
 
 	_ = proxyConn.SetWriteDeadline(time.Now().Add(6 * time.Second))
 	if _, err := io.WriteString(proxyConn, reqBuf.String()); err != nil {
-		return &CollabTransportError{Err: fmt.Errorf("写入 CONNECT 请求失败: %w", err)}
+		return &CollabTransportError{Err: fmt.Errorf("write CONNECT request failed: %w", err)}
 	}
 	_ = proxyConn.SetWriteDeadline(time.Time{})
 
@@ -136,14 +316,18 @@ func forwardViaCollabWithHook(clientConn net.Conn, collabAddr, targetHost, pkg s
 	br := bufio.NewReaderSize(proxyConn, 16*1024)
 	statusLine, err := br.ReadString('\n')
 	if err != nil {
-		return &CollabTransportError{Err: fmt.Errorf("读取 CONNECT 状态失败: %w", err)}
+		return &CollabTransportError{Err: fmt.Errorf("read CONNECT status failed: %w", err)}
 	}
 	trimmedStatus := strings.TrimSpace(statusLine)
 	if !strings.HasPrefix(trimmedStatus, "HTTP/") {
-		return &CollabTransportError{Err: fmt.Errorf("桌面代理响应异常: %s", trimmedStatus)}
+		return &CollabTransportError{Err: fmt.Errorf("invalid proxy response: %s", trimmedStatus)}
 	}
 	if !strings.Contains(trimmedStatus, " 200") {
-		// 收到规范 HTTP 状态行（如 403 网关拦截 / 407 认证 / 502 上游不可达）证明桌面端本身连通，
+		// 407 认证失败属于代理配置异常，归类为传输/通道错误以触发异常提示。
+		if strings.Contains(trimmedStatus, " 407") {
+			return &CollabTransportError{Err: fmt.Errorf("proxy auth failed: %s", trimmedStatus)}
+		}
+		// 收到其他规范 HTTP 状态行（如 403 网关拦截 / 502 上游不可达）证明代理本身连通，
 		// 必须回调 onConnected 避免业务拦截误触协同断流告警。
 		if onConnected != nil {
 			onConnected()
@@ -153,7 +337,7 @@ func forwardViaCollabWithHook(clientConn net.Conn, collabAddr, targetHost, pkg s
 	for {
 		line, err := br.ReadString('\n')
 		if err != nil {
-			return &CollabTransportError{Err: fmt.Errorf("读取 CONNECT 响应头失败: %w", err)}
+			return &CollabTransportError{Err: fmt.Errorf("read CONNECT headers failed: %w", err)}
 		}
 		if line == "\r\n" || line == "\n" {
 			break
@@ -168,33 +352,439 @@ func forwardViaCollabWithHook(clientConn net.Conn, collabAddr, targetHost, pkg s
 	return nil
 }
 
-// relayBidirectional 执行双向流转发：一侧正常 EOF 时先执行半关闭，并给对端设有限收尾超时，
-// 防止某侧意外丢包后另一侧 goroutine 永久挂起导致连接泄漏。
+// forwardPlainHTTPViaProxy 将明文 HTTP 请求改写为标准 HTTP 代理 absolute-form（GET http://host/path HTTP/1.1）
+// 发往外部 HTTP 代理，解决部分外部代理拒绝或无法解析明文 80 端口 CONNECT 的问题。
+func forwardPlainHTTPViaProxy(
+	clientConn net.Conn,
+	target CollabTarget,
+	targetHost string,
+	dialer *net.Dialer,
+	onConnected func(),
+) error {
+	cr := bufio.NewReaderSize(clientConn, 16*1024)
+	_ = clientConn.SetReadDeadline(time.Now().Add(8 * time.Second))
+	reqLine, err := cr.ReadString('\n')
+	if err != nil {
+		_ = clientConn.SetReadDeadline(time.Time{})
+		return err
+	}
+	var hdrLines []string
+	totalBytes := len(reqLine)
+	const maxHeaderBytes = 64 * 1024
+	for {
+		line, rerr := cr.ReadString('\n')
+		if rerr != nil {
+			_ = clientConn.SetReadDeadline(time.Time{})
+			return rerr
+		}
+		totalBytes += len(line)
+		if totalBytes > maxHeaderBytes {
+			_ = clientConn.SetReadDeadline(time.Time{})
+			return fmt.Errorf("HTTP request headers too large")
+		}
+		if line == "\r\n" || line == "\n" {
+			break
+		}
+		hdrLines = append(hdrLines, line)
+	}
+	_ = clientConn.SetReadDeadline(time.Time{})
+
+	parts := strings.SplitN(strings.TrimRight(reqLine, "\r\n"), " ", 3)
+	if len(parts) != 3 || !strings.HasPrefix(parts[2], "HTTP/") {
+		// 畸形首包：无损回放并退回 HTTP CONNECT
+		var raw bytes.Buffer
+		raw.WriteString(reqLine)
+		for _, l := range hdrLines {
+			raw.WriteString(l)
+		}
+		raw.WriteString("\r\n")
+		replay := &bufferedClientConn{Conn: clientConn, r: io.MultiReader(bytes.NewReader(raw.Bytes()), cr)}
+		return forwardViaHTTPConnect(replay, target, targetHost, "", dialer, onConnected)
+	}
+
+	method, reqTarget, proto := parts[0], parts[1], parts[2]
+	hostHeader := ""
+	isUpgrade := false
+	for _, l := range hdrLines {
+		colon := strings.IndexByte(l, ':')
+		if colon <= 0 {
+			continue
+		}
+		k := strings.TrimSpace(l[:colon])
+		v := strings.TrimSpace(l[colon+1:])
+		if strings.EqualFold(k, "Host") && hostHeader == "" {
+			hostHeader = v
+		} else if strings.EqualFold(k, "Upgrade") && v != "" {
+			isUpgrade = true
+		}
+	}
+
+	effHost := hostHeader
+	if effHost == "" {
+		effHost = targetHost
+		if strings.HasSuffix(effHost, ":80") {
+			effHost = strings.TrimSuffix(effHost, ":80")
+		}
+	}
+
+	absTarget := reqTarget
+	if !strings.HasPrefix(strings.ToLower(reqTarget), "http://") &&
+		!strings.HasPrefix(strings.ToLower(reqTarget), "https://") &&
+		reqTarget != "*" {
+		if !strings.HasPrefix(reqTarget, "/") {
+			reqTarget = "/" + reqTarget
+		}
+		absTarget = "http://" + effHost + reqTarget
+	}
+
+	var out bytes.Buffer
+	out.WriteString(method)
+	out.WriteByte(' ')
+	out.WriteString(absTarget)
+	out.WriteByte(' ')
+	out.WriteString(proto)
+	out.WriteString("\r\n")
+
+	hasHost := false
+	for _, l := range hdrLines {
+		colon := strings.IndexByte(l, ':')
+		if colon > 0 {
+			k := strings.TrimSpace(l[:colon])
+			if strings.EqualFold(k, "Proxy-Connection") || strings.EqualFold(k, "Proxy-Authorization") {
+				continue
+			}
+			if !isUpgrade && strings.EqualFold(k, "Connection") {
+				continue
+			}
+			if strings.EqualFold(k, "Host") {
+				hasHost = true
+			}
+		}
+		out.WriteString(l)
+	}
+	if !hasHost && effHost != "" {
+		out.WriteString("Host: ")
+		out.WriteString(effHost)
+		out.WriteString("\r\n")
+	}
+	if auth := target.ProxyAuthHeader(); auth != "" {
+		out.WriteString("Proxy-Authorization: ")
+		out.WriteString(auth)
+		out.WriteString("\r\n")
+	}
+	if !isUpgrade {
+		out.WriteString("Connection: close\r\nProxy-Connection: close\r\n")
+	}
+	out.WriteString("\r\n")
+
+	proxyConn, err := dialProxyWithRetry(target.HostPort, dialer)
+	if err != nil {
+		return &CollabTransportError{Err: fmt.Errorf("dial HTTP proxy %s failed: %w", target.DisplayAddr(), err)}
+	}
+	defer proxyConn.Close()
+	tuneTCPConn(proxyConn)
+
+	_ = proxyConn.SetWriteDeadline(time.Now().Add(6 * time.Second))
+	if _, err := proxyConn.Write(out.Bytes()); err != nil {
+		return &CollabTransportError{Err: fmt.Errorf("write HTTP proxy request failed: %w", err)}
+	}
+	_ = proxyConn.SetWriteDeadline(time.Time{})
+
+	if onConnected != nil {
+		onConnected()
+	}
+
+	relayClient := &bufferedClientConn{Conn: clientConn, r: cr}
+	relayBidirectional(relayClient, proxyConn, proxyConn)
+	return nil
+}
+
+type bufferedClientConn struct {
+	net.Conn
+	r io.Reader
+}
+
+func (c *bufferedClientConn) Read(p []byte) (int, error) {
+	return c.r.Read(p)
+}
+
+func (c *bufferedClientConn) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return errors.New("underlying conn does not support CloseWrite")
+}
+
+// socks5Handshake 执行 RFC 1928 握手与 RFC 1929 用户名密码认证。
+func socks5Handshake(proxyConn net.Conn, target CollabTarget) error {
+	hasAuth := target.Username != "" || target.Password != ""
+	var greeting []byte
+	if hasAuth {
+		greeting = []byte{0x05, 0x02, 0x00, 0x02}
+	} else {
+		greeting = []byte{0x05, 0x01, 0x00}
+	}
+	if _, err := proxyConn.Write(greeting); err != nil {
+		return &CollabTransportError{Err: fmt.Errorf("SOCKS5 greeting write failed: %w", err)}
+	}
+	var methodResp [2]byte
+	if _, err := io.ReadFull(proxyConn, methodResp[:]); err != nil {
+		return &CollabTransportError{Err: fmt.Errorf("SOCKS5 greeting read failed: %w", err)}
+	}
+	if methodResp[0] != 0x05 {
+		return &CollabTransportError{Err: fmt.Errorf("target is not a SOCKS5 proxy (ver=0x%02x)", methodResp[0])}
+	}
+	switch methodResp[1] {
+	case 0x00:
+		return nil
+	case 0x02:
+		if !hasAuth {
+			return &CollabTransportError{Err: fmt.Errorf("SOCKS5 proxy requires auth")}
+		}
+		if len(target.Username) > 255 || len(target.Password) > 255 {
+			return &CollabTransportError{Err: fmt.Errorf("SOCKS5 credentials exceed 255 bytes")}
+		}
+		authReq := make([]byte, 0, 3+len(target.Username)+len(target.Password))
+		authReq = append(authReq, 0x01, byte(len(target.Username)))
+		authReq = append(authReq, target.Username...)
+		authReq = append(authReq, byte(len(target.Password)))
+		authReq = append(authReq, target.Password...)
+		if _, err := proxyConn.Write(authReq); err != nil {
+			return &CollabTransportError{Err: fmt.Errorf("SOCKS5 auth write failed: %w", err)}
+		}
+		var authResp [2]byte
+		if _, err := io.ReadFull(proxyConn, authResp[:]); err != nil {
+			return &CollabTransportError{Err: fmt.Errorf("SOCKS5 auth read failed: %w", err)}
+		}
+		if authResp[1] != 0x00 {
+			return &CollabTransportError{Err: fmt.Errorf("SOCKS5 auth failed (invalid username or password)")}
+		}
+		return nil
+	case 0xFF:
+		if hasAuth {
+			return &CollabTransportError{Err: fmt.Errorf("SOCKS5 proxy rejected auth methods")}
+		}
+		return &CollabTransportError{Err: fmt.Errorf("SOCKS5 proxy requires username/password auth")}
+	default:
+		return &CollabTransportError{Err: fmt.Errorf("SOCKS5 unsupported auth method: 0x%02x", methodResp[1])}
+	}
+}
+
+func forwardViaSocks5(
+	clientConn net.Conn,
+	target CollabTarget,
+	targetHost string,
+	dialer *net.Dialer,
+	onConnected func(),
+) error {
+	proxyConn, err := dialProxyWithRetry(target.HostPort, dialer)
+	if err != nil {
+		return &CollabTransportError{Err: fmt.Errorf("dial SOCKS5 proxy %s failed: %w", target.DisplayAddr(), err)}
+	}
+	defer proxyConn.Close()
+	tuneTCPConn(proxyConn)
+
+	_ = proxyConn.SetDeadline(time.Now().Add(8 * time.Second))
+	if err := socks5Handshake(proxyConn, target); err != nil {
+		return err
+	}
+
+	dstHost, dstPortStr, err := net.SplitHostPort(targetHost)
+	if err != nil {
+		return fmt.Errorf("invalid target host %q: %w", targetHost, err)
+	}
+	dstPort, err := strconv.Atoi(dstPortStr)
+	if err != nil || dstPort <= 0 || dstPort > 65535 {
+		return fmt.Errorf("invalid target port %q", dstPortStr)
+	}
+
+	req := make([]byte, 0, 7+len(dstHost))
+	req = append(req, 0x05, 0x01, 0x00) // VER=5, CMD=CONNECT, RSV=0
+	if ip := net.ParseIP(strings.Trim(dstHost, "[]")); ip != nil {
+		if ip4 := ip.To4(); ip4 != nil {
+			req = append(req, 0x01)
+			req = append(req, ip4...)
+		} else {
+			req = append(req, 0x04)
+			req = append(req, ip.To16()...)
+		}
+	} else {
+		if len(dstHost) > 255 {
+			return fmt.Errorf("target hostname exceeds 255 bytes")
+		}
+		req = append(req, 0x03, byte(len(dstHost)))
+		req = append(req, dstHost...)
+	}
+	var portBuf [2]byte
+	binary.BigEndian.PutUint16(portBuf[:], uint16(dstPort))
+	req = append(req, portBuf[:]...)
+
+	if _, err := proxyConn.Write(req); err != nil {
+		return &CollabTransportError{Err: fmt.Errorf("SOCKS5 CONNECT write failed: %w", err)}
+	}
+
+	var hdr [4]byte
+	if _, err := io.ReadFull(proxyConn, hdr[:]); err != nil {
+		return &CollabTransportError{Err: fmt.Errorf("SOCKS5 CONNECT read failed: %w", err)}
+	}
+	if hdr[0] != 0x05 {
+		return &CollabTransportError{Err: fmt.Errorf("SOCKS5 invalid reply version: 0x%02x", hdr[0])}
+	}
+	// 消费 BND.ADDR + BND.PORT
+	switch hdr[3] {
+	case 0x01:
+		var skip [4 + 2]byte
+		if _, err := io.ReadFull(proxyConn, skip[:]); err != nil {
+			return &CollabTransportError{Err: fmt.Errorf("SOCKS5 read IPv4 bind failed: %w", err)}
+		}
+	case 0x04:
+		var skip [16 + 2]byte
+		if _, err := io.ReadFull(proxyConn, skip[:]); err != nil {
+			return &CollabTransportError{Err: fmt.Errorf("SOCKS5 read IPv6 bind failed: %w", err)}
+		}
+	case 0x03:
+		var l [1]byte
+		if _, err := io.ReadFull(proxyConn, l[:]); err != nil {
+			return &CollabTransportError{Err: fmt.Errorf("SOCKS5 read domain len failed: %w", err)}
+		}
+		skip := make([]byte, int(l[0])+2)
+		if _, err := io.ReadFull(proxyConn, skip); err != nil {
+			return &CollabTransportError{Err: fmt.Errorf("SOCKS5 read domain bind failed: %w", err)}
+		}
+	default:
+		return &CollabTransportError{Err: fmt.Errorf("SOCKS5 unknown address type: 0x%02x", hdr[3])}
+	}
+	_ = proxyConn.SetDeadline(time.Time{})
+
+	if hdr[1] != 0x00 {
+		// 收到规范 SOCKS5 业务错误（如上游不可达 / 规则拒绝）说明代理本身可达。
+		if onConnected != nil {
+			onConnected()
+		}
+		return fmt.Errorf("SOCKS5 CONNECT rejected (rep=0x%02x)", hdr[1])
+	}
+	if onConnected != nil {
+		onConnected()
+	}
+	relayBidirectional(clientConn, proxyConn, proxyConn)
+	return nil
+}
+
+// ProbeExternalProxy 对外部 HTTP / SOCKS5 代理执行轻量协议握手探测（绝不探测 9001 端口）：
+//   - SOCKS5：执行 RFC 1928/1929 握手与账号密码校验；
+//   - HTTP：建连后发送轻量本地探测，校验确为 HTTP 代理并识别 407 认证失败。
+func ProbeExternalProxy(rawSpec string, timeout time.Duration, dialer *net.Dialer) (int64, error) {
+	target := ParseCollabTarget(rawSpec)
+	if target.Host == "" || target.Port <= 0 || target.Port > 65535 {
+		return 0, fmt.Errorf("invalid proxy address (host:port required)")
+	}
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+	effDialer := dialer
+	if effDialer == nil {
+		effDialer = &net.Dialer{Timeout: timeout}
+	}
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	conn, err := effDialer.DialContext(ctx, "tcp", target.HostPort)
+	cancel()
+	if err != nil {
+		return 0, fmt.Errorf("connect %s failed: %w", target.DisplayAddr(), err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(timeout))
+
+	if target.Scheme == "socks5" {
+		if err := socks5Handshake(conn, target); err != nil {
+			return 0, err
+		}
+		return time.Since(start).Milliseconds(), nil
+	}
+
+	var req strings.Builder
+	req.WriteString("CONNECT 127.0.0.1:0 HTTP/1.1\r\nHost: 127.0.0.1:0\r\n")
+	if auth := target.ProxyAuthHeader(); auth != "" {
+		req.WriteString("Proxy-Authorization: ")
+		req.WriteString(auth)
+		req.WriteString("\r\n")
+	}
+	req.WriteString("Connection: close\r\n\r\n")
+	if _, err := io.WriteString(conn, req.String()); err != nil {
+		return 0, fmt.Errorf("HTTP proxy handshake write failed: %w", err)
+	}
+	br := bufio.NewReaderSize(conn, 2048)
+	statusLine, err := br.ReadString('\n')
+	if err != nil {
+		return 0, fmt.Errorf("no HTTP proxy response (check if SOCKS5): %w", err)
+	}
+	trimmed := strings.TrimSpace(statusLine)
+	if !strings.HasPrefix(trimmed, "HTTP/") {
+		return 0, fmt.Errorf("invalid HTTP proxy response: %s", trimmed)
+	}
+	if strings.Contains(trimmed, " 407") {
+		return 0, fmt.Errorf("HTTP 407 proxy auth failed")
+	}
+	return time.Since(start).Milliseconds(), nil
+}
+
+// halfCloseIdleReader 在对端发送 EOF 半关闭后，为剩余单向流提供滚动空闲超时（每次成功读到数据刷新超时），
+// 既避免 15 秒固定墙钟超时误杀慢响应/大文件下载/SSE，又能回收真正假死的半开连接。
+type halfCloseIdleReader struct {
+	r       io.Reader
+	conn    net.Conn
+	armed   *atomic.Bool
+	idleDur time.Duration
+}
+
+func (h *halfCloseIdleReader) Read(p []byte) (int, error) {
+	if h.armed.Load() {
+		_ = h.conn.SetReadDeadline(time.Now().Add(h.idleDur))
+	}
+	n, err := h.r.Read(p)
+	if n > 0 && h.armed.Load() {
+		_ = h.conn.SetReadDeadline(time.Now().Add(h.idleDur))
+	}
+	return n, err
+}
+
+// relayBidirectional 执行双向流转发：一侧正常 EOF 时执行半关闭并启动滚动空闲超时，
+// 防止某侧意外丢包后另一侧 goroutine 永久挂起，同时不截断仍在传输的慢响应或大文件。
 func relayBidirectional(clientConn, proxyConn net.Conn, proxyReader io.Reader) {
-	var wg sync.WaitGroup
+	const halfCloseIdle = 90 * time.Second
+	var (
+		wg          sync.WaitGroup
+		proxyArmed  atomic.Bool
+		clientArmed atomic.Bool
+	)
+	guardedProxyR := &halfCloseIdleReader{r: proxyReader, conn: proxyConn, armed: &proxyArmed, idleDur: halfCloseIdle}
+	guardedClientR := &halfCloseIdleReader{r: clientConn, conn: clientConn, armed: &clientArmed, idleDur: halfCloseIdle}
+
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		_, copyErr := io.Copy(proxyConn, clientConn)
+		_, copyErr := io.Copy(proxyConn, guardedClientR)
 		if cw, ok := proxyConn.(interface{ CloseWrite() error }); ok {
 			_ = cw.CloseWrite()
 		}
 		if copyErr != nil {
 			_ = proxyConn.SetReadDeadline(time.Now().Add(3 * time.Second))
 		} else {
-			_ = proxyConn.SetReadDeadline(time.Now().Add(15 * time.Second))
+			proxyArmed.Store(true)
+			_ = proxyConn.SetReadDeadline(time.Now().Add(halfCloseIdle))
 		}
 	}()
 	go func() {
 		defer wg.Done()
-		_, copyErr := io.Copy(clientConn, proxyReader)
+		_, copyErr := io.Copy(clientConn, guardedProxyR)
 		if cw, ok := clientConn.(interface{ CloseWrite() error }); ok {
 			_ = cw.CloseWrite()
 		}
 		if copyErr != nil {
 			_ = clientConn.SetReadDeadline(time.Now().Add(3 * time.Second))
 		} else {
-			_ = clientConn.SetReadDeadline(time.Now().Add(15 * time.Second))
+			clientArmed.Store(true)
+			_ = clientConn.SetReadDeadline(time.Now().Add(halfCloseIdle))
 		}
 	}()
 	wg.Wait()
@@ -207,33 +797,76 @@ func PingCollab(rawAddr string, timeout time.Duration) (*CollabPingResult, error
 
 // PingCollabWithDialer 使用自定义受保护拨号器探测目标地址是否为 qing 桌面端：
 //   - 支持完整 URL（如扫码得到的 http://192.168.1.10:9000/?ui=9001）或纯 host:port；
-//   - 桌面端停抓时代理端口（9000）已停止监听，自动回退常驻控制端口（ui 参数或 9001）；
+//   - 桌面端停抓时代理端口（9000）已停止监听，并行竞速探测常驻控制端口（ui 参数或 9001）与代理端口；
 //   - VPN 运行中通过受保护且优先绑定物理局域网网卡的 dialer 发包，杜绝双网走错网卡或回环。
 func PingCollabWithDialer(rawAddr string, timeout time.Duration, dialer *net.Dialer) (*CollabPingResult, error) {
+	return PingCollabWithContext(context.Background(), rawAddr, timeout, dialer)
+}
+
+// PingCollabWithContext 在支持外部取消的上下文下并行竞速探测候选端口，任一有效命中即立即返回并取消其余请求。
+func PingCollabWithContext(parentCtx context.Context, rawAddr string, timeout time.Duration, dialer *net.Dialer) (*CollabPingResult, error) {
 	candidates, host, givenPort := buildPingCandidates(rawAddr)
 	if len(candidates) == 0 {
 		return nil, fmt.Errorf("代理地址为空")
 	}
 	if timeout <= 0 {
-		timeout = 3 * time.Second
+		timeout = 1500 * time.Millisecond
+	}
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+
+	raceCtx, cancel := context.WithTimeout(parentCtx, timeout)
+	defer cancel()
+
+	effDialer := dialer
+	if effDialer == nil {
+		effDialer = &net.Dialer{Timeout: timeout, KeepAlive: 15 * time.Second}
 	}
 	tr := &http.Transport{
 		Proxy:             nil,
 		DisableKeepAlives: true,
-	}
-	if dialer != nil {
-		tr.DialContext = dialer.DialContext
+		DialContext:       effDialer.DialContext,
 	}
 	defer tr.CloseIdleConnections()
 
 	client := &http.Client{
-		Timeout:   timeout,
 		Transport: tr,
 	}
+
+	type attemptRes struct {
+		ep  string
+		res *CollabPingResult
+		err error
+	}
+	ch := make(chan attemptRes, len(candidates))
+
+	// 主候选（常驻控制端口）零延迟发出；其余候选延后 40ms 并发竞速，
+	// 正常连接通常仅产生 1 次请求，同时避免停抓/防火墙丢包端口串行拖慢超时。
+	const secondaryStagger = 40 * time.Millisecond
+	for idx, ep := range candidates {
+		go func(i int, target string) {
+			if i > 0 {
+				timer := time.NewTimer(secondaryStagger)
+				select {
+				case <-timer.C:
+				case <-raceCtx.Done():
+					timer.Stop()
+					ch <- attemptRes{ep: target, err: raceCtx.Err()}
+					return
+				}
+			}
+			res, err := pingSingleEndpoint(raceCtx, client, target)
+			ch <- attemptRes{ep: target, res: res, err: err}
+		}(idx, ep)
+	}
+
 	var lastErr error
-	for _, ep := range candidates {
-		res, err := pingSingleEndpoint(client, ep)
-		if err == nil && res != nil && res.Qing {
+	for range candidates {
+		a := <-ch
+		if a.err == nil && a.res != nil && a.res.Qing {
+			cancel()
+			res := a.res
 			pPort := res.ProxyPort
 			if pPort <= 0 {
 				pPort = givenPort
@@ -249,12 +882,14 @@ func PingCollabWithDialer(rawAddr string, timeout time.Duration, dialer *net.Dia
 				res.ProxyAddr = net.JoinHostPort(host, strconv.Itoa(pPort))
 				res.ControlAddr = net.JoinHostPort(host, strconv.Itoa(uiPort))
 			} else {
-				res.ProxyAddr = ep
-				res.ControlAddr = ep
+				res.ProxyAddr = a.ep
+				res.ControlAddr = a.ep
 			}
 			return res, nil
 		}
-		lastErr = err
+		if a.err != nil && !errors.Is(a.err, context.Canceled) {
+			lastErr = a.err
+		}
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("无法连接桌面端 qing")
@@ -262,8 +897,12 @@ func PingCollabWithDialer(rawAddr string, timeout time.Duration, dialer *net.Dia
 	return nil, lastErr
 }
 
-func pingSingleEndpoint(client *http.Client, addr string) (*CollabPingResult, error) {
-	resp, err := client.Get("http://" + addr + "/qing/ping")
+func pingSingleEndpoint(ctx context.Context, client *http.Client, addr string) (*CollabPingResult, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/qing/ping", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -332,10 +971,10 @@ func buildPingCandidates(raw string) ([]string, string, int) {
 	if uiPort > 0 {
 		add(uiPort)
 	}
+	add(9001)
 	if port > 0 {
 		add(port)
 	}
-	add(9001)
 	if port == 0 {
 		add(9000)
 	}

@@ -6,6 +6,7 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/glass_nav_bar.dart';
 import '../widgets/qing_ui_kit.dart';
 import '../l10n/generated/app_localizations.dart';
+import '../theme/qing_motion.dart';
 
 /// 上游代理预设与分流管理页（对齐桌面端 `/api/upstream/*` & `/api/proxy/config`）。
 class UpstreamProxyPage extends StatefulWidget {
@@ -120,7 +121,7 @@ class _UpstreamProxyPageState extends State<UpstreamProxyPage> {
     var mode = UpstreamProxyPreset.normalizeMode(existing?.mode ?? 'allow');
     final rCtrl = TextEditingController(text: existing?.rules ?? '');
 
-    final saved = await showDialog<UpstreamProxyPreset>(
+    final saved = await showQingDialog<UpstreamProxyPreset>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => AlertDialog(

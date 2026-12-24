@@ -9,6 +9,7 @@ import '../theme/qing_theme.dart';
 import 'glass_nav_bar.dart';
 import 'qing_ui_kit.dart';
 import '../l10n/generated/app_localizations.dart';
+import '../theme/qing_motion.dart';
 
 /// WebSocket 实时消息页签（对齐桌面端最新「对话气泡 / 列表」双视图、隐藏心跳、6 行折叠与二进制/Close 帧解析）。
 class WsMessagesTabView extends StatefulWidget {
@@ -455,7 +456,7 @@ class _WsMessagesTabViewState extends State<WsMessagesTabView> {
     final isJson = m.kind == 'text' &&
         (m.text.trim().startsWith('{') || m.text.trim().startsWith('['));
 
-    showModalBottomSheet<void>(
+    showQingSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

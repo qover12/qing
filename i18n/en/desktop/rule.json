@@ -16,7 +16,7 @@
   "desktop.rule.label.script": "Script",
   "desktop.rule.label.throttle": "Throttling",
   "desktop.rule.manage_rules": "Manage Rules",
-  "desktop.rule.master_disabled": "{label} master switch is off; enable it first",
+  "desktop.rule.master_disabled": "{label} disabled",
   "desktop.rule.speed_disabled": "Throttling disabled",
   "desktop.rule.speed_enabled": "Throttling enabled",
   "desktop.rule.state_disabled": "{label} disabled",
