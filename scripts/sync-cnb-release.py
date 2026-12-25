@@ -71,7 +71,13 @@ def _cnb_request(
     raise RuntimeError(f"request failed ({method} {url}): {last_err}")
 
 
-def ensure_release(repo: str, tag: str, notes: str, token: str) -> str:
+def ensure_release(
+    repo: str,
+    tag: str,
+    notes: str,
+    token: str,
+    target_commitish: str = "release-meta",
+) -> str:
     """获取或创建指定 tag 的 CNB Release，返回 release_id。"""
     enc_tag = urllib.parse.quote(tag, safe="")
     get_url = f"{CNB_API_BASE}/{repo}/-/releases/tags/{enc_tag}"
@@ -85,6 +91,7 @@ def ensure_release(repo: str, tag: str, notes: str, token: str) -> str:
     create_url = f"{CNB_API_BASE}/{repo}/-/releases"
     payload = {
         "tag_name": tag,
+        "target_commitish": target_commitish,
         "name": f"qing {tag}",
         "body": notes,
         "draft": False,
@@ -170,6 +177,7 @@ def main() -> int:
     ap.add_argument("--notes-file", default="", help="Release 说明 Markdown 路径")
     ap.add_argument("--out-map", required=True, help="输出 CNB 直链映射 JSON 路径")
     ap.add_argument("--repo", default="", help="CNB 仓库路径（默认读取 CNB_REPO 环境变量）")
+    ap.add_argument("--target-commitish", default="release-meta", help="CNB Release 目标分支或提交（默认 release-meta）")
     ap.add_argument("--soft-fail", action="store_true", help="CNB 同步失败时仅告警并输出部分/空映射")
     args = ap.parse_args()
 
@@ -201,7 +209,13 @@ def main() -> int:
     uploaded: dict[str, list[str]] = {}
 
     try:
-        release_id = ensure_release(repo, tag, notes, token)
+        release_id = ensure_release(
+            repo,
+            tag,
+            notes,
+            token,
+            target_commitish=(args.target_commitish or "release-meta").strip() or "release-meta",
+        )
         files = sorted(p for p in assets_dir.iterdir() if p.is_file())
         for fp in files:
             try:

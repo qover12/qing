@@ -56,6 +56,34 @@ jobs:
           echo "Resolved release ${TAG} (publishedAt=${PUB_AT})"
           ls -lh release-assets
 
+      - name: Prepare non-shallow release-meta & seed CNB branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_REPO: ${{ vars.CNB_REPO || secrets.CNB_REPO }}
+        run: |
+          META_DIR="${RUNNER_TEMP}/release-meta-repo"
+          rm -rf "$META_DIR"
+          GH_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          # 单独做非浅克隆，避免 CNB 拒绝 shallow update，同时保证新建空 CNB 仓库先具备 release-meta 分支供创建 Release
+          if git clone --single-branch --branch release-meta "$GH_URL" "$META_DIR" 2>/dev/null; then
+            cd "$META_DIR"
+          else
+            mkdir -p "$META_DIR"
+            cd "$META_DIR"
+            git init -b release-meta
+            git remote add origin "$GH_URL"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "chore(release-meta): init branch"
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "$CNB_TOKEN" ] && [ -n "$CNB_REPO" ]; then
+            CNB_GIT_URL="https://cnb:${CNB_TOKEN}@cnb.cool/${CNB_REPO}.git"
+            git push "$CNB_GIT_URL" HEAD:refs/heads/release-meta || echo "::warning::Seed release-meta branch to CNB failed; will retry after manifest update."
+          fi
+
       - name: Sync release assets to CNB.cool (optional)
         env:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
@@ -68,6 +96,7 @@ jobs:
               --assets-dir release-assets \
               --notes-file release-notes.md \
               --out-map cnb-map.json \
+              --target-commitish release-meta \
               --soft-fail
           else
             echo '{"cnReleasesUrl": "", "assets": {}}' > cnb-map.json
@@ -95,20 +124,11 @@ jobs:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           CNB_REPO: ${{ vars.CNB_REPO || secrets.CNB_REPO }}
         run: |
-          META_DIR="$(mktemp -d)"
-          if git fetch origin release-meta --depth=1 2>/dev/null; then
-            git worktree add "$META_DIR" FETCH_HEAD
-            cd "$META_DIR"
-            git checkout -B release-meta
-          else
-            git worktree add --orphan -b release-meta "$META_DIR"
-            cd "$META_DIR"
-          fi
+          META_DIR="${RUNNER_TEMP}/release-meta-repo"
+          cd "$META_DIR"
           mkdir -p versions
           cp "$GITHUB_WORKSPACE/latest.json" latest.json
           cp "$GITHUB_WORKSPACE/latest.json" "versions/${TARGET_TAG}.json"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add latest.json "versions/${TARGET_TAG}.json"
           if ! git diff --cached --quiet; then
             git commit -m "chore(release-meta): refresh ${TARGET_TAG}"
@@ -120,5 +140,3 @@ jobs:
             CNB_GIT_URL="https://cnb:${CNB_TOKEN}@cnb.cool/${CNB_REPO}.git"
             git push "$CNB_GIT_URL" HEAD:refs/heads/release-meta || echo "::warning::Push release-meta to CNB failed; skipped."
           fi
-          cd "$GITHUB_WORKSPACE"
-          git worktree remove --force "$META_DIR" || true
