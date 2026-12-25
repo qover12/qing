@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
-"""隔离式真实 qing 界面与 100% 真实鼠标交互片段采集脚本。
+"""隔离式真实 qing 界面与 100% 真实鼠标交互片段双语采集脚本（v1.3.2+）。
 
 安全承诺：
 - 仅编译/启动独立的无壳内核 `dist/showcase/_tmp/qingcore.exe`，绝不触碰 `本体/qing.exe`。
 - 使用独立临时沙箱目录 (`dist/showcase/_tmp/sandbox`)，绝不修改 `%APPDATA%/qing/config.json`。
-- 流量全部来自本地 `mock_upstream.py`，零外网依赖、零隐私数据。
-
-交互真实性设计：
-- 光标坐标**不使用** CSS transition，每一帧都先调用真实 `page.mouse.move(x, y)`，再同步定位视觉光标并截图，
-  保证视觉光标与真实鼠标事件坐标 0px 误差、0 延迟，完整呈现真实 `:hover`、tooltip、按下涟漪与界面切换动画。
+- 流量全部来自本地 Go `mock_upstream.go`（真实 TLS + HTTP/2 + WSS + SSE），零外网依赖、零隐私数据。
 """
 
 from __future__ import annotations
@@ -27,24 +23,22 @@ from typing import Any
 
 from playwright.sync_api import Locator, Page, sync_playwright
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from mock_upstream import MockUpstreamServer
-
 ROOT = Path(__file__).resolve().parents[2]
 CORE_DIR = ROOT / "src" / "core"
+SHOWCASE_DIR = Path(__file__).resolve().parent
 WORK_DIR = ROOT / "dist" / "showcase"
 TMP_DIR = WORK_DIR / "_tmp"
 RAW_DIR = WORK_DIR / "_raw"
 CLIPS_DIR = WORK_DIR / "_clips"
 CORE_BIN = TMP_DIR / "qingcore.exe"
+MOCK_BIN = TMP_DIR / "mock_upstream.exe"
+SEED_BIN = TMP_DIR / "seed_traffic.exe"
 SANDBOX_DIR = TMP_DIR / "sandbox"
 
-DOMAINS = [
-    "api.aurora-cloud.dev",
-    "stream.aurora-ai.dev",
-    "mobile.flutter-shop.dev",
-    "cdn.aurora-static.dev",
-]
+LANG_MAP = {
+    "en": "en",
+    "zh": "zh-CN",
+}
 
 
 def resolve_go() -> str:
@@ -58,6 +52,17 @@ def resolve_go() -> str:
         if cand.is_file():
             return str(cand)
     return shutil.which("go") or "go"
+
+
+def go_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env["CGO_ENABLED"] = "0"
+    env.setdefault("GOTOOLCHAIN", "local")
+    if Path(r"D:\cmfa\toolchain\gopath").is_dir():
+        env.setdefault("GOPATH", r"D:\cmfa\toolchain\gopath")
+    if Path(r"D:\cmfa\toolchain\gocache").is_dir():
+        env.setdefault("GOCACHE", r"D:\cmfa\toolchain\gocache")
+    return env
 
 
 def free_port() -> int:
@@ -79,16 +84,18 @@ def api_json(
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(f"{api_base}{path}", data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(req, timeout=timeout) as resp:
         raw = resp.read().decode("utf-8", errors="replace")
         return json.loads(raw) if raw.strip() else None
 
 
 def wait_health(api_base: str, timeout: float = 20.0) -> None:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
-            with urllib.request.urlopen(f"{api_base}/api/health", timeout=1.5) as resp:
+            with opener.open(f"{api_base}/api/health", timeout=1.5) as resp:
                 if resp.status == 200:
                     return
         except Exception:
@@ -96,127 +103,100 @@ def wait_health(api_base: str, timeout: float = 20.0) -> None:
     raise RuntimeError(f"等待 {api_base}/api/health 超时")
 
 
-def build_core() -> None:
+def build_binaries() -> None:
     TMP_DIR.mkdir(parents=True, exist_ok=True)
     go_bin = resolve_go()
-    env = os.environ.copy()
-    env["CGO_ENABLED"] = "0"
-    env.setdefault("GOTOOLCHAIN", "local")
-    if Path(r"D:\cmfa\toolchain\gopath").is_dir():
-        env.setdefault("GOPATH", r"D:\cmfa\toolchain\gopath")
-    if Path(r"D:\cmfa\toolchain\gocache").is_dir():
-        env.setdefault("GOCACHE", r"D:\cmfa\toolchain\gocache")
-    print("[capture] 编译隔离内核 qingcore.exe (-tags http2legacy)...", flush=True)
-    res = subprocess.run(
-        [go_bin, "build", "-tags", "http2legacy", "-o", str(CORE_BIN), "./cmd/core"],
-        cwd=str(CORE_DIR),
-        env=env,
-        capture_output=True,
+    env = go_env()
+
+    def run_build(cmd: list[str], cwd: Path, label: str) -> None:
+        print(f"[capture] 编译 {label}...", flush=True)
+        res = subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if res.returncode != 0:
+            raise RuntimeError(f"{label} 编译失败:\n{res.stderr}\n{res.stdout}")
+
+    run_build([go_bin, "build", "-tags", "http2legacy", "-o", str(CORE_BIN), "./cmd/core"], CORE_DIR, "qingcore.exe")
+    run_build([go_bin, "build", "-o", str(MOCK_BIN), str(SHOWCASE_DIR / "mock_upstream.go")], ROOT, "mock_upstream.exe")
+    run_build([go_bin, "build", "-o", str(SEED_BIN), str(SHOWCASE_DIR / "seed_traffic.go")], ROOT, "seed_traffic.exe")
+
+
+def start_mock_upstream() -> tuple[subprocess.Popen[str], int, int]:
+    proc = subprocess.Popen(
+        [str(MOCK_BIN), "-port", "0", "-h1port", "0"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
         errors="replace",
     )
-    if res.returncode != 0:
-        raise RuntimeError(f"go build 失败:\n{res.stderr}\n{res.stdout}")
-    print(f"[capture] 内核就绪: {CORE_BIN}", flush=True)
+    assert proc.stdout is not None
+    line = proc.stdout.readline().strip()
+    if not line.startswith("READY "):
+        err = proc.stderr.read() if proc.stderr else ""
+        proc.kill()
+        raise RuntimeError(f"mock_upstream 启动失败: {line!r} {err}")
+    parts = line.split()
+    return proc, int(parts[1]), int(parts[2])
 
 
-def send_via_proxy(
-    proxy_port: int,
-    method: str,
-    url: str,
-    headers: dict[str, str] | None = None,
-    body: bytes | None = None,
-) -> int:
-    proxy_url = f"http://127.0.0.1:{proxy_port}"
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url}))
-    req_headers = {"Connection": "close"}
-    if headers:
-        req_headers.update(headers)
-    req = urllib.request.Request(url, data=body, headers=req_headers, method=method)
-    try:
-        with opener.open(req, timeout=8) as resp:
-            _ = resp.read()
-            return resp.status
-    except urllib.error.HTTPError as e:
-        _ = e.read()
-        return e.code
-
-
-def seed_traffic_and_rules(api_base: str, proxy_port: int, mock_port: int) -> None:
-    rules_lines = "\n".join(f"127.0.0.1:{mock_port} {d}" for d in DOMAINS)
-    api_json(
-        api_base,
-        "PUT",
-        "/api/hosts",
-        {
-            "enabled": True,
-            "deviceScope": "all",
-            "profiles": [
-                {
-                    "id": "showcase-mock",
-                    "name": "Showcase Demo Hosts",
-                    "enabled": True,
-                    "deviceScope": "inherit",
-                    "rules": rules_lines,
-                }
-            ],
-        },
+def seed_flows(api_base: str, proxy_port: int, ca_path: Path, mock_port: int, mock_ws_port: int) -> dict[str, str]:
+    print("[capture] 注入真实 HTTPS/H2/WSS/SSE 与断点修改流量...", flush=True)
+    res = subprocess.run(
+        [
+            str(SEED_BIN),
+            "-api", api_base,
+            "-proxy", f"127.0.0.1:{proxy_port}",
+            "-ca", str(ca_path),
+            "-mock", str(mock_port),
+            "-mockws", str(mock_ws_port),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
     )
-    api_json(api_base, "POST", "/api/capturing", {"enable": True})
-    time.sleep(0.3)
+    print(res.stdout, end="", flush=True)
+    if res.returncode != 0:
+        raise RuntimeError(f"seed_traffic 失败:\n{res.stderr}")
 
-    ua_web = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/134.0.0.0"
-    ua_flutter = "Dart/3.7 (dart:io) FlutterShop/2.4.1 Android/15"
-    base_json_hdr = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": ua_web}
-
-    plan = [
-        ("GET", "http://cdn.aurora-static.dev/assets/theme.css", {"User-Agent": ua_web, "Accept": "text/css"}, None),
-        ("GET", "http://cdn.aurora-static.dev/assets/app.bundle.js", {"User-Agent": ua_web, "Accept": "*/*"}, None),
-        ("GET", "http://cdn.aurora-static.dev/assets/hero-banner.svg", {"User-Agent": ua_web, "Accept": "image/svg+xml"}, None),
-        ("GET", "http://api.aurora-cloud.dev/v2/auth/session", {**base_json_hdr, "Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.aurora_demo_token"}, None),
-        ("GET", "http://api.aurora-cloud.dev/v2/users/profile", base_json_hdr, None),
-        ("GET", "http://api.aurora-cloud.dev/v2/catalog/products?category=devtools&page=1", {**base_json_hdr, "Accept-Encoding": "gzip"}, None),
-        ("PUT", "http://api.aurora-cloud.dev/v2/feature-flags/canary", base_json_hdr, json.dumps({"flag": "http2-extended-connect", "enabled": True}).encode("utf-8")),
-        ("POST", "http://mobile.flutter-shop.dev/api/v3/cart/sync", {"Content-Type": "application/json", "User-Agent": ua_flutter}, json.dumps({"items": 3, "coupon": "DEV2026"}).encode("utf-8")),
-        ("GET", "http://mobile.flutter-shop.dev/api/v3/feed/discover?tab=featured", {"Accept": "application/json", "User-Agent": ua_flutter}, None),
-        ("GET", "http://api.aurora-cloud.dev/v2/billing/quota", base_json_hdr, None),
-        ("POST", "http://api.aurora-cloud.dev/v2/webhooks/dispatch", base_json_hdr, json.dumps({"event": "order.paid", "target": "partner_demo"}).encode("utf-8")),
-        ("POST", "http://stream.aurora-ai.dev/v1/chat/completions", {"Content-Type": "application/json", "Accept": "text/event-stream", "User-Agent": ua_web}, json.dumps({"model": "aurora-fast-3", "stream": True, "messages": [{"role": "user", "content": "诊断 429 限流原因"}]}).encode("utf-8")),
-        ("POST", "http://api.aurora-cloud.dev/v2/orders/checkout", base_json_hdr, json.dumps({"sku": "qing-desktop-pro", "qty": 1, "currency": "CNY"}).encode("utf-8")),
-        ("GET", "http://api.aurora-cloud.dev/v2/workspace/overview", {**base_json_hdr, "X-Client-Version": "v1.1.0"}, None),
-    ]
-
-    print(f"[capture] 发送 {len(plan)} 条模拟业务请求...", flush=True)
-    for m, u, h, b in plan:
-        try:
-            code = send_via_proxy(proxy_port, m, u, h, b)
-            print(f"  {m:4s} {code} {u}", flush=True)
-        except Exception as e:
-            print(f"  {m:4s} ERR {u}: {e}", flush=True)
-
-    time.sleep(0.5)
-
-    try:
-        flows_resp = api_json(api_base, "GET", "/api/flows")
-        flows = flows_resp if isinstance(flows_resp, list) else (flows_resp or {}).get("flows", [])
-        for f in flows:
-            fid = str(f.get("id", ""))
-            url = str(f.get("url", ""))
-            status = int(f.get("status", 0) or 0)
-            if status == 429:
-                api_json(api_base, "POST", "/api/flows/highlight", {"ids": [fid], "value": "yellow"})
-                api_json(api_base, "POST", "/api/flows/remark", {"ids": [fid], "value": "触发突发限流"})
-            elif status == 502:
-                api_json(api_base, "POST", "/api/flows/highlight", {"ids": [fid], "value": "red"})
-                api_json(api_base, "POST", "/api/flows/remark", {"ids": [fid], "value": "上游连接重置"})
-            elif "flutter-shop" in url and "feed" in url:
+    flows_resp = api_json(api_base, "GET", "/api/flows")
+    flows = flows_resp if isinstance(flows_resp, list) else (flows_resp or {}).get("flows", [])
+    ids: dict[str, str] = {}
+    for f in flows:
+        fid = str(f.get("id", ""))
+        url = str(f.get("url", ""))
+        status = int(f.get("status", 0) or 0)
+        if status == 429:
+            api_json(api_base, "POST", "/api/flows/highlight", {"ids": [fid], "value": "yellow"})
+            api_json(api_base, "POST", "/api/flows/remark", {"ids": [fid], "value": "Rate Limit 429"})
+        elif status == 502:
+            api_json(api_base, "POST", "/api/flows/highlight", {"ids": [fid], "value": "red"})
+            api_json(api_base, "POST", "/api/flows/remark", {"ids": [fid], "value": "Upstream 502"})
+        elif "flutter-shop" in url and "feed" in url:
+            api_json(api_base, "POST", "/api/flows/highlight", {"ids": [fid], "value": "teal"})
+            api_json(api_base, "POST", "/api/flows/remark", {"ids": [fid], "value": "Android Flutter"})
+            ids["flutter"] = fid
+        elif "orders/checkout" in url:
+            try:
+                api_json(api_base, "POST", "/api/flows/highlight", {"ids": [fid], "value": "blue"})
+            except Exception:
+                pass
+            api_json(api_base, "POST", "/api/flows/remark", {"ids": [fid], "value": "Breakpoint Edited"})
+            ids["checkout"] = fid
+        elif "env=staging" in url:
+            ids["staging"] = fid
+        elif "env=prod" in url:
+            api_json(api_base, "POST", "/api/flows/highlight", {"ids": [fid], "value": "green"})
+            ids["prod"] = fid
+        elif "aurora-realtime" in url:
+            try:
                 api_json(api_base, "POST", "/api/flows/highlight", {"ids": [fid], "value": "teal"})
-                api_json(api_base, "POST", "/api/flows/remark", {"ids": [fid], "value": "Android Flutter"})
-            elif "workspace/overview" in url:
-                api_json(api_base, "POST", "/api/flows/highlight", {"ids": [fid], "value": "green"})
-    except Exception as e:
-        print(f"[capture] 高亮/备注设置跳过: {e}", flush=True)
+            except Exception:
+                pass
+            api_json(api_base, "POST", "/api/flows/remark", {"ids": [fid], "value": "WSS Live"})
+            ids["wss"] = fid
+    print(f"[capture] 关键 Flow IDs: {ids}", flush=True)
+    return ids
 
 
 def _ease_in_out_cubic(t: float) -> float:
@@ -229,10 +209,17 @@ class SmoothCursorRecorder:
     def __init__(self, page: Page, clip_dir: Path) -> None:
         self.page = page
         self.clip_dir = clip_dir
+        if self.clip_dir.exists():
+            shutil.rmtree(self.clip_dir)
         self.clip_dir.mkdir(parents=True, exist_ok=True)
         self.idx = 0
         self.x = 720.0
         self.y = 450.0
+        self._install_overlay()
+        self._sync_cursor(self.x, self.y, pressed=False, visible=True)
+
+    def reattach(self, page: Page) -> None:
+        self.page = page
         self._install_overlay()
         self._sync_cursor(self.x, self.y, pressed=False, visible=True)
 
@@ -309,7 +296,7 @@ class SmoothCursorRecorder:
         for _ in range(frames):
             self.snap(step_ms)
 
-    def glide_to(self, tx: float, ty: float, frames: int = 10, step_ms: int = 20) -> None:
+    def glide_to(self, tx: float, ty: float, frames: int = 8, step_ms: int = 18) -> None:
         sx, sy = self.x, self.y
         for i in range(1, frames + 1):
             t = _ease_in_out_cubic(i / frames)
@@ -320,26 +307,21 @@ class SmoothCursorRecorder:
             self.snap(step_ms)
         self.x, self.y = tx, ty
 
-    def click_at(self, tx: float, ty: float, hold_before: int = 3, hold_after: int = 12, glide_frames: int = 10) -> None:
+    def click_at(self, tx: float, ty: float, hold_before: int = 2, hold_after: int = 10, glide_frames: int = 8) -> None:
         self.glide_to(tx, ty, frames=glide_frames)
-        # 悬停停顿，让真实 :hover 与 tooltip 清晰呈现
-        self.hold(hold_before, step_ms=45)
-
-        # 按下瞬间：真实 mousedown + 光标微缩 + 涟漪起波
+        self.hold(hold_before, step_ms=42)
         self.page.mouse.down()
         self._sync_cursor(tx, ty, pressed=True, visible=True)
         self._set_ripple(tx, ty, 0.08)
-        self.snap(28)
+        self.snap(26)
         self._set_ripple(tx, ty, 0.24)
-        self.snap(28)
-
-        # 抬起触发真实点击回调，同时逐帧扩散涟漪并完整捕获界面响应动画
+        self.snap(26)
         self.page.mouse.up()
         self._sync_cursor(tx, ty, pressed=False, visible=True)
         for i in range(hold_after):
-            prog = 0.36 + (i + 1) * 0.14
+            prog = 0.36 + (i + 1) * 0.16
             self._set_ripple(tx, ty, prog if prog < 1.0 else -1.0)
-            self.snap(45)
+            self.snap(42)
         self._set_ripple(tx, ty, -1.0)
 
     def click_locator(
@@ -348,9 +330,9 @@ class SmoothCursorRecorder:
         x_ratio: float = 0.5,
         y_ratio: float = 0.5,
         max_x_offset: float | None = None,
-        hold_before: int = 3,
-        hold_after: int = 12,
-        glide_frames: int = 10,
+        hold_before: int = 2,
+        hold_after: int = 10,
+        glide_frames: int = 8,
     ) -> bool:
         if loc.count() == 0 or not loc.is_visible():
             return False
@@ -371,10 +353,10 @@ def close_all_modals(page: Page) -> None:
         """() => {
             const qrClose = document.getElementById('btnQrClose');
             if (qrClose && qrClose.offsetParent !== null) qrClose.click();
-            document.querySelectorAll('.overlay.show, .overlay.open, .rpd.show, .rpd.open, .modal.show, .modal.open, .drawer.show, .drawer.open, .qr-mask.show, .qr-mask.open').forEach(el => {
+            document.querySelectorAll('.overlay.show, .overlay.open, .rpd.show, .rpd.open, .modal.show, .modal.open, .qr-mask.show, .qr-mask.open').forEach(el => {
                 el.classList.remove('show', 'open');
             });
-            ['androidCertOverlay','androidCertDlg','certOverlay','certDlg','qrOverlay','qrDlg','setDrawer','setOverlay'].forEach(id => {
+            ['androidCertOverlay','androidCertDlg','certOverlay','certDlg','qrOverlay','qrDlg'].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) el.classList.remove('show', 'open');
             });
@@ -385,172 +367,178 @@ def close_all_modals(page: Page) -> None:
     page.wait_for_timeout(240)
 
 
-def capture_raw_and_clips(api_base: str) -> None:
-    RAW_DIR.mkdir(parents=True, exist_ok=True)
-    if CLIPS_DIR.exists():
-        shutil.rmtree(CLIPS_DIR)
-    CLIPS_DIR.mkdir(parents=True, exist_ok=True)
+def capture_locale(page: Page, api_base: str, lang_key: str, locale_mode: str, flow_ids: dict[str, str]) -> None:
+    raw_dir = RAW_DIR / lang_key
+    clips_dir = CLIPS_DIR / lang_key
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    clips_dir.mkdir(parents=True, exist_ok=True)
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch(channel="msedge", headless=True, args=["--disable-gpu-sandbox"])
-        ctx = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1)
-        page = ctx.new_page()
+    print(f"\n[capture:{lang_key}] 切换语言 -> {locale_mode}", flush=True)
+    api_json(api_base, "POST", "/api/locale", {"mode": locale_mode})
+    api_json(api_base, "POST", "/api/theme", {"theme": "dark", "mode": "dark", "accent": "#fcb334"})
 
-        api_json(api_base, "POST", "/api/theme", {"theme": "dark", "mode": "dark"})
-        page.goto(f"{api_base}/", wait_until="networkidle", timeout=30000)
-        page.wait_for_timeout(1100)
+    page.goto(f"{api_base}/", wait_until="networkidle", timeout=30000)
+    page.wait_for_timeout(1000)
 
-        def click_flow_and_wait_detail(kw: str) -> None:
-            row = page.locator("tr[data-id]", has_text=kw).first
-            if row.count() > 0:
-                row.click(timeout=5000)
-                page.evaluate("() => { if (typeof openDetail === 'function') openDetail(); }")
-                page.wait_for_timeout(550)
+    def click_flow_and_wait_detail(kw: str) -> None:
+        row = page.locator("tr[data-id]", has_text=kw).first
+        if row.count() > 0:
+            row.click(timeout=5000)
+            page.evaluate("() => { if (typeof openDetail === 'function') openDetail(); }")
+            page.wait_for_timeout(550)
 
-        def ensure_resp_body_tab() -> None:
-            for label in ("响应体", "Body", "JSON"):
-                btn = page.locator("#resSubTabs button, .qd-subtabs button", has_text=label).first
-                if btn.count() > 0 and btn.is_visible():
-                    btn.click(timeout=2500)
-                    page.wait_for_timeout(250)
-                    return
+    def ensure_resp_body_tab() -> None:
+        tab = page.locator('#respTabs .subtab[data-rtab="body"]').first
+        if tab.count() > 0 and tab.is_visible():
+            tab.click(timeout=2500)
+            page.wait_for_timeout(250)
 
-        # ── 1) 高清原始静图 ──
-        click_flow_and_wait_detail("workspace/overview")
-        ensure_resp_body_tab()
-        page.wait_for_timeout(500)
-        page.screenshot(path=str(RAW_DIR / "raw_main_dark.png"))
-        print("[capture] saved raw_main_dark.png", flush=True)
+    # 1) Hero 深色主界面（prod overview）
+    click_flow_and_wait_detail("env=prod")
+    ensure_resp_body_tab()
+    page.wait_for_timeout(450)
+    page.screenshot(path=str(raw_dir / "raw_main_dark.png"))
+    print(f"[capture:{lang_key}] saved raw_main_dark.png", flush=True)
 
-        click_flow_and_wait_detail("flutter-shop")
-        ensure_resp_body_tab()
-        page.wait_for_timeout(350)
-        page.screenshot(path=str(RAW_DIR / "raw_flutter_flow.png"))
-        print("[capture] saved raw_flutter_flow.png", flush=True)
+    # 2) Flutter 响应详情
+    click_flow_and_wait_detail("flutter-shop")
+    ensure_resp_body_tab()
+    page.wait_for_timeout(350)
+    page.screenshot(path=str(raw_dir / "raw_flutter_flow.png"))
+    print(f"[capture:{lang_key}] saved raw_flutter_flow.png", flush=True)
 
-        click_flow_and_wait_detail("workspace/overview")
-        ensure_resp_body_tab()
-        api_json(api_base, "POST", "/api/theme", {"theme": "light", "mode": "light"})
-        page.evaluate("() => { if (typeof applyTheme === 'function') applyTheme('light'); document.documentElement.setAttribute('data-theme', 'light'); }")
-        page.wait_for_timeout(600)
-        page.screenshot(path=str(RAW_DIR / "raw_main_light.png"))
-        print("[capture] saved raw_main_light.png", flush=True)
-
-        api_json(api_base, "POST", "/api/theme", {"theme": "dark", "mode": "dark"})
-        page.evaluate("() => { if (typeof applyTheme === 'function') applyTheme('dark'); document.documentElement.setAttribute('data-theme', 'dark'); }")
-        page.wait_for_timeout(450)
-
-        # 干净的证书二维码弹窗（因监听 0.0.0.0，无 127.0.0.1 警告条）
-        page.locator("#tbQr").click(timeout=5000)
-        page.wait_for_timeout(650)
-        page.screenshot(path=str(RAW_DIR / "raw_cert_qr.png"))
-        print("[capture] saved raw_cert_qr.png", flush=True)
-        close_all_modals(page)
-
-        # 证书管理与 Android 模块弹窗
-        page.evaluate("() => { if (typeof openCertModal === 'function') openCertModal(); }")
-        page.wait_for_timeout(600)
-        page.evaluate("() => { const b = document.getElementById('btnCertOpenAndroid'); if (b) b.click(); }")
-        page.wait_for_timeout(500)
-        page.evaluate("() => { ['certOverlay','certDlg'].forEach(id => document.getElementById(id)?.classList.remove('show','open')); }")
-        page.wait_for_timeout(150)
-        page.screenshot(path=str(RAW_DIR / "raw_cert_android.png"))
-        print("[capture] saved raw_cert_android.png", flush=True)
-        close_all_modals(page)
-
-        # 统计面板静图
-        page.locator("#toolStats").click(timeout=5000)
-        page.wait_for_timeout(600)
-        page.screenshot(path=str(RAW_DIR / "raw_stats.png"))
-        print("[capture] saved raw_stats.png", flush=True)
-        page.locator("#toolStats").click(timeout=5000)
-        page.wait_for_timeout(250)
-
-        # 外观设置页面静图（真实点击 #toolSettings）
-        page.locator("#toolSettings").click(timeout=5000)
-        page.wait_for_timeout(650)
-        page.screenshot(path=str(RAW_DIR / "raw_settings_appearance.png"))
-        print("[capture] saved raw_settings_appearance.png", flush=True)
-        page.keyboard.press("Escape")
-        page.wait_for_timeout(300)
-
-        # ── 2) 重录 3 段 100% 真实鼠标交互帧序列 ──
-        # 重新加载干净主页避免状态残留
-        page.goto(f"{api_base}/", wait_until="networkidle", timeout=20000)
-        page.wait_for_timeout(900)
-        click_flow_and_wait_detail("workspace/overview")
-        ensure_resp_body_tab()
+    # 3) 断点响应快照对比（v1.3.2）
+    click_flow_and_wait_detail("orders/checkout")
+    ensure_resp_body_tab()
+    page.wait_for_timeout(350)
+    diff_btn = page.locator('.bp-resp-seg .qseg-btn[data-bp-mode="diff"]').first
+    if diff_btn.count() > 0 and diff_btn.is_visible():
+        diff_btn.click(timeout=3000)
         page.wait_for_timeout(400)
+    page.screenshot(path=str(raw_dir / "raw_bp_diff_detail.png"))
+    print(f"[capture:{lang_key}] saved raw_bp_diff_detail.png", flush=True)
 
-        # Clip 1: 实时抓包切换行 + 切换响应头/响应体标签 + 点选 429 异常
-        rec1 = SmoothCursorRecorder(page, CLIPS_DIR / "clip_capture_inspect")
-        rec1.hold(8)
-        rec1.click_locator(page.locator("tr[data-id]", has_text="orders/checkout").first, max_x_offset=260, hold_before=4, hold_after=14, glide_frames=10)
-        rec1.click_locator(page.locator("tr[data-id]", has_text="flutter-shop").first, max_x_offset=260, hold_before=4, hold_after=14, glide_frames=10)
-        hdr_tab = page.locator("#resSubTabs button, .qd-subtabs button", has_text="响应头").first
-        if hdr_tab.count() > 0 and hdr_tab.is_visible():
-            rec1.click_locator(hdr_tab, hold_before=3, hold_after=11, glide_frames=9)
-        body_tab = page.locator("#resSubTabs button, .qd-subtabs button", has_text="响应体").first
-        if body_tab.count() > 0 and body_tab.is_visible():
-            rec1.click_locator(body_tab, hold_before=3, hold_after=10, glide_frames=8)
-        rec1.click_locator(page.locator("tr[data-id]", has_text="billing/quota").first, max_x_offset=260, hold_before=4, hold_after=14, glide_frames=10)
-        print(f"[capture] clip_capture_inspect: {rec1.idx} frames", flush=True)
+    # 4) Hero 浅色主界面
+    click_flow_and_wait_detail("env=prod")
+    ensure_resp_body_tab()
+    api_json(api_base, "POST", "/api/theme", {"theme": "light", "mode": "light", "accent": "#fcb334"})
+    page.evaluate("() => { if (typeof applyTheme === 'function') applyTheme('light'); document.documentElement.setAttribute('data-theme', 'light'); }")
+    page.wait_for_timeout(600)
+    page.screenshot(path=str(raw_dir / "raw_main_light.png"))
+    print(f"[capture:{lang_key}] saved raw_main_light.png", flush=True)
 
-        # Clip 2: 顶部真实点击 #tbQr 弹出干净二维码 -> 点击 #btnQrClose 关闭 -> 打开证书管理与 Android 证书弹窗
-        close_all_modals(page)
-        rec2 = SmoothCursorRecorder(page, CLIPS_DIR / "clip_mobile_cert")
-        rec2.hold(7)
-        rec2.click_locator(page.locator("#tbQr"), hold_before=5, hold_after=18, glide_frames=12)
-        rec2.click_locator(page.locator("#btnQrClose"), hold_before=4, hold_after=9, glide_frames=10)
-        # 真实点击顶部菜单「证书」查看证书管理
-        cert_menu = page.locator(".menuitem", has_text="证书").first
-        if cert_menu.count() > 0 and cert_menu.is_visible():
-            rec2.click_locator(cert_menu, hold_before=4, hold_after=8, glide_frames=10)
-            cert_item = page.locator(".menu-item, .dd-item, [role='menuitem']", has_text="证书管理").first
-            if cert_item.count() > 0 and cert_item.is_visible():
-                rec2.click_locator(cert_item, hold_before=3, hold_after=14, glide_frames=8)
-            else:
-                page.keyboard.press("Escape")
-                page.evaluate("() => { if (typeof openCertModal === 'function') openCertModal(); }")
-                rec2.hold(14)
-        else:
-            page.evaluate("() => { if (typeof openCertModal === 'function') openCertModal(); }")
-            rec2.hold(14)
-        # 若移动端 Tab 或 USB 安装按钮可见则真实点击
-        and_btn = page.locator("#btnCertOpenAndroid")
-        if and_btn.count() > 0 and and_btn.is_visible():
-            rec2.click_locator(and_btn, hold_before=4, hold_after=16, glide_frames=10)
-        else:
-            rec2.hold(10)
-        print(f"[capture] clip_mobile_cert: {rec2.idx} frames", flush=True)
+    api_json(api_base, "POST", "/api/theme", {"theme": "dark", "mode": "dark", "accent": "#fcb334"})
+    page.evaluate("() => { if (typeof applyTheme === 'function') applyTheme('dark'); document.documentElement.setAttribute('data-theme', 'dark'); }")
+    page.wait_for_timeout(450)
 
-        # Clip 3: 真实点击 #toolSettings -> 点浅色 -> 点深色 -> 点蓝/青/琥珀强调色 -> 关闭 -> 点 #toolStats
-        close_all_modals(page)
-        click_flow_and_wait_detail("workspace/overview")
-        ensure_resp_body_tab()
-        rec3 = SmoothCursorRecorder(page, CLIPS_DIR / "clip_theme_stats")
-        rec3.hold(7)
-        rec3.click_locator(page.locator("#toolSettings"), hold_before=4, hold_after=12, glide_frames=11)
-        light_btn = page.locator('#themeRow .theme-btn[data-theme="light"]')
-        if light_btn.count() > 0 and light_btn.is_visible():
-            rec3.click_locator(light_btn, hold_before=4, hold_after=14, glide_frames=10)
-        dark_btn = page.locator('#themeRow .theme-btn[data-theme="dark"]')
-        if dark_btn.count() > 0 and dark_btn.is_visible():
-            rec3.click_locator(dark_btn, hold_before=4, hold_after=11, glide_frames=8)
-        for acc in ("#057aff", "#16b2a0", "#fcb334"):
-            sw = page.locator(f'#accRow .acc-sw[data-acc="{acc}"]')
-            if sw.count() > 0 and sw.is_visible():
-                rec3.click_locator(sw, hold_before=2, hold_after=9, glide_frames=8)
-        page.keyboard.press("Escape")
-        rec3.hold(6)
-        rec3.click_locator(page.locator("#toolStats"), hold_before=4, hold_after=18, glide_frames=11)
-        print(f"[capture] clip_theme_stats: {rec3.idx} frames", flush=True)
+    # 5) 干净二维码弹窗（0.0.0.0 监听，无 127.0.0.1 警告条）
+    page.locator("#tbQr").click(timeout=5000)
+    page.wait_for_timeout(700)
+    page.screenshot(path=str(raw_dir / "raw_cert_qr.png"))
+    print(f"[capture:{lang_key}] saved raw_cert_qr.png", flush=True)
+    close_all_modals(page)
 
-        browser.close()
+    # 6) Android 系统证书模块弹窗（已连在线模拟器，无 ADB 报错）
+    page.evaluate("() => { if (typeof openCertModal === 'function') openCertModal(); }")
+    page.wait_for_timeout(600)
+    page.evaluate("() => { const b = document.getElementById('btnCertOpenAndroid'); if (b) b.click(); }")
+    page.wait_for_timeout(1400)
+    page.evaluate("() => { ['certOverlay','certDlg'].forEach(id => document.getElementById(id)?.classList.remove('show','open')); }")
+    page.wait_for_timeout(200)
+    page.screenshot(path=str(raw_dir / "raw_cert_android.png"))
+    print(f"[capture:{lang_key}] saved raw_cert_android.png", flush=True)
+    close_all_modals(page)
+
+    # 7) 统计面板静图
+    page.locator("#toolStats").click(timeout=5000)
+    page.wait_for_timeout(600)
+    page.screenshot(path=str(raw_dir / "raw_stats.png"))
+    print(f"[capture:{lang_key}] saved raw_stats.png", flush=True)
+    page.locator("#toolStats").click(timeout=5000)
+    page.wait_for_timeout(250)
+
+    # 8) 独立 /diff 会话对比窗口（staging vs prod）
+    if flow_ids.get("staging") and flow_ids.get("prod"):
+        intent = {
+            "left": {"source": "live", "id": flow_ids["staging"]},
+            "right": {"source": "live", "id": flow_ids["prod"]},
+            "ts": int(time.time() * 1000),
+        }
+        page.evaluate(
+            "(val) => { localStorage.setItem('qing.tool.intent.diff', JSON.stringify(val)); }",
+            intent,
+        )
+        page.goto(f"{api_base}/diff", wait_until="networkidle", timeout=30000)
+        page.wait_for_timeout(1000)
+        # 切到完整对照或响应体差异，确保双栏并排高亮清晰
+        page.screenshot(path=str(raw_dir / "raw_diff_window.png"))
+        print(f"[capture:{lang_key}] saved raw_diff_window.png", flush=True)
+
+    # ── 录制 3 段 100% 真实鼠标交互帧序列 ──
+    # Clip 1: HTTPS/H2/WSS 实时抓包 + 断点快照对比切换 + 429 定位
+    page.goto(f"{api_base}/", wait_until="networkidle", timeout=20000)
+    page.wait_for_timeout(900)
+    click_flow_and_wait_detail("env=prod")
+    ensure_resp_body_tab()
+    page.wait_for_timeout(350)
+
+    rec1 = SmoothCursorRecorder(page, clips_dir / "clip_capture_inspect")
+    rec1.hold(6)
+    rec1.click_locator(page.locator("tr[data-id]", has_text="orders/checkout").first, max_x_offset=260, hold_before=3, hold_after=10, glide_frames=8)
+    orig_btn = page.locator('.bp-resp-seg .qseg-btn[data-bp-mode="orig"]').first
+    if orig_btn.count() > 0 and orig_btn.is_visible():
+        rec1.click_locator(orig_btn, hold_before=2, hold_after=9, glide_frames=7)
+    diff_btn = page.locator('.bp-resp-seg .qseg-btn[data-bp-mode="diff"]').first
+    if diff_btn.count() > 0 and diff_btn.is_visible():
+        rec1.click_locator(diff_btn, hold_before=2, hold_after=12, glide_frames=7)
+    rec1.click_locator(page.locator("tr[data-id]", has_text="aurora-realtime").first, max_x_offset=260, hold_before=3, hold_after=11, glide_frames=8)
+    rec1.click_locator(page.locator("tr[data-id]", has_text="flutter-shop").first, max_x_offset=260, hold_before=3, hold_after=10, glide_frames=8)
+    rec1.click_locator(page.locator("tr[data-id]", has_text="billing/quota").first, max_x_offset=260, hold_before=3, hold_after=11, glide_frames=8)
+    print(f"[capture:{lang_key}] clip_capture_inspect: {rec1.idx} frames", flush=True)
+
+    # Clip 2: 干净扫码二维码 + 证书管理 + Android 模块（无报错）
+    close_all_modals(page)
+    rec2 = SmoothCursorRecorder(page, clips_dir / "clip_mobile_cert")
+    rec2.hold(6)
+    rec2.click_locator(page.locator("#tbQr"), hold_before=3, hold_after=14, glide_frames=9)
+    rec2.click_locator(page.locator("#btnQrClose"), hold_before=3, hold_after=8, glide_frames=8)
+    cert_menu = page.locator('.menuitem[data-menu="cert"]').first
+    if cert_menu.count() > 0 and cert_menu.is_visible():
+        rec2.click_locator(cert_menu, hold_before=3, hold_after=7, glide_frames=8)
+        page.evaluate("() => { if (typeof openCertModal === 'function') openCertModal(); }")
+        rec2.hold(10)
+    and_btn = page.locator("#btnCertOpenAndroid")
+    if and_btn.count() > 0 and and_btn.is_visible():
+        rec2.click_locator(and_btn, hold_before=3, hold_after=16, glide_frames=8)
+    print(f"[capture:{lang_key}] clip_mobile_cert: {rec2.idx} frames", flush=True)
+
+    # Clip 3: 真实独立 /settings 路由切换主题与强调色 -> 返回主窗展开统计面板
+    page.goto(f"{api_base}/settings", wait_until="networkidle", timeout=20000)
+    page.wait_for_timeout(800)
+    rec3 = SmoothCursorRecorder(page, clips_dir / "clip_theme_stats")
+    rec3.hold(6)
+    light_btn = page.locator('#themeRow .theme-btn[data-theme="light"]')
+    if light_btn.count() > 0 and light_btn.is_visible():
+        rec3.click_locator(light_btn, hold_before=3, hold_after=12, glide_frames=8)
+    dark_btn = page.locator('#themeRow .theme-btn[data-theme="dark"]')
+    if dark_btn.count() > 0 and dark_btn.is_visible():
+        rec3.click_locator(dark_btn, hold_before=3, hold_after=10, glide_frames=7)
+    for acc in ("#057aff", "#16b2a0", "#fcb334"):
+        sw = page.locator(f'#accRow .acc-sw[data-acc="{acc}"]')
+        if sw.count() > 0 and sw.is_visible():
+            rec3.click_locator(sw, hold_before=2, hold_after=8, glide_frames=7)
+    page.goto(f"{api_base}/", wait_until="networkidle", timeout=20000)
+    page.wait_for_timeout(700)
+    click_flow_and_wait_detail("env=prod")
+    ensure_resp_body_tab()
+    rec3.reattach(page)
+    rec3.hold(4)
+    rec3.click_locator(page.locator("#toolStats"), hold_before=3, hold_after=15, glide_frames=9)
+    print(f"[capture:{lang_key}] clip_theme_stats: {rec3.idx} frames", flush=True)
 
 
 def main() -> None:
-    build_core()
+    build_binaries()
     if SANDBOX_DIR.exists():
         shutil.rmtree(SANDBOX_DIR, ignore_errors=True)
     cert_dir = SANDBOX_DIR / "certs"
@@ -558,8 +546,7 @@ def main() -> None:
     cert_dir.mkdir(parents=True, exist_ok=True)
     cfg_dir.mkdir(parents=True, exist_ok=True)
 
-    mock = MockUpstreamServer()
-    mock_port = mock.start()
+    mock_proc, mock_port, mock_ws_port = start_mock_upstream()
     proxy_port = free_port()
     api_port = free_port()
     api_base = f"http://127.0.0.1:{api_port}"
@@ -568,16 +555,13 @@ def main() -> None:
     env["QING_CONFIG_DIR"] = str(cfg_dir)
     env["QING_CERT_GATE"] = "0"
 
-    # 使用 :<proxy_port> 监听以便证书二维码弹窗展示真实局域网地址而无 127.0.0.1 警告条
-    proc = subprocess.Popen(
+    # 显式监听 0.0.0.0:<proxy_port>，使二维码与顶栏展示干净局域网地址而无 127.0.0.1 警告条
+    core_proc = subprocess.Popen(
         [
             str(CORE_BIN),
-            "-addr",
-            f":{proxy_port}",
-            "-api",
-            f"127.0.0.1:{api_port}",
-            "-certdir",
-            str(cert_dir),
+            "-addr", f"0.0.0.0:{proxy_port}",
+            "-api", f"127.0.0.1:{api_port}",
+            "-certdir", str(cert_dir),
         ],
         env=env,
         stdout=subprocess.DEVNULL,
@@ -585,17 +569,28 @@ def main() -> None:
     )
     try:
         wait_health(api_base)
-        print(f"[capture] 隔离内核已就绪 api={api_base} proxy=:{proxy_port} mock=127.0.0.1:{mock_port}", flush=True)
-        seed_traffic_and_rules(api_base, proxy_port, mock_port)
-        capture_raw_and_clips(api_base)
-        print("[capture] 全部真实交互帧与高清原始图采集完成！", flush=True)
+        print(f"[capture] 隔离内核就绪 api={api_base} proxy=0.0.0.0:{proxy_port} mock={mock_port}/{mock_ws_port}", flush=True)
+        flow_ids = seed_flows(api_base, proxy_port, cert_dir / "qing-ca.pem", mock_port, mock_ws_port)
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel="msedge", headless=True, args=["--disable-gpu-sandbox"])
+            ctx = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1)
+            page = ctx.new_page()
+            for lang_key, locale_mode in LANG_MAP.items():
+                capture_locale(page, api_base, lang_key, locale_mode, flow_ids)
+            browser.close()
+        print("\n[capture] 中英双语桌面端原始图与交互帧采集全部完成！", flush=True)
     finally:
-        proc.terminate()
+        core_proc.terminate()
         try:
-            proc.wait(timeout=5)
+            core_proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            proc.kill()
-        mock.stop()
+            core_proc.kill()
+        mock_proc.terminate()
+        try:
+            mock_proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            mock_proc.kill()
 
 
 if __name__ == "__main__":
