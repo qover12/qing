@@ -18,49 +18,74 @@
       "name": "LICENSE",
       "size": 1061,
       "sha256": "0d42d865776a4b3b570bc472f8d9dd575933e3636db1782f76834aec6363868e",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/LICENSE"
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/LICENSE",
+      "cnUrls": [
+        "https://cnb.cool/qover12/qing/-/releases/download/v1.3.2/LICENSE"
+      ]
     },
     {
       "name": "SHA256SUMS.txt",
       "size": 638,
       "sha256": "4a6585fefa388fc9e7efd8c066bb943343131af8b91224017800b2c00defe8e6",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/SHA256SUMS.txt"
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/SHA256SUMS.txt",
+      "cnUrls": [
+        "https://cnb.cool/qover12/qing/-/releases/download/v1.3.2/SHA256SUMS.txt"
+      ]
     },
     {
       "name": "THIRD_PARTY_NOTICES.md",
       "size": 34253,
       "sha256": "a9961d020e6f1ea781c8813dbe644e4e97e6609786d600b4316c8ee9f7ac7f7a",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/THIRD_PARTY_NOTICES.md"
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/THIRD_PARTY_NOTICES.md",
+      "cnUrls": [
+        "https://cnb.cool/qover12/qing/-/releases/download/v1.3.2/THIRD_PARTY_NOTICES.md"
+      ]
     },
     {
       "name": "qing-1.3.2-mac-amd64.zip",
       "size": 45769329,
       "sha256": "df2169eb43bd14cd9ed87fc3624f035d1a8da7b00623e8803cf279e3e3fc3bee",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/qing-1.3.2-mac-amd64.zip"
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/qing-1.3.2-mac-amd64.zip",
+      "cnUrls": [
+        "https://cnb.cool/qover12/qing/-/releases/download/v1.3.2/qing-1.3.2-mac-amd64.zip"
+      ]
     },
     {
       "name": "qing-1.3.2-mac-arm64.zip",
       "size": 43875299,
       "sha256": "714834aa41359d44684398b144e2efc7eb5abe7decbecb6b6dfe0d393766698a",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/qing-1.3.2-mac-arm64.zip"
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/qing-1.3.2-mac-arm64.zip",
+      "cnUrls": [
+        "https://cnb.cool/qover12/qing/-/releases/download/v1.3.2/qing-1.3.2-mac-arm64.zip"
+      ]
     },
     {
       "name": "qing-v1.3.2-android-arm64-v8a.apk",
       "size": 25120969,
       "sha256": "2228b5d3a51a8011d23b25f4584acffea9f9e199d72491098b5f5a38dddbca42",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/qing-v1.3.2-android-arm64-v8a.apk"
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/qing-v1.3.2-android-arm64-v8a.apk",
+      "cnUrls": [
+        "https://cnb.cool/qover12/qing/-/releases/download/v1.3.2/qing-v1.3.2-android-arm64-v8a.apk"
+      ]
     },
     {
       "name": "qing-v1.3.2-android-x86_64.apk",
       "size": 26472653,
       "sha256": "78c2041a2b713a622a887d71b9f0eea17da48bb38b67b60be305f97805408499",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/qing-v1.3.2-android-x86_64.apk"
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/qing-v1.3.2-android-x86_64.apk",
+      "cnUrls": [
+        "https://cnb.cool/qover12/qing/-/releases/download/v1.3.2/qing-v1.3.2-android-x86_64.apk"
+      ]
     },
     {
       "name": "qing-v1.3.2-windows-amd64.zip",
       "size": 14297789,
       "sha256": "f704b51ee1f569f733069b4c3fa1da7ecf9bf8987874d07f8f1985758389c7f7",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/qing-v1.3.2-windows-amd64.zip"
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/qing-v1.3.2-windows-amd64.zip",
+      "cnUrls": [
+        "https://cnb.cool/qover12/qing/-/releases/download/v1.3.2/qing-v1.3.2-windows-amd64.zip"
+      ]
     }
-  ]
+  ],
+  "cnReleasesUrl": "https://cnb.cool/qover12/qing/-/releases/tag/v1.3.2"
 }
