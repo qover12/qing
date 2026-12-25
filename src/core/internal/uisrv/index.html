@@ -23,12 +23,12 @@
 })();
 </script>
 <style>
-:root{--boot-bg:#2b2b2b;--boot-fg:#a0a0a2;--boot-ac:#fcb334}
-html.light{--boot-bg:white;--boot-fg:dimgray}
+:root{--boot-bg:#2b2b2b;--boot-fg:#a0a0a2;--boot-spin-fg:#b3b3b5}
+html.light{--boot-bg:white;--boot-fg:dimgray;--boot-spin-fg:#55575a}
 html,body{margin:0;background:var(--bg,var(--boot-bg))}
 #bootMask{position:fixed;inset:0;z-index:var(--z-max);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:var(--bg,var(--boot-bg));opacity:1;transition:opacity .18s ease}
 #bootMask.hide{opacity:0;pointer-events:none}
-.boot-spin{width:28px;height:28px;border-radius:50%;border:2px solid rgba(128,128,128,.22);border-top-color:var(--accent,var(--boot-ac));animation:bootspin .85s linear infinite}
+.boot-spin{width:28px;height:28px;border-radius:50%;border:2px solid rgba(128,128,128,.22);border-top-color:var(--fg2,var(--boot-spin-fg));animation:bootspin .85s linear infinite}
 @keyframes bootspin{to{transform:rotate(360deg)}}
 .boot-text{font-size:var(--fs-2,.85rem);color:var(--fg3,var(--boot-fg));letter-spacing:.3px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif}
 </style>
@@ -1849,7 +1849,7 @@ document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, f
                   </div>
                 </div>
                 <div class="set-item-body">
-                  <!-- ssot-allow: 16色强调色板数据色 --><div class="acc-row" id="accRow"><button class="acc-sw" type="button" data-acc="#fcb334" title="默认色" aria-label="默认色" style="background:#FCB334" data-i18n-aria-label="htmlui.acc_default" data-i18n-title="htmlui.acc_default"></button><button class="acc-sw" type="button" data-acc="#63ba46" title="绿色" aria-label="绿色" style="background:#63BA46" data-i18n-aria-label="fl.hl_green" data-i18n-title="fl.hl_green"></button><button class="acc-sw" type="button" data-acc="#228b22" title="森绿色" aria-label="森绿色" style="background:#228B22" data-i18n-aria-label="htmlui.acc_forest" data-i18n-title="htmlui.acc_forest"></button><button class="acc-sw" type="button" data-acc="#808000" title="橄榄色" aria-label="橄榄色" style="background:#808000" data-i18n-aria-label="htmlui.acc_olive" data-i18n-title="htmlui.acc_olive"></button><button class="acc-sw" type="button" data-acc="#16b2a0" title="青色" aria-label="青色" style="background:#16B2A0" data-i18n-aria-label="fl.hl_teal" data-i18n-title="fl.hl_teal"></button><button class="acc-sw" type="button" data-acc="#057aff" title="蓝色" aria-label="蓝色" style="background:#057AFF" data-i18n-aria-label="fl.hl_blue" data-i18n-title="fl.hl_blue"></button><button class="acc-sw" type="button" data-acc="#6064eb" title="靛青色" aria-label="靛青色" style="background:#6064EB" data-i18n-aria-label="htmlui.acc_indigo" data-i18n-title="htmlui.acc_indigo"></button><button class="acc-sw" type="button" data-acc="#ffc726" title="黄色" aria-label="黄色" style="background:#FFC726" data-i18n-aria-label="fl.hl_yellow" data-i18n-title="fl.hl_yellow"></button><button class="acc-sw" type="button" data-acc="#f7811c" title="橙色" aria-label="橙色" style="background:#F7811C" data-i18n-aria-label="htmlui.acc_orange" data-i18n-title="htmlui.acc_orange"></button><button class="acc-sw" type="button" data-acc="#ff7f50" title="珊瑚色" aria-label="珊瑚色" style="background:#FF7F50" data-i18n-aria-label="htmlui.acc_coral" data-i18n-title="htmlui.acc_coral"></button><button class="acc-sw" type="button" data-acc="#d2691e" title="巧克力色" aria-label="巧克力色" style="background:#D2691E" data-i18n-aria-label="htmlui.acc_chocolate" data-i18n-title="htmlui.acc_chocolate"></button><button class="acc-sw" type="button" data-acc="#a52a2a" title="棕色" aria-label="棕色" style="background:#A52A2A" data-i18n-aria-label="htmlui.acc_brown" data-i18n-title="htmlui.acc_brown"></button><button class="acc-sw" type="button" data-acc="#e0383e" title="红色" aria-label="红色" style="background:#E0383E" data-i18n-aria-label="fl.hl_red" data-i18n-title="fl.hl_red"></button><button class="acc-sw" type="button" data-acc="#963d96" title="紫色" aria-label="紫色" style="background:#963D96" data-i18n-aria-label="htmlui.acc_purple" data-i18n-title="htmlui.acc_purple"></button><button class="acc-sw" type="button" data-acc="#f7509e" title="粉色" aria-label="粉色" style="background:#F7509E" data-i18n-aria-label="htmlui.acc_pink" data-i18n-title="htmlui.acc_pink"></button><button class="acc-sw" type="button" data-acc="#989898" title="石墨灰" aria-label="石墨灰" style="background:#989898" data-i18n-aria-label="htmlui.acc_graphite" data-i18n-title="htmlui.acc_graphite"></button><button class="acc-custom" id="accCustom" type="button" data-tip="自定义强调色" aria-label="自定义强调色" aria-haspopup="dialog" aria-expanded="false" data-i18n-tip="htmlui.acc_custom" data-i18n-aria-label="htmlui.acc_custom"></button></div>
+                  <!-- ssot-allow: 17色强调色板数据色 --><div class="acc-row" id="accRow"><button class="acc-sw" type="button" data-acc="#38bdf8" title="默认色" aria-label="默认色" style="background:#38BDF8" data-i18n-aria-label="htmlui.acc_default" data-i18n-title="htmlui.acc_default"></button><button class="acc-sw" type="button" data-acc="#63ba46" title="绿色" aria-label="绿色" style="background:#63BA46" data-i18n-aria-label="fl.hl_green" data-i18n-title="fl.hl_green"></button><button class="acc-sw" type="button" data-acc="#228b22" title="森绿色" aria-label="森绿色" style="background:#228B22" data-i18n-aria-label="htmlui.acc_forest" data-i18n-title="htmlui.acc_forest"></button><button class="acc-sw" type="button" data-acc="#808000" title="橄榄色" aria-label="橄榄色" style="background:#808000" data-i18n-aria-label="htmlui.acc_olive" data-i18n-title="htmlui.acc_olive"></button><button class="acc-sw" type="button" data-acc="#16b2a0" title="青色" aria-label="青色" style="background:#16B2A0" data-i18n-aria-label="fl.hl_teal" data-i18n-title="fl.hl_teal"></button><button class="acc-sw" type="button" data-acc="#057aff" title="蓝色" aria-label="蓝色" style="background:#057AFF" data-i18n-aria-label="fl.hl_blue" data-i18n-title="fl.hl_blue"></button><button class="acc-sw" type="button" data-acc="#6064eb" title="靛青色" aria-label="靛青色" style="background:#6064EB" data-i18n-aria-label="htmlui.acc_indigo" data-i18n-title="htmlui.acc_indigo"></button><button class="acc-sw" type="button" data-acc="#fcb334" title="琥珀黄" aria-label="琥珀黄" style="background:#FCB334" data-i18n-aria-label="htmlui.acc_amber" data-i18n-title="htmlui.acc_amber"></button><button class="acc-sw" type="button" data-acc="#ffc726" title="黄色" aria-label="黄色" style="background:#FFC726" data-i18n-aria-label="fl.hl_yellow" data-i18n-title="fl.hl_yellow"></button><button class="acc-sw" type="button" data-acc="#f7811c" title="橙色" aria-label="橙色" style="background:#F7811C" data-i18n-aria-label="htmlui.acc_orange" data-i18n-title="htmlui.acc_orange"></button><button class="acc-sw" type="button" data-acc="#ff7f50" title="珊瑚色" aria-label="珊瑚色" style="background:#FF7F50" data-i18n-aria-label="htmlui.acc_coral" data-i18n-title="htmlui.acc_coral"></button><button class="acc-sw" type="button" data-acc="#d2691e" title="巧克力色" aria-label="巧克力色" style="background:#D2691E" data-i18n-aria-label="htmlui.acc_chocolate" data-i18n-title="htmlui.acc_chocolate"></button><button class="acc-sw" type="button" data-acc="#a52a2a" title="棕色" aria-label="棕色" style="background:#A52A2A" data-i18n-aria-label="htmlui.acc_brown" data-i18n-title="htmlui.acc_brown"></button><button class="acc-sw" type="button" data-acc="#e0383e" title="红色" aria-label="红色" style="background:#E0383E" data-i18n-aria-label="fl.hl_red" data-i18n-title="fl.hl_red"></button><button class="acc-sw" type="button" data-acc="#963d96" title="紫色" aria-label="紫色" style="background:#963D96" data-i18n-aria-label="htmlui.acc_purple" data-i18n-title="htmlui.acc_purple"></button><button class="acc-sw" type="button" data-acc="#f7509e" title="粉色" aria-label="粉色" style="background:#F7509E" data-i18n-aria-label="htmlui.acc_pink" data-i18n-title="htmlui.acc_pink"></button><button class="acc-sw" type="button" data-acc="#989898" title="石墨灰" aria-label="石墨灰" style="background:#989898" data-i18n-aria-label="htmlui.acc_graphite" data-i18n-title="htmlui.acc_graphite"></button><button class="acc-custom" id="accCustom" type="button" data-tip="自定义强调色" aria-label="自定义强调色" aria-haspopup="dialog" aria-expanded="false" data-i18n-tip="htmlui.acc_custom" data-i18n-aria-label="htmlui.acc_custom"></button></div>
                 </div>
               </div>
             </div>
@@ -3463,20 +3463,31 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
       <div class="bpexec-top">
         <div class="bpexec-line1">
           <span class="m" id="bpExecMethod"></span>
-          <span class="req" id="bpExecUrl"></span>
-          <span class="bpbadge" id="bpExecTimer"></span>
-          <button class="btn" id="bpExecExtend" title="延长 60 秒（单条最多累计 5 分钟）" data-i18n-title="htmlui.bp_extend_tip" data-i18n="htmlui.bp_extend">延长</button>
-          <button class="btn" id="bpExecContinue" title="按原样放行，不应用草稿里的修改" data-i18n-title="htmlui.bp_continue_tip" data-i18n="htmlui.bp_continue">继续</button>
-          <button class="btn" id="bpExecAbort" title="中止并断开连接（模拟网络中断，不回任何状态码）" data-i18n-title="htmlui.bp_abort_tip" data-i18n="htmlui.bp_abort">中止</button>
-          <button class="btn u-ml10" id="bpExecContinueAll" title="所有待办按原样放行，不应用修改" data-i18n-title="htmlui.bp_continue_all_tip" data-i18n="htmlui.bp_continue_all">全部继续</button>
-          <button class="btn" id="bpExecRunAll" title="对所有待办按各自草稿提交（Alt+Shift+Enter）" data-i18n-title="htmlui.bp_exec_all_tip" data-i18n="htmlui.bp_exec_all">全部执行</button>
-          <button class="btn" id="bpExecAbortAll" title="中止所有待办并丢弃草稿（Alt+Shift+Esc）" data-i18n-title="htmlui.bp_abort_all_tip" data-i18n="htmlui.bp_abort_all">全部中止</button>
-          <button class="btn primary" id="bpExecRun" data-i18n="term.run">执行</button>
+          <span class="req bpexec-url" id="bpExecUrl"></span>
+          <button class="qicon sm bpexec-copy" id="bpExecCopyUrl" type="button" data-i18n-tip="be.copy_url" data-tip="复制 URL" data-i18n-aria-label="be.copy_url" aria-label="复制 URL"><svg class="qi" viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_copy"/></svg></button>
+          <div class="bpexec-timer-grp">
+            <span class="bpbadge" id="bpExecTimer"></span>
+            <button class="btn sm bpexec-extend" id="bpExecExtend" type="button" data-i18n-tip="htmlui.bp_extend_tip" data-tip="延长 60 秒（单条最多累计 5 分钟）"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_tool_timestamp"/></svg><span data-i18n="be.extend_short">延长 +60s</span></button>
+          </div>
         </div>
         <div class="bpexec-note" id="bpExecNote"></div>
       </div>
       <div class="bppanes" id="bpExecPanes"></div>
       <div class="bpexec-body" id="bpExecBody"></div>
+      <div class="bpexec-foot" id="bpExecFoot">
+        <div class="bpexec-grp bpexec-batch" id="bpExecBatchGroup" hidden>
+          <span class="bpexec-grp-lbl" id="bpExecBatchLabel"></span>
+          <button class="btn" id="bpExecContinueAll" type="button" data-i18n-tip="be.batch_orig_tip" data-tip="所有待处理项忽略草稿，按原始报文放行"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ui_play"/></svg><span data-i18n="be.batch_orig">全部原样</span></button>
+          <button class="btn" id="bpExecRunAll" type="button" data-i18n-tip="be.batch_apply_tip" data-tip="所有待处理项按各自草稿应用并放行" data-tip-k="Alt+Shift+Enter"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_send"/></svg><span data-i18n="be.batch_apply">全部应用</span></button>
+          <button class="btn bp-danger" id="bpExecAbortAll" type="button" data-i18n-tip="be.batch_abort_tip" data-tip="中止所有待处理项并丢弃草稿（需确认）" data-tip-k="Alt+Shift+Esc"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_cancel"/></svg><span data-i18n="htmlui.bp_abort_all">全部中止</span></button>
+        </div>
+        <div class="bpexec-grp bpexec-cur" id="bpExecCurGroup">
+          <span class="bpexec-grp-lbl bpexec-cur-lbl" id="bpExecCurLabel" data-i18n="be.current_lbl" hidden>当前条</span>
+          <button class="btn bp-danger" id="bpExecAbort" type="button" data-i18n-tip="be.abort_tip_short" data-tip="中止当前条并断开连接（不返回状态码）"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_cancel"/></svg><span data-i18n="htmlui.bp_abort">中止</span></button>
+          <button class="btn" id="bpExecContinue" type="button" data-i18n-tip="be.release_orig_clean_tip" data-tip="当前没有修改，直接点右侧「放行」即可"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ui_play"/></svg><span data-i18n="be.release_orig">原样放行</span></button>
+          <button class="btn primary" id="bpExecRun" type="button" data-i18n-tip="be.release_clean_tip" data-tip="当前没有修改，直接按原始报文放行"><svg viewBox="0 0 24 24" fill="currentColor"><use href="/web/icons/sprite.svg#ic_action_send"/></svg><span id="bpExecRunLbl" data-i18n="be.release">放行</span></button>
+        </div>
+      </div>
     </div>
   </div>
 </div>

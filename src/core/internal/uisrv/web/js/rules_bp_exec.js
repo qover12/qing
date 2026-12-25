@@ -321,6 +321,7 @@ function bindBpExec(){
     // 否则点「还原」也会被当成切 tab 而丢掉
     const rst = e.target.closest('.bpreset');
     if(rst){
+      e.stopPropagation();
       const tt = rst.closest('.bptab');
       const _id = tt ? (tt.getAttribute('data-id') || '') : '';
       const src = (state.bpExec.list || []).find(x => x.id === _id);
@@ -413,6 +414,7 @@ function bindBpExec(){
     }
     bpCollectKv(tbl, kind);
     bpScheduleDraftSync();
+    bpSyncDirtyUI();
   });
 
   body.addEventListener('click', (e) => {
@@ -440,6 +442,8 @@ function bindBpExec(){
       tr.remove();
     }
     bpCollectKv(tbl, kind);
+    bpScheduleDraftSync();
+    bpSyncDirtyUI();
   });
 
   body.addEventListener('change', (e) => {
@@ -469,18 +473,33 @@ function bindBpExec(){
     if(t.id === 'bpStatCustom'){
       const d = bpCurDraft();
       const n = parseInt(t.value, 10);
-      if(d && n >= 100 && n <= 599) d.statusCode = n;
+      if(d && n >= 100 && n <= 599){
+        d.statusCode = n;
+        bpScheduleDraftSync();
+        bpSyncDirtyUI();
+      }
       return;
     }
   });
 
   body.addEventListener('input', (e) => {
+    if(e.target && e.target.id === 'bpStatCustom'){
+      const d = bpCurDraft();
+      const n = parseInt(e.target.value, 10);
+      if(d && n >= 100 && n <= 599){
+        d.statusCode = n;
+        bpScheduleDraftSync();
+        bpSyncDirtyUI();
+      }
+      return;
+    }
     if(e.target && e.target.id === 'bpBodyEdit'){
       const d = bpCurDraft();
       if(d){
         bpSetDraftBody(d, e.target.value);
         // 大正文不做草稿上行：一次就是几 MB，而它只影响「超时后还能不能看到草稿」
         if((e.target.value || '').length <= 65536) bpScheduleDraftSync();
+        bpSyncDirtyUI();
       }
     }
   });
@@ -515,6 +534,14 @@ function bindBpExec(){
     }
   });
 
+  const copyUrl = document.getElementById('bpExecCopyUrl');
+  if(copyUrl) copyUrl.onclick = () => {
+    const p = bpCurPending();
+    const d = p ? state.bpExec.drafts[p.id] : null;
+    const u = (d && d.url) || (p && p.url) || '';
+    if(!u) return;
+    if(typeof qCopyText === 'function') qCopyText(u, { okMsg: QI18N.t('be.copied_url') });
+  };
   const run = document.getElementById('bpExecRun');
   if(run) run.onclick = () => bpResolve('resume');
   const ab = document.getElementById('bpExecAbort');
@@ -523,19 +550,19 @@ function bindBpExec(){
   if(cont) cont.onclick = () => bpContinue();
   const ext = document.getElementById('bpExecExtend');
   if(ext) ext.onclick = () => bpExtend();
-  // ：这三个按钮必须在这里绑 —— 本函数在 DOM 就绪后调用；
-  // 写在脚本解析期会取不到 #bpexecPage 里的元素（旧实现一直没绑上）。
   const ra = document.getElementById('bpExecRunAll');
   if(ra) ra.onclick = () => bpResolveAll('resume');
   const aa = document.getElementById('bpExecAbortAll');
-  if(aa) aa.onclick = () => bpResolveAll('abort');
+  if(aa) aa.onclick = () => bpConfirmAbortAll();
   const ca = document.getElementById('bpExecContinueAll');
   if(ca) ca.onclick = () => bpContinueAll();
   document.addEventListener('keydown', (e) => {
     if(!document.body.classList.contains('bpexecwin')) return;
+    if(document.querySelector('#cfmDlg.show, #bpJsonDlg.show')) return;
     if(!(e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey)) return;
+    if(_bpResolving) return;
     if(e.key === 'Enter'){ e.preventDefault(); bpResolveAll('resume'); return; }
-    if(e.key === 'Escape'){ e.preventDefault(); bpResolveAll('abort'); return; }
+    if(e.key === 'Escape'){ e.preventDefault(); bpConfirmAbortAll(); return; }
   });
 }
 
@@ -573,20 +600,133 @@ function bpSyncBodyToDraft(){
   if(state.bpExec.pane === 'body' || state.bpExec.pane === 'raw') bpSetDraftBody(d, ta.value);
 }
 
+// ---------- 执行器状态联动（单源同步底栏 / 顶栏元数据 / 左侧行徽章） ----------
+let _bpResolving = false;
+let _bpAbortConfirmOpen = false;
+let _bpLastExpKey = '';
+
+function bpSetDynTip(el, text){
+  if(!el) return;
+  if(text){
+    el.setAttribute('data-tip', text);
+    el.removeAttribute('data-i18n-tip');
+  }else{
+    el.removeAttribute('data-tip');
+  }
+}
+
+function bpBuildNoteHTML(p, d){
+  if(!p) return '';
+  let np = null;
+  try{ np = new URL((d && d.url) || p.url); }catch(e){}
+  const host = np ? np.host : (p.host || '');
+  const dirty = bpDraftDirty(p, d);
+  const exp = bpIsExpired(p);
+  const parts = [];
+  if(p.ruleName) parts.push('<span class="bp-meta-hit">' + esc(QI18N.t('bi.hit_bp', { name: p.ruleName })) + '</span>');
+  if(host) parts.push('<span class="bp-meta-host">' + bpEsc(host) + '</span>');
+  parts.push('<span class="bp-meta-stage">' + esc(p.phase === 'request' ? QI18N.t('bi.phase_req') : QI18N.t('bi.phase_resp')) + '</span>');
+  let html = parts.join('<span class="bp-meta-sep" aria-hidden="true">·</span>');
+  if(exp){
+    html += '<span class="bp-status-chip expired">' + esc(QI18N.t('be.timeout_banner')) + '</span>';
+  }else if(dirty){
+    html += '<span class="bp-status-chip dirty">' + esc(QI18N.t('bi.dirty_inline')) + '</span>';
+  }
+  return html;
+}
+
+function bpSyncSidebarRow(p, d){
+  const tabs = document.getElementById('bpExecTabs');
+  if(!tabs || !p) return;
+  const rows = tabs.querySelectorAll('.bprow');
+  let row = null;
+  for(let i = 0; i < rows.length; i++){
+    if(rows[i].getAttribute('data-id') === p.id){ row = rows[i]; break; }
+  }
+  if(!row) return;
+  const dirty = bpDraftDirty(p, d);
+  const exp = bpIsExpired(p);
+  row.classList.toggle('dirty', dirty);
+  row.classList.toggle('expired', exp);
+  const topEl = row.querySelector('.bprow-top');
+  if(topEl){
+    let badge = topEl.querySelector('.bpdirty');
+    if(dirty || exp){
+      if(!badge){
+        badge = document.createElement('span');
+        topEl.appendChild(badge);
+      }
+      badge.className = 'bpdirty' + (exp ? ' expired' : '');
+      badge.textContent = exp ? QI18N.t('be.timeout_short') : QI18N.t('be.dirty_short');
+      badge.setAttribute('data-tip', exp ? QI18N.t('bi.dirty_exp_tip') : QI18N.t('bi.dirty_tip'));
+    }else if(badge){
+      badge.remove();
+    }
+  }
+  const subEl = row.querySelector('.bprow-sub');
+  if(subEl){
+    let rst = subEl.querySelector('.bpreset');
+    if(dirty && !exp){
+      if(!rst){
+        rst = document.createElement('button');
+        rst.type = 'button';
+        rst.className = 'bpreset';
+        subEl.appendChild(rst);
+      }
+      rst.textContent = QI18N.t('fa.restore');
+      rst.setAttribute('data-tip', QI18N.t('bi.revert_tip'));
+    }else if(rst){
+      rst.remove();
+    }
+  }
+}
+
+function bpSyncDirtyUI(){
+  const list = bpListForPhase();
+  const p = bpCurPending();
+  const d = p ? state.bpExec.drafts[p.id] : null;
+  const showBatch = list.length >= 2;
+
+  const batchGrp = document.getElementById('bpExecBatchGroup');
+  const batchLbl = document.getElementById('bpExecBatchLabel');
+  const curGrp = document.getElementById('bpExecCurGroup');
+  const curLbl = document.getElementById('bpExecCurLabel');
+  if(batchGrp) batchGrp.hidden = !showBatch;
+  if(curLbl) curLbl.hidden = !showBatch;
+  if(curGrp) curGrp.classList.toggle('has-batch', showBatch);
+  if(batchLbl) batchLbl.textContent = showBatch ? QI18N.t('be.batch_lbl', { n: list.length }) : '';
+
+  if(p){
+    const noteEl = document.getElementById('bpExecNote');
+    if(noteEl) noteEl.innerHTML = bpBuildNoteHTML(p, d);
+    const urlEl = document.getElementById('bpExecUrl');
+    if(urlEl){
+      const fullUrl = (d && d.url) || p.url || '';
+      if(fullUrl) urlEl.setAttribute('data-tip', fullUrl);
+      else urlEl.removeAttribute('data-tip');
+    }
+    bpSyncSidebarRow(p, d);
+  }
+  bpSetActionsEnabled(!!p, p);
+}
+
 // ---------- 执行 / 中止 ----------
 
 async function bpResolve(action, opts){
+  if(_bpResolving) return;
   closeBpJsonDlg();
   if(window.QKVOverlay) window.QKVOverlay.close(true);
   const applyEdits = !(opts && opts.applyEdits === false);
   const p = bpCurPending();
   const d = bpCurDraft();
   if(!p || !d){ toast(QI18N.t('be.no_pending')); return; }
+  if(bpIsExpired(p)){ toast(QI18N.t('be.auto_forwarded')); await bpPollPending(); return; }
   bpSyncBodyToDraft();
 
   const payload = bpResolvePayload(action, p, d, applyEdits);
 
-  bpSetActionsEnabled(false, null);
+  _bpResolving = true;
+  bpSetActionsEnabled(false, p);
   try{
     const r = await fetch(CORE + '/api/breakpoints/resolve?id=' + encodeURIComponent(p.id), {
       method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload),
@@ -600,19 +740,17 @@ async function bpResolve(action, opts){
     }
   }catch(e){
     toast(QI18N.t('be.exec_msg', { msg: e && e.message ? e.message : e }));
+  }finally{
+    _bpResolving = false;
   }
-  { const cur = bpCurPending(); bpSetActionsEnabled(!!cur, cur); }
 
-  // 立刻刷新一次，不等下一个轮询周期（用户点了「执行」就该马上看到它消失）
+  // 立刻刷新一次，不等下一个轮询周期（用户点了「放行」就该马上看到它消失）
   await bpPollPending();
+  bpSyncDirtyUI();
 }
 
 // ---------- 全部执行 / 全部中止 ----------
-// 全部执行 = 按**各自草稿**提交（用户明确：修改要原样发出去）；全部中止 = 丢弃草稿并中止。
-// ：只提交**用户真的改过**的字段。
-// 旧实现无条件全量回传正文 —— 而断点里的「正文」是转义文本，回传后图片直接变成
-// `\x89PNG...` 字面量发给上游（这就是「有时正常、有时破图」的根因）。
-// 「继续」用 noEdits 标记：连替换过的字节也不应用（语义就是原样放行）。
+// 全部应用 = 按**各自草稿**提交；全部中止 = 待处理 ≥ 2 条先确认，再丢弃草稿并中止。
 function bpResolvePayload(action, p, d, applyEdits){
   const payload = { action: action };
   if(action !== 'resume') return payload;
@@ -633,36 +771,61 @@ function bpResolvePayload(action, p, d, applyEdits){
   return payload;
 }
 
+async function bpConfirmAbortAll(){
+  if(_bpResolving || _bpAbortConfirmOpen) return;
+  const active = bpListForPhase().filter(x => !bpIsExpired(x));
+  if(!active.length){ toast(QI18N.t('be.no_pending')); return; }
+  if(active.length < 2){ return bpResolveAll('abort'); }
+  _bpAbortConfirmOpen = true;
+  try{
+    const side = state.bpExec.phase === 'response' ? QI18N.t('col.resp') : QI18N.t('col.req');
+    const ok = await openConfirm({
+      text: QI18N.t('be.abort_all_confirm', { n: active.length, side }),
+      okText: QI18N.t('htmlui.bp_abort_all'),
+    });
+    if(!ok) return;
+  }finally{
+    _bpAbortConfirmOpen = false;
+  }
+  return bpResolveAll('abort');
+}
+
 async function bpResolveAll(action, opts){
+  if(_bpResolving) return;
   closeBpJsonDlg();
   if(window.QKVOverlay) window.QKVOverlay.close(true);
   const applyEdits = !(opts && opts.applyEdits === false);
-  // 拆窗：只处置**本窗 phase** 的待办，不会误伤另一个窗口的。
-  const list = bpListForPhase().slice();
-  if(!list.length){ toast(QI18N.t('be.no_pending')); return; }
+  // 拆窗：只处置**本窗 phase** 且未超时的待办，不会误伤另一个窗口的。
+  const list = bpListForPhase().filter(x => !bpIsExpired(x)).slice();
+  if(!list.length){ toast(QI18N.t('be.no_pending')); await bpPollPending(); bpSyncDirtyUI(); return; }
   bpSyncBodyToDraft();
-  bpSetActionsEnabled(false, null);
+  _bpResolving = true;
+  bpSetActionsEnabled(false, bpCurPending());
   let okc = 0, failc = 0;
-  for(const p of list){
-    const d = state.bpExec.drafts[p.id];
-    if(!d) continue;
-    try{
-      const r = await fetch(CORE + '/api/breakpoints/resolve?id=' + encodeURIComponent(p.id), {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify(bpResolvePayload(action, p, d, applyEdits)),
-      });
-      if(r.status === 409) continue;      // 已超时自动放行：不算失败
-      if(!r.ok){ failc++; continue; }
-      okc++;
-      state.bpExec.done[p.id] = { action: action, at: Date.now(), dirty: bpDraftDirty(p, d) };
-    }catch(e){ failc++; }
+  try{
+    for(const p of list){
+      const d = state.bpExec.drafts[p.id];
+      if(!d) continue;
+      try{
+        const r = await fetch(CORE + '/api/breakpoints/resolve?id=' + encodeURIComponent(p.id), {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify(bpResolvePayload(action, p, d, applyEdits)),
+        });
+        if(r.status === 409) continue;      // 已超时自动放行：不算失败
+        if(!r.ok){ failc++; continue; }
+        okc++;
+        state.bpExec.done[p.id] = { action: action, at: Date.now(), dirty: bpDraftDirty(p, d) };
+      }catch(e){ failc++; }
+    }
+  }finally{
+    _bpResolving = false;
   }
-  { const cur = bpCurPending(); bpSetActionsEnabled(!!cur, cur); }
   toast(action === 'abort'
     ? QI18N.t('be.aborted_n', { ok: okc, fail: failc ? QI18N.t('be.fail_count_part', { n: failc }) : '' })
     : (applyEdits ? QI18N.t('be.executed_n', { ok: okc, fail: failc ? QI18N.t('be.fail_count_part', { n: failc }) : '' }) : QI18N.t('be.forwarded_n', { ok: okc, fail: failc ? QI18N.t('be.fail_count_part', { n: failc }) : '' })));
   state.bpExec.fp = '';                  // 强制重绘（列表已清空）
   await bpPollPending();
+  bpSyncDirtyUI();
 }
 
 // 草稿防抖写回内核：让「改过的内容」在超时后仍能在调试列表里查看/复制
@@ -689,33 +852,88 @@ function bpTickTimer(){
   const el = document.getElementById('bpExecTimer');
   if(!el) return;
   const p = bpCurPending();
-  if(!p){ el.textContent = ''; el.classList.remove('warn'); el.style.display = 'none'; return; }
+  if(!p){
+    el.textContent = '';
+    el.classList.remove('warn', 'expired');
+    el.style.display = 'none';
+    _bpLastExpKey = '';
+    return;
+  }
   el.style.display = '';
-  const left = Math.max(0, Math.round(((p.deadlineMs || 0) - Date.now()) / 1000));
-  el.textContent = QI18N.t('be.countdown', { n: left });
-  el.classList.toggle('warn', left <= 10);
-}
-
-// ：动作按钮统一启停（7 个按钮共用一个入口，避免漏掉新增项）。
-// p 为当前待办；延长已达 5 分钟上限时单独置灰。
-function bpSetActionsEnabled(on, p){
-  ['bpExecRun','bpExecAbort','bpExecContinue','bpExecRunAll','bpExecAbortAll','bpExecContinueAll','bpExecExtend']
-    .forEach(id => { const b = document.getElementById(id); if(b) b.disabled = !on; });
-  const ex = document.getElementById('bpExecExtend');
-  if(ex && on && p){
-    const cap = Number(p.createdMs || 0) + Number(p.timeoutSec || 60) * 1000 + 5 * 60 * 1000;
-    ex.disabled = Number(p.deadlineMs || 0) >= cap;
+  const exp = bpIsExpired(p);
+  const left = exp ? 0 : Math.max(0, Math.ceil(((p.deadlineMs || 0) - Date.now()) / 1000));
+  el.textContent = exp ? QI18N.t('be.timeout_short') : QI18N.t('be.countdown', { n: left });
+  el.classList.toggle('warn', !exp && left <= 10);
+  el.classList.toggle('expired', exp);
+  const expKey = p.id + '|' + (exp ? '1' : '0');
+  if(expKey !== _bpLastExpKey){
+    _bpLastExpKey = expKey;
+    bpSyncDirtyUI();
   }
 }
 
-// 「继续」表示直接放行原始报文，不应用草稿修改。
+// 动作按钮统一启停与动态文案/提示单一真源。
+function bpSetActionsEnabled(on, p){
+  const list = bpListForPhase();
+  const hasAnyActive = list.some(x => !bpIsExpired(x));
+  const d = p ? state.bpExec.drafts[p.id] : null;
+  const exp = !!(p && bpIsExpired(p));
+  const dirty = !!(p && bpDraftDirty(p, d));
+  const usable = !!(on && p && !exp && !_bpResolving);
+  const batchUsable = !!(on && hasAnyActive && !_bpResolving);
+
+  const copyBtn = document.getElementById('bpExecCopyUrl');
+  if(copyBtn) copyBtn.disabled = !p;
+
+  const runBtn = document.getElementById('bpExecRun');
+  const runLbl = document.getElementById('bpExecRunLbl');
+  if(runBtn){
+    runBtn.disabled = !usable;
+    const label = (dirty && !exp) ? QI18N.t('be.apply_release') : QI18N.t('be.release');
+    if(runLbl) runLbl.textContent = label;
+    bpSetDynTip(runBtn, exp ? QI18N.t('be.expired_action_tip') : (dirty ? QI18N.t('be.release_dirty_tip') : QI18N.t('be.release_clean_tip')));
+  }
+
+  const contBtn = document.getElementById('bpExecContinue');
+  if(contBtn){
+    contBtn.disabled = !(usable && dirty);
+    bpSetDynTip(contBtn, exp ? QI18N.t('be.expired_action_tip') : (dirty ? QI18N.t('be.release_orig_tip') : QI18N.t('be.release_orig_clean_tip')));
+  }
+
+  const abortBtn = document.getElementById('bpExecAbort');
+  if(abortBtn){
+    abortBtn.disabled = !usable;
+    bpSetDynTip(abortBtn, exp ? QI18N.t('be.expired_action_tip') : QI18N.t('be.abort_tip_short'));
+  }
+
+  const runAll = document.getElementById('bpExecRunAll');
+  const contAll = document.getElementById('bpExecContinueAll');
+  const abortAll = document.getElementById('bpExecAbortAll');
+  if(runAll){ runAll.disabled = !batchUsable; bpSetDynTip(runAll, QI18N.t('be.batch_apply_tip')); }
+  if(contAll){ contAll.disabled = !batchUsable; bpSetDynTip(contAll, QI18N.t('be.batch_orig_tip')); }
+  if(abortAll){ abortAll.disabled = !batchUsable; bpSetDynTip(abortAll, QI18N.t('be.batch_abort_tip')); }
+
+  const ex = document.getElementById('bpExecExtend');
+  if(ex){
+    const cap = p ? (Number(p.createdMs || 0) + Number(p.timeoutSec || 60) * 1000 + 5 * 60 * 1000) : 0;
+    const capped = !!(p && Number(p.deadlineMs || 0) >= cap);
+    ex.disabled = !(usable && !capped);
+    bpSetDynTip(ex, exp ? QI18N.t('be.extend_expired_tip') : (capped ? QI18N.t('be.extend_capped_tip') : QI18N.t('htmlui.bp_extend_tip')));
+  }
+}
+
+// 「原样放行」表示忽略草稿修改、直接放行原始报文。
 function bpContinue(){ return bpResolve('resume', { applyEdits: false }); }
 function bpContinueAll(){ return bpResolveAll('resume', { applyEdits: false }); }
 
 // 「延长」= 让内核真的把这条的定时器往后推 60s（上限 5 分钟）。
 async function bpExtend(){
+  if(_bpResolving) return;
   const p = bpCurPending();
   if(!p){ toast(QI18N.t('be.no_pending')); return; }
+  if(bpIsExpired(p)){ toast(QI18N.t('be.auto_forwarded')); bpSyncDirtyUI(); return; }
+  _bpResolving = true;
+  bpSetActionsEnabled(false, p);
   try{
     const r = await fetch(CORE + '/api/breakpoints/extend?id=' + encodeURIComponent(p.id), {
       method:'POST', headers:{'Content-Type':'application/json'}, body:'{}',
@@ -726,10 +944,12 @@ async function bpExtend(){
     const it = (state.bpExec.list || []).find(x => x.id === p.id);
     if(it && j && j.deadlineMs) it.deadlineMs = Number(j.deadlineMs);
     bpTickTimer();
-    bpSetActionsEnabled(true, it || p);
     toast((j && j.capped) ? QI18N.t('be.extend_capped') : QI18N.t('be.extended_60'));
   }catch(e){
     toast(QI18N.t('be.extend_msg', { msg: e && e.message ? e.message : e }));
+  }finally{
+    _bpResolving = false;
+    bpSyncDirtyUI();
   }
 }
 

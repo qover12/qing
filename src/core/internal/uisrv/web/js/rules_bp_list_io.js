@@ -495,14 +495,17 @@ function bpEditRefreshLocale(){
 }
 window.bpEditRefreshLocale = bpEditRefreshLocale;
 function bpExecRefreshLocale(){
-  if(typeof BPEXEC_WIN === 'undefined' || !BPEXEC_WIN) return;
+  const isReqWin = (typeof BPEXEC_WIN !== 'undefined' && BPEXEC_WIN);
+  const isRespWin = (typeof BPRES_WIN !== 'undefined' && BPRES_WIN);
+  if(!isReqWin && !isRespWin) return;
   const isResp = !!(state && state.bpExec && state.bpExec.phase === 'response');
   document.title = isResp ? QI18N.t('be.win_title_resp') : QI18N.t('be.win_title_req');
   const bar = document.querySelector('#childTitleBar .ctb-title');
-  if(bar) bar.textContent = isResp ? QI18N.t('win.title.bpexecwin') : QI18N.t('win.title.bpexecwin');
+  if(bar) bar.textContent = QI18N.t('win.title.bpexecwin');
   if(state && state.bpExec){
     state.bpExec.fp = '';
     bpExecRender();
+    if(typeof bpSyncDirtyUI === 'function') bpSyncDirtyUI();
   }
 }
 window.bpExecRefreshLocale = bpExecRefreshLocale;
@@ -958,24 +961,43 @@ function bpExecRender(){
     panes.innerHTML = '';
     body.innerHTML = '<div class="bpexec-empty">' + esc(QI18N.t('bi.no_pending_side', { side: state.bpExec.phase === 'response' ? QI18N.t('col.resp') : QI18N.t('col.req') })) + '<span class="sub">' + esc(QI18N.t('bi.no_pending_sub', { side: state.bpExec.phase === 'response' ? QI18N.t('col.resp') : QI18N.t('col.req') })) + '</span></div>';
     if(methodEl){ methodEl.textContent = ''; methodEl.className = 'm'; }
-    if(urlEl) urlEl.textContent = '';
+    if(urlEl){ urlEl.textContent = ''; urlEl.removeAttribute('data-tip'); }
     if(noteEl) noteEl.textContent = '';
+    const bg = document.getElementById('bpExecBatchGroup');
+    if(bg) bg.hidden = true;
+    const cl = document.getElementById('bpExecCurLabel');
+    if(cl) cl.hidden = true;
+    const cg = document.getElementById('bpExecCurGroup');
+    if(cg) cg.classList.remove('has-batch');
     bpSetActionsEnabled(false, null);
     return;
   }
 
-  // 左侧待办列表：一行 = 一条待办（方法 + URL），已修改/超时/还原都收进行内。
+  // 左侧待办列表：双行结构（方法 + 路径 + 状态徽章 / 主机 + 还原），悬停走 #rcTip 显示完整 URL。
   tabs.innerHTML = list.map((p) => {
-    const short = (() => { try{ const u = new URL(p.url); return u.pathname + (u.search || ''); }catch(e){ return p.url || ''; } })();
+    let short = p.url || '';
+    let host = p.host || '';
+    try{ const u = new URL(p.url); short = u.pathname + (u.search || ''); host = u.host || host; }catch(e){}
     const _dr = state.bpExec.drafts[p.id];
     const _dirty = bpDraftDirty(p, _dr);
     const _exp = bpIsExpired(p);
-    return `<div class="bptab bprow ${(bpCurPending() || {}).id === p.id ? 'on' : ''}${_dirty ? ' dirty' : ''}"
-      data-id="${bpEsc(p.id)}">
-      <span class="pm m ${bpEsc(methodClass(p.method || ''))}">${bpEsc(p.method || '')}</span>
-      <span class="bpurl">${bpEsc(short)}</span>
-      ${_dirty ? `<span class="bpdirty" title="${_exp ? QI18N.t('bi.dirty_exp_tip') : QI18N.t('bi.dirty_tip')}">${_exp ? QI18N.t('bi.timeout_badge') : QI18N.t('bi.dirty_badge')}</span>` : ''}
-      ${_dirty ? `<span class="bpreset" data-tip="${esc(QI18N.t('bi.revert_tip'))}">${esc(QI18N.t('fa.restore'))}</span>` : ''}
+    const _badge = _exp
+      ? `<span class="bpdirty expired" data-tip="${esc(QI18N.t('bi.dirty_exp_tip'))}">${esc(QI18N.t('be.timeout_short'))}</span>`
+      : (_dirty ? `<span class="bpdirty" data-tip="${esc(QI18N.t('bi.dirty_tip'))}">${esc(QI18N.t('be.dirty_short'))}</span>` : '');
+    const _rst = (_dirty && !_exp)
+      ? `<button type="button" class="bpreset" data-tip="${esc(QI18N.t('bi.revert_tip'))}">${esc(QI18N.t('fa.restore'))}</button>`
+      : '';
+    return `<div class="bptab bprow ${(bpCurPending() || {}).id === p.id ? 'on' : ''}${_dirty ? ' dirty' : ''}${_exp ? ' expired' : ''}"
+      data-id="${bpEsc(p.id)}" data-tip="${bpEsc(p.url || '')}">
+      <div class="bprow-top">
+        <span class="pm m ${bpEsc(methodClass(p.method || ''))}">${bpEsc(p.method || '')}</span>
+        <span class="bpurl">${bpEsc(short)}</span>
+        ${_badge}
+      </div>
+      <div class="bprow-sub">
+        <span class="bprow-host">${bpEsc(host)}</span>
+        ${_rst}
+      </div>
     </div>`;
   }).join('');
 
@@ -989,15 +1011,14 @@ function bpExecRender(){
     return;
   }
 
-  bpSetActionsEnabled(true, p);
   const m = String(d.method || p.method || '').toUpperCase();
   methodEl.textContent = m || '—';
   methodEl.className = m ? ('m ' + methodClass(m)) : 'm';
-  urlEl.textContent = d.url || p.url || '';
-  let np = null; try{ np = new URL(d.url || p.url); }catch(e){}
-  noteEl.innerHTML = (p.ruleName ? '<span class="hit">' + esc(QI18N.t('bi.hit_bp', { name: p.ruleName })) + '</span>　' : '')
-    + bpEsc(np ? np.host : (p.host || '')) + '　' + esc(QI18N.t('bi.stage_lbl')) + esc(p.phase === 'request' ? QI18N.t('bi.phase_req') : QI18N.t('bi.phase_resp'))
-    + (bpDraftDirty(p, d) ? (bpIsExpired(p) ? '　<span class="dirty">' + esc(QI18N.t('bi.dirty_exp_inline')) + '</span>' : '　<span class="dirty">' + esc(QI18N.t('bi.dirty_inline')) + '</span>') : '');
+  const fullUrl = d.url || p.url || '';
+  urlEl.textContent = fullUrl;
+  if(fullUrl) urlEl.setAttribute('data-tip', fullUrl);
+  else urlEl.removeAttribute('data-tip');
+  noteEl.innerHTML = (typeof bpBuildNoteHTML === 'function') ? bpBuildNoteHTML(p, d) : '';
 
   // 非文本正文（图片/表单/二进制）额外给一个「原文」页签：让用户还能看到整段报文长什么样。
   const _rawOk = ['multipart','image','binary'].indexOf(bpKindOf(p)) >= 0;
@@ -1038,6 +1059,7 @@ function bpExecRender(){
     });
   }
   bpTickTimer();
+  if(typeof bpSyncDirtyUI === 'function') bpSyncDirtyUI();
 }
 
 function bpPaneHTML(p, d){
