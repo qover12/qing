@@ -292,19 +292,16 @@ async function bpDownloadBody(p, part){
     const r = await fetch(bpBodyURL(p.id, side, part));
     if(!r.ok){ toast(QI18N.t('be.dl_http', { status: r.status })); return; }
     const blob = await r.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
     let name = 'body.bin';
     if(part >= 0){
       const pt = bpPartsOf(p).find(x => x.index === part);
       if(pt && pt.filename) name = pt.filename;
     }
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => { try{ URL.revokeObjectURL(url); }catch(e){} }, 4000);
+    if(typeof qingDownload === 'function'){
+      await qingDownload(name, blob);
+    }else{
+      toast(t('io.export_desktop_only'));
+    }
   }catch(e){ toast(QI18N.t('be.dl_msg', { msg: e && e.message ? e.message : e })); }
 }
 // ---------- 执行器事件 ----------
@@ -352,7 +349,11 @@ function bindBpExec(){
     closeBpJsonDlg();
     if(window.QKVOverlay) window.QKVOverlay.close(true);
     bpSyncBodyToDraft();       // 切走之前先把当前编辑内容落进草稿
-    state.bpExec.pane = p.getAttribute('data-p') || 'hdr';
+    const nextPane = p.getAttribute('data-p') || 'hdr';
+    if(nextPane !== state.bpExec.pane && panes._indRect){
+      panes._bpAnimPrev = { key: panes._indKey, rect: panes._indRect };
+    }
+    state.bpExec.pane = nextPane;
     bpExecRender();
   };
 

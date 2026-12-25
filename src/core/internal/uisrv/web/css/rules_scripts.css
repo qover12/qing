@@ -146,9 +146,11 @@ body.motion-reduced #qsRoot tr.qs-row,body.motion-reduced #qsRoot tr.qs-row td.q
 /* 模板窗 */
 #qsRoot .qs-tpl{display:flex;flex:1;min-height:0}
 #qsRoot .qs-tplleft{width:260px;flex:0 0 auto;border-right:1px solid var(--line);display:flex;flex-direction:column}
-#qsRoot .qs-tabs{display:flex;gap:18px;padding:10px 12px 0;border-bottom:1px solid var(--line)}
-#qsRoot .qs-tab{padding:6px 0 8px;font-size:12.5px;color:var(--fg2);cursor:pointer;border-bottom:2px solid transparent}
+/* 标注见 docs/ui/UI-基础控件与动效规范.md：.qs-tabs 接入 syncTabIndicator 并固定字重防抖 */
+#qsRoot .qs-tabs{display:flex;gap:18px;padding:10px 12px 0;border-bottom:1px solid var(--line);position:relative}
+#qsRoot .qs-tab{padding:6px 0 8px;font-size:12.5px;font-weight:500;color:var(--fg2);cursor:pointer;border-bottom:2px solid transparent;transition:color var(--m-micro) var(--ease-enter)}
 #qsRoot .qs-tab.on{color:var(--accent-text);border-bottom-color:var(--accent)}
+#qsRoot .qs-tabs.has-ind .qs-tab.on{border-bottom-color:transparent}
 #qsRoot .qs-tpllist{flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable}
 #qsRoot .qs-tplitem{padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 #qsRoot .qs-tplitem:hover{background:var(--bg3)}

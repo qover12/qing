@@ -1017,9 +1017,9 @@ table.ai-fp-table tbody tr.is-cap td.ai-fp-c-ico .fico{color:var(--fg-dis)}
   .zonefold-caret{display:inline-flex;align-items:center;justify-content:center;transition:transform var(--m-fast) var(--ease-enter),color var(--m-micro) var(--ease-enter)}
   .set-zone:not(.zonefold-closed):not(.zonefold-closing) > .zonefold-head .zonefold-caret,
   .section:not(.zonefold-closed):not(.zonefold-closing) > .zonefold-head .zonefold-caret{transform:rotate(90deg)}
-  .cert-fold.is-closing summary::after{transform:rotate(0deg)}
   .conn-head .cv{transition:transform var(--m-fast) var(--ease-enter),color var(--m-micro) var(--ease-enter)}
-  .jfold{transition:transform var(--m-micro) var(--ease-enter),color var(--m-micro) var(--ease-enter)}
+  .jfold svg{transition:transform var(--m-micro) var(--ease-enter)}
+  .jfold{transition:color var(--m-micro) var(--ease-enter)}
   .ai-tool .h{transition:color var(--m-micro) var(--ease-enter)}
   .ai-hd-caret{transition:transform var(--m-fast) var(--ease-enter),opacity var(--m-micro) var(--ease-enter)}
   /* 规则文件夹折叠箭头平滑过渡 */
@@ -1584,7 +1584,7 @@ body.aiwin .ai-ctrl .ai-plus{border-radius:50%}
   .u-ptr{cursor:pointer}
   tr.vpad-zero{height:0}
   /* 统一 [hidden] 显隐兜底，覆盖含 display:flex 的表单与空态节点 */
-  .subtabs[hidden],.det-head[hidden],.viewbar[hidden],.bpfield[hidden],.bpempty[hidden],.bphint[hidden],.re-wild[hidden],.set-inline-warn[hidden]{display:none}
+  .subtabs[hidden],.det-head[hidden],.viewbar[hidden],.bpfield[hidden],.bpempty[hidden],.bphint[hidden],.re-wild[hidden],.re-field-row[hidden],.re-direct-up[hidden],.re-direct-hint[hidden],.set-inline-warn[hidden]{display:none}
   /* index.html 静态排版与弹窗定宽收口类 */
   .u-p0{padding:0}
   .u-m0{margin:0}

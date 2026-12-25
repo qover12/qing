@@ -26,7 +26,7 @@ class CaptureStatus {
   final int collabFailures;
   final int collabConsecFailures;
   final String collabLastError;
-  final String collabState; // '' | connected | reconnecting | desktop_stopped | unreachable | ip_changed | identity_mismatch
+  final String collabState; // '' | connected | reconnecting | desktop_stopped | unreachable | ip_changed
   final String collabMessage;
   final bool collabNeedsRePair;
   final String collabCandidateProfileId;
@@ -1368,61 +1368,6 @@ class NativeBridge {
       };
     } catch (_) {
       return const {'internalDir': '', 'externalDir': ''};
-    }
-  }
-
-  static Future<bool> hasAllFilesAccess() async {
-    try {
-      final res = await _ch.invokeMethod<Map>('hasAllFilesAccess');
-      return res?['granted'] == true;
-    } catch (_) {
-      // 非 Android 原生环境（如 Widget 测试）不误报权限失效。
-      return true;
-    }
-  }
-
-  static Future<({bool granted, bool cancelled, String error})>
-      requestAllFilesAccess() async {
-    try {
-      final res = await _ch.invokeMethod<Map>('requestAllFilesAccess');
-      return (
-        granted: res?['granted'] == true,
-        cancelled: res?['cancelled'] == true,
-        error: (res?['error'] as String?) ?? '',
-      );
-    } catch (e) {
-      return (granted: false, cancelled: false, error: '$e');
-    }
-  }
-
-  static Future<
-      ({
-        bool ok,
-        bool cancelled,
-        String pickedPath,
-        String resolvedPath,
-        bool appendedQing,
-        String error,
-      })> pickStorageFolder() async {
-    try {
-      final res = await _ch.invokeMethod<Map>('pickStorageFolder');
-      return (
-        ok: res?['ok'] == true,
-        cancelled: res?['cancelled'] == true,
-        pickedPath: (res?['pickedPath'] as String?) ?? '',
-        resolvedPath: (res?['resolvedPath'] as String?) ?? '',
-        appendedQing: res?['appendedQing'] == true,
-        error: (res?['error'] as String?) ?? '',
-      );
-    } catch (e) {
-      return (
-        ok: false,
-        cancelled: false,
-        pickedPath: '',
-        resolvedPath: '',
-        appendedQing: false,
-        error: '$e',
-      );
     }
   }
 

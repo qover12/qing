@@ -100,6 +100,7 @@ body.zen #histSplitter{display:none}
 .itc-bp-st.st-aborted{background:color-mix(in srgb,var(--red) 16%,transparent);color:var(--red)}
 .itc-bp-st.st-bypassed{background:color-mix(in srgb,var(--orange) 14%,transparent);color:var(--fg2)}
 .itc-bp-note{flex:0 0 auto;font-size:var(--fs-1);color:var(--fg3);white-space:nowrap}
+.rw-tag-direct{display:inline-flex;align-items:center;margin-left:6px;padding:0 5px;font-size:var(--fs-1);line-height:1.4;border-radius:var(--r-xs);background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent);vertical-align:middle;white-space:nowrap}
 .itc-hit-cnt{flex:0 0 auto;color:var(--fg3);font-size:var(--fs-1)}
 .itc-hit-sp{flex:0 0 auto;width:4px}
 .itc-open{display:inline-flex;align-items:center;justify-content:center;line-height:1.35;flex:0 0 auto;cursor:pointer;font-size:var(--fs-1);padding:1px 10px;border:1px solid var(--line);border-radius:var(--r-xs);background:var(--bg3);color:var(--fg)}
@@ -631,7 +632,7 @@ body.zen #histSplitter{display:none}
     .reqhdr-text,.hdr-table,.kv-table,.rh-cell,.hk,.hv,
     .cookie-k,.cookie-v,.multipart-table,.mp-file,
     .raw-view,.raw-view-inner,.json-view,.hex-view,.hex-view-inner,.vbody,.plain-view,.plain-pre,
-    .ws-text,.dn-r,.itc-hit-name,.itc-hit-cnt
+    .ws-text,.qal-msg,.itc-hit-name,.itc-hit-cnt
   ){user-select:text;-webkit-user-select:text}
   /* 连接断开 / 等待响应与详情正文提示浮层的错误原文可选中；标题仍是壳层 */
   .ro-sub,.det-status .s-body,.qd-st-item-body{user-select:text;-webkit-user-select:text}
@@ -875,12 +876,10 @@ body.zen #histSplitter{display:none}
   .cert-hint:empty{display:none}
   .cert-path-row{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:var(--r-md);background:var(--glass-sub-bg, var(--bg));border:1px solid var(--glass-div, var(--line))}
   .cert-path-row code{flex:1;min-width:0;font-family:var(--font-mono);font-size:var(--fs-1);color:var(--fg2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .cert-fold{border:1px solid var(--glass-div, var(--line));border-radius:var(--r-lg);background:var(--glass-card-bg, var(--bg2));overflow:hidden}
-  .cert-fold summary{padding:9px 12px;font-size:var(--fs-2);font-weight:600;color:var(--fg2);cursor:pointer;-webkit-user-select:none;user-select:none;list-style:none;display:flex;align-items:center;justify-content:space-between}
-  .cert-fold summary::-webkit-details-marker{display:none}
-  .cert-fold summary::after{content:'▸';font-size:var(--fs-1);color:var(--fg3);transition:transform var(--m-fast) var(--ease-enter)}
-  .cert-fold[open] summary::after{transform:rotate(90deg)}
-  .cert-fold-body{padding:0 12px 11px;font-size:var(--fs-2);color:var(--fg2);line-height:1.85;border-top:1px solid var(--glass-div, var(--line));padding-top:9px}
+  /* 标注见 docs/ui/UI-基础控件与动效规范.md：卡片式折叠块复用 .qfold 统一箭头与展开动效 */
+  .qfold.cert-fold{border:1px solid var(--glass-div, var(--line));border-radius:var(--r-lg);background:var(--glass-card-bg, var(--bg2));overflow:hidden}
+  .qfold.cert-fold > summary{display:flex;align-items:center;gap:7px;width:100%;box-sizing:border-box;margin:0;padding:9px 12px;border-radius:0;font-family:var(--font-ui);font-size:var(--fs-2);font-weight:600;color:var(--fg2)}
+  .qfold.cert-fold > .qfold-body.cert-fold-body{margin:0;padding:9px 12px 11px;border:0;border-top:1px solid var(--glass-div, var(--line));border-radius:0;background:transparent;font-family:var(--font-ui);font-size:var(--fs-2);color:var(--fg2);line-height:1.85;white-space:normal;word-break:normal}
   .cert-fold-body ol{margin:0;padding-left:18px}
   .cert-grid2{display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px}
   .cert-guide-item{padding:6px 8px;border-radius:var(--r-md);border:1px solid transparent;transition:background var(--m-fast) var(--ease-enter),border-color var(--m-fast) var(--ease-enter)}

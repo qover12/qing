@@ -809,15 +809,15 @@ function renderSseTab(f){
   const fid = f.id;
   const keepMode = (_ssePanel && _ssePanel.flowId === fid) ? _ssePanel.mode : 'events';
   const keepFilter = (_ssePanel && _ssePanel.flowId === fid) ? (_ssePanel.filter || '') : '';
-  _ssePanel = { flowId: fid, mode: keepMode, filter: keepFilter, events: [], open: !!f.pending, total: 0, dropped: 0, timer: 0 };
+  const keepCs = (_ssePanel && _ssePanel.flowId === fid) ? !!_ssePanel.filterCs : false;
+  const keepRe = (_ssePanel && _ssePanel.flowId === fid) ? !!_ssePanel.filterRe : false;
+  _ssePanel = { flowId: fid, mode: keepMode, filter: keepFilter, filterCs: keepCs, filterRe: keepRe, filterCur: 0, findCtrl: null, events: [], open: !!f.pending, total: 0, dropped: 0, timer: 0 };
   const body = f.respBody || '';
   const html = `
     <div class="sse-wrap" data-sse-flow="${esc(fid)}">
       <div class="sse-bar">
         <span class="sse-badge" id="sseStatusBadge">${esc(QI18N.t('di.loading_sse'))}</span>
-        <div class="qsearch-wrap sse-filter-wrap">
-          <input id="sseFilterInp" class="sse-filter-in" type="text" data-qsearch value="${esc(keepFilter)}" placeholder="${esc(QI18N.t('di.filter_sse_ph'))}">
-        </div>
+        ${QFINDBAR.inlineHTML({ id: 'sseFilterInp', placeholder: QI18N.t('di.filter_sse_ph'), value: keepFilter, cs: keepCs, re: keepRe })}
         <div class="sse-mode-grp">
           <button class="tb ${keepMode==='events'?'on':''}" id="sseModeEvents" type="button">${esc(QI18N.t('di.event_stream'))}</button>
           <button class="tb ${keepMode==='raw'?'on':''}" id="sseModeRaw" type="button">${esc(QI18N.t('di.raw_text'))}</button>
@@ -832,12 +832,34 @@ function mountSsePanel(f, rawBody){
   if(!_ssePanel || _ssePanel.flowId !== f.id) return;
   const host = document.querySelector(`.sse-wrap[data-sse-flow="${CSS.escape(f.id)}"]`);
   if(!host) return;
-  const inp = host.querySelector('#sseFilterInp');
   const bEv = host.querySelector('#sseModeEvents');
   const bRaw = host.querySelector('#sseModeRaw');
-  if(inp) inp.addEventListener('input', () => { if(_ssePanel){ _ssePanel.filter = inp.value; paintSseContent(host, rawBody); } });
-  if(bEv) bEv.addEventListener('click', () => { if(_ssePanel){ _ssePanel.mode = 'events'; bEv.classList.add('on'); bRaw && bRaw.classList.remove('on'); paintSseContent(host, rawBody); } });
-  if(bRaw) bRaw.addEventListener('click', () => { if(_ssePanel){ _ssePanel.mode = 'raw'; bRaw.classList.add('on'); bEv && bEv.classList.remove('on'); paintSseContent(host, rawBody); } });
+  _ssePanel.findCtrl = QFINDBAR.bindInline(host, {
+    debounceMs: 90,
+    onChange(st){
+      if(!_ssePanel) return;
+      _ssePanel.filter = st.q;
+      _ssePanel.filterCs = st.cs;
+      _ssePanel.filterRe = st.re;
+      _ssePanel.filterCur = 0;
+      paintSseContent(host, rawBody, true);
+    },
+    onStep(delta){
+      if(!_ssePanel) return;
+      const box = host.querySelector('#sseContent');
+      const hits = box ? box.querySelectorAll('mark.search-mark') : [];
+      if(!hits.length) return;
+      _ssePanel.filterCur = QFINDBAR.setCurrentHit(hits, (_ssePanel.filterCur || 0) + delta, true);
+      if(_ssePanel.findCtrl){
+        _ssePanel.findCtrl.updateStatus({
+          q: _ssePanel.filter, cur: _ssePanel.filterCur, hits: hits.length,
+          rowMatched: _ssePanel._lastMatched, rowTotal: _ssePanel.mode === 'raw' ? 0 : _ssePanel.events.length, err: false
+        });
+      }
+    }
+  });
+  if(bEv) bEv.addEventListener('click', () => { if(_ssePanel){ _ssePanel.mode = 'events'; bEv.classList.add('on'); bRaw && bRaw.classList.remove('on'); paintSseContent(host, rawBody, false); } });
+  if(bRaw) bRaw.addEventListener('click', () => { if(_ssePanel){ _ssePanel.mode = 'raw'; bRaw.classList.add('on'); bEv && bEv.classList.remove('on'); paintSseContent(host, rawBody, false); } });
   pollSseEvents(f, host, rawBody);
 }
 async function pollSseEvents(f, host, rawBody){
@@ -896,7 +918,7 @@ function parseSseBodyClient(raw){
   flush();
   return out;
 }
-function paintSseContent(host, rawBody){
+function paintSseContent(host, rawBody, scrollCur){
   if(!_ssePanel) return;
   const badge = host.querySelector('#sseStatusBadge');
   const box = host.querySelector('#sseContent');
@@ -907,18 +929,29 @@ function paintSseContent(host, rawBody){
     badge.textContent = QI18N.t('di.sse_badge_txt', { st: stText, total: _ssePanel.total, drop: dropText });
     badge.style.color = _ssePanel.open ? 'var(--green, #22c55e)' : 'var(--fg3)';
   }
+  const built = QFINDBAR.buildRx(_ssePanel.filter || '', !!_ssePanel.filterCs, !!_ssePanel.filterRe);
   if(_ssePanel.mode === 'raw'){
     box.innerHTML = renderSseRawFallback(rawBody || _ssePanel.events.map(e => (e.event ? `event: ${e.event}\n` : '') + (e.id ? `id: ${e.id}\n` : '') + `data: ${e.data}\n`).join('\n'));
+    const hits = built.rx ? QFINDBAR.highlightDom(box, built.rx) : [];
+    _ssePanel._lastMatched = 0;
+    if(hits.length) _ssePanel.filterCur = QFINDBAR.setCurrentHit(hits, _ssePanel.filterCur || 0, !!scrollCur);
+    else _ssePanel.filterCur = 0;
+    if(_ssePanel.findCtrl){
+      _ssePanel.findCtrl.updateStatus({ q: _ssePanel.filter, cur: _ssePanel.filterCur, hits: hits.length, err: built.err });
+    }
     return;
   }
-  const kw = (_ssePanel.filter || '').trim().toLowerCase();
-  const list = kw ? _ssePanel.events.filter(e =>
-    (e.event || '').toLowerCase().includes(kw) ||
-    (e.id || '').toLowerCase().includes(kw) ||
-    (e.data || '').toLowerCase().includes(kw)
+  const list = (!built.err && built.rx) ? _ssePanel.events.filter(e =>
+    QFINDBAR.matchText(e.event || '', built.rx) ||
+    QFINDBAR.matchText(e.id || '', built.rx) ||
+    QFINDBAR.matchText(e.data || '', built.rx)
   ) : _ssePanel.events;
+  _ssePanel._lastMatched = list.length;
   if(!list.length){
     box.innerHTML = `<div class="empty-hdr">${esc(_ssePanel.open ? QI18N.t('di.sse_waiting') : QI18N.t('di.sse_empty'))}</div>`;
+    if(_ssePanel.findCtrl){
+      _ssePanel.findCtrl.updateStatus({ q: _ssePanel.filter, cur: 0, hits: 0, rowMatched: 0, rowTotal: _ssePanel.events.length, err: built.err });
+    }
     return;
   }
   const lazyRaw = new Map();
@@ -974,6 +1007,15 @@ function paintSseContent(host, rawBody){
     </tr></thead>
     <tbody>${rows}</tbody>
   </table>`;
+  const sseHits = built.rx ? QFINDBAR.highlightDom(box, built.rx, { skipSelector: 'thead' }) : [];
+  if(sseHits.length) _ssePanel.filterCur = QFINDBAR.setCurrentHit(sseHits, _ssePanel.filterCur || 0, !!scrollCur);
+  else _ssePanel.filterCur = 0;
+  if(_ssePanel.findCtrl){
+    _ssePanel.findCtrl.updateStatus({
+      q: _ssePanel.filter, cur: _ssePanel.filterCur, hits: sseHits.length,
+      rowMatched: list.length, rowTotal: _ssePanel.events.length, err: built.err
+    });
+  }
 }
 function renderSseRawFallback(body){
   if(!body) return '<div class="empty-hdr">' + esc(QI18N.t('di.no_raw_sse')) + '</div>';
@@ -1003,14 +1045,14 @@ function renderTcpTab(f){
   const fid = f.id;
   const keepMode = (_tcpPanel && _tcpPanel.flowId === fid) ? _tcpPanel.mode : 'text';
   const keepFilter = (_tcpPanel && _tcpPanel.flowId === fid) ? (_tcpPanel.filter || '') : '';
-  _tcpPanel = { flowId: fid, mode: keepMode, filter: keepFilter, chunks: [], open: !!f.pending, total: 0, dropped: 0, appProto: f.appProto || '', timer: 0 };
+  const keepCs = (_tcpPanel && _tcpPanel.flowId === fid) ? !!_tcpPanel.filterCs : false;
+  const keepRe = (_tcpPanel && _tcpPanel.flowId === fid) ? !!_tcpPanel.filterRe : false;
+  _tcpPanel = { flowId: fid, mode: keepMode, filter: keepFilter, filterCs: keepCs, filterRe: keepRe, filterCur: 0, findCtrl: null, chunks: [], open: !!f.pending, total: 0, dropped: 0, appProto: f.appProto || '', timer: 0 };
   const html = `
     <div class="sse-wrap" data-tcp-flow="${esc(fid)}">
       <div class="sse-bar">
         <span class="sse-badge" id="tcpStatusBadge">${esc(QI18N.t('di.loading_tcp'))}</span>
-        <div class="qsearch-wrap sse-filter-wrap">
-          <input id="tcpFilterInp" class="sse-filter-in" type="text" data-qsearch value="${esc(keepFilter)}" placeholder="${esc(QI18N.t('di.filter_tcp_ph'))}">
-        </div>
+        ${QFINDBAR.inlineHTML({ id: 'tcpFilterInp', placeholder: QI18N.t('di.filter_tcp_ph'), value: keepFilter, cs: keepCs, re: keepRe })}
         <div class="sse-mode-grp">
           <button class="tb ${keepMode==='text'?'on':''}" id="tcpModeText" type="button">${esc(QI18N.t('fl.mime_text'))}</button>
           <button class="tb ${keepMode==='hex'?'on':''}" id="tcpModeHex" type="button">HEX</button>
@@ -1025,12 +1067,34 @@ function mountTcpPanel(f){
   if(!_tcpPanel || _tcpPanel.flowId !== f.id) return;
   const host = document.querySelector(`.sse-wrap[data-tcp-flow="${CSS.escape(f.id)}"]`);
   if(!host) return;
-  const inp = host.querySelector('#tcpFilterInp');
   const bTxt = host.querySelector('#tcpModeText');
   const bHex = host.querySelector('#tcpModeHex');
-  if(inp) inp.addEventListener('input', () => { if(_tcpPanel){ _tcpPanel.filter = inp.value; paintTcpContent(host); } });
-  if(bTxt) bTxt.addEventListener('click', () => { if(_tcpPanel){ _tcpPanel.mode = 'text'; bTxt.classList.add('on'); bHex && bHex.classList.remove('on'); paintTcpContent(host); } });
-  if(bHex) bHex.addEventListener('click', () => { if(_tcpPanel){ _tcpPanel.mode = 'hex'; bHex.classList.add('on'); bTxt && bTxt.classList.remove('on'); paintTcpContent(host); } });
+  _tcpPanel.findCtrl = QFINDBAR.bindInline(host, {
+    debounceMs: 90,
+    onChange(st){
+      if(!_tcpPanel) return;
+      _tcpPanel.filter = st.q;
+      _tcpPanel.filterCs = st.cs;
+      _tcpPanel.filterRe = st.re;
+      _tcpPanel.filterCur = 0;
+      paintTcpContent(host, true);
+    },
+    onStep(delta){
+      if(!_tcpPanel) return;
+      const box = host.querySelector('#tcpContent');
+      const hits = box ? box.querySelectorAll('mark.search-mark') : [];
+      if(!hits.length) return;
+      _tcpPanel.filterCur = QFINDBAR.setCurrentHit(hits, (_tcpPanel.filterCur || 0) + delta, true);
+      if(_tcpPanel.findCtrl){
+        _tcpPanel.findCtrl.updateStatus({
+          q: _tcpPanel.filter, cur: _tcpPanel.filterCur, hits: hits.length,
+          rowMatched: _tcpPanel._lastMatched, rowTotal: _tcpPanel.chunks.length, err: false
+        });
+      }
+    }
+  });
+  if(bTxt) bTxt.addEventListener('click', () => { if(_tcpPanel){ _tcpPanel.mode = 'text'; bTxt.classList.add('on'); bHex && bHex.classList.remove('on'); paintTcpContent(host, false); } });
+  if(bHex) bHex.addEventListener('click', () => { if(_tcpPanel){ _tcpPanel.mode = 'hex'; bHex.classList.add('on'); bTxt && bTxt.classList.remove('on'); paintTcpContent(host, false); } });
   pollTcpChunks(f, host);
 }
 async function pollTcpChunks(f, host){
@@ -1058,7 +1122,7 @@ async function pollTcpChunks(f, host){
   }catch(_){}
   paintTcpContent(host);
 }
-function paintTcpContent(host){
+function paintTcpContent(host, scrollCur){
   if(!_tcpPanel) return;
   const badge = host.querySelector('#tcpStatusBadge');
   const box = host.querySelector('#tcpContent');
@@ -1070,10 +1134,18 @@ function paintTcpContent(host){
     badge.textContent = QI18N.t('di.tcp_badge_txt', { st: stText, proto: protoTag, total: _tcpPanel.total, drop: dropText });
     badge.style.color = _tcpPanel.open ? 'var(--green, #22c55e)' : 'var(--fg3)';
   }
-  const kw = (_tcpPanel.filter || '').trim().toLowerCase();
-  const list = kw ? _tcpPanel.chunks.filter(c => (c.text || '').toLowerCase().includes(kw) || (c.hex || '').toLowerCase().includes(kw) || (c.summary || '').toLowerCase().includes(kw)) : _tcpPanel.chunks;
+  const built = QFINDBAR.buildRx(_tcpPanel.filter || '', !!_tcpPanel.filterCs, !!_tcpPanel.filterRe);
+  const list = (!built.err && built.rx) ? _tcpPanel.chunks.filter(c =>
+    QFINDBAR.matchText(c.text || '', built.rx) ||
+    QFINDBAR.matchText(c.hex || '', built.rx) ||
+    QFINDBAR.matchText(c.summary || '', built.rx)
+  ) : _tcpPanel.chunks;
+  _tcpPanel._lastMatched = list.length;
   if(!list.length){
     box.innerHTML = `<div class="empty-hdr">${esc(_tcpPanel.open ? QI18N.t('di.tcp_waiting') : QI18N.t('di.tcp_empty'))}</div>`;
+    if(_tcpPanel.findCtrl){
+      _tcpPanel.findCtrl.updateStatus({ q: _tcpPanel.filter, cur: 0, hits: 0, rowMatched: 0, rowTotal: _tcpPanel.chunks.length, err: built.err });
+    }
     return;
   }
   const rows = list.map(ch => {
@@ -1105,6 +1177,15 @@ function paintTcpContent(host){
     </tr></thead>
     <tbody>${rows}</tbody>
   </table>`;
+  const tcpHits = built.rx ? QFINDBAR.highlightDom(box, built.rx, { skipSelector: 'thead' }) : [];
+  if(tcpHits.length) _tcpPanel.filterCur = QFINDBAR.setCurrentHit(tcpHits, _tcpPanel.filterCur || 0, !!scrollCur);
+  else _tcpPanel.filterCur = 0;
+  if(_tcpPanel.findCtrl){
+    _tcpPanel.findCtrl.updateStatus({
+      q: _tcpPanel.filter, cur: _tcpPanel.filterCur, hits: tcpHits.length,
+      rowMatched: list.length, rowTotal: _tcpPanel.chunks.length, err: built.err
+    });
+  }
 }
 
 function renderResponseBody(f){
@@ -1127,7 +1208,7 @@ function renderResponseBody(f){
   if(state.respTab === 'intercept') return renderInterceptorPanel(f, 'resp');
   if(state.respTab === 'earlyHint') return renderEarlyHintTab(f);
   if(state.respTab === 'setCookie') return renderRespSetCookie(f);
-  if(state.respTab === 'console')   return renderConsoleTab(f);
+  if(state.respTab === 'console')   return renderConsoleTab(f, 'resp');
 
   const plan = respBodyPlan(f);
   const body = f.respBody || '';
@@ -1149,8 +1230,8 @@ function renderResponseBody(f){
       return `<div class="det-scroll"><div class="empty-hdr">${esc(QI18N.t('dr.load_resp_body_fail', { msg: f._respBodyLoadErr }))}</div></div>`;
     }
     ensureRespBodyLoaded(f, { needBytes: view === 'hex' || view === 'multiparts' || view === 'decoded' })
-      .then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur) renderDetailBody(cur); })
-      .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur) renderDetailBody(cur); });
+      .then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur){ if(window.QDetail && typeof window.QDetail.renderSide === 'function') window.QDetail.renderSide('resp', cur); else renderDetailBody(cur); } })
+      .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur){ if(window.QDetail && typeof window.QDetail.renderSide === 'function') window.QDetail.renderSide('resp', cur); else renderDetailBody(cur); } });
     return `<div class="det-scroll"><div class="img-loading" aria-busy="true">${esc(QI18N.t('dr.loading_resp_body'))}</div></div>`;
   }
   // ：响应体也能解析表单（urlencoded / multipart），与请求侧同构
@@ -1228,8 +1309,10 @@ const WS_BIN_MODES = ['hex', 'b64', 'utf8', 'pb'];
 const WS_BIN_LABELS = { hex: 'HEX', b64: 'B64', utf8: 'UTF-8', pb: 'PB' };
 const WS_VIEW_MODE_KEY = 'qing.ws.viewMode';
 const WS_HIDE_HB_KEY = 'qing.ws.hideHeartbeat';
-
-let wsPanel = null;   // { id, source, timer, count, msgs, open, dropped, loaded, loadErr, filter, viewMode, hideHeartbeat, autoScroll, wrap, expanded:Set, prettyJson:Set, binModes:Map }
+const WS_SPLIT_RATIO_KEY = 'qing.ws.splitRatio';
+const WS_SPLIT_DIR_KEY = 'qing.ws.splitDir';
+const WS_SPLIT_ROW_MIN_W = 760;
+let wsPanel = null;
 
 function wsLoadPrefs(){
   let viewMode = 'list';
@@ -1250,6 +1333,32 @@ function wsSavePrefs(){
     localStorage.setItem(WS_VIEW_MODE_KEY, wsPanel.viewMode === 'chat' ? 'chat' : 'list');
     localStorage.setItem(WS_HIDE_HB_KEY, wsPanel.hideHeartbeat ? '1' : '0');
   }catch(e){}
+}
+
+// 极简方向斜箭头（无方底背景，复用现有排序箭头并旋转 45° 呈现 ↗ / ↙）
+function wsDirArrowHTML(m){
+  const isUp = m && m.dir === 'up';
+  let cls = isUp ? 'up' : 'down';
+  if(m && (m.kind === 'ping' || m.kind === 'pong')) cls = 'hb';
+  else if(m && m.kind === 'close') cls = 'close';
+  const icon = isUp ? 'ic_action_sort_up' : 'ic_action_sort_down';
+  return `<span class="ws-dir-arrow ${cls}" aria-hidden="true">${qSvg(icon)}</span>`;
+}
+
+function wsFmtTimeMs(ts){
+  const d = new Date(ts || Date.now());
+  return String(d.getHours()).padStart(2, '0') + ':'
+    + String(d.getMinutes()).padStart(2, '0') + ':'
+    + String(d.getSeconds()).padStart(2, '0') + '.'
+    + String(d.getMilliseconds()).padStart(3, '0');
+}
+
+function wsFmtDateTimeFull(ts){
+  const d = new Date(ts || Date.now());
+  return d.getFullYear() + '-'
+    + String(d.getMonth() + 1).padStart(2, '0') + '-'
+    + String(d.getDate()).padStart(2, '0') + ' '
+    + wsFmtTimeMs(ts);
 }
 
 function wsIsHeartbeat(m){
@@ -1493,27 +1602,40 @@ function wsProtoHTML(rec, expanded){
   return `${badge}${hl}`;
 }
 
+function wsSyncFilterBtn(){
+  const btn = document.getElementById('wsFilterBtn');
+  if(!btn || !wsPanel) return;
+  const kind = wsPanel.kindFilter || 'all';
+  const showHb = !wsPanel.hideHeartbeat;
+  const active = kind !== 'all' || showHb;
+  btn.classList.toggle('active', active);
+  btn.setAttribute('aria-expanded', wsPanel.filterPopOpen ? 'true' : 'false');
+  const parts = [];
+  if(kind === 'text') parts.push(QI18N.t('di.ws_kind_text'));
+  else if(kind === 'binary') parts.push(QI18N.t('di.ws_kind_binary'));
+  else if(kind === 'ctl') parts.push(QI18N.t('di.ws_kind_ctl'));
+  parts.push(showHb ? QI18N.t('di.ws_hb_shown') : QI18N.t('di.ws_hb_hidden'));
+  btn.setAttribute('data-tip', parts.join(' · '));
+}
+
 function wsSyncActionButtons(){
   if(!wsPanel) return;
   const sendBtn = document.getElementById('wsSend');
   const holdBtn = document.getElementById('wsHold');
   const modeBtn = document.getElementById('wsMode');
   const hbBtn = document.getElementById('wsHeartbeat');
-  const wrapBtn = document.getElementById('wsWrap');
   const isChat = wsPanel.viewMode === 'chat';
   if(modeBtn){
     modeBtn.classList.toggle('on', isChat);
-    const tip = isChat ? QI18N.t('di.ws_mode_chat') : QI18N.t('di.ws_mode_list');
+    const tip = isChat ? QI18N.t('di.ws_view_chat') : QI18N.t('di.ws_view_table');
     modeBtn.setAttribute('data-tip', tip);
     modeBtn.setAttribute('aria-label', tip);
+    if(typeof qSetIcon === 'function') qSetIcon(modeBtn, isChat ? 'ic_state_list_table' : 'ic_editor_chat');
   }
   if(hbBtn){
-    const showHb = !wsPanel.hideHeartbeat;
-    hbBtn.classList.toggle('on', showHb);
-    const tip = showHb ? QI18N.t('di.ws_hb_shown') : QI18N.t('di.ws_hb_hidden');
-    hbBtn.setAttribute('data-tip', tip);
-    hbBtn.setAttribute('aria-label', tip);
+    hbBtn.checked = !wsPanel.hideHeartbeat;
   }
+  wsSyncFilterBtn();
   const batch = isBatchTab();
   const closed = wsPanel.loaded && !wsPanel.open;
   const apply = (btn, baseTip, reason) => {
@@ -1530,7 +1652,6 @@ function wsSyncActionButtons(){
       btn.setAttribute('data-tip', baseTip);
     }
   };
-  apply(wrapBtn, QI18N.t('di.ws_wrap_tip'), isChat ? QI18N.t('di.ws_wrap_chat_why') : '');
   apply(sendBtn, QI18N.t('di.ws_send_tip'),
     batch ? QI18N.t('di.ws_batch_no_send')
     : (closed ? QI18N.t('di.ws_closed_no_send') : ''));
@@ -1539,17 +1660,26 @@ function wsSyncActionButtons(){
     : (closed ? QI18N.t('di.ws_closed_no_hold') : ''));
 }
 
-function renderWSPanel(f){
-  // 换了会话 → 重置状态（同一会话重渲染保留筛选与滚动位置；视图模式与心跳开关全局记忆）
-  if(!wsPanel || wsPanel.id !== f.id || wsPanel.source !== flowSource(f)){
+function wsEnsurePanelState(f){
+  const src = flowSource(f);
+  if(!wsPanel || wsPanel.id !== f.id || wsPanel.source !== src){
+    if(wsPanel && wsPanel._ro){
+      try{ wsPanel._ro.disconnect(); }catch(e){}
+      wsPanel._ro = null;
+    }
     wsStopPolling();
     const prefs = wsLoadPrefs();
     wsPanel = {
-      id: f.id, source: flowSource(f), host: f.host || '', path: String(f.path || '').split('?')[0],
+      id: f.id, source: src, host: f.host || '', path: String(f.path || '').split('?')[0],
       timer: 0, count: 0, msgs: [], open: !f.wsClosed,
       dropped: 0, loaded: false, loadErr: '',
-      filter: '', viewMode: prefs.viewMode, hideHeartbeat: prefs.hideHeartbeat,
-      autoScroll: true, wrap: false, expanded: new Set(), prettyJson: new Set(), binModes: new Map(),
+      filter: '', searchOpen: false, dirFilter: 'all', kindFilter: 'all',
+      viewMode: prefs.viewMode, hideHeartbeat: prefs.hideHeartbeat,
+      filterPopOpen: false, _ro: null, _roRaf: 0, _savedListScroll: 0,
+      autoScroll: true, expanded: new Set(), prettyJson: new Set(), binModes: new Map(),
+      selectedSeq: null, inspectorOpen: false,
+      inspViews: new Map(), inspWrap: true,
+      inspFindOpen: false, inspFindQ: '', inspFindCs: false, inspFindRe: false, inspFindCur: 0,
       pbMatch: null, pbCache: new Map(),
       holds: [], state: null, editorOpen: false, holdOpen: false,
       editMode: 'send', editHoldId: 0, editSeq: -1, editDir: 'up', editKind: 'text', editText: '',
@@ -1566,39 +1696,151 @@ function renderWSPanel(f){
       });
     }
   }
-  // 拉一次；实时活跃会话才轮询（历史批次是静态快照，不轮询）。
+  return wsPanel;
+}
+
+function isWsInspectorVisible(){
+  return !!(wsPanel && wsPanel.viewMode !== 'chat' && wsPanel.inspectorOpen && wsPanel.selectedSeq !== null);
+}
+
+function wsSyncSplitClasses(){
+  const view = document.getElementById('wsView');
+  const mainSplit = document.getElementById('wsMainSplit');
+  const listPane = document.getElementById('wsListPane');
+  if(!mainSplit || !wsPanel) return;
+  const isChat = wsPanel.viewMode === 'chat';
+  const inspVisible = isWsInspectorVisible();
+  if(view) view.classList.toggle('is-inspecting', inspVisible);
+  mainSplit.classList.toggle('chat-mode', isChat);
+  if(listPane) listPane.classList.toggle('chat-mode', isChat);
+  const searchBar = document.getElementById('wsSearchBar');
+  const searchOpen = !!(wsPanel.searchOpen || wsPanel.filter);
+  if(searchBar) searchBar.hidden = !searchOpen;
+  const searchBtn = document.getElementById('wsSearchBtn');
+  if(searchBtn){
+    searchBtn.classList.toggle('on', searchOpen);
+    searchBtn.setAttribute('aria-expanded', searchOpen ? 'true' : 'false');
+  }
+}
+
+function wsEnsureResizeObserver(){
+  if(!wsPanel) return;
+  const view = document.getElementById('wsView');
+  const list = document.getElementById('wsList');
+  if(!view) return;
+  if(wsPanel._ro){
+    try{ wsPanel._ro.disconnect(); }catch(e){}
+    wsPanel._ro = null;
+  }
+  if(wsPanel._roRaf){
+    cancelAnimationFrame(wsPanel._roRaf);
+    wsPanel._roRaf = 0;
+  }
+  const syncSize = () => {
+    if(!wsPanel) return;
+    if(wsPanel.viewMode !== 'chat') return;
+    if(wsPanel._roRaf) return;
+    wsPanel._roRaf = requestAnimationFrame(() => {
+      if(!wsPanel) return;
+      wsPanel._roRaf = 0;
+      wsSyncChatOverflow();
+    });
+  };
+  if(typeof ResizeObserver === 'function'){
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(view);
+    if(list) ro.observe(list);
+    wsPanel._ro = ro;
+  }
+}
+
+function wsSyncHeldBanner(){
+  const bar = document.getElementById('wsHeldBanner');
+  if(!bar || !wsPanel) return;
+  const holds = wsPanel.holds || [];
+  if(!holds.length){
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+  const txt = QI18N.t('di.ws_held_banner', { n: holds.length });
+  bar.hidden = false;
+  bar.innerHTML = `<span class="ws-held-banner-txt"><span class="ws-held-dot" aria-hidden="true"></span><span>${esc(txt)}</span></span>`
+    + `<button type="button" class="btn sm" id="wsHeldNextBtn" data-tip="${esc(QI18N.t('di.ws_held_banner_act', { text: txt }))}">${esc(QI18N.t('di.ws_held_next'))}</button>`;
+  const btn = document.getElementById('wsHeldNextBtn');
+  if(btn){
+    btn.onclick = () => {
+      if(!wsPanel || !wsPanel.holds || !wsPanel.holds.length) return;
+      const hs = wsPanel.holds;
+      let idx = hs.findIndex(h => h.seq === wsPanel.selectedSeq);
+      const next = hs[(idx + 1) % hs.length];
+      if(!next) return;
+      wsSelectFrame(next.seq, { openInspector: true, scrollIntoView: true });
+    };
+  }
+}
+
+function renderWSPanel(f){
+  wsEnsurePanelState(f);
+  // 仅在实时活跃会话轮询；历史批次是静态快照，不轮询。
   wsFetch();
   if(!isBatchTab() && wsPanel.open){ if(!wsPanel.timer) wsPanel.timer = setInterval(wsFetch, 1000); }
   else wsStopPolling();
-  // 已完成首拉（含空消息会话）切走再切回时立即重画，避免停在「加载中…」占位。
   if(wsPanel.loaded || wsPanel.msgs.length){
-    setTimeout(() => { wsRenderList(); wsUpdateStat(); wsSyncActionButtons(); }, 0);
+    setTimeout(() => {
+      wsSyncSplitClasses();
+      wsSyncHeldBanner();
+      wsRenderList();
+      wsRenderInspector();
+      wsUpdateStat();
+      wsSyncActionButtons();
+    }, 0);
   }
   const isChat = wsPanel.viewMode === 'chat';
   const showHb = !wsPanel.hideHeartbeat;
+  const dir = wsPanel.dirFilter || 'all';
+  const kind = wsPanel.kindFilter || 'all';
+  const filterActive = kind !== 'all' || showHb;
+  const searchOpen = !!(wsPanel.searchOpen || wsPanel.filter);
+  const inspecting = isWsInspectorVisible();
 
   return `
-    <div class="ws-view" id="wsView">
-      <div class="ws-bar">
-        <div class="qsearch-wrap ws-filter-wrap">
-          <input data-qsearch class="finput ws-filter" id="wsFilter" placeholder="${esc(QI18N.t('di.ws_filter_ph'))}" value="${esc(wsPanel.filter)}">
+    <div class="ws-view${inspecting ? ' is-inspecting' : ''}" id="wsView">
+      <div class="ws-bar ws-bar-v3">
+        <div class="ws-bar-stat" id="wsBarStat"></div>
+        <div class="ws-bar-right">
+          <button type="button" class="tb${searchOpen ? ' on' : ''}" id="wsSearchBtn" aria-expanded="${searchOpen ? 'true' : 'false'}" data-tip="${esc(QI18N.t('common.search'))}" data-tip-k="Ctrl+F" aria-label="${esc(QI18N.t('common.search'))}">${qSvg('ui_search')}</button>
+          <button type="button" class="tb ws-filter-btn${filterActive ? ' active' : ''}" id="wsFilterBtn" aria-haspopup="dialog" aria-expanded="${wsPanel.filterPopOpen ? 'true' : 'false'}" data-tip="${esc(QI18N.t('di.ws_filter_pop_title'))}" aria-label="${esc(QI18N.t('di.ws_filter_pop_title'))}">
+            ${qSvg('ic_action_settings')}
+            <span class="ws-filter-dot" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="tb ws-dir-btn up${dir === 'up' ? ' on' : ''}" id="wsDirUpBtn" data-wsdir="up" aria-pressed="${dir === 'up' ? 'true' : 'false'}" data-tip="${esc(QI18N.t('di.ws_menu_only_up'))}" aria-label="${esc(QI18N.t('di.ws_menu_only_up'))}">${qSvg('ic_action_sort_up')}</button>
+          <button type="button" class="tb ws-dir-btn down${dir === 'down' ? ' on' : ''}" id="wsDirDownBtn" data-wsdir="down" aria-pressed="${dir === 'down' ? 'true' : 'false'}" data-tip="${esc(QI18N.t('di.ws_menu_only_down'))}" aria-label="${esc(QI18N.t('di.ws_menu_only_down'))}">${qSvg('ic_action_sort_down')}</button>
+          <span class="ws-bar-sep" aria-hidden="true"></span>
+          <button type="button" class="tb ${wsPanel.autoScroll ? 'on' : ''}" id="wsAuto" data-tip="${esc(QI18N.t('di.ws_auto_tip'))}" aria-label="${esc(QI18N.t('di.ws_auto_aria'))}">${qSvg('ui_auto_scroll')}</button>
+          <button type="button" class="tb" id="wsClear" data-tip="${esc(QI18N.t('di.ws_clear_tip'))}" aria-label="${esc(QI18N.t('di.ws_clear_aria'))}">${qSvg('ic_action_clean')}</button>
+          <button type="button" class="tb ${isChat ? 'on' : ''}" id="wsMode" data-tip="${esc(isChat ? QI18N.t('di.ws_view_chat') : QI18N.t('di.ws_view_table'))}" aria-label="${esc(QI18N.t('di.ws_mode_aria'))}">${qSvg(isChat ? 'ic_state_list_table' : 'ic_editor_chat')}</button>
         </div>
-        <button type="button" class="tb ${isChat?'on':''}" id="wsMode" data-tip="${esc(isChat ? QI18N.t('di.ws_mode_chat') : QI18N.t('di.ws_mode_list'))}" aria-label="${esc(QI18N.t('di.ws_mode_aria'))}">${qSvg('ic_editor_chat')}</button>
-        <button type="button" class="tb ${showHb?'on':''}" id="wsHeartbeat" data-tip="${esc(showHb ? QI18N.t('di.ws_hb_shown') : QI18N.t('di.ws_hb_hidden'))}" aria-label="${esc(QI18N.t('di.ws_hb_aria'))}">${qSvg('ic_editor_event')}</button>
-        <span class="ws-bar-sep" aria-hidden="true"></span>
-        <button type="button" class="tb ${wsPanel.autoScroll?'on':''}" id="wsAuto" data-tip="${esc(QI18N.t('di.ws_auto_tip'))}" aria-label="${esc(QI18N.t('di.ws_auto_aria'))}">${qSvg('ui_auto_scroll')}</button>
-        <button type="button" class="tb" id="wsTop" data-tip="${esc(QI18N.t('di.ws_top'))}" aria-label="${esc(QI18N.t('di.ws_top'))}">${qSvg('ui_scroll_top')}</button>
-        <button type="button" class="tb" id="wsBot" data-tip="${esc(QI18N.t('di.ws_bot'))}" aria-label="${esc(QI18N.t('di.ws_bot'))}">${qSvg('ui_scroll_bottom')}</button>
-        <button type="button" class="tb ${wsPanel.wrap?'on':''}" id="wsWrap" data-tip="${esc(QI18N.t('di.ws_wrap_tip'))}" aria-label="${esc(QI18N.t('ds.word_wrap'))}">${qSvg('ic_action_word_wrap')}</button>
-        <button type="button" class="tb" id="wsClear" data-tip="${esc(QI18N.t('di.ws_clear_tip'))}" aria-label="${esc(QI18N.t('di.ws_clear_aria'))}">${qSvg('ic_action_clean')}</button>
-        <span class="ws-bar-sep" aria-hidden="true"></span>
-        <button type="button" class="tb" id="wsSend" data-tip="${esc(QI18N.t('di.ws_send_tip'))}" aria-label="${esc(QI18N.t('di.ws_send_aria'))}">${qSvg('ic_action_send')}</button>
-        <button type="button" class="tb" id="wsHold" data-tip="${esc(QI18N.t('di.ws_hold_tip'))}" aria-label="${esc(QI18N.t('dw.hold_msg'))}">${qSvg('ic_action_suspend_request')}</button>
-        <span class="ws-stat" id="wsStat"></span>
       </div>
-      ${detNotesBlockHTML(f, 'ws')}
-      <div id="wsPanels"></div>
-      <div class="ws-list${isChat ? ' chat' : ''}" id="wsList"><div class="empty-hdr">${esc(QI18N.t('dp.loading_ell'))}</div></div>
+      <div class="ws-search-bar" id="wsSearchBar"${searchOpen ? '' : ' hidden'}>
+        ${QFINDBAR.inlineHTML({ id: 'wsFilter', placeholder: QI18N.t('di.ws_filter_ph'), value: wsPanel.filter, cs: !!wsPanel.filterCs, re: !!wsPanel.filterRe })}
+        <button type="button" class="tb ws-search-close" id="wsSearchClose" data-tip="${esc(QI18N.t('common.close'))}" aria-label="${esc(QI18N.t('common.close'))}">${qSvg('ic_close')}</button>
+      </div>
+      <div class="ws-held-banner" id="wsHeldBanner" hidden></div>
+      <div class="ws-main-split${isChat ? ' chat-mode' : ''}" id="wsMainSplit">
+        <div class="ws-list-pane${isChat ? ' chat-mode' : ''}" id="wsListPane">
+          <div class="ws-list-scroll ws-list${isChat ? ' chat' : ''}" id="wsList" tabindex="0"><div class="empty-hdr">${esc(QI18N.t('dp.loading_ell'))}</div></div>
+        </div>
+        <div class="ws-inspector" id="wsInspector"></div>
+      </div>
+      <div class="ws-send-drawer" id="wsSendDrawer" hidden></div>
+      <div class="ws-foot" id="wsFoot">
+        <span class="ws-stat" id="wsStat"></span>
+        <div class="ws-foot-acts">
+          <button type="button" class="ws-foot-btn" id="wsHold" data-tip="${esc(QI18N.t('di.ws_hold_tip'))}" aria-label="${esc(QI18N.t('dw.hold_msg'))}">${qSvg('ic_action_suspend_request')}<span>${esc(QI18N.t('di.ws_btn_hold'))}</span></button>
+          <button type="button" class="ws-foot-btn" id="wsSend" data-tip="${esc(QI18N.t('di.ws_send_tip'))}" aria-label="${esc(QI18N.t('di.ws_send_aria'))}">${qSvg('ic_action_send')}<span>${esc(QI18N.t('di.ws_btn_send'))}</span></button>
+        </div>
+      </div>
     </div>`;
 }
 
@@ -1643,7 +1885,14 @@ function wsFetch(){
         }
       }
       if(typeof data.open === 'boolean') wsPanel.open = data.open;
-      if(needRender) wsRenderList();
+      if(needRender){
+        wsRenderList();
+        if(isWsInspectorVisible()) wsSyncInspNavBtns();
+      }
+      if(firstLoad){
+        wsSyncHeldBanner();
+        wsRenderInspector();
+      }
       wsApplyState(data);
       wsUpdateStat();
       wsSyncActionButtons();
@@ -1667,11 +1916,13 @@ function wsStopPolling(){
 }
 
 function wsUpdateStat(){
-  const el = document.getElementById('wsStat');
-  if(!el || !wsPanel) return;
+  const barEl = document.getElementById('wsBarStat');
+  const footEl = document.getElementById('wsStat');
+  if(!wsPanel) return;
   if(!wsPanel.loaded){
-    el.textContent = QI18N.t('dp.loading_ell');
-    el.removeAttribute('data-tip');
+    const loadingTxt = QI18N.t('dp.loading_ell');
+    if(barEl){ barEl.textContent = loadingTxt; barEl.removeAttribute('data-tip'); }
+    if(footEl){ footEl.textContent = loadingTxt; footEl.removeAttribute('data-tip'); }
     return;
   }
   let validUp = 0, validDown = 0, hbN = 0, closeN = 0, dropN = 0;
@@ -1687,37 +1938,57 @@ function wsUpdateStat(){
   const evictedN = Number(wsPanel.dropped || 0);
   const dotCls = live ? 'open' : 'closed';
   const connText = live ? QI18N.t('di.ws_connected') : QI18N.t('di.tcp_closed');
-  el.innerHTML = `<span class="ws-conn-dot ${dotCls}" aria-hidden="true"></span>`
-    + `<span class="ws-conn-lbl ${dotCls}">${connText}</span>`
-    + `<span>${esc(QI18N.t('di.ws_stats_inline', { up: validUp, down: validDown, held: heldN ? QI18N.t('di.ws_held_part', { n: heldN }) : '' }))}</span>`;
+  const heldHtml = heldN ? `<span class="ws-stat-held">${esc(QI18N.t('di.ws_held_part', { n: heldN }))}</span>` : '';
   const parts = [QI18N.t('di.ws_stat_data', { up: validUp, down: validDown })];
   if(hbN) parts.push(QI18N.t('di.ws_stat_hb', { n: hbN, state: wsPanel.hideHeartbeat ? QI18N.t('di.ws_hb_hid_st') : QI18N.t('di.ws_hb_vis_st') }));
   if(closeN) parts.push(QI18N.t('di.ws_stat_close', { n: closeN }));
   if(dropN) parts.push(QI18N.t('di.ws_stat_drop', { n: dropN }));
   if(evictedN) parts.push(QI18N.t('di.ws_stat_evict', { n: evictedN }));
-  el.setAttribute('data-tip', parts.join('；'));
+  const tipText = parts.join('；');
+
+  if(barEl){
+    barEl.innerHTML = `<span class="ws-stat-pair"><span class="ws-stat-lbl">${esc(QI18N.t('di.ws_dir_up_short'))}</span><span class="ws-stat-num">${validUp}</span></span>`
+      + `<span class="ws-stat-pair"><span class="ws-stat-lbl">${esc(QI18N.t('di.ws_dir_down_short'))}</span><span class="ws-stat-num">${validDown}</span></span>`;
+    barEl.setAttribute('data-tip', tipText);
+  }
+  if(footEl){
+    footEl.innerHTML = `<span class="ws-conn-dot ${dotCls}" aria-hidden="true"></span>`
+      + `<span class="ws-conn-lbl ${dotCls}">${esc(connText)}</span>`
+      + heldHtml;
+    footEl.setAttribute('data-tip', tipText);
+  }
 }
 
 function wsVisibleMsgs(){
   if(!wsPanel) return [];
-  const q = wsPanel.filter.trim().toLowerCase();
+  const built = QFINDBAR.buildRx(wsPanel.filter || '', !!wsPanel.filterCs, !!wsPanel.filterRe);
+  wsPanel._filterRx = built.rx;
+  wsPanel._filterErr = built.err;
+  const rx = built.err ? null : built.rx;
   const hideHb = !!wsPanel.hideHeartbeat;
-  if(!q && !hideHb) return wsPanel.msgs;
+  const dirF = wsPanel.dirFilter || 'all';
+  const kindF = wsPanel.kindFilter || 'all';
+  if(!rx && !hideHb && dirF === 'all' && kindF === 'all') return wsPanel.msgs;
   return wsPanel.msgs.filter(m => {
     if(hideHb && wsIsHeartbeat(m)) return false;
-    if(!q) return true;
+    if(dirF === 'up' && m.dir !== 'up') return false;
+    if(dirF === 'down' && m.dir !== 'down') return false;
+    if(kindF === 'text' && (WS_OP_LABEL[m.kind] || wsIsBinaryLike(m))) return false;
+    if(kindF === 'binary' && !wsIsBinaryLike(m)) return false;
+    if(kindF === 'ctl' && !WS_OP_LABEL[m.kind]) return false;
+    if(!rx) return true;
     if(m.kind === 'close'){
       const cl = wsParseClose(m);
-      const hay = `close ${cl.code || ''} ${cl.desc} ${cl.reason}`.toLowerCase();
-      return hay.includes(q);
+      const hay = `close ${cl.code || ''} ${cl.desc} ${cl.reason}`;
+      return QFINDBAR.matchText(hay, rx);
     }
-    if(WS_OP_LABEL[m.kind]) return WS_OP_LABEL[m.kind].toLowerCase().includes(q) || (m.text || '').toLowerCase().includes(q);
+    if(WS_OP_LABEL[m.kind]) return QFINDBAR.matchText(WS_OP_LABEL[m.kind], rx) || QFINDBAR.matchText(m.text || '', rx);
     if(wsIsBinaryLike(m)){
       const u8 = wsMsgBytes(m);
       const hex = wsBytesToHexInline(u8, 128);
-      return m.kind.includes(q) || hex.includes(q) || (m.rawB64 || '').toLowerCase().includes(q) || (m.text || '').toLowerCase().includes(q);
+      return QFINDBAR.matchText(m.kind, rx) || QFINDBAR.matchText(hex, rx) || QFINDBAR.matchText(m.rawB64 || '', rx) || QFINDBAR.matchText(m.text || '', rx);
     }
-    return (m.text || '').toLowerCase().includes(q) || m.kind.includes(q);
+    return QFINDBAR.matchText(m.text || '', rx) || QFINDBAR.matchText(m.kind, rx);
   });
 }
 
@@ -1726,6 +1997,7 @@ function wsRenderList(opts){
   if(!list || !wsPanel) return;
   const isChat = wsPanel.viewMode === 'chat';
   list.classList.toggle('chat', isChat);
+  wsSyncSplitClasses();
   if(!wsPanel.loaded && !wsPanel.msgs.length){
     list.innerHTML = '<div class="empty-hdr">' + esc(QI18N.t('dp.loading_ell')) + '</div>';
     return;
@@ -1735,18 +2007,35 @@ function wsRenderList(opts){
     return;
   }
   const msgs = wsVisibleMsgs();
-  const keep = list.scrollTop;   // 增量追加时不打断用户翻看
+  wsPanel._lastMatched = msgs.length;
+  const keep = list.scrollTop;
   const atBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - 4;
   if(!msgs.length){
     const hiddenHb = wsPanel.hideHeartbeat ? wsPanel.msgs.filter(wsIsHeartbeat).length : 0;
+    const hasExtraFilter = !!(wsPanel.filter || wsPanel.dirFilter !== 'all' || wsPanel.kindFilter !== 'all');
     let emptyTxt = QI18N.t('di.ws_no_msg');
-    if(wsPanel.filter) emptyTxt = QI18N.t('di.ws_no_match');
+    if(hasExtraFilter) emptyTxt = QI18N.t('di.ws_no_match');
     else if(hiddenHb > 0) emptyTxt = QI18N.t('di.ws_only_hb', { n: hiddenHb });
     list.innerHTML = `<div class="empty-hdr">${emptyTxt}</div>`;
+    if(wsPanel.findCtrl){
+      wsPanel.findCtrl.updateStatus({
+        q: wsPanel.filter || '', cur: 0, hits: 0,
+        rowMatched: 0, rowTotal: wsPanel.msgs.length, err: !!wsPanel._filterErr
+      });
+    }
   } else {
     list.innerHTML = msgs.map((m, i) => isChat ? wsChatMsgHTML(m, i) : wsMsgHTML(m, i)).join('');
+    if(isChat) wsSyncChatOverflow(list);
+    const hits = wsPanel._filterRx ? QFINDBAR.highlightDom(list, wsPanel._filterRx) : [];
+    if(hits.length) wsPanel.filterCur = QFINDBAR.setCurrentHit(hits, wsPanel.filterCur || 0, !!(opts && opts.filterChanged));
+    else wsPanel.filterCur = 0;
+    if(wsPanel.findCtrl){
+      wsPanel.findCtrl.updateStatus({
+        q: wsPanel.filter || '', cur: wsPanel.filterCur, hits: hits.length,
+        rowMatched: msgs.length, rowTotal: wsPanel.msgs.length, err: !!wsPanel._filterErr
+      });
+    }
   }
-  // 自动滚动：仅当开关打开且用户本来就贴着底部（或刚改了过滤条件）时才贴底
   const filterChanged = !!(opts && opts.filterChanged);
   if(wsPanel.autoScroll && (atBottom || filterChanged)) list.scrollTop = list.scrollHeight;
   else list.scrollTop = keep;
@@ -1850,7 +2139,7 @@ function wsListBodyColHTML(m, i){
   return `<div class="ws-body-col"><div class="ws-body-line">${opq}${streamBadge}${capBadge}<span class="ws-text${wsPanel.wrap ? ' wrap' : ''}${expanded ? ' expanded' : ''}">${wsTextHTML(m)}${truncHint}</span></div></div>`;
 }
 
-// 对话模式单个气泡内部 HTML（全量渲染与原地局部更新共用，避免重建外层 .ws-chat-row 引发操作条闪烁）
+// 对话模式单个气泡内部 HTML（溢出与展开按钮统一由 wsSyncChatOverflow 基于真实 DOM 高度精确控制）
 function wsChatBubbleInnerHTML(m, i){
   const key = wsMsgKey(m, i);
   const expanded = wsPanel.expanded.has(key);
@@ -1860,41 +2149,34 @@ function wsChatBubbleInnerHTML(m, i){
   let headHtml = '';
   let contentHtml = '';
   let textCls = 'ws-text ws-chat-text';
-  let mayFold = false;
+  let hexMoreAttr = '';
   if(isBin){
     const mode = wsBinModeOf(m);
     const u8 = wsMsgBytes(m);
     headHtml = `<div class="ws-bubble-head"><div class="ws-fmt-bar" data-wsfmt-bar="${key}">${WS_BIN_MODES.map(md => `<button type="button" class="ws-fmt-btn${md === mode ? ' on' : ''}" data-wsfmt-set="${md}" data-wsfmt-seq="${key}">${WS_BIN_LABELS[md]}</button>`).join('')}</div></div>`;
     if(mode === 'hex'){
+      if(u8.length > 32) hexMoreAttr = ' data-ws-hex-more="1"';
       if(expanded){
         contentHtml = esc(wsBytesToHexDump(u8, 16384));
         textCls += ' ws-hex';
       } else {
-        const inlineHex = wsBytesToHexInline(u8, 96);
-        contentHtml = esc(inlineHex);
-        mayFold = u8.length > 32;
+        contentHtml = esc(wsBytesToHexInline(u8, 96));
         textCls += ' clamped';
       }
     } else if(mode === 'b64'){
-      const b64 = wsMsgBase64(m);
-      mayFold = wsTextMayOverflow(b64);
-      contentHtml = esc(b64);
+      contentHtml = esc(wsMsgBase64(m));
       if(!expanded) textCls += ' clamped';
     } else if(mode === 'pb'){
       const rec = wsDecodeProtoMsg(m, key);
-      mayFold = wsTextMayOverflow(rec.text || '');
       contentHtml = wsProtoHTML(rec, true);
       textCls += ' ws-pb';
       if(!expanded) textCls += ' clamped';
     } else {
       const utf8Txt = m._fullText !== undefined ? m._fullText : (m.text || utf8FromBytes(u8));
-      mayFold = wsTextMayOverflow(utf8Txt);
       contentHtml = esc(utf8Txt);
       if(!expanded) textCls += ' clamped';
     }
   } else {
-    const rawTxt = isPretty ? wsPrettyJsonText(m) : (m.text || '');
-    mayFold = wsTextMayOverflow(rawTxt);
     contentHtml = isPretty ? wsPrettyJsonHTML(m) : wsTextHTML(m);
     if(!expanded) textCls += ' clamped';
   }
@@ -1902,12 +2184,59 @@ function wsChatBubbleInnerHTML(m, i){
   const truncHint = m.trunc
     ? (m.capped ? QI18N.t('di.ws_pv_cap', { size: fmtSize(Number(m.fileLen || 0)) }) : QI18N.t('di.ws_pv_full', { size: fmtSize(Number(m.fileLen || m.size || 0)) }))
     : '';
-  const showFoot = mayFold || expanded || !!truncHint;
-  const footHtml = showFoot
-    ? `<div class="ws-bubble-foot"><span>${esc(truncHint || (expanded ? QI18N.t('di.ws_expanded') : QI18N.t('di.ws_pv_6')))}</span>${(mayFold || expanded) ? `<button type="button" class="ws-chat-toggle" data-wstoggle="${key}">${esc(expanded ? QI18N.t('fa.collapse') : QI18N.t('di.ws_expand_full'))}</button>` : ''}</div>`
-    : '';
+  const hasTrunc = !!truncHint;
+  const footLbl = truncHint || (expanded ? QI18N.t('di.ws_expanded') : QI18N.t('di.ws_pv_6'));
+  const footHidden = (!expanded && !hasTrunc) ? ' hidden' : '';
+  const btnHidden = !expanded ? ' hidden' : '';
+  const btnTxt = expanded ? QI18N.t('fa.collapse') : QI18N.t('di.ws_expand_full');
+  const footHtml = `<div class="ws-bubble-foot" data-ws-trunc="${hasTrunc ? '1' : '0'}"${footHidden}><span class="ws-foot-lbl">${esc(footLbl)}</span><button type="button" class="ws-chat-toggle" data-wstoggle="${key}"${btnHidden}>${esc(btnTxt)}</button></div>`;
 
-  return `${headHtml}<div class="ws-bubble-body"><span class="${textCls}">${contentHtml}</span></div>${footHtml}`;
+  return `${headHtml}<div class="ws-bubble-body"><span class="${textCls}"${hexMoreAttr}>${contentHtml}</span></div>${footHtml}`;
+}
+
+// 基于真实渲染高度精确同步对话模式「展开全文 / 收起」按钮显隐，避免不超过 6 行的消息误现展开入口
+function wsSyncChatOverflow(scopeEl){
+  if(!wsPanel || wsPanel.viewMode !== 'chat') return;
+  const list = document.getElementById('wsList');
+  if(!list || list.clientWidth <= 0) return;
+  const rows = (scopeEl && scopeEl.classList && scopeEl.classList.contains('ws-chat-row'))
+    ? [scopeEl]
+    : (scopeEl || list).querySelectorAll('.ws-chat-row');
+  rows.forEach(row => {
+    const textEl = row.querySelector('.ws-chat-text');
+    const foot = row.querySelector('.ws-bubble-foot');
+    const toggleBtn = row.querySelector('[data-wstoggle]');
+    if(!textEl || !foot || !toggleBtn) return;
+    const lblEl = foot.querySelector('.ws-foot-lbl');
+    const key = parseInt(row.dataset.seq, 10);
+    const hasTrunc = foot.dataset.wsTrunc === '1';
+    const hexMore = textEl.dataset.wsHexMore === '1';
+    const expanded = !Number.isNaN(key) && wsPanel.expanded.has(key);
+
+    if(!expanded){
+      const overflow = hexMore || (textEl.scrollHeight > textEl.clientHeight + 1);
+      toggleBtn.hidden = !overflow;
+      toggleBtn.textContent = QI18N.t('di.ws_expand_full');
+      foot.hidden = !(overflow || hasTrunc);
+      if(lblEl && !hasTrunc) lblEl.textContent = QI18N.t('di.ws_pv_6');
+    } else {
+      const cs = getComputedStyle(textEl);
+      const lh = parseFloat(cs.lineHeight) || 19;
+      const canFold = hexMore || (textEl.scrollHeight > lh * 6 + 2);
+      if(!canFold){
+        if(!Number.isNaN(key)) wsPanel.expanded.delete(key);
+        textEl.classList.add('clamped');
+        toggleBtn.hidden = true;
+        foot.hidden = !hasTrunc;
+        if(lblEl && !hasTrunc) lblEl.textContent = QI18N.t('di.ws_pv_6');
+      } else {
+        toggleBtn.hidden = false;
+        toggleBtn.textContent = QI18N.t('fa.collapse');
+        foot.hidden = false;
+        if(lblEl && !hasTrunc) lblEl.textContent = QI18N.t('di.ws_expanded');
+      }
+    }
+  });
 }
 
 // 原地更新单条消息（展开/收起、JSON 格式化、二进制视图切换时保留外层节点与右上角操作栏，避免 hover 重算闪烁）
@@ -1931,10 +2260,10 @@ function wsPatchMsgItem(seqKey){
       jsonBtn.classList.toggle('on', isPretty);
       jsonBtn.setAttribute('data-tip', isPretty ? QI18N.t('di.ws_json_compact') : QI18N.t('di.ws_json_pretty'));
     }
+    wsSyncChatOverflow(item);
   } else {
-    const col = item.querySelector('.ws-body-col');
-    if(!col) return false;
-    col.outerHTML = wsListBodyColHTML(m, idx);
+    item.outerHTML = wsMsgHTML(m, idx);
+    if(wsPanel.selectedSeq === seqKey) wsRenderInspector();
   }
   list.scrollTop = keepScroll;
   return true;
@@ -1943,52 +2272,566 @@ function wsPatchMsgItem(seqKey){
 function wsMsgHTML(m, i){
   const label = WS_OP_LABEL[m.kind];
   const key = wsMsgKey(m, i);
-  const arrow = m.dir === 'up' ? '\u2191' : '\u2193';
-  const t = new Date(m.ts || Date.now());
-  const hh = String(t.getHours()).padStart(2,'0') + ':' + String(t.getMinutes()).padStart(2,'0') + ':' + String(t.getSeconds()).padStart(2,'0');
-  // （A17）：挂起项按 seq 与消息行挂上钩
+  const seqNum = (typeof m.seq === 'number') ? (m.seq + 1) : (i + 1);
+  const isUp = m.dir === 'up';
+  const dirLabel = isUp ? QI18N.t('di.ws_dir_up_short') : QI18N.t('di.ws_dir_down_short');
+  const timeFull = wsFmtDateTimeFull(m.ts);
+  const rowTip = `${QI18N.t('di.ws_dir_tip_row', { seq: seqNum, dir: dirLabel, time: timeFull })} · ${fmtSize(m.size || 0)}`;
   const held = (wsPanel.holds || []).find(h => h.seq === m.seq && m.seq !== undefined);
-  let body;
+  const sel = wsPanel.selectedSeq === key;
+
+  const badges = [
+    m.injected ? '<span class="ws-badge ws-badge-inj" data-tip="' + esc(QI18N.t('di.ws_badge_inj_tip')) + '">' + esc(QI18N.t('di.ws_badge_inj')) + '</span>' : '',
+    m.zipped ? '<span class="ws-badge ws-badge-zip" data-tip="' + esc(QI18N.t('di.ws_badge_zip_tip')) + '">' + esc(QI18N.t('di.ws_badge_zip')) + '</span>' : '',
+    m.opaque ? '<span class="ws-badge ws-badge-opq" data-tip="' + esc(QI18N.t('di.ws_badge_opq_tip')) + '">' + esc(QI18N.t('di.ws_badge_opq')) + '</span>' : '',
+    m.streamed ? '<span class="ws-badge ws-badge-opq" data-tip="' + esc(QI18N.t('di.ws_badge_stream_tip')) + '">' + esc(QI18N.t('di.ws_badge_stream')) + '</span>' : '',
+    m.capped ? '<span class="ws-badge ws-badge-opq" data-tip="' + esc(QI18N.t('di.ws_badge_cap_tip')) + '">' + esc(QI18N.t('di.ws_badge_cap')) + '</span>' : '',
+    m.dropped ? '<span class="ws-badge ws-badge-drop" data-tip="' + esc(QI18N.t('di.ws_badge_drop_tip')) + '">' + esc(QI18N.t('di.ws_badge_drop')) + '</span>' : '',
+  ].filter(Boolean).join('');
+
+  let mainHtml = '';
   if(label){
     if(m.kind === 'close'){
       const cl = wsParseClose(m);
       const codeCls = cl.code === 1000 ? ' ok' : (cl.code >= 1002 && cl.code !== 1001 ? ' err' : '');
-      const codeHtml = cl.code
-        ? `<span class="ws-close-code${codeCls}" data-tip="${esc(QI18N.t('di.ws_rfc_code', { code: cl.code }))}${cl.desc ? ' · ' + esc(cl.desc) : ''}">${cl.code}${cl.desc ? ' · ' + esc(cl.desc) : ''}</span>`
-        : '';
-      const reasonHtml = cl.reason ? `<span class="ws-close-reason">${esc(cl.reason)}</span>` : '';
-      body = `<div class="ws-body-col"><div class="ws-body-line"><span class="ws-ctl ws-ctl-close">${label}</span>${codeHtml}${reasonHtml}</div></div>`;
+      const codeHtml = cl.code ? `<span class="ws-close-code${codeCls}">${cl.code}${cl.desc ? ' · ' + esc(cl.desc) : ''}</span>` : '';
+      mainHtml = `<span class="ws-ctl ws-ctl-close">${label}</span>${codeHtml}${cl.reason ? `<span class="ws-row-preview">${esc(cl.reason)}</span>` : ''}`;
     } else {
-      const pTxt = m.size ? (m.text ? esc(m.text) : esc(wsBytesToHexInline(wsMsgBytes(m), 32))) : '';
-      body = `<div class="ws-body-col"><div class="ws-body-line"><span class="ws-ctl ws-ctl-${m.kind}">${label}</span>${pTxt ? `<span class="ws-close-reason">${pTxt}</span>` : ''}</div></div>`;
+      const pTxt = m.size ? (m.text ? m.text : wsBytesToHexInline(wsMsgBytes(m), 32)) : '';
+      mainHtml = `<span class="ws-ctl ws-ctl-${m.kind}">${label}</span>${pTxt ? `<span class="ws-row-preview">${esc(pTxt)}</span>` : ''}`;
     }
+  } else if(wsIsBinaryLike(m)){
+    const mode = wsBinModeOf(m);
+    const pill = `<span class="ws-fmt-pill">${WS_BIN_LABELS[mode]}</span>`;
+    let preview = '';
+    if(mode === 'pb'){
+      const rec = wsPanel.pbCache ? wsPanel.pbCache.get(key) : null;
+      preview = (rec && rec.compact) ? rec.compact : ((rec && rec.messageType) ? rec.messageType : wsBytesToHexInline(wsMsgBytes(m), 48));
+    } else if(mode === 'b64'){
+      preview = wsMsgBase64(m).slice(0, 140);
+    } else if(mode === 'utf8'){
+      preview = (m._fullText !== undefined ? m._fullText : (m.text || utf8FromBytes(wsMsgBytes(m)))).replace(/\s+/g, ' ').slice(0, 180);
+    } else {
+      preview = wsBytesToHexInline(wsMsgBytes(m), 48);
+    }
+    mainHtml = `${badges}${pill}<span class="ws-row-preview">${esc(preview)}</span>`;
   } else {
-    // 解不开的压缩帧：正文其实是压缩字节，必须标注
-    body = wsListBodyColHTML(m, i);
+    const raw = (m._fullText !== undefined ? m._fullText : (m.text || '')).replace(/\s+/g, ' ').slice(0, 220);
+    mainHtml = `${badges}<span class="ws-row-preview">${esc(raw)}</span>`;
   }
-  const inj = m.injected ? '<span class="ws-badge ws-badge-inj" data-tip="' + esc(QI18N.t('di.ws_badge_inj_tip')) + '">' + esc(QI18N.t('di.ws_badge_inj')) + '</span>' : '';
-  const zip = m.zipped ? '<span class="ws-badge ws-badge-zip" data-tip="' + esc(QI18N.t('di.ws_badge_zip_tip')) + '">' + esc(QI18N.t('di.ws_badge_zip')) + '</span>' : '';
-  const drop = m.dropped ? '<span class="ws-badge ws-badge-drop" data-tip="' + esc(QI18N.t('di.ws_badge_drop_tip')) + '">' + esc(QI18N.t('di.ws_badge_drop')) + '</span>' : '';
-  const acts = [];
-  if(held){
-    acts.push(`<button type="button" class="btn sm" data-wsact="allow" data-hold="${held.id}" data-tip="${esc(QI18N.t('di.ws_act_allow_tip'))}">${esc(QI18N.t('di.ws_act_allow'))}</button>`);
-    acts.push(`<button type="button" class="btn sm ws-live" data-wsact="modify" data-hold="${held.id}" data-tip="${esc(QI18N.t('di.ws_act_modify_tip'))}">${esc(QI18N.t('dw.modify_forward'))}</button>`);
-    acts.push(`<button type="button" class="btn sm danger" data-wsact="drop" data-hold="${held.id}" data-tip="${esc(QI18N.t('di.ws_act_drop_tip'))}">${esc(QI18N.t('di.ws_act_drop'))}</button>`);
-  } else if(!label && m.editable && !isBatchTab() && wsPanel.open){
-    acts.push(`<button type="button" class="btn sm" data-wsedit="1" data-tip="${esc(QI18N.t('di.ws_act_edit_tip'))}">${esc(QI18N.t('di.ws_act_edit'))}</button>`);
-  }
-  if(!label && m.trunc && m.fileLen > 0){
-    acts.push(`<button type="button" class="btn sm" data-wsfull="${key}" data-tip="${esc(QI18N.t('di.ws_act_full_tip'))}">${esc(QI18N.t('di.ws_act_full'))}</button>`);
-  }
-  return `<div class="ws-item ${m.dir} ${m.kind}${m.dropped ? ' dropped' : ''}${held ? ' held' : ''}" data-wsidx="${i}" data-seq="${key}">
-    <span class="ws-dir">${arrow}</span>
-    <span class="ws-idx">${(typeof m.seq === 'number') ? (m.seq + 1) : (i + 1)}</span>
-    ${inj}${zip}${drop}
-    ${body}
-    <span class="ws-size">${fmtSize(m.size || 0)}</span>
-    <span class="ws-time">${hh}</span>
-    <span class="ws-acts">${acts.join('')}</span>
+
+  return `<div class="ws-tbl-row ws-item ${m.dir} ${m.kind}${m.dropped ? ' dropped' : ''}${held ? ' held' : ''}${sel ? ' sel' : ''}" data-wsidx="${i}" data-seq="${key}" data-tip="${esc(rowTip)}" role="option" aria-selected="${sel ? 'true' : 'false'}">
+    ${wsDirArrowHTML(m)}
+    <span class="ws-row-main">${mainHtml}</span>
   </div>`;
+}
+
+// ==================== Master-Detail 单帧检视器与 WS 专属全宽容器 ====================
+function wsFindMsgBySeq(seq){
+  if(!wsPanel || seq === null || seq === undefined) return null;
+  const hit = wsPanel.msgs.find((x, i) => wsMsgKey(x, i) === seq);
+  return hit || null;
+}
+
+function wsInspAvailableViews(m){
+  if(!m || WS_OP_LABEL[m.kind]) return [];
+  if(wsIsBinaryLike(m)) return ['hex', 'b64', 'utf8', 'pb'];
+  if(wsIsJsonText(m)) return ['json', 'tree', 'text', 'hex'];
+  return ['text', 'hex'];
+}
+
+function wsInspViewOf(m){
+  if(!wsPanel || !m) return 'text';
+  const views = wsInspAvailableViews(m);
+  if(!views.length) return 'ctl';
+  const key = wsMsgKey(m, -1);
+  if(wsPanel.inspViews && wsPanel.inspViews.has(key)){
+    const saved = wsPanel.inspViews.get(key);
+    if(views.includes(saved)) return saved;
+  }
+  if(wsIsBinaryLike(m)) return wsBinModeOf(m);
+  return wsIsJsonText(m) ? 'json' : 'text';
+}
+
+function wsSyncInspNavBtns(){
+  if(!wsPanel) return;
+  const prevBtn = document.getElementById('wsInspPrevBtn');
+  const nextBtn = document.getElementById('wsInspNextBtn');
+  if(!prevBtn && !nextBtn) return;
+  const msgs = wsVisibleMsgs();
+  const idx = msgs.findIndex((x, i) => wsMsgKey(x, i) === wsPanel.selectedSeq);
+  if(prevBtn) prevBtn.disabled = !(idx > 0);
+  if(nextBtn) nextBtn.disabled = !(idx >= 0 && idx < msgs.length - 1);
+}
+
+function wsStepInspector(delta){
+  if(!wsPanel) return;
+  const msgs = wsVisibleMsgs();
+  if(!msgs.length) return;
+  const idx = msgs.findIndex((x, i) => wsMsgKey(x, i) === wsPanel.selectedSeq);
+  if(idx < 0) return;
+  const nextIdx = idx + delta;
+  if(nextIdx < 0 || nextIdx >= msgs.length) return;
+  const target = msgs[nextIdx];
+  wsSelectFrame(wsMsgKey(target, nextIdx), { openInspector: true });
+}
+
+function wsCloseInspector(){
+  if(!wsPanel) return;
+  wsPanel.inspectorOpen = false;
+  wsPanel.inspFindOpen = false;
+  wsSyncSplitClasses();
+  const list = document.getElementById('wsList');
+  if(list){
+    list.scrollTop = wsPanel._savedListScroll || 0;
+  }
+}
+
+function wsSelectFrame(seq, opts){
+  if(!wsPanel) return;
+  opts = opts || {};
+  const list = document.getElementById('wsList');
+  const alreadyOpen = isWsInspectorVisible();
+  if(!alreadyOpen && opts.openInspector){
+    wsPanel._savedListScroll = list ? list.scrollTop : 0;
+    // 打开整片详情时自动收起普通发送抽屉，避免挤占详情高度；保留挂起改写抽屉
+    if(wsPanel.editorOpen && wsPanel.editMode === 'send'){
+      wsPanel.editorOpen = false;
+      if(typeof wsSyncPanels === 'function') wsSyncPanels();
+    }
+  }
+  wsPanel.selectedSeq = seq;
+  if(opts.openInspector){
+    wsPanel.inspectorOpen = true;
+  }
+  wsSyncSplitClasses();
+  if(list){
+    list.querySelectorAll('.ws-tbl-row.sel').forEach(el => {
+      el.classList.remove('sel');
+      el.setAttribute('aria-selected', 'false');
+    });
+    const row = list.querySelector(`.ws-item[data-seq="${seq}"]`);
+    if(row && row.classList.contains('ws-tbl-row')){
+      row.classList.add('sel');
+      row.setAttribute('aria-selected', 'true');
+    }
+  }
+  wsRenderInspector();
+}
+
+function wsExportMsgFrame(m){
+  if(!m) return;
+  const seqNum = (typeof m.seq === 'number') ? (m.seq + 1) : 1;
+  const dirTag = m.dir === 'up' ? 'sent' : 'recv';
+  if(wsIsBinaryLike(m)){
+    const load = (m.trunc && m.fileLen > 0) ? wsFullBytes(m) : Promise.resolve(wsMsgBytes(m));
+    load.then(u8 => {
+      const blob = new Blob([u8], { type: 'application/octet-stream' });
+      const fname = `ws-frame-${seqNum}-${dirTag}.bin`;
+      if(typeof qingDownload === 'function'){
+        qingDownload(fname, blob, { okMsg: QI18N.t('di.ws_exported') });
+      }else{
+        toast(t('io.export_desktop_only'));
+      }
+    });
+    return;
+  }
+  const load = (m.trunc && m.fileLen > 0) ? wsFullText(m) : Promise.resolve(m.text || '');
+  load.then(t => {
+    const ext = wsIsJsonText(m) ? 'json' : 'txt';
+    const blob = new Blob([t], { type: 'text/plain;charset=utf-8' });
+    const fname = `ws-frame-${seqNum}-${dirTag}.${ext}`;
+    if(typeof qingDownload === 'function'){
+      qingDownload(fname, blob, { okMsg: QI18N.t('di.ws_exported') });
+    }else{
+      toast(t('io.export_desktop_only'));
+    }
+  });
+}
+
+function wsCopyMsgFrame(m, formatJson){
+  if(!m) return;
+  const key = wsMsgKey(m, -1);
+  const doCopy = (txt) => { if(typeof copyText === 'function') copyText(txt, QI18N.t('dw.copied_msg')); };
+  if(wsIsBinaryLike(m)){
+    const mode = wsInspViewOf(m);
+    if(mode === 'pb' && wsPanel && wsPanel.pbCache){
+      const cached = wsPanel.pbCache.get(key);
+      if(cached && cached.text){ doCopy(cached.text); return; }
+    }
+    const load = (m.trunc && m.fileLen > 0) ? wsFullBytes(m) : Promise.resolve(wsMsgBytes(m));
+    load.then(u8 => {
+      if(mode === 'b64') doCopy(u8.length ? bytesToBase64(u8) : wsMsgBase64(m));
+      else if(mode === 'utf8') doCopy(m._fullText !== undefined ? m._fullText : utf8FromBytes(u8));
+      else doCopy(wsBytesToHexDump(u8, u8.length || 16384));
+    });
+    return;
+  }
+  const load = (m.trunc && m.fileLen > 0) ? wsFullText(m) : Promise.resolve(m.text || '');
+  load.then(t => {
+    if(formatJson){
+      try{ doCopy(JSON.stringify(JSON.parse(t), null, 2)); return; }catch(e){}
+    }
+    doCopy(t);
+  });
+}
+
+function wsClearInspMarks(root){
+  if(!root) return;
+  const marks = root.querySelectorAll('mark.search-mark');
+  if(!marks.length) return;
+  const parents = new Set();
+  marks.forEach(mk => {
+    const p = mk.parentNode;
+    if(p){ p.replaceChild(document.createTextNode(mk.textContent), mk); parents.add(p); }
+  });
+  parents.forEach(p => p.normalize());
+}
+
+function wsApplyInspFind(scrollCur){
+  const body = document.getElementById('wsInspBody');
+  const bar = document.getElementById('wsInspFindBar');
+  const cnt = document.getElementById('wsInspFindCount');
+  if(!body || !wsPanel) return;
+  const hexWrap = body.querySelector('.qd-hex-wrap');
+  const hexCtrl = (hexWrap && hexWrap._qdHexFind) ? hexWrap._qdHexFind : null;
+  const hexBtn = document.getElementById('wsInspFindHex');
+  const aaBtn = document.getElementById('wsInspFindAa');
+  const reBtn = document.getElementById('wsInspFindRe');
+  if(hexBtn){ hexBtn.hidden = !hexCtrl; hexBtn.classList.toggle('on', !!wsPanel.inspFindHex); }
+  const hideTextOpts = !!(hexCtrl && wsPanel.inspFindHex);
+  if(aaBtn) aaBtn.hidden = hideTextOpts;
+  if(reBtn) reBtn.hidden = hideTextOpts;
+
+  const q = wsPanel.inspFindOpen ? (wsPanel.inspFindQ || '') : '';
+  if(hexCtrl){
+    if(!q){
+      hexCtrl.clear();
+      if(bar && window.QFINDBAR) QFINDBAR.setStatus(bar, { text: '', bad: false, hasHits: false, boxBad: false });
+      return;
+    }
+    const res = hexCtrl.search(q, { hexMode: !!wsPanel.inspFindHex, cs: !!wsPanel.inspFindCs, re: !!wsPanel.inspFindRe });
+    if(res.err){
+      const msg = res.err === 'hex' ? QI18N.t('detail.find_hex_invalid') : QI18N.t('ex.regex_invalid');
+      if(bar && window.QFINDBAR) QFINDBAR.setStatus(bar, { text: msg, bad: true, hasHits: false, boxBad: true });
+      return;
+    }
+    if(!res.hits){
+      wsPanel.inspFindCur = 0;
+      if(bar && window.QFINDBAR) QFINDBAR.setStatus(bar, { text: QI18N.t('common.no_results'), bad: true, hasHits: false, boxBad: false });
+      return;
+    }
+    wsPanel.inspFindCur = res.cur;
+    if(bar && window.QFINDBAR) QFINDBAR.setStatus(bar, { text: `${res.cur + 1}/${res.hits}${res.capped ? '+' : ''}`, bad: false, hasHits: true, boxBad: false });
+    return;
+  }
+
+  wsClearInspMarks(body);
+  if(!q){
+    if(bar && window.QFINDBAR) QFINDBAR.setStatus(bar, { text: '', bad: false, hasHits: false, boxBad: false });
+    else if(cnt){ cnt.textContent = ''; cnt.classList.remove('err', 'bad'); }
+    return;
+  }
+  const built = QFINDBAR.buildRx(q, !!wsPanel.inspFindCs, !!wsPanel.inspFindRe);
+  if(built.err){
+    if(bar && window.QFINDBAR) QFINDBAR.setStatus(bar, { text: QI18N.t('ex.regex_invalid'), bad: true, hasHits: false, boxBad: true });
+    else if(cnt){ cnt.textContent = QI18N.t('ex.regex_invalid'); cnt.classList.add('err', 'bad'); }
+    return;
+  }
+  const hits = QFINDBAR.highlightDom(body, built.rx);
+  if(!hits.length){
+    wsPanel.inspFindCur = 0;
+    if(bar && window.QFINDBAR) QFINDBAR.setStatus(bar, { text: QI18N.t('common.no_results'), bad: true, hasHits: false, boxBad: false });
+    else if(cnt){ cnt.textContent = QI18N.t('common.no_results'); cnt.classList.add('err', 'bad'); }
+    return;
+  }
+  wsPanel.inspFindCur = QFINDBAR.setCurrentHit(hits, wsPanel.inspFindCur || 0, !!scrollCur);
+  const txt = `${wsPanel.inspFindCur + 1}/${hits.length}${hits.length >= 2000 ? '+' : ''}`;
+  if(bar && window.QFINDBAR) QFINDBAR.setStatus(bar, { text: txt, bad: false, hasHits: true, boxBad: false });
+  else if(cnt){ cnt.textContent = txt; cnt.classList.remove('err', 'bad'); }
+}
+
+function wsToggleInspFind(forceOpen){
+  if(!wsPanel) return;
+  const bar = document.getElementById('wsInspFindBar');
+  const btn = document.getElementById('wsInspFindBtn');
+  if(!bar) return false;
+  const next = typeof forceOpen === 'boolean' ? forceOpen : !wsPanel.inspFindOpen;
+  wsPanel.inspFindOpen = next;
+  bar.classList.toggle('show', next);
+  if(btn) btn.classList.toggle('on', next);
+  if(next){
+    const inp = document.getElementById('wsInspFindInput');
+    if(inp){
+      inp.value = wsPanel.inspFindQ || '';
+      if(window.QFINDBAR && typeof QFINDBAR.focusSelect === 'function') QFINDBAR.focusSelect(inp);
+      else { inp.focus(); try{ inp.select(); }catch(e){} }
+    }
+    wsApplyInspFind(true);
+  } else {
+    wsApplyInspFind(false);
+  }
+  return true;
+}
+
+function wsRenderInspector(){
+  const host = document.getElementById('wsInspector');
+  if(!host || !wsPanel) return;
+  const m = wsFindMsgBySeq(wsPanel.selectedSeq);
+  if(!m){
+    host.innerHTML = `<div class="ws-insp-empty">
+      <div>${esc(QI18N.t('di.ws_insp_empty'))}</div>
+      <div class="ws-insp-empty-sub">${esc(QI18N.t('di.ws_insp_empty_sub'))}</div>
+    </div>`;
+    return;
+  }
+  const key = wsMsgKey(m, -1);
+  const seqNum = (typeof m.seq === 'number') ? (m.seq + 1) : 1;
+  const isUp = m.dir === 'up';
+  const dirLabel = isUp ? ('↑ ' + QI18N.t('di.ws_sender_up')) : ('↓ ' + QI18N.t('di.ws_sender_down'));
+  const kindLabel = m.kind === 'close' ? 'CLOSE'
+    : (m.kind === 'ping' ? 'PING'
+    : (m.kind === 'pong' ? 'PONG'
+    : (wsIsBinaryLike(m) ? QI18N.t('di.ws_kind_binary') : QI18N.t('di.ws_kind_text'))));
+  const held = (wsPanel.holds || []).find(h => h.seq === m.seq && m.seq !== undefined);
+  const views = wsInspAvailableViews(m);
+  const curView = wsInspViewOf(m);
+  const isCtl = !!WS_OP_LABEL[m.kind];
+  const canEdit = !isCtl && !held && m.editable && !isBatchTab() && wsPanel.open;
+  const canFind = !isCtl && curView !== 'tree';
+  const viewLbls = {
+    json: QI18N.t('di.ws_insp_json'),
+    tree: QI18N.t('di.ws_insp_tree'),
+    text: QI18N.t('di.ws_insp_text'),
+    hex: QI18N.t('di.ws_insp_hex'),
+    b64: QI18N.t('di.ws_insp_b64'),
+    utf8: QI18N.t('di.ws_insp_utf8'),
+    pb: QI18N.t('di.ws_insp_pb'),
+  };
+
+  const badges = [
+    m.injected ? '<span class="ws-badge ws-badge-inj">' + esc(QI18N.t('di.ws_badge_inj')) + '</span>' : '',
+    m.zipped ? '<span class="ws-badge ws-badge-zip">' + esc(QI18N.t('di.ws_badge_zip')) + '</span>' : '',
+    m.opaque ? '<span class="ws-badge ws-badge-opq">' + esc(QI18N.t('di.ws_badge_opq')) + '</span>' : '',
+    m.dropped ? '<span class="ws-badge ws-badge-drop">' + esc(QI18N.t('di.ws_badge_drop')) + '</span>' : '',
+  ].filter(Boolean).join('');
+
+  const timeFull = wsFmtDateTimeFull(m.ts);
+  const metaFullTip = `${dirLabel} · #${seqNum} · ${kindLabel} · ${fmtSize(m.size || 0)} · ${timeFull}`;
+
+  const holdBarHtml = held ? `<div class="ws-insp-holdbar">
+    <span>${esc(QI18N.t('dw.hold_msg'))} · #${seqNum}</span>
+    <span class="ws-insp-holdbar-acts">
+      <button type="button" class="btn sm" data-wsact="allow" data-hold="${held.id}">${esc(QI18N.t('di.ws_act_allow'))}</button>
+      <button type="button" class="btn sm ws-live" data-wsact="modify" data-hold="${held.id}">${esc(QI18N.t('dw.modify_forward'))}</button>
+      <button type="button" class="btn sm danger" data-wsact="drop" data-hold="${held.id}">${esc(QI18N.t('di.ws_act_drop'))}</button>
+    </span>
+  </div>` : '';
+
+  const segHtml = views.length
+    ? `<div class="qseg qseg-subtle ws-insp-seg" role="tablist">${views.map(v =>
+        `<button type="button" class="qseg-btn${curView === v ? ' on' : ''}" data-wsiv="${v}" role="tab" aria-selected="${curView === v ? 'true' : 'false'}">${esc(viewLbls[v] || v)}</button>`
+      ).join('')}</div>`
+    : `<span class="ws-ctl ws-ctl-${m.kind}">${esc(kindLabel)}</span>`;
+
+  const fullBtnHtml = (m.trunc && m.fileLen > 0)
+    ? `<button type="button" class="btn sm ws-insp-full-btn" id="wsInspLoadFull" data-tip="${esc(QI18N.t('di.ws_act_full_tip'))}">${esc(QI18N.t('di.ws_act_full'))}</button>`
+    : '';
+
+  const findBarHtml = `<div class="qd-find qfind qfind-dock codefind ws-insp-find${(wsPanel.inspFindOpen && canFind) ? ' show' : ''}" id="wsInspFindBar">
+    <div class="qfind-row">
+      <div class="qfind-box">
+        <span class="qfind-ico" aria-hidden="true">${qSvg('ui_search')}</span>
+        <input data-qsearch id="wsInspFindInput" placeholder="${esc(QI18N.t('common.find_placeholder'))}" spellcheck="false" value="${esc(wsPanel.inspFindQ || '')}">
+        <button type="button" class="qfind-opt cf-btn${wsPanel.inspFindCs ? ' on' : ''}" id="wsInspFindAa" data-tip="${esc(QI18N.t('common.case_sensitive'))}">Aa</button>
+        <button type="button" class="qfind-opt cf-btn${wsPanel.inspFindRe ? ' on' : ''}" id="wsInspFindRe" data-tip="${esc(QI18N.t('common.regex'))}">.*</button>
+        <button type="button" class="qfind-opt qfind-mode${wsPanel.inspFindHex ? ' on' : ''}" id="wsInspFindHex"${curView === 'hex' ? '' : ' hidden'} data-tip="${esc(QI18N.t('detail.find_hex_tip'))}">Hex</button>
+      </div>
+      <span class="qfind-count cf-count" id="wsInspFindCount"></span>
+      <div class="qfind-nav">
+        <button type="button" class="qicon sm qfind-btn cf-btn" id="wsInspFindPrev" data-tip="${esc(QI18N.t('detail.prev_tip'))}">${qSvg('ui_arrow_up')}</button>
+        <button type="button" class="qicon sm qfind-btn cf-btn" id="wsInspFindNext" data-tip="${esc(QI18N.t('detail.next_tip'))}">${qSvg('ui_arrow_down')}</button>
+        <button type="button" class="qicon sm qfind-btn cf-btn" id="wsInspFindClose" data-tip="${esc(QI18N.t('common.close'))}">${qSvg('ic_close')}</button>
+      </div>
+    </div>
+  </div>`;
+
+  host.innerHTML = `${holdBarHtml}
+    <div class="ws-insp-head">
+      <div class="ws-insp-head-left" data-tip="${esc(metaFullTip)}">
+        ${wsDirArrowHTML(m)}
+        <span class="ws-insp-seq">#${seqNum}</span>
+        <span class="ws-insp-time">${esc(timeFull)}</span>
+        ${badges}
+        ${fullBtnHtml}
+      </div>
+      <div class="ws-insp-acts">
+        ${segHtml}
+        <span class="ws-bar-sep" aria-hidden="true"></span>
+        ${canFind ? `<button type="button" class="tb${wsPanel.inspFindOpen ? ' on' : ''}" id="wsInspFindBtn" data-tip="${esc(QI18N.t('di.ws_insp_find'))}" data-tip-k="Ctrl+F">${qSvg('ui_search')}</button>` : ''}
+        ${(!isCtl && curView !== 'tree' && curView !== 'hex') ? `<button type="button" class="tb${wsPanel.inspWrap ? ' on' : ''}" id="wsInspWrapBtn" data-tip="${esc(QI18N.t('di.ws_insp_wrap'))}">${qSvg('ic_action_word_wrap')}</button>` : ''}
+        <button type="button" class="tb" id="wsInspCopyBtn" data-tip="${esc(QI18N.t('common.copy'))}">${qSvg('ic_action_copy')}</button>
+        <button type="button" class="tb" id="wsInspPrevBtn" data-tip="${esc(QI18N.t('detail.prev_tip'))}" aria-label="${esc(QI18N.t('detail.prev_tip'))}">${qSvg('ic_action_sort_up')}</button>
+        <button type="button" class="tb" id="wsInspNextBtn" data-tip="${esc(QI18N.t('detail.next_tip'))}" aria-label="${esc(QI18N.t('detail.next_tip'))}">${qSvg('ic_action_sort_down')}</button>
+        ${!isCtl ? `<button type="button" class="tb" id="wsInspMoreBtn" aria-haspopup="menu" data-tip="${esc(QI18N.t('di.ws_insp_more'))}">${qSvg('ic_action_more')}</button>` : ''}
+        <button type="button" class="tb" id="wsInspCloseBtn" data-tip="${esc(QI18N.t('common.close'))}" aria-label="${esc(QI18N.t('common.close'))}">${qSvg('ic_close')}</button>
+      </div>
+    </div>
+    ${findBarHtml}
+    <div class="ws-insp-body" id="wsInspBody" data-sel-scope="ws-inspector"></div>`;
+
+  // 绑定挂起条动作
+  host.querySelectorAll('[data-wsact]').forEach(btn => {
+    btn.onclick = () => wsHoldAct(parseInt(btn.dataset.hold, 10), btn.dataset.wsact);
+  });
+  // 绑定子视图切换
+  host.querySelectorAll('[data-wsiv]').forEach(btn => {
+    btn.onclick = () => {
+      if(!wsPanel) return;
+      const next = btn.dataset.wsiv;
+      if(!wsPanel.inspViews) wsPanel.inspViews = new Map();
+      wsPanel.inspViews.set(key, next);
+      if(wsIsBinaryLike(m)) wsPanel.binModes.set(key, next);
+      wsRenderInspector();
+    };
+  });
+  const fullBtn = document.getElementById('wsInspLoadFull');
+  if(fullBtn){
+    fullBtn.onclick = () => {
+      wsFullBytes(m).then(() => {
+        if(m._fullText !== undefined) m.text = m._fullText;
+        if(m._fullB64 !== undefined) m.rawB64 = m._fullB64;
+        m.trunc = false;
+        m._hl = undefined;
+        m._isJson = undefined;
+        m._prettyText = undefined;
+        m._hlPretty = undefined;
+        wsRenderInspector();
+        wsRenderList();
+      });
+    };
+  }
+  const fBtn = document.getElementById('wsInspFindBtn');
+  if(fBtn) fBtn.onclick = () => wsToggleInspFind();
+  const wBtn = document.getElementById('wsInspWrapBtn');
+  if(wBtn) wBtn.onclick = () => { wsPanel.inspWrap = !wsPanel.inspWrap; wsRenderInspector(); };
+  const cBtn = document.getElementById('wsInspCopyBtn');
+  if(cBtn) cBtn.onclick = () => wsCopyMsgFrame(m, curView === 'json');
+  const moreBtn = document.getElementById('wsInspMoreBtn');
+  if(moreBtn && typeof wsOpenInspMoreMenu === 'function'){
+    moreBtn.onclick = (e) => {
+      e.stopPropagation();
+      wsOpenInspMoreMenu(moreBtn, m, canEdit);
+    };
+  }
+  const prevBtn = document.getElementById('wsInspPrevBtn');
+  if(prevBtn) prevBtn.onclick = () => wsStepInspector(-1);
+  const nextBtn = document.getElementById('wsInspNextBtn');
+  if(nextBtn) nextBtn.onclick = () => wsStepInspector(1);
+  const clBtn = document.getElementById('wsInspCloseBtn');
+  if(clBtn) clBtn.onclick = () => wsCloseInspector();
+  wsSyncInspNavBtns();
+
+  // 绑定检视器查找条
+  const fi = document.getElementById('wsInspFindInput');
+  if(fi){
+    let ft = 0;
+    fi.oninput = () => {
+      wsPanel.inspFindQ = fi.value;
+      wsPanel.inspFindCur = 0;
+      clearTimeout(ft);
+      ft = setTimeout(() => wsApplyInspFind(true), 100);
+    };
+    fi.onkeydown = (e) => {
+      if(e.key === 'Enter'){
+        e.preventDefault();
+        wsPanel.inspFindCur += e.shiftKey ? -1 : 1;
+        wsApplyInspFind(true);
+      }
+    };
+  }
+  const faa = document.getElementById('wsInspFindAa');
+  if(faa) faa.onclick = () => { wsPanel.inspFindCs = !wsPanel.inspFindCs; faa.classList.toggle('on', wsPanel.inspFindCs); wsPanel.inspFindCur = 0; wsApplyInspFind(true); };
+  const fre = document.getElementById('wsInspFindRe');
+  if(fre) fre.onclick = () => { wsPanel.inspFindRe = !wsPanel.inspFindRe; fre.classList.toggle('on', wsPanel.inspFindRe); wsPanel.inspFindCur = 0; wsApplyInspFind(true); };
+  const fhex = document.getElementById('wsInspFindHex');
+  if(fhex) fhex.onclick = () => { wsPanel.inspFindHex = !wsPanel.inspFindHex; fhex.classList.toggle('on', wsPanel.inspFindHex); wsPanel.inspFindCur = 0; wsApplyInspFind(true); };
+  const wsStepInsp = (delta) => {
+    const body = document.getElementById('wsInspBody');
+    const hexWrap = body && body.querySelector('.qd-hex-wrap');
+    if(hexWrap && hexWrap._qdHexFind){
+      const res = hexWrap._qdHexFind.step(delta);
+      if(res.hits){
+        wsPanel.inspFindCur = res.cur;
+        const bar = document.getElementById('wsInspFindBar');
+        if(bar && window.QFINDBAR) QFINDBAR.setStatus(bar, { text: `${res.cur + 1}/${res.hits}`, bad: false, hasHits: true, boxBad: false });
+      }
+      return;
+    }
+    wsPanel.inspFindCur += delta;
+    wsApplyInspFind(true);
+  };
+  const fprev = document.getElementById('wsInspFindPrev');
+  if(fprev) fprev.onclick = () => wsStepInsp(-1);
+  const fnext = document.getElementById('wsInspFindNext');
+  if(fnext) fnext.onclick = () => wsStepInsp(1);
+  const fclose = document.getElementById('wsInspFindClose');
+  if(fclose) fclose.onclick = () => wsToggleInspFind(false);
+
+  // 挂载内容区
+  const bodyEl = document.getElementById('wsInspBody');
+  if(!bodyEl) return;
+  const wrapCls = wsPanel.inspWrap ? ' wrap' : '';
+  if(isCtl){
+    if(m.kind === 'close'){
+      const cl = wsParseClose(m);
+      const codeCls = cl.code === 1000 ? ' ok' : (cl.code >= 1002 && cl.code !== 1001 ? ' err' : '');
+      bodyEl.innerHTML = `<div class="ws-insp-ctl">
+        <div class="ws-insp-ctl-row"><span class="ws-ctl ws-ctl-close">CLOSE</span>${cl.code ? `<span class="ws-close-code${codeCls}">${cl.code}${cl.desc ? ' · ' + esc(cl.desc) : ''}</span>` : ''}</div>
+        <div>${esc(cl.reason || QI18N.t('di.ws_ctl_no_payload'))}</div>
+      </div>`;
+    } else {
+      const pTxt = m.size ? (m.text || wsBytesToHexInline(wsMsgBytes(m), 128)) : QI18N.t('di.ws_ctl_no_payload');
+      bodyEl.innerHTML = `<div class="ws-insp-ctl"><div class="ws-insp-ctl-row"><span class="ws-ctl ws-ctl-${m.kind}">${labelOfCtl(m.kind)}</span></div><pre class="ws-insp-b64">${esc(pTxt)}</pre></div>`;
+    }
+    return;
+  }
+  function labelOfCtl(k){ return WS_OP_LABEL[k] || String(k || '').toUpperCase(); }
+
+  const textVal = m._fullText !== undefined ? m._fullText : (m.text || '');
+  if(curView === 'tree' && window._QDetail && typeof window._QDetail.mountJsonTree === 'function'){
+    window._QDetail.mountJsonTree(bodyEl, textVal);
+    return;
+  }
+  if(curView === 'hex' && window._QDetail && typeof window._QDetail.mountHexViewer === 'function'){
+    window._QDetail.mountHexViewer(bodyEl, wsMsgBytes(m));
+    return;
+  }
+  if(curView === 'json'){
+    bodyEl.innerHTML = `<div class="det-scroll${wrapCls}">${renderJSONView(textVal, { wrap: !!wsPanel.inspWrap })}</div>`;
+    if(wsPanel.inspFindOpen && wsPanel.inspFindQ) wsApplyInspFind(false);
+    return;
+  }
+  if(curView === 'b64'){
+    bodyEl.innerHTML = `<div class="det-scroll${wrapCls}"><pre class="ws-insp-b64">${esc(wsMsgBase64(m))}</pre></div>`;
+    if(wsPanel.inspFindOpen && wsPanel.inspFindQ) wsApplyInspFind(false);
+    return;
+  }
+  if(curView === 'utf8'){
+    const u8 = wsMsgBytes(m);
+    const uText = m._fullText !== undefined ? m._fullText : (m.text || utf8FromBytes(u8));
+    bodyEl.innerHTML = `<div class="det-scroll${wrapCls}"><div class="raw-view">${esc(uText)}</div></div>`;
+    if(wsPanel.inspFindOpen && wsPanel.inspFindQ) wsApplyInspFind(false);
+    return;
+  }
+  if(curView === 'pb'){
+    const rec = wsDecodeProtoMsg(m, key);
+    bodyEl.innerHTML = `<div class="det-scroll${wrapCls}"><div class="json-view ws-pb">${wsProtoHTML(rec, true)}</div></div>`;
+    if(wsPanel.inspFindOpen && wsPanel.inspFindQ) wsApplyInspFind(false);
+    return;
+  }
+  bodyEl.innerHTML = `<div class="det-scroll${wrapCls}">${typeof renderRawView === 'function' ? renderRawView(textVal, 'plain', { wrap: !!wsPanel.inspWrap }) : `<pre class="ws-insp-b64">${esc(textVal)}</pre>`}</div>`;
+  if(wsPanel.inspFindOpen && wsPanel.inspFindQ) wsApplyInspFind(false);
 }
 
 // 对话模式：居中系统提示条（PING/PONG/CLOSE）+ 左右中性底气泡（发送与接收拉开一档灰度）

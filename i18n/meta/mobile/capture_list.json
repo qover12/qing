@@ -209,21 +209,12 @@
     "legacy": true,
     "ref": "mobile/lib/pages/capture_list_page.dart:2158"
   },
-  "mobile.capture_list.collab_identity_mismatch": {
-    "desc": "协同异常卡片身份冲突标题"
-  },
   "mobile.capture_list.collab_ip_changed": {
     "desc": "抓包页协同异常卡片：检测到同台桌面端新 IP 时的标题"
   },
   "mobile.capture_list.collab_not_configured": {
     "legacy": true,
     "ref": "mobile/lib/pages/capture_list_page.dart:2129"
-  },
-  "mobile.capture_list.collab_preflight_id_mismatch": {
-    "desc": "目标设备身份与已保存记录不一致，可能 IP 已被其他设备占用，请重新配对或切换目标",
-    "platforms": [
-      "flutter"
-    ]
   },
   "mobile.capture_list.collab_preflight_ok_hint": {
     "desc": "桌面端在线且抓包中，可立即开始",

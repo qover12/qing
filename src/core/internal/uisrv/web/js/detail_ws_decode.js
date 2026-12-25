@@ -1,7 +1,438 @@
 // ==================== （A17）：WebSocket 挂起 / 改写 / 主动发送 ====================
 // 与 WebSocketMessageInjected（用户注入消息）。这里是它们的界面形态。
 
-// wsApplyState 把后端下发的挂起项与会话压缩状态收进面板状态；有变化就重画列表。
+let _wsEscRegistered = false;
+let _wsHoldPopLayerReg = false;
+let _wsFilterPopLayerReg = false;
+let _wsInspMoreLayerReg = false;
+let _wsRowMenuLayerReg = false;
+let _wsRowMenuCtx = null;
+
+function wsCloseFilterPop(){
+  if(wsPanel) wsPanel.filterPopOpen = false;
+  const pop = document.getElementById('wsFilterPop');
+  if(pop) pop.classList.remove('show');
+  if(typeof wsSyncFilterBtn === 'function') wsSyncFilterBtn();
+}
+
+function wsEnsureFilterPop(){
+  let pop = document.getElementById('wsFilterPop');
+  if(!pop){
+    pop = document.createElement('div');
+    pop.id = 'wsFilterPop';
+    pop.className = 'ws-filter-pop';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', QI18N.t('di.ws_filter_pop_title'));
+    document.body.appendChild(pop);
+  }
+  if(!_wsFilterPopLayerReg && window.LAYER && typeof LAYER.reg === 'function'){
+    _wsFilterPopLayerReg = true;
+    LAYER.reg({
+      id: 'wsFilterPop',
+      els: [() => document.getElementById('wsFilterPop')],
+      anchors: [() => document.getElementById('wsFilterBtn')],
+      triggerCloses: true,
+      close: wsCloseFilterPop,
+    });
+  }
+  return pop;
+}
+
+function wsPositionFilterPop(pop, anchor){
+  if(!pop) return;
+  const vw = window.innerWidth || 1200;
+  const vh = window.innerHeight || 800;
+  const r = anchor ? anchor.getBoundingClientRect() : { left: vw / 2, bottom: 80, right: vw / 2, top: 60 };
+  const pw = Math.min(290, vw - 16);
+  const ph = pop.offsetHeight || 160;
+  let left = r.right - pw;
+  if(left < 8) left = Math.max(8, r.left);
+  if(left + pw > vw - 8) left = vw - pw - 8;
+  let top = r.bottom + 6;
+  if(top + ph > vh - 8 && r.top - ph - 6 >= 8) top = r.top - ph - 6;
+  pop.style.left = Math.round(left) + 'px';
+  pop.style.top = Math.round(Math.max(8, Math.min(vh - ph - 8, top))) + 'px';
+}
+
+function wsFilterPopHTML(){
+  const kind = (wsPanel && wsPanel.kindFilter) || 'all';
+  const showHb = !(wsPanel && wsPanel.hideHeartbeat);
+  const opts = [
+    ['all', QI18N.t('di.ws_dir_all')],
+    ['text', QI18N.t('di.ws_kind_text')],
+    ['binary', QI18N.t('di.ws_kind_binary')],
+    ['ctl', QI18N.t('di.ws_kind_ctl')],
+  ];
+  return `<div class="ws-filter-pop-title">${esc(QI18N.t('di.ws_filter_pop_title'))}</div>
+    <div class="ws-filter-pop-sec">
+      <div class="ws-filter-pop-lbl">${esc(QI18N.t('di.ws_filter_kind_lbl'))}</div>
+      <div class="qseg qseg-subtle ws-kind-seg" role="group" aria-label="${esc(QI18N.t('di.ws_filter_kind_lbl'))}">
+        ${opts.map(([v, lbl]) => `<button type="button" class="qseg-btn${kind === v ? ' on' : ''}" data-wskind="${v}" aria-pressed="${kind === v ? 'true' : 'false'}">${esc(lbl)}</button>`).join('')}
+      </div>
+    </div>
+    <label class="ws-filter-pop-chk"><input type="checkbox" id="wsHeartbeat"${showHb ? ' checked' : ''}><span>${esc(QI18N.t('di.ws_filter_hb_lbl'))}</span></label>
+    <div class="ws-filter-pop-foot">
+      <button type="button" class="btn sm" id="wsFilterResetBtn">${esc(QI18N.t('di.ws_filter_reset'))}</button>
+    </div>`;
+}
+
+function wsOpenFilterPop(){
+  if(!wsPanel) return;
+  const pop = wsEnsureFilterPop();
+  wsPanel.filterPopOpen = true;
+  pop.innerHTML = wsFilterPopHTML();
+  pop.classList.add('show');
+  wsPositionFilterPop(pop, document.getElementById('wsFilterBtn'));
+  if(typeof wsSyncFilterBtn === 'function') wsSyncFilterBtn();
+  if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
+  pop.querySelectorAll('[data-wskind]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if(!wsPanel) return;
+      wsPanel.kindFilter = btn.dataset.wskind || 'all';
+      pop.querySelectorAll('[data-wskind]').forEach(b => {
+        const on = b.dataset.wskind === wsPanel.kindFilter;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      wsRenderList({ filterChanged: true });
+      wsUpdateStat();
+      wsSyncFilterBtn();
+    });
+  });
+  const hbChk = pop.querySelector('#wsHeartbeat');
+  if(hbChk){
+    hbChk.addEventListener('change', () => {
+      if(!wsPanel) return;
+      wsPanel.hideHeartbeat = !hbChk.checked;
+      wsSavePrefs();
+      wsSyncActionButtons();
+      wsUpdateStat();
+      wsRenderList({ filterChanged: true });
+    });
+  }
+  const resetBtn = pop.querySelector('#wsFilterResetBtn');
+  if(resetBtn){
+    resetBtn.addEventListener('click', () => {
+      if(!wsPanel) return;
+      wsPanel.kindFilter = 'all';
+      wsPanel.hideHeartbeat = true;
+      wsSavePrefs();
+      wsSyncActionButtons();
+      wsUpdateStat();
+      wsRenderList({ filterChanged: true });
+      wsCloseFilterPop();
+    });
+  }
+}
+
+function wsCloseInspMoreMenu(){
+  const m = document.getElementById('wsInspMoreMenu');
+  if(m) m.classList.remove('show');
+}
+
+function wsEnsureInspMoreMenu(){
+  let m = document.getElementById('wsInspMoreMenu');
+  if(!m){
+    m = document.createElement('div');
+    m.id = 'wsInspMoreMenu';
+    m.className = 'colmenu';
+    m.setAttribute('role', 'menu');
+    document.body.appendChild(m);
+  }
+  if(!_wsInspMoreLayerReg && window.LAYER && typeof LAYER.reg === 'function'){
+    _wsInspMoreLayerReg = true;
+    LAYER.reg({
+      id: 'wsInspMoreMenu',
+      els: [() => document.getElementById('wsInspMoreMenu')],
+      anchors: [() => document.getElementById('wsInspMoreBtn')],
+      triggerCloses: true,
+      close: wsCloseInspMoreMenu,
+    });
+  }
+  return m;
+}
+
+function wsOpenInspMoreMenu(anchor, msg, canEdit){
+  if(!msg || !wsPanel) return;
+  const m = wsEnsureInspMoreMenu();
+  const isCtl = !!WS_OP_LABEL[msg.kind];
+  const isJson = !isCtl && wsIsJsonText(msg);
+  const batch = isBatchTab();
+  const closed = wsPanel.loaded && !wsPanel.open;
+  const editWhy = isCtl ? QI18N.t('di.ws_menu_ctl_why')
+    : (batch ? QI18N.t('di.ws_menu_ro_why')
+    : (closed ? QI18N.t('di.ws_menu_closed_why') : ''));
+
+  const items = [
+    ...(isJson ? [{ label: QI18N.t('di.ws_menu_copy_json'), attr: { 'data-wsim': 'copy-json' }, always: true }] : []),
+    ...(!isCtl ? [{ label: QI18N.t('di.ws_menu_export'), attr: { 'data-wsim': 'export' }, always: true }] : []),
+    { label: QI18N.t('di.ws_menu_edit_send'), attr: { 'data-wsim': 'edit' }, disabled: !canEdit, why: editWhy, always: true },
+  ];
+  m.innerHTML = (typeof menuRender === 'function')
+    ? menuRender(items, {}, { cls: 'cm-item', disCls: 'disabled' }).html
+    : items.map(it => `<div class="cm-item${it.disabled ? ' disabled' : ''}" data-wsim="${esc(it.attr['data-wsim'])}">${esc(it.label)}</div>`).join('');
+  m.classList.add('show');
+  const r = anchor ? anchor.getBoundingClientRect() : { left: 20, bottom: 20, right: 20, top: 20 };
+  if(window.QUI && typeof QUI.placeMenu === 'function'){
+    QUI.placeMenu(m, r.right - (m.offsetWidth || 160), r.bottom + 4, 8);
+  } else {
+    const vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
+    const w = m.offsetWidth || 160, h = m.offsetHeight || 120;
+    m.style.left = Math.max(8, Math.min(r.right - w, vw - w - 8)) + 'px';
+    m.style.top = Math.max(8, Math.min(r.bottom + 4, vh - h - 8)) + 'px';
+  }
+  if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
+  m.onclick = (ce) => {
+    const it = ce.target.closest('[data-wsim]');
+    if(!it) return;
+    if(it.classList.contains('disabled')){
+      const why = it.getAttribute('data-why');
+      if(why && typeof toast === 'function') toast(why);
+      return;
+    }
+    const act = it.dataset.wsim;
+    wsCloseInspMoreMenu();
+    if(act === 'copy-json') wsCopyMsgFrame(msg, true);
+    else if(act === 'export') wsExportMsgFrame(msg);
+    else if(act === 'edit'){
+      wsFullEditPayload(msg).then(t => wsOpenEditor(msg.seq, msg.dir, msg.kind === 'binary' ? 'binary' : 'text', t, 'send', 0));
+    }
+  };
+  if(window.QMENU && typeof QMENU.bind === 'function') QMENU.bind(m);
+}
+
+function wsCloseHoldPop(){
+  if(wsPanel) wsPanel.holdOpen = false;
+  const pop = document.getElementById('wsHoldPop');
+  if(pop) pop.classList.remove('show');
+}
+
+function wsEnsureHoldPop(){
+  let pop = document.getElementById('wsHoldPop');
+  if(!pop){
+    pop = document.createElement('div');
+    pop.id = 'wsHoldPop';
+    pop.className = 'ws-hold-pop';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', QI18N.t('di.ws_hold_pop_title'));
+    document.body.appendChild(pop);
+  }
+  if(!_wsHoldPopLayerReg && window.LAYER && typeof LAYER.reg === 'function'){
+    _wsHoldPopLayerReg = true;
+    LAYER.reg({
+      id: 'wsHoldPop',
+      els: [() => document.getElementById('wsHoldPop')],
+      anchors: [() => document.getElementById('wsHold')],
+      triggerCloses: true,
+      close: wsCloseHoldPop,
+    });
+  }
+  return pop;
+}
+
+function wsPositionHoldPop(pop, anchor){
+  if(!pop) return;
+  const vw = window.innerWidth || 1200;
+  const vh = window.innerHeight || 800;
+  const r = anchor ? anchor.getBoundingClientRect() : { left: vw / 2, bottom: vh - 40, right: vw / 2, top: vh - 68 };
+  const pw = Math.min(320, vw - 16);
+  const ph = pop.offsetHeight || 190;
+  let left = r.right - pw;
+  if(left < 8) left = Math.max(8, r.left);
+  if(left + pw > vw - 8) left = vw - pw - 8;
+  // 锚点位于底部状态栏时优先向上弹出，避免浮层贴底裁切。
+  let top = r.bottom + 6;
+  if(top + ph > vh - 8 && r.top - ph - 6 >= 8) top = r.top - ph - 6;
+  pop.style.left = Math.round(left) + 'px';
+  pop.style.top = Math.round(Math.max(8, Math.min(vh - ph - 8, top))) + 'px';
+}
+
+function wsCloseRowMenu(){
+  const m = document.getElementById('wsRowMenu');
+  if(m) m.classList.remove('show');
+  _wsRowMenuCtx = null;
+}
+
+function wsEnsureRowMenu(){
+  let m = document.getElementById('wsRowMenu');
+  if(!m){
+    m = document.createElement('div');
+    m.id = 'wsRowMenu';
+    m.className = 'colmenu';
+    m.setAttribute('role', 'menu');
+    document.body.appendChild(m);
+  }
+  if(!_wsRowMenuLayerReg && window.LAYER && typeof LAYER.reg === 'function'){
+    _wsRowMenuLayerReg = true;
+    LAYER.reg({
+      id: 'wsRowMenu',
+      els: [() => document.getElementById('wsRowMenu')],
+      anchors: [],
+      close: wsCloseRowMenu,
+    });
+  }
+  return m;
+}
+
+function wsOpenRowMenu(ev, msg){
+  if(!msg || !wsPanel) return;
+  const m = wsEnsureRowMenu();
+  const key = wsMsgKey(msg, -1);
+  const isCtl = !!WS_OP_LABEL[msg.kind];
+  const isJson = !isCtl && wsIsJsonText(msg);
+  const isChat = wsPanel.viewMode === 'chat';
+  const batch = isBatchTab();
+  const closed = wsPanel.loaded && !wsPanel.open;
+  const canEdit = !isCtl && !batch && !closed && !!msg.editable;
+  const editWhy = isCtl ? QI18N.t('di.ws_menu_ctl_why')
+    : (batch ? QI18N.t('di.ws_menu_ro_why')
+    : (closed ? QI18N.t('di.ws_menu_closed_why') : ''));
+
+  const items = [
+    { label: QI18N.t('di.ws_menu_copy'), attr: { 'data-wsm': 'copy' }, always: true },
+    ...(isJson ? [{ label: QI18N.t('di.ws_menu_copy_json'), attr: { 'data-wsm': 'copy-json' }, always: true }] : []),
+    { label: QI18N.t('di.ws_menu_edit_send'), attr: { 'data-wsm': 'edit' }, disabled: !canEdit, why: editWhy, always: true },
+    ...(!isCtl ? [{ label: QI18N.t('di.ws_menu_export'), attr: { 'data-wsm': 'export' }, always: true }] : []),
+    { sep: true },
+    { label: QI18N.t('di.ws_menu_only_up'), attr: { 'data-wsm': 'dir-up' }, tick: wsPanel.dirFilter === 'up' ? '✓' : '', always: true },
+    { label: QI18N.t('di.ws_menu_only_down'), attr: { 'data-wsm': 'dir-down' }, tick: wsPanel.dirFilter === 'down' ? '✓' : '', always: true },
+    { label: QI18N.t('di.ws_menu_dir_all'), attr: { 'data-wsm': 'dir-all' }, tick: wsPanel.dirFilter === 'all' ? '✓' : '', always: true },
+  ];
+
+  let html = '';
+  if(typeof menuRender === 'function'){
+    html = menuRender(items, {}, { cls: 'cm-item', disCls: 'disabled' }).html;
+  } else {
+    html = items.map(it => it.sep ? '<div class="cm-sep"></div>' : `<div class="cm-item${it.disabled ? ' disabled' : ''}" data-wsm="${esc(it.attr && it.attr['data-wsm'] || '')}">${esc(it.label)}</div>`).join('');
+  }
+  m.innerHTML = html;
+  _wsRowMenuCtx = { msg, key };
+  m.classList.add('show');
+  if(window.QUI && typeof QUI.placeMenu === 'function'){
+    QUI.placeMenu(m, ev.clientX, ev.clientY, 8);
+  } else {
+    const vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
+    const w = m.offsetWidth || 180, h = m.offsetHeight || 220;
+    m.style.left = Math.max(8, Math.min(ev.clientX, vw - w - 8)) + 'px';
+    m.style.top = Math.max(8, Math.min(ev.clientY, vh - h - 8)) + 'px';
+  }
+  if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
+  m.onclick = (ce) => {
+    const it = ce.target.closest('[data-wsm]');
+    if(!it || !_wsRowMenuCtx) return;
+    if(it.classList.contains('disabled')){
+      const why = it.getAttribute('data-why');
+      if(why && typeof toast === 'function') toast(why);
+      return;
+    }
+    const act = it.dataset.wsm;
+    const curMsg = _wsRowMenuCtx.msg;
+    const curKey = _wsRowMenuCtx.key;
+    wsCloseRowMenu();
+    if(act === 'copy') wsCopyMsgFrame(curMsg, false);
+    else if(act === 'copy-json') wsCopyMsgFrame(curMsg, true);
+    else if(act === 'edit'){
+      wsFullEditPayload(curMsg).then(t => wsOpenEditor(curMsg.seq, curMsg.dir, curMsg.kind === 'binary' ? 'binary' : 'text', t, 'send', 0));
+    } else if(act === 'export') wsExportMsgFrame(curMsg);
+    else if(act === 'dir-up' || act === 'dir-down' || act === 'dir-all'){
+      wsSetDirFilter(act.slice(4));
+    }
+  };
+  if(window.QMENU && typeof QMENU.bind === 'function'){
+    QMENU.bind(m);
+  }
+}
+
+function wsSetDirFilter(dir){
+  if(!wsPanel) return;
+  wsPanel.dirFilter = (dir === 'up' || dir === 'down') ? dir : 'all';
+  const upBtn = document.getElementById('wsDirUpBtn');
+  const downBtn = document.getElementById('wsDirDownBtn');
+  if(upBtn){
+    const on = wsPanel.dirFilter === 'up';
+    upBtn.classList.toggle('on', on);
+    upBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  if(downBtn){
+    const on = wsPanel.dirFilter === 'down';
+    downBtn.classList.toggle('on', on);
+    downBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  wsRenderList({ filterChanged: true });
+  wsUpdateStat();
+}
+
+function wsToggleListFind(forceOpen){
+  if(!wsPanel) return false;
+  const bar = document.getElementById('wsSearchBar');
+  const btn = document.getElementById('wsSearchBtn');
+  if(!bar) return false;
+  const curOpen = !bar.hidden;
+  const next = typeof forceOpen === 'boolean' ? forceOpen : !curOpen;
+  wsPanel.searchOpen = next;
+  if(next){
+    bar.hidden = false;
+    if(btn){ btn.classList.add('on'); btn.setAttribute('aria-expanded', 'true'); }
+    const inp = document.getElementById('wsFilter');
+    if(inp){
+      if(window.QFINDBAR && typeof QFINDBAR.focusSelect === 'function') QFINDBAR.focusSelect(inp);
+      else { inp.focus(); try{ inp.select(); }catch(_e){} }
+    }
+  } else {
+    bar.hidden = true;
+    if(btn){ btn.classList.remove('on'); btn.setAttribute('aria-expanded', 'false'); }
+    if(wsPanel.filter){
+      wsPanel.filter = '';
+      wsPanel.filterCur = 0;
+      const inp = document.getElementById('wsFilter');
+      if(inp) inp.value = '';
+      wsRenderList({ filterChanged: true });
+      wsUpdateStat();
+    }
+  }
+  return true;
+}
+
+function wsRegisterEscLayers(){
+  if(_wsEscRegistered || !window.LAYER || typeof LAYER.regEsc !== 'function') return;
+  _wsEscRegistered = true;
+  LAYER.regEsc({
+    id: 'wsListFind',
+    priority: 36,
+    isOpen: () => {
+      if(!wsPanel || !state.detailOpen || !state._detailCache || !state._detailCache.isWebSocket || state.respTab !== 'ws') return false;
+      if(typeof isWsInspectorVisible === 'function' && isWsInspectorVisible()) return false;
+      const bar = document.getElementById('wsSearchBar');
+      return !!(bar && !bar.hidden);
+    },
+    onEscape: () => wsToggleListFind(false),
+  });
+  LAYER.regEsc({
+    id: 'wsInspFind',
+    priority: 35,
+    isOpen: () => !!(wsPanel && wsPanel.inspFindOpen && document.getElementById('wsInspFindBar')?.classList.contains('show')),
+    onEscape: () => wsToggleInspFind(false),
+  });
+  LAYER.regEsc({
+    id: 'wsSendDrawer',
+    priority: 30,
+    isOpen: () => !!(wsPanel && wsPanel.editorOpen && document.getElementById('wsSendDrawer') && !document.getElementById('wsSendDrawer').hidden),
+    onEscape: () => { wsPanel.editorOpen = false; wsSyncPanels(); },
+  });
+  LAYER.regEsc({
+    id: 'wsInspClose',
+    priority: 25,
+    isOpen: () => {
+      if(!wsPanel || !state.detailOpen || !state._detailCache || !state._detailCache.isWebSocket || state.respTab !== 'ws') return false;
+      return typeof isWsInspectorVisible === 'function' && isWsInspectorVisible();
+    },
+    onEscape: () => {
+      if(typeof wsCloseInspector === 'function') wsCloseInspector();
+    },
+  });
+}
+
+// wsApplyState 把后端下发的挂起项与会话压缩状态收进面板状态；有变化就重画列表与检视器。
 function wsApplyState(data){
   if(!wsPanel) return;
   const holds = data.holds || [];
@@ -11,7 +442,11 @@ function wsApplyState(data){
   wsPanel.holds = holds;
   wsPanel.state = data.state || wsPanel.state;
   wsSyncHoldBtn();
-  if(changed) wsRenderList();
+  if(changed){
+    if(typeof wsSyncHeldBanner === 'function') wsSyncHeldBanner();
+    wsRenderList();
+    if(typeof wsRenderInspector === 'function') wsRenderInspector();
+  }
 }
 
 // wsSyncHoldBtn 「挂起」按钮的开关态直接反映后端配置（而不是本地点击态），
@@ -23,20 +458,38 @@ function wsSyncHoldBtn(){
   b.classList.toggle('on', !!(h && h.on));
 }
 
-// wsSyncPanels 把编辑器/挂起配置两个面板按开关状态画进宿主节点，并绑定其控件。
-// 为什么不整页重渲染：重渲染会丢掉正在输入的正文，也让轮询期间白白重建 DOM。
+// wsSyncPanels 把底部发送抽屉与挂起规则浮层按开关状态局部刷新，
+// 避免轮询重绘丢掉用户正在输入的草稿。
 function wsSyncPanels(){
-  const host = document.getElementById('wsPanels');
-  if(!host || !wsPanel) return;
-  let html = '';
-  if(wsPanel.editorOpen) html += wsEditorHTML();
-  if(wsPanel.holdOpen) html += wsHoldHTML();
-  host.innerHTML = html;
-  qsEnhance(host);            // 统一下拉：WS 编辑器里的方向/类型下拉
+  if(!wsPanel) return;
+  const drawer = document.getElementById('wsSendDrawer');
+  if(drawer){
+    if(wsPanel.editorOpen){
+      drawer.hidden = false;
+      drawer.innerHTML = wsEditorHTML();
+      qsEnhance(drawer);
+      if(typeof EDX === 'object') EDX.autoWs();
+      const wsTa = document.getElementById('wsEText');
+      if(wsTa && wsTa.dataset.cm !== '1') codeHLFor(wsTa, () => pickLang('', wsTa.value, ''));
+    } else {
+      drawer.hidden = true;
+      drawer.innerHTML = '';
+    }
+  }
+  const pop = wsPanel.holdOpen ? wsEnsureHoldPop() : document.getElementById('wsHoldPop');
+  if(pop){
+    if(wsPanel.holdOpen){
+      pop.innerHTML = wsHoldHTML();
+      pop.classList.add('show');
+      wsPositionHoldPop(pop, document.getElementById('wsHold'));
+      if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
+    } else {
+      pop.classList.remove('show');
+    }
+  }
+  const sendBtn = document.getElementById('wsSend');
+  if(sendBtn) sendBtn.classList.toggle('on', !!(wsPanel.editorOpen && wsPanel.editMode === 'send'));
   wsBindPanelControls();
-  if(typeof EDX === 'object') EDX.autoWs();
-  const wsTa = document.getElementById('wsEText');
-  if(wsTa && wsTa.dataset.cm !== '1') codeHLFor(wsTa, () => pickLang('', wsTa.value, ''));
 }
 
 function wsEditorHTML(){
@@ -46,32 +499,38 @@ function wsEditorHTML(){
   const title = isModify
     ? QI18N.t('dw.modify_title', { n: wsPanel.editSeq + 1 })
     : (wsPanel.editSeq >= 0 ? QI18N.t('dw.edit_title', { n: wsPanel.editSeq + 1 }) : QI18N.t('dw.new_msg_title'));
-  return `<div class="ws-editor" id="wsEditor">
-    <div class="ws-ed-head">
+  return `<div class="ws-drawer-head">
       <span class="ws-ed-title" id="wsEdTitle">${title}</span>
+      <span class="ws-drawer-hint">${esc(QI18N.t('di.ws_drawer_hint'))}</span>
       <span class="spacer"></span>
       <span class="edx-acts" id="wsEdActs"></span>
       <select data-qsel id="wsEDir" data-tip="${esc(QI18N.t('dw.send_dir_tip'))}"${isModify ? ' disabled' : ''}><option value="up"${dir === 'up' ? ' selected' : ''}>${esc(QI18N.t('dw.c2s'))}</option><option value="down"${dir === 'down' ? ' selected' : ''}>${esc(QI18N.t('dw.s2c'))}</option></select>
       <select data-qsel id="wsEKind" data-tip="${esc(QI18N.t('dw.msg_type_tip'))}"><option value="text"${kind === 'text' ? ' selected' : ''}>${esc(QI18N.t('fl.mime_text'))}</option><option value="binary"${kind === 'binary' ? ' selected' : ''}>${esc(QI18N.t('dw.bin_b64'))}</option></select>
-      <button type="button" class="btn sm" id="wsECancel" data-tip="${esc(QI18N.t('dw.close_editor'))}">${esc(QI18N.t('common.cancel'))}</button>
+      <button type="button" class="btn sm" id="wsECancel" data-tip="${esc(QI18N.t('dw.close_editor'))}">${esc(QI18N.t('common.close'))}</button>
       <button type="button" class="btn sm primary" id="wsESend" data-tip="${esc(isModify ? QI18N.t('dw.send_modified_tip') : QI18N.t('dw.send_now_tip'))}">${esc(isModify ? QI18N.t('dw.modify_forward') : QI18N.t('fa.send'))}</button>
     </div>
-    <textarea id="wsEText" spellcheck="false" placeholder="${esc(kind === 'binary' ? QI18N.t('dw.msg_b64_ph') : QI18N.t('dw.msg_ph'))}">${esc(wsPanel.editText || '')}</textarea>
-  </div>`;
+    <textarea id="wsEText" spellcheck="false" placeholder="${esc(kind === 'binary' ? QI18N.t('dw.msg_b64_ph') : QI18N.t('dw.msg_ph'))}">${esc(wsPanel.editText || '')}</textarea>`;
 }
 
 function wsHoldHTML(){
   const h = (wsPanel.state && wsPanel.state.hold) || {};
   const to = Math.max(1, Math.round((h.timeoutMs || 30000) / 1000));
-  return `<div class="ws-holdbar" id="wsHoldBar">
-    <label><input type="checkbox" id="wsHOn"${h.on ? ' checked' : ''}> ${esc(QI18N.t('dw.hold_msg'))}</label>
-    <label><input type="checkbox" id="wsHUp"${h.up ? ' checked' : ''}> ${esc(QI18N.t('dw.c2s'))}</label>
-    <label><input type="checkbox" id="wsHDown"${h.down ? ' checked' : ''}> ${esc(QI18N.t('dw.s2c'))}</label>
-    <input id="wsHPat" class="finput grow" placeholder="${esc(QI18N.t('dw.hold_pat_ph'))}" value="${esc(h.pattern || '')}">
-    <label>${esc(QI18N.t('dw.timeout_prefix'))}<input class="finput ws-hto-in" type="number" id="wsHTo" min="1" max="600" value="${to}">${esc(QI18N.t('dw.timeout_suffix'))}</label>
-    <button type="button" class="btn sm" id="wsHCancel" data-tip="${esc(QI18N.t('dw.close_hold_cfg'))}">${esc(QI18N.t('common.cancel'))}</button>
-    <button type="button" class="btn sm primary" id="wsHSave" data-tip="${esc(QI18N.t('dw.save_hold_cfg'))}">${esc(QI18N.t('common.save'))}</button>
-  </div>`;
+  return `<div class="ws-hold-pop-title">${esc(QI18N.t('di.ws_hold_pop_title'))}</div>
+    <div class="ws-hold-pop-row">
+      <label><input type="checkbox" id="wsHOn"${h.on ? ' checked' : ''}> ${esc(QI18N.t('dw.hold_msg'))}</label>
+      <label><input type="checkbox" id="wsHUp"${h.up ? ' checked' : ''}> ${esc(QI18N.t('dw.c2s'))}</label>
+      <label><input type="checkbox" id="wsHDown"${h.down ? ' checked' : ''}> ${esc(QI18N.t('dw.s2c'))}</label>
+    </div>
+    <div class="ws-hold-pop-row">
+      <input id="wsHPat" class="finput ws-hold-pat" placeholder="${esc(QI18N.t('dw.hold_pat_ph'))}" value="${esc(h.pattern || '')}">
+    </div>
+    <div class="ws-hold-pop-row">
+      <label>${esc(QI18N.t('dw.timeout_prefix'))}<input class="finput ws-hto-in" type="number" id="wsHTo" min="1" max="600" value="${to}">${esc(QI18N.t('dw.timeout_suffix'))}</label>
+    </div>
+    <div class="ws-hold-pop-foot">
+      <button type="button" class="btn sm" id="wsHCancel">${esc(QI18N.t('common.cancel'))}</button>
+      <button type="button" class="btn sm primary" id="wsHSave">${esc(QI18N.t('common.save'))}</button>
+    </div>`;
 }
 
 function wsBindPanelControls(){
@@ -79,6 +538,12 @@ function wsBindPanelControls(){
   const ta = $id('wsEText');
   if(ta){
     ta.addEventListener('input', () => { wsPanel.editText = ta.value; });
+    ta.addEventListener('keydown', (e) => {
+      if(e.key === 'Enter' && (e.ctrlKey || e.metaKey)){
+        e.preventDefault();
+        wsSendNow();
+      }
+    });
   }
   const dir = $id('wsEDir');
   if(dir) dir.addEventListener('change', () => { wsPanel.editDir = dir.value; });
@@ -94,10 +559,10 @@ function wsBindPanelControls(){
   const sv = $id('wsHSave');
   if(sv) sv.addEventListener('click', wsSaveHold);
   const c2 = $id('wsHCancel');
-  if(c2) c2.addEventListener('click', () => { wsPanel.holdOpen = false; wsSyncPanels(); });
+  if(c2) c2.addEventListener('click', wsCloseHoldPop);
 }
 
-// wsOpenEditor 打开编辑器。mode='send' 发新消息（含基于某条编辑），'modify' 是改写放行挂起项。
+// wsOpenEditor 打开底部发送抽屉。mode='send' 发新消息，'modify' 是改写放行挂起项。
 function wsOpenEditor(seq, dir, kind, text, mode, holdId){
   if(!wsPanel) return;
   wsPanel.editorOpen = true;
@@ -113,10 +578,8 @@ function wsOpenEditor(seq, dir, kind, text, mode, holdId){
 }
 
 // wsReloadAll 丢掉本地缓存、按完整列表重取一次。
-// 为什么必须有：挂起动作（放行 / 改写放行 / 丢弃）改的是**已经取回来的那条消息**的
-// 状态（Dropped / 正文 / Opcode），而 wsFetch 走的是 `?after=N` 增量通道 —— 增量通道
-// 永远不会把旧消息的字段变化带回来，于是界面会一直显示改动前的状态（实测：丢弃后
-// 列表里看不到「已丢弃」角标、被改写的正文还是原文）。
+// 为什么必须有：挂起动作（放行 / 改写放行 / 丢弃）改的是已经取回来的那条消息的
+// 状态（Dropped / 正文 / Opcode），增量通道 ?after=N 永远不会带回旧消息的字段变化。
 function wsReloadAll(){
   if(!wsPanel || wsPanel.reloading) return;
   wsPanel.reloading = true;
@@ -131,16 +594,17 @@ function wsReloadAll(){
       wsPanel.loaded = true;
       wsPanel.loadErr = '';
       wsApplyState(d);
+      if(typeof wsSyncHeldBanner === 'function') wsSyncHeldBanner();
       wsUpdateStat();
       wsSyncActionButtons();
       wsRenderList();
+      if(typeof wsRenderInspector === 'function') wsRenderInspector();
       wsPanel.reloading = false;
     })
     .catch(() => { if(wsPanel) wsPanel.reloading = false; });
 }
 
-// wsPost 所有 ws 写操作走这一条：csrfGuard 要求 Content-Type: application/json，
-// 少写这一行内核会直接 415，而且报错信息不会指出是这里的问题。
+// wsPost 所有 ws 写操作走这一条：csrfGuard 要求 Content-Type: application/json。
 function wsPost(suffix, body, onOk){
   if(!wsPanel) return;
   if(isBatchTab()){ toast(QI18N.t('dw.hist_ws_ro')); return; }
@@ -154,7 +618,6 @@ function wsPost(suffix, body, onOk){
       if(!res.ok){ toast((res.d && res.d.error) || QI18N.t('cap.op_failed')); return; }
       if(onOk) onOk(res.d || {});
       wsFetch();
-      // /act（放行 / 改写 / 丢弃）会改动**已取回**那条消息的字段，增量通道带不回来
       if(suffix === '/act') wsReloadAll();
     })
     .catch(() => toast(QI18N.t('dw.op_fail_offline')));
@@ -186,10 +649,9 @@ function wsSendNow(){
   body.dir = dir;
   body.kind = kind;
   wsPost('/send', body, (d) => {
-    // 发送成功即收掉编辑器，把刚发出去的那条露出来（与「改写放行」一致）
-    wsPanel.editorOpen = false;
-    wsSyncPanels();
+    // 主动发送后保持抽屉展开，便于连续发消息调试
     toast(QI18N.t('dw.sent_seq', { n: (d.seq === undefined ? 0 : d.seq) + 1 }));
+    if(ta) ta.focus();
   });
 }
 
@@ -205,19 +667,16 @@ function wsSaveHold(){
   }, (state) => {
     wsPanel.state = wsPanel.state || {};
     wsPanel.state.hold = state;
-    wsPanel.holdOpen = false;
-    wsSyncPanels();
+    wsCloseHoldPop();
     wsSyncHoldBtn();
     toast(state.on ? QI18N.t('dw.hold_on') : QI18N.t('dw.hold_off'));
   });
 }
 
-// wsHoldAct 对挂起项下动作。gone=true 表示它已经超时自动放行了 —— 必须如实提示，
-// 否则用户会以为"我放行的就是我改的那条"。
+// wsHoldAct 对挂起项下动作。gone=true 表示它已经超时自动放行了 —— 必须如实提示。
 function wsHoldAct(id, action){
   const h = (wsPanel.holds || []).find(x => x.id === id);
   if(action === 'modify'){
-    // 去截断：挂起视图里的 text/rawB64 只是预览，改写前先拉全文
     const _m = h ? (wsPanel.msgs || []).find(x => x.seq === h.seq) : null;
     const isBin = !!(h && h.kind === 'binary');
     if(_m && _m.fileLen > 0){
@@ -235,13 +694,18 @@ function wsHoldAct(id, action){
   });
 }
 
-// bindWSAddedEvents 新增控件的绑定（ws 面板每次重渲染后调用）。
+// bindWSAddedEvents 新增控件与委托事件绑定（ws 面板每次重渲染后调用）。
 function bindWSAddedEvents(){
   const view = document.getElementById('wsView');
   if(!view || !wsPanel) return;
   const send = document.getElementById('wsSend');
   if(send) send.addEventListener('click', () => {
-    wsOpenEditor(-1, 'up', 'text', '', 'send', 0);
+    if(wsPanel.editorOpen && wsPanel.editMode === 'send'){
+      wsPanel.editorOpen = false;
+      wsSyncPanels();
+    } else {
+      wsOpenEditor(-1, 'up', 'text', '', 'send', 0);
+    }
   });
   const hold = document.getElementById('wsHold');
   if(hold) hold.addEventListener('click', () => {
@@ -260,42 +724,23 @@ function bindWSAddedEvents(){
       }
       return wsVisibleMsgs()[parseInt(item.dataset.wsidx, 10)] || null;
     };
-    // 行内动作按钮：放行 / 改写放行 / 丢弃 / 编辑并发送 / 二进制视图切换 / 复制 / JSON 格式化 / 气泡展开
+    // 右键菜单
+    list.addEventListener('contextmenu', (e) => {
+      const item = e.target.closest('.ws-item');
+      if(!item) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const m = findMsgByItem(item);
+      if(!m) return;
+      wsOpenRowMenu(e, m);
+    });
+    // 气泡模式的行内动作按钮（表格模式已迁至右键菜单与单帧详情）
     list.addEventListener('click', (e) => {
       const copyBtn = e.target.closest('[data-wscopy]');
       if(copyBtn){
         e.stopPropagation();
         const m = findMsgByItem(e.target.closest('.ws-item'));
-        if(m){
-          const key = wsMsgKey(m, -1);
-          const doCopy = (txt) => {
-            if(typeof copyText === 'function') copyText(txt, QI18N.t('dw.copied_msg'));
-          };
-          if(wsIsBinaryLike(m)){
-            const mode = wsBinModeOf(m);
-            if(mode === 'pb' && wsPanel && wsPanel.pbCache){
-              const cached = wsPanel.pbCache.get(key);
-              if(cached && cached.text){
-                doCopy(cached.text);
-                return;
-              }
-            }
-            const load = (m.trunc && m.fileLen > 0) ? wsFullBytes(m) : Promise.resolve(wsMsgBytes(m));
-            load.then(u8 => {
-              if(mode === 'b64') doCopy(u8.length ? bytesToBase64(u8) : wsMsgBase64(m));
-              else if(mode === 'utf8') doCopy(m._fullText !== undefined ? m._fullText : utf8FromBytes(u8));
-              else doCopy(wsBytesToHexDump(u8, u8.length || 16384));
-            });
-          } else {
-            const load = (m.trunc && m.fileLen > 0) ? wsFullText(m) : Promise.resolve(m.text || '');
-            load.then(t => {
-              if(wsPanel && wsPanel.prettyJson && wsPanel.prettyJson.has(key)){
-                try{ doCopy(JSON.stringify(JSON.parse(t), null, 2)); return; }catch(err){}
-              }
-              doCopy(t);
-            });
-          }
-        }
+        if(m) wsCopyMsgFrame(m, false);
         return;
       }
       const jsonBtn = e.target.closest('[data-wsfmt-json]');
@@ -305,12 +750,8 @@ function bindWSAddedEvents(){
         const seq = parseInt(jsonBtn.dataset.wsfmtJson, 10);
         if(!Number.isNaN(seq) && wsPanel){
           if(!wsPanel.prettyJson) wsPanel.prettyJson = new Set();
-          if(wsPanel.prettyJson.has(seq)){
-            wsPanel.prettyJson.delete(seq);
-          } else {
-            wsPanel.prettyJson.add(seq);
-            wsPanel.expanded.add(seq);
-          }
+          if(wsPanel.prettyJson.has(seq)) wsPanel.prettyJson.delete(seq);
+          else { wsPanel.prettyJson.add(seq); wsPanel.expanded.add(seq); }
           if(!(typeof wsPatchMsgItem === 'function' && wsPatchMsgItem(seq))) wsRenderList();
         }
         return;
@@ -338,23 +779,8 @@ function bindWSAddedEvents(){
         }
         return;
       }
-      const fmtPill = e.target.closest('[data-wsfmt]');
-      if(fmtPill){
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        const seq = parseInt(fmtPill.dataset.wsfmt, 10);
-        if(!Number.isNaN(seq) && wsPanel){
-          const m = findMsgByItem(e.target.closest('.ws-item'));
-          const cur = m ? wsBinModeOf(m) : (wsPanel.binModes.get(seq) || 'hex');
-          const next = WS_BIN_MODES[(WS_BIN_MODES.indexOf(cur) + 1) % WS_BIN_MODES.length];
-          wsPanel.binModes.set(seq, next);
-          if(!(typeof wsPatchMsgItem === 'function' && wsPatchMsgItem(seq))) wsRenderList();
-        }
-        return;
-      }
       const act = e.target.closest('[data-wsact]');
       if(act){ e.stopPropagation(); wsHoldAct(parseInt(act.dataset.hold, 10), act.dataset.wsact); return; }
-      // 去截断：加载全文按钮
       const fullBtn = e.target.closest('[data-wsfull]');
       if(fullBtn){
         e.stopPropagation();
@@ -366,86 +792,134 @@ function bindWSAddedEvents(){
             if(_m._fullText !== undefined) _m.text = _m._fullText;
             if(_m._fullB64 !== undefined) _m.rawB64 = _m._fullB64;
             _m.trunc = false;
-            _m._hl = undefined;
-            _m._isJson = undefined;
-            _m._prettyText = undefined;
-            _m._hlPretty = undefined;
+            _m._hl = undefined; _m._isJson = undefined; _m._prettyText = undefined; _m._hlPretty = undefined;
             if(fullBtn.isConnected) fullBtn.remove();
             if(!(typeof wsPatchMsgItem === 'function' && !Number.isNaN(fullSeq) && wsPatchMsgItem(fullSeq))) wsRenderList();
           });
         }
         return;
       }
-      if(!e.target.closest('[data-wsedit]')) return;
-      e.stopPropagation();
-      const m = findMsgByItem(e.target.closest('.ws-item'));
-      // 编辑前先取全文（预览文本编辑并发送会把正文发残；二进制取无损 Base64）
-      if(m) wsFullEditPayload(m).then(t => wsOpenEditor(m.seq, m.dir, m.kind === 'binary' ? 'binary' : 'text', t, 'send', 0));
-    });
-    // 双击整行/气泡也是"编辑并发送"（与行内按钮等价，给习惯双击的人）
-    list.addEventListener('dblclick', (e) => {
-      if(e.target.closest('.ws-acts,.ws-chat-acts,.ws-fmt-pill,.ws-fmt-bar,.ws-chat-toggle')) return;
-      if(isBatchTab() || !wsPanel.open) return;
-      const m = findMsgByItem(e.target.closest('.ws-item'));
-      // 去截断：先取全文再进编辑器（m.text 只是 8KB 预览，直接发出去就是残体）
-      if(m && m.editable && !WS_OP_LABEL[m.kind]){
-        wsFullEditPayload(m).then(t => wsOpenEditor(m.seq, m.dir, m.kind === 'binary' ? 'binary' : 'text', t, 'send', 0));
+      const editBtn = e.target.closest('[data-wsedit]');
+      if(editBtn){
+        e.stopPropagation();
+        const m = findMsgByItem(e.target.closest('.ws-item'));
+        if(m) wsFullEditPayload(m).then(t => wsOpenEditor(m.seq, m.dir, m.kind === 'binary' ? 'binary' : 'text', t, 'send', 0));
       }
+    });
+    // 键盘 ↑/↓ 逐帧切换选中并联动检视器
+    list.addEventListener('keydown', (e) => {
+      if(!wsPanel || wsPanel.viewMode === 'chat') return;
+      if(e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const msgs = wsVisibleMsgs();
+      if(!msgs.length) return;
+      e.preventDefault();
+      let idx = msgs.findIndex((x, i) => wsMsgKey(x, i) === wsPanel.selectedSeq);
+      if(idx < 0) idx = (e.key === 'ArrowDown') ? 0 : msgs.length - 1;
+      else idx = Math.max(0, Math.min(msgs.length - 1, idx + (e.key === 'ArrowDown' ? 1 : -1)));
+      const target = msgs[idx];
+      wsSelectFrame(wsMsgKey(target, idx), { openInspector: true, scrollIntoView: true });
     });
   }
   wsSyncHoldBtn();
   wsSyncActionButtons();
 }
 
-// ws 面板的事件绑定：在 bindDetailViewEvents 里调用（面板每次重渲染后重建 DOM）
+// ws 面板的事件绑定（面板每次重渲染后调用）
 function bindWSPanelEvents(){
   const view = document.getElementById('wsView');
   if(!view || !wsPanel) return;
   const list = document.getElementById('wsList');
   const $id = (x) => document.getElementById(x);
   const rerender = () => { wsRenderList(); };
+  wsRegisterEscLayers();
+  qsEnhance(view);
   wsSyncPanels();
   bindWSAddedEvents();
 
-  $id('wsFilter').addEventListener('input', (e) => {
-    wsPanel.filter = e.target.value; wsRenderList({ filterChanged: true });
+  wsPanel.findCtrl = QFINDBAR.bindInline(view, {
+    debounceMs: 90,
+    onChange(st){
+      if(!wsPanel) return;
+      wsPanel.filter = st.q;
+      wsPanel.filterCs = st.cs;
+      wsPanel.filterRe = st.re;
+      wsPanel.filterCur = 0;
+      wsRenderList({ filterChanged: true });
+      wsUpdateStat();
+    },
+    onStep(delta){
+      if(!wsPanel || !list || !wsPanel._filterRx) return;
+      const hits = list.querySelectorAll('mark.search-mark');
+      if(!hits.length) return;
+      wsPanel.filterCur = QFINDBAR.setCurrentHit(hits, (wsPanel.filterCur || 0) + delta, true);
+      if(wsPanel.findCtrl){
+        wsPanel.findCtrl.updateStatus({
+          q: wsPanel.filter || '', cur: wsPanel.filterCur, hits: hits.length,
+          rowMatched: wsPanel._lastMatched, rowTotal: wsPanel.msgs.length, err: false
+        });
+      }
+    }
   });
+  const searchBtn = $id('wsSearchBtn');
+  if(searchBtn){
+    searchBtn.addEventListener('click', () => {
+      wsToggleListFind();
+    });
+  }
+  const searchClose = $id('wsSearchClose');
+  if(searchClose){
+    searchClose.addEventListener('click', () => {
+      wsToggleListFind(false);
+    });
+  }
+  const filterBtn = $id('wsFilterBtn');
+  if(filterBtn){
+    filterBtn.addEventListener('click', () => {
+      if(wsPanel.filterPopOpen) wsCloseFilterPop();
+      else wsOpenFilterPop();
+    });
+  }
+  const dirUpBtn = $id('wsDirUpBtn');
+  if(dirUpBtn){
+    dirUpBtn.addEventListener('click', () => {
+      wsSetDirFilter(wsPanel.dirFilter === 'up' ? 'all' : 'up');
+    });
+  }
+  const dirDownBtn = $id('wsDirDownBtn');
+  if(dirDownBtn){
+    dirDownBtn.addEventListener('click', () => {
+      wsSetDirFilter(wsPanel.dirFilter === 'down' ? 'all' : 'down');
+    });
+  }
   const modeBtn = $id('wsMode');
   if(modeBtn) modeBtn.addEventListener('click', () => {
     wsPanel.viewMode = (wsPanel.viewMode === 'chat') ? 'list' : 'chat';
+    if(wsPanel.viewMode === 'chat'){
+      wsPanel.inspectorOpen = false;
+      wsPanel.inspFindOpen = false;
+    }
     wsSavePrefs();
     wsSyncActionButtons();
+    wsSyncSplitClasses();
     rerender();
   });
-  const hbBtn = $id('wsHeartbeat');
-  if(hbBtn) hbBtn.addEventListener('click', () => {
-    wsPanel.hideHeartbeat = !wsPanel.hideHeartbeat;
-    wsSavePrefs();
-    wsSyncActionButtons();
-    wsUpdateStat();
-    rerender();
-  });
-  $id('wsAuto').addEventListener('click', (e) => {
+  if(typeof wsEnsureResizeObserver === 'function') wsEnsureResizeObserver();
+  const autoBtn = $id('wsAuto');
+  if(autoBtn) autoBtn.addEventListener('click', (e) => {
     wsPanel.autoScroll = !wsPanel.autoScroll;
     e.currentTarget.classList.toggle('on', wsPanel.autoScroll);
-    if(wsPanel.autoScroll) list.scrollTop = list.scrollHeight;
+    if(wsPanel.autoScroll && list) list.scrollTop = list.scrollHeight;
   });
-  $id('wsTop').addEventListener('click', () => { list.scrollTop = 0; });
-  $id('wsBot').addEventListener('click', () => { list.scrollTop = list.scrollHeight; });
-  $id('wsWrap').addEventListener('click', (e) => {
-    wsPanel.wrap = !wsPanel.wrap;
-    e.currentTarget.classList.toggle('on', wsPanel.wrap);
-    rerender();
-  });
-  $id('wsClear').addEventListener('click', () => {
-    // 清空显示与 1s 轮询存在竞态：用 clearing 标记挡住校正期间的轮询，
-    // 校正完成后 count 已对齐为后端累计 total（nextSeq），轮询只会拉新增量。
+  const clearBtn = $id('wsClear');
+  if(clearBtn) clearBtn.addEventListener('click', () => {
     wsPanel.clearing = true;
     wsPanel.msgs = [];
+    wsPanel.selectedSeq = null;
     wsPanel.expanded.clear();
     if(wsPanel.prettyJson) wsPanel.prettyJson.clear();
     wsPanel.binModes.clear();
     rerender();
+    if(typeof wsRenderInspector === 'function') wsRenderInspector();
     wsUpdateStat();
     fetch(flowApiBase(wsPanel.id, wsPanel.source) + '/ws')
       .then(r => r.ok ? r.json() : Promise.reject(r.status))
@@ -461,22 +935,22 @@ function bindWSPanelEvents(){
       })
       .catch(() => { if(wsPanel) wsPanel.clearing = false; });
   });
-  // 点击消息行/气泡：按稳定序号 seq 展开/收起完整内容（筛选或追加新帧后不发生错位）
-  list.addEventListener('click', (e) => {
-    if(e.target.closest('.ws-acts,.ws-chat-acts,.ws-fmt-pill,.ws-fmt-bar,.ws-chat-toggle')) return;
-    if(window.getSelection && String(window.getSelection())) return;
-    if(wsPanel.viewMode === 'chat' && !e.target.closest('.ws-bubble')) return;
-    const item = e.target.closest('.ws-item');
-    if(!item) return;
-    const seq = parseInt(item.dataset.seq, 10);
-    const idx = parseInt(item.dataset.wsidx, 10);
-    const m = (!Number.isNaN(seq) ? wsPanel.msgs.find(x => x.seq === seq) : null) || wsVisibleMsgs()[idx];
-    if(!m || WS_OP_LABEL[m.kind]) return;   // PING/PONG/CLOSE 没有可展开的正文
-    const key = wsMsgKey(m, idx);
-    if(wsPanel.expanded.has(key)) wsPanel.expanded.delete(key);
-    else wsPanel.expanded.add(key);
-    if(!(typeof wsPatchMsgItem === 'function' && wsPatchMsgItem(key))) rerender();
-  });
+  // 表格模式点击任意行进入整片单帧详情；对话模式禁止整块气泡点击展开（仅允许点击「展开全文 / 收起」按钮）
+  if(list && !list.dataset.wsClickBound){
+    list.dataset.wsClickBound = '1';
+    list.addEventListener('click', (e) => {
+      if(e.target.closest('.ws-acts,.ws-chat-acts,.ws-fmt-bar,.ws-chat-toggle')) return;
+      if(wsPanel.viewMode === 'chat') return;
+      const item = e.target.closest('.ws-item');
+      if(!item) return;
+      const seq = parseInt(item.dataset.seq, 10);
+      const idx = parseInt(item.dataset.wsidx, 10);
+      const m = (!Number.isNaN(seq) ? wsPanel.msgs.find(x => x.seq === seq) : null) || wsVisibleMsgs()[idx];
+      if(!m) return;
+      const key = wsMsgKey(m, idx);
+      wsSelectFrame(key, { openInspector: true });
+    });
+  }
 }
 
 // ==================== A18：protobuf / msgpack / GraphQL 解码 ====================
@@ -1103,13 +1577,12 @@ function openQuickProtoBindDialog(flow, side, curMsg, availableMsgs, onSaved){
       </div>
       <div class="rpd-row">
         <label class="rp-lbl" for="qpbReq">${esc(QI18N.t('pb.rule_req_msg'))}</label>
-        <input class="finput rpd-in mono" id="qpbReq" list="qpbMsgDL" value="${esc(initReq)}">
+        <input class="finput rpd-in mono" id="qpbReq" value="${esc(initReq)}">
       </div>
       <div class="rpd-row">
         <label class="rp-lbl" for="qpbResp">${esc(QI18N.t('pb.rule_resp_msg'))}</label>
-        <input class="finput rpd-in mono" id="qpbResp" list="qpbMsgDL" value="${esc(initResp)}">
+        <input class="finput rpd-in mono" id="qpbResp" value="${esc(initResp)}">
       </div>
-      <datalist id="qpbMsgDL">${msgs.map(m => `<option value="${esc(m)}">`).join('')}</datalist>
     </div>
     <div class="rpd-foot">
       <span class="spacer"></span>
@@ -1118,8 +1591,13 @@ function openQuickProtoBindDialog(flow, side, curMsg, availableMsgs, onSaved){
     </div>`;
   document.body.appendChild(ov);
   document.body.appendChild(dlg);
+  if(window.QCOMBO && typeof QCOMBO.suggest === 'function'){
+    QCOMBO.suggest(dlg.querySelector('#qpbReq'), msgs, { wide: true });
+    QCOMBO.suggest(dlg.querySelector('#qpbResp'), msgs, { wide: true });
+  }
 
   const close = () => {
+    if(window.QCOMBO && typeof QCOMBO.close === 'function') QCOMBO.close();
     if(window.QSAVE && typeof QSAVE.unregister === 'function'){
       try{ QSAVE.unregister('qpbBindDlg'); }catch(_e){}
     }

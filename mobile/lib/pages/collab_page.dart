@@ -223,7 +223,6 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
     String fallbackName = '',
     bool fromDiscovery = false,
     String? targetProfileId,
-    String expectedDesktopId = '',
   }) async {
     _addrFocus.unfocus();
     final trimmed = rawAddr.trim();
@@ -316,22 +315,6 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
       final desktopId = ((info['desktopId'] as String?) ?? '').trim();
       final caSha256 = (info['caSha256'] as String?) ?? '';
       final caHashFile = (info['caHashFile'] as String?) ?? '';
-
-      final wantDid = expectedDesktopId.trim();
-      if (wantDid.isNotEmpty &&
-          desktopId.isNotEmpty &&
-          wantDid.toLowerCase() != desktopId.toLowerCase()) {
-        final msg = LocaleController.currentL10n.collabDiscIdMismatch(
-          proxyAddr,
-          labelName,
-        );
-        setState(() {
-          _testOk = false;
-          _testMessage = msg;
-        });
-        _toast(msg, isError: true);
-        return;
-      }
 
       _addrCtrl.text = proxyAddr;
 
@@ -1305,9 +1288,6 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
                                           fromDiscovery: true,
                                           targetProfileId:
                                               g.matchedTarget?.activeProfile.id,
-                                          expectedDesktopId:
-                                              g.matchedTarget?.desktopId ??
-                                                  g.desktopId,
                                         ),
                                 child: Text(actionLabel),
                               ),
@@ -1410,12 +1390,6 @@ class _CollabPageState extends State<CollabPage> with WidgetsBindingObserver {
         _testMessage =
             LocaleController.currentL10n.collabEpSwitchedToast(ep.proxyAddr);
       });
-    } else if (res.idConflict) {
-      setState(() {
-        _testOk = false;
-        _testMessage = LocaleController.currentL10n.collabEpIdConflict;
-      });
-      _toast(LocaleController.currentL10n.collabEpIdConflict);
     } else {
       final msg = LocaleController.currentL10n.collabEpProbeFail(
         ep.proxyAddr,

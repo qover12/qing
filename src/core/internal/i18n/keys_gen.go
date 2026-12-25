@@ -693,6 +693,8 @@ const (
 	KeyShellMenuFileCloseAllTabs = "shell.menu.file.close_all_tabs"
 	KeyShellMenuFileCloseTab = "shell.menu.file.close_tab"
 	KeyShellMenuFileCloseWindow = "shell.menu.file.close_window"
+	KeyShellMenuFileExportData = "shell.menu.file.export_data"
+	KeyShellMenuFileImportData = "shell.menu.file.import_data"
 	KeyShellMenuFileNewHttp = "shell.menu.file.new_http"
 	KeyShellMenuFileNewRaw = "shell.menu.file.new_raw"
 	KeyShellMenuFileNewWs = "shell.menu.file.new_ws"

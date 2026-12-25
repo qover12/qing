@@ -21,10 +21,11 @@
         get q(){ return state.reqFindQ || ''; }, set q(v){ state.reqFindQ = v; },
         get cs(){ return !!state.reqFindCs; }, set cs(v){ state.reqFindCs = !!v; },
         get re(){ return !!state.reqFindRe; }, set re(v){ state.reqFindRe = !!v; },
+        get hexMode(){ return !!state.reqFindHex; }, set hexMode(v){ state.reqFindHex = !!v; },
         get cur(){ return state.reqFindCur || 0; }, set cur(v){ state.reqFindCur = v; },
         get virt(){ return state._vfindReq || null; }, set virt(v){ state._vfindReq = v; },
         barId: 'reqFindBar', inputId: 'reqFindInput', countId: 'reqFindCount',
-        aaId: 'reqFindAa', reId: 'reqFindRe', prevId: 'reqFindPrev', nextId: 'reqFindNext', closeId: 'reqFindClose',
+        aaId: 'reqFindAa', reId: 'reqFindRe', hexBtnId: 'reqFindHex', prevId: 'reqFindPrev', nextId: 'reqFindNext', closeId: 'reqFindClose',
         bodyId: 'reqBody', btnId: 'reqFind',
       };
     }
@@ -33,12 +34,32 @@
       get q(){ return state.respFindQ || ''; }, set q(v){ state.respFindQ = v; },
       get cs(){ return !!state.respFindCs; }, set cs(v){ state.respFindCs = !!v; },
       get re(){ return !!state.respFindRe; }, set re(v){ state.respFindRe = !!v; },
+      get hexMode(){ return !!state.respFindHex; }, set hexMode(v){ state.respFindHex = !!v; },
       get cur(){ return state.respFindCur || 0; }, set cur(v){ state.respFindCur = v; },
       get virt(){ return state._vfindResp || null; }, set virt(v){ state._vfindResp = v; },
       barId: 'respFindBar', inputId: 'respVSearch', countId: 'respFindCount',
-      aaId: 'respFindAa', reId: 'respFindRe', prevId: 'respFindPrev', nextId: 'respFindNext', closeId: 'respFindClose',
+      aaId: 'respFindAa', reId: 'respFindRe', hexBtnId: 'respFindHex', prevId: 'respFindPrev', nextId: 'respFindNext', closeId: 'respFindClose',
       bodyId: 'respBody', btnId: 'respFind',
     };
+  }
+
+  function hexCtrlOf(root){
+    if(!root || !root.querySelector) return null;
+    const w = root.querySelector('.qd-hex-wrap');
+    return (w && w._qdHexFind) ? w._qdHexFind : null;
+  }
+
+  function syncFindModeBtns(fs, isHex){
+    const hexBtn = $id(fs.hexBtnId);
+    const aaBtn = $id(fs.aaId);
+    const reBtn = $id(fs.reId);
+    if(hexBtn){
+      hexBtn.hidden = !isHex;
+      hexBtn.classList.toggle('on', !!fs.hexMode);
+    }
+    const hideTextOpts = !!(isHex && fs.hexMode);
+    if(aaBtn) aaBtn.hidden = hideTextOpts;
+    if(reBtn) reBtn.hidden = hideTextOpts;
   }
 
   function clearMarksIn(root){
@@ -128,6 +149,31 @@
     if(!root) return;
 
     const q = fs.open ? fs.q : '';
+    const hexCtrl = hexCtrlOf(root);
+    syncFindModeBtns(fs, !!hexCtrl);
+    if(hexCtrl){
+      fs.virt = null;
+      if(!q){
+        hexCtrl.clear();
+        setFindBarStatus(fs, '', false, false, false);
+        return;
+      }
+      const res = hexCtrl.search(q, { hexMode: fs.hexMode, cs: fs.cs, re: fs.re });
+      if(res.err){
+        const msg = res.err === 'hex' ? QI18N.t('detail.find_hex_invalid') : QI18N.t('ex.regex_invalid');
+        setFindBarStatus(fs, msg, true, false, true);
+        return;
+      }
+      if(!res.hits){
+        fs.cur = 0;
+        setFindBarStatus(fs, QI18N.t('common.no_results'), true, false, false);
+        return;
+      }
+      fs.cur = res.cur;
+      setFindBarStatus(fs, `${res.cur + 1}/${res.hits}${res.capped ? '+' : ''}`, false, true, false);
+      return;
+    }
+
     if(typeof kvSetFindExpand === 'function') kvSetFindExpand(!!q, side);
     fs.virt = null;
 
@@ -181,6 +227,15 @@
     const root = $id(fs.bodyId);
     if(!root || !fs.open || !fs.q) return;
 
+    const hexCtrl = hexCtrlOf(root);
+    if(hexCtrl){
+      const res = hexCtrl.step(delta);
+      if(!res.hits) return;
+      fs.cur = res.cur;
+      setFindBarStatus(fs, `${res.cur + 1}/${res.hits}`, false, true, false);
+      return;
+    }
+
     if(fs.virt && fs.virt.idxs && fs.virt.idxs.length){
       const n = fs.virt.idxs.length;
       fs.virt.cur = ((fs.virt.cur || 0) + delta + n) % n;
@@ -220,7 +275,10 @@
       applySideFind(side);
     } else {
       clearTimeout(_findTimers[side]);
-      clearMarksIn($id(fs.bodyId));
+      const root = $id(fs.bodyId);
+      const hexCtrl = hexCtrlOf(root);
+      if(hexCtrl) hexCtrl.clear();
+      clearMarksIn(root);
       fs.virt = null;
       setFindBarStatus(fs, '', false, false, false);
       if(typeof kvSetFindExpand === 'function') kvSetFindExpand(false, side);
@@ -259,32 +317,111 @@
       fs.cur = 0;
       applySideFind(side);
     });
+    wire(fs.hexBtnId, () => {
+      fs.hexMode = !fs.hexMode;
+      fs.cur = 0;
+      syncFindModeBtns(fs, !!hexCtrlOf($id(fs.bodyId)));
+      applySideFind(side);
+    });
     wire(fs.prevId, () => stepSideFind(side, -1));
     wire(fs.nextId, () => stepSideFind(side, 1));
     wire(fs.closeId, () => toggleSideFind(side, false));
     $id(fs.aaId)?.classList.toggle('on', fs.cs);
     $id(fs.reId)?.classList.toggle('on', fs.re);
+    $id(fs.hexBtnId)?.classList.toggle('on', fs.hexMode);
   }
+
+  // ==================== 9.5 统一区域加载态与失败重试（80ms 防闪延迟） ====================
+  function _cancelAreaTimer(el){
+    if(!el) return;
+    if(el._qdAreaTimer){ clearTimeout(el._qdAreaTimer); el._qdAreaTimer = 0; }
+    el._qdAreaGen = (el._qdAreaGen || 0) + 1;
+  }
+  function _formatAreaSize(bytes){
+    const n = Number(bytes) || 0;
+    if(n <= 0) return '';
+    if(typeof fmtSize === 'function') return fmtSize(n);
+    if(n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(2) + ' MB';
+    if(n >= 1024) return (n / 1024).toFixed(1) + ' KB';
+    return n + ' B';
+  }
+  function _areaLoadingText(opts){
+    if(opts.text) return opts.text;
+    const sz = _formatAreaSize(opts.sizeBytes);
+    if(opts.kind === 'parse'){
+      return sz ? QI18N.t('dr.parsing_area_size', { size: sz }) : QI18N.t('dr.parsing_area');
+    }
+    if(opts.side === 'req'){
+      return sz ? QI18N.t('dr.loading_req_body_size', { size: sz }) : QI18N.t('df.loading_req_body');
+    }
+    if(opts.side === 'resp'){
+      return sz ? QI18N.t('dr.loading_resp_body_size', { size: sz }) : QI18N.t('dr.loading_resp_body');
+    }
+    return QI18N.t('dr.loading_area');
+  }
+  function mountAreaLoading(el, opts){
+    if(!el) return { gen: 0, cancel(){} };
+    opts = opts || {};
+    _cancelAreaTimer(el);
+    const myGen = el._qdAreaGen;
+    const msg = _areaLoadingText(opts);
+    const paint = () => {
+      if(!el.isConnected || el._qdAreaGen !== myGen) return;
+      el._qdAreaTimer = 0;
+      el.innerHTML = `<div class="qd-area-state" aria-busy="true"><div class="qd-area-loading"><span class="qd-area-spinner" aria-hidden="true"></span><span>${esc(msg)}</span></div></div>`;
+    };
+    el.innerHTML = '';
+    if(opts.immediate){
+      paint();
+    } else {
+      el._qdAreaTimer = setTimeout(paint, 80);
+    }
+    return {
+      gen: myGen,
+      cancel(){
+        if(el._qdAreaGen === myGen) _cancelAreaTimer(el);
+      }
+    };
+  }
+  function mountAreaError(el, msg, onRetry){
+    if(!el) return;
+    _cancelAreaTimer(el);
+    const btnHtml = (typeof onRetry === 'function')
+      ? `<div class="qd-area-acts"><button type="button" class="btn sm" data-qd-retry="1">${esc(QI18N.t('dr.retry_load'))}</button></div>`
+      : '';
+    el.innerHTML = `<div class="qd-area-state is-err"><div class="qd-area-err-msg">${esc(msg || QI18N.t('fa.unknown_error'))}</div>${btnHtml}</div>`;
+    if(typeof onRetry === 'function'){
+      const btn = el.querySelector('[data-qd-retry="1"]');
+      if(btn) btn.onclick = () => onRetry();
+    }
+  }
+  _QD.mountAreaLoading = mountAreaLoading;
+  _QD.mountAreaError = mountAreaError;
 
   // ==================== 10. 统一双侧子视图规划与单侧独立渲染引擎 ====================
   function sideBodyPlan(side, f){
     if(side === 'req'){
       const reqLite = typeof isReqBodyLite === 'function' && isReqBodyLite(f);
-      const cacheKey = ((f.reqBody || '').length) + ':' + ((f._reqBytes && f._reqBytes.length) || 0) + ':' + ((f.reqBodyBase64 || '').length) + ':' + ((f.reqBodyRaw || '').length) + ':' + (reqLite ? 1 : 0);
+      const reqSniff = String((f && f.reqBodySniff) || '').toLowerCase();
+      const cacheKey = ((f.reqBody || '').length) + ':' + ((f._reqBytes && f._reqBytes.length) || 0) + ':' + ((f.reqBodyBase64 || '').length) + ':' + ((f.reqBodyRaw || '').length) + ':' + (reqLite ? 1 : 0) + ':' + reqSniff + ':' + (f._mpPartsReq ? 1 : 0);
       if(f._qdPlanReq && f._qdPlanReqKey === cacheKey) return f._qdPlanReq;
       const saveReq = (plan) => { f._qdPlanReqKey = cacheKey; f._qdPlanReq = plan; return plan; };
       const ct = f.reqContentType || (typeof headerVal === 'function' ? (headerVal(f.reqHeaders, 'content-type') || '') : '');
       const cs = typeof kvCharset === 'function' ? kvCharset(ct) : '';
       const body = f.reqBody || '';
       const pvKind = detectPreviewKind('req', f);
-      if(pvKind === 'svg') return saveReq({ views: ['text', 'hex', 'preview'], spec: null });
-      if(typeof hasReqImage === 'function' && hasReqImage(f)) return saveReq({ views: ['image', 'hex'], spec: null });
+      if(pvKind === 'svg' || reqSniff === 'svg') return saveReq({ views: ['text', 'hex', 'preview'], spec: null });
+      if(reqSniff === 'image' || (typeof hasReqImage === 'function' && hasReqImage(f))) return saveReq({ views: ['image', 'hex'], spec: null });
       if(/multipart\/form-data/i.test(ct)){
         if(reqLite) return saveReq({ views: ['multiparts', 'text', 'hex'], spec: null });
+        const rawSz = Math.max(body.length, (f._reqBytes && f._reqBytes.byteLength) || 0, Number(f.reqBodySize) || 0);
+        if(!f._mpPartsReq && rawSz > 64 * 1024){
+          return saveReq({ views: ['multiparts', 'text', 'hex'], spec: null, asyncMultipart: true });
+        }
         const parts = typeof multipartParts === 'function' ? multipartParts(f) : [];
         if(parts.length) return saveReq({ views: ['multiparts', 'text', 'hex'], spec: { kind: 'multipart', title: QI18N.t('df.form_fields'), rows: multipartRowsFrom(parts) } });
       }
-      if(reqLite && /x-www-form-urlencoded/i.test(ct)){
+      if(reqLite && (/x-www-form-urlencoded/i.test(ct) || reqSniff === 'form')){
         return saveReq({ views: ['urlencode', 'text', 'hex'], spec: null });
       }
       const pairs = (/x-www-form-urlencoded/i.test(ct) && typeof parseFormCharset === 'function') ? parseFormCharset(body, cs) : [];
@@ -296,22 +433,23 @@
       if(typeof bodyCodecOf === 'function' && bodyCodecOf(ct, body, (needReqBytes && typeof decBodyBytes === 'function') ? decBodyBytes(f._reqBytes || f.reqBodyRaw || f.reqBodyBase64, body) : null, f, 'req')){
         return saveReq({ views: ['decoded', 'text', 'hex'], spec: null });
       }
-      if(typeof isJsonText === 'function' && isJsonText(ct, body)){
+      if(reqSniff === 'json' || (typeof isJsonText === 'function' && isJsonText(ct, body))){
         return saveReq({ views: ['json', 'tree', 'text', 'hex'], spec: null });
       }
       if(pvKind === 'pdf' || pvKind === 'audio' || pvKind === 'video' || pvKind === 'font'){
         return saveReq({ views: ['hex', 'preview'], spec: null });
       }
-      if(pvKind === 'html' || pvKind === 'markdown' || pvKind === 'xml'){
+      if(pvKind === 'html' || pvKind === 'markdown' || pvKind === 'xml' || reqSniff === 'html' || reqSniff === 'xml'){
         return saveReq({ views: ['text', 'hex', 'preview'], spec: null });
       }
-      if((typeof isBinaryReqBody === 'function' && isBinaryReqBody(f)) || (!body && (f.reqBodyBase64 || f.reqBodyRaw || f.reqBodyFile))) return saveReq({ views: ['hex', 'text'], spec: null });
+      if(reqSniff === 'binary' || (typeof isBinaryReqBody === 'function' && isBinaryReqBody(f)) || (!body && (f.reqBodyBase64 || f.reqBodyRaw || f.reqBodyFile))) return saveReq({ views: ['hex', 'text'], spec: null });
       return saveReq({ views: ['text', 'hex'], spec: null });
     }
 
     // resp
     const respLite = typeof isRespBodyLite === 'function' && isRespBodyLite(f);
-    const cacheKey = ((f.respBody || '').length) + ':' + ((f._respBytes && f._respBytes.length) || 0) + ':' + ((f.respBodyBase64 || '').length) + ':' + (respLite ? 1 : 0);
+    const respSniff = String((f && f.respBodySniff) || '').toLowerCase();
+    const cacheKey = ((f.respBody || '').length) + ':' + ((f._respBytes && f._respBytes.length) || 0) + ':' + ((f.respBodyBase64 || '').length) + ':' + (respLite ? 1 : 0) + ':' + respSniff + ':' + (f._mpPartsResp ? 1 : 0);
     if(f._qdPlanResp && f._qdPlanRespKey === cacheKey) return f._qdPlanResp;
     const saveResp = (plan) => { f._qdPlanRespKey = cacheKey; f._qdPlanResp = plan; return plan; };
     const ct = f.respContentType || (typeof headerVal === 'function' ? headerVal(f.respHeaders, 'content-type') : '') || '';
@@ -319,21 +457,25 @@
     const body = f.respBody || '';
     const pvKind = detectPreviewKind('resp', f);
     // 先判图片（SVG 除外）—— 避免图片响应白跑 decBodyBytes 全量解码
-    if(pvKind !== 'svg' && typeof hasRespImage === 'function' && hasRespImage(f)){
+    if(pvKind !== 'svg' && respSniff !== 'svg' && (respSniff === 'image' || (typeof hasRespImage === 'function' && hasRespImage(f)))){
       return saveResp({ views: ['image', 'hex'], spec: null });
     }
     const needRespBytes = typeof bodyCodecNeedsBytes === 'function' ? bodyCodecNeedsBytes(ct) : true;
     const hasCodec = typeof bodyCodecOf === 'function' && bodyCodecOf(ct, body, (needRespBytes && typeof decBodyBytes === 'function') ? decBodyBytes(f._respBytes || f.respBodyBase64, body) : null, f, 'resp');
-    if(pvKind === 'svg'){
+    if(pvKind === 'svg' || respSniff === 'svg'){
       const vs = ['raw', 'hex', 'preview'];
       return saveResp({ views: hasCodec ? ['decoded'].concat(vs) : vs, spec: null });
     }
     if(/multipart\/form-data/i.test(ct)){
       if(respLite) return saveResp({ views: ['multiparts', 'raw', 'hex'], spec: null });
-      const parts = typeof multipartPartsOf === 'function' ? multipartPartsOf(f.respHeaders, body, f._respBytes || f.respBodyBase64) : [];
+      const rawSz = Math.max(body.length, (f._respBytes && f._respBytes.byteLength) || 0, Number(f.respBodySize) || 0);
+      if(!f._mpPartsResp && rawSz > 64 * 1024){
+        return saveResp({ views: ['multiparts', 'raw', 'hex'], spec: null, asyncMultipart: true });
+      }
+      const parts = f._mpPartsResp || (typeof multipartPartsOf === 'function' ? multipartPartsOf(f.respHeaders, body, f._respBytes || f.respBodyBase64) : []);
       if(parts.length) return saveResp({ views: ['multiparts', 'raw', 'hex'], spec: { kind: 'multipart', title: QI18N.t('df.form_fields'), rows: multipartRowsFrom(parts) } });
     }
-    if(respLite && /x-www-form-urlencoded/i.test(ct)){
+    if(respLite && (/x-www-form-urlencoded/i.test(ct) || respSniff === 'form')){
       return saveResp({ views: ['urlencode', 'raw', 'hex'], spec: null });
     }
     const pairs = (/x-www-form-urlencoded/i.test(ct) && typeof parseFormCharset === 'function') ? parseFormCharset(body, cs) : [];
@@ -341,12 +483,12 @@
     if((!ct || /^text\/plain/i.test(ct)) && typeof looksLikeForm === 'function' && looksLikeForm(body)){
       return saveResp({ views: ['urlencode', 'raw', 'hex'], spec: { kind: 'form', title: QI18N.t('df.form_guessed'), guessed: true, rows: kvPairsRows(parseFormCharset(body, cs)) } });
     }
-    const isJsonBody = /json/i.test(ct) || (typeof bodySniffHead === 'function' && /^[[{]/.test(bodySniffHead(body)));
+    const isJsonBody = respSniff === 'json' || /json/i.test(ct) || (typeof bodySniffHead === 'function' && /^[[{]/.test(bodySniffHead(body)));
     let views;
     if(isJsonBody) views = ['json', 'tree', 'raw', 'hex'];
     else if(pvKind === 'pdf' || pvKind === 'audio' || pvKind === 'video' || pvKind === 'font') views = ['hex', 'preview'];
-    else if(pvKind === 'html' || pvKind === 'markdown' || pvKind === 'xml') views = ['raw', 'hex', 'preview'];
-    else if(!body && (f.respBodyBase64 || f._respBytes || f.respBodyFile || f.respBodyOmitted === 'binary_type')) views = ['hex', 'raw'];
+    else if(pvKind === 'html' || pvKind === 'markdown' || pvKind === 'xml' || respSniff === 'html' || respSniff === 'xml') views = ['raw', 'hex', 'preview'];
+    else if(respSniff === 'binary' || (!body && (f.respBodyBase64 || f._respBytes || f.respBodyFile || f.respBodyOmitted === 'binary_type'))) views = ['hex', 'raw'];
     else views = ['raw', 'hex'];
     if(hasCodec){
       views = ['decoded'].concat(views);
@@ -527,6 +669,8 @@
 
     // 工具按钮按当前子视图智能显隐
     const isCode = curView === 'json' || curView === 'text' || curView === 'raw' || curView === 'decoded';
+    const isHex = curView === 'hex';
+    const canFind = isCode || isHex;
     const isImg = curView === 'image';
     const findBtn = $id(findBtnId);
     const wrapBtn = $id(wrapBtnId);
@@ -535,11 +679,12 @@
     const fs = findStateOf(side);
 
     if(findBtn){
-      findBtn.style.display = isCode ? '' : 'none';
-      findBtn.classList.toggle('on', fs.open && isCode);
+      findBtn.style.display = canFind ? '' : 'none';
+      findBtn.classList.toggle('on', fs.open && canFind);
       findBtn.onclick = () => toggleSideFind(side);
     }
-    if(!isCode && fs.open) toggleSideFind(side, false);
+    syncFindModeBtns(fs, isHex);
+    if(!canFind && fs.open) toggleSideFind(side, false);
 
     const wrapKey = side === 'req' ? 'reqWrapDet' : 'respWrapDet';
     const isWrapped = typeof isSideWrapped === 'function' ? isSideWrapped(side) : !!state.wrapDet;
@@ -621,6 +766,8 @@
     cleanupPreviewResources(side);
     let bodyEl = $id(side === 'req' ? 'reqBody' : 'respBody');
     if(!bodyEl) return;
+    // 每次重入立即作废上一轮延迟加载计时器，防止内容画出后被过期「加载中」覆盖。
+    _cancelAreaTimer(bodyEl);
     // 仅关闭锚点位于当前重绘侧（或已脱离文档）的浮窗，避免响应侧分帧渲染/异步补全误关请求侧已打开的 IP 预览等浮窗。
     closePopovers(bodyEl);
     if(window.QKVOverlay){
@@ -639,9 +786,13 @@
       if(typeof wsPanel !== 'undefined' && wsPanel){
         if(wsPanel.id !== f.id || wsPanel.source !== (typeof flowSource === 'function' ? flowSource(f) : '')){
           if(typeof wsStopPolling === 'function') wsStopPolling();
+          if(typeof wsCloseHoldPop === 'function') wsCloseHoldPop();
+          if(typeof wsCloseRowMenu === 'function') wsCloseRowMenu();
           wsPanel = null;
         } else if(tab !== 'ws'){
           if(typeof wsStopPolling === 'function') wsStopPolling();
+          if(typeof wsCloseHoldPop === 'function') wsCloseHoldPop();
+          if(typeof wsCloseRowMenu === 'function') wsCloseRowMenu();
         }
       }
     }
@@ -658,6 +809,10 @@
       }
       if(tab === 'headers'){
         const hs = (f.reqHeaders || []).map(h => [h[0], h[1]]);
+        if(f._metaLoading && !hs.length){
+          mountAreaLoading(bodyEl, { text: QI18N.t('dr.loading_meta') });
+          return;
+        }
         const cfg = { key: 'reqHeaders', title: QI18N.t('dr.req_hdr_list'), emptyText: QI18N.t('dr.no_req_hdr'), pairs: hs, allowTextMode: true, side: 'req' };
         const res = renderStructuredTable(cfg);
         bodyEl.innerHTML = res.html;
@@ -677,6 +832,10 @@
       }
       if(tab === 'cookies'){
         const pairs = typeof parseCookies === 'function' ? parseCookies(f) : [];
+        if(f._metaLoading && !pairs.length){
+          mountAreaLoading(bodyEl, { text: QI18N.t('dr.loading_meta') });
+          return;
+        }
         const cfg = { key: 'reqCookies', title: QI18N.t('dr.req_cookies'), emptyText: QI18N.t('dr.no_cookie'), pairs, allowTextMode: false, side: 'req' };
         const res = renderStructuredTable(cfg);
         bodyEl.innerHTML = res.html;
@@ -692,7 +851,7 @@
         return;
       }
       if(tab === 'console'){
-        bodyEl.innerHTML = typeof renderConsoleTab === 'function' ? renderConsoleTab(f) : '<div class="qd-empty">' + esc(QI18N.t('dr.no_console_yet')) + '</div>';
+        bodyEl.innerHTML = typeof renderConsoleTab === 'function' ? renderConsoleTab(f, 'req') : '<div class="qd-empty">' + esc(QI18N.t('dr.no_console_yet')) + '</div>';
         return;
       }
       if(tab === 'intercept'){
@@ -701,24 +860,28 @@
       }
       if(tab === 'raw'){
         const reqLite = typeof isReqBodyLite === 'function' && isReqBodyLite(f);
+        const reqSz = Number(f.reqBodySize || 0);
+        const loadReqThenRender = (force) => {
+          mountAreaLoading(bodyEl, { side: 'req', sizeBytes: reqSz, immediate: !!force });
+          ensureReqBodyRaw(f, force ? { force: true } : undefined)
+            .then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderSide('req', cur); })
+            .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderSide('req', cur); });
+        };
         if(curView === 'hex'){
           if(reqLite && typeof ensureReqBodyRaw === 'function'){
             if(f._reqBodyLoadErr){
-              bodyEl.innerHTML = `<div class="det-scroll"><div class="empty-hdr">${esc(QI18N.t('df.load_req_body_fail', { msg: f._reqBodyLoadErr }))}</div></div>`;
+              mountAreaError(bodyEl, QI18N.t('df.load_req_body_fail', { msg: f._reqBodyLoadErr }), () => loadReqThenRender(true));
               return;
             }
-            bodyEl.innerHTML = `<div class="det-scroll"><div class="img-loading" aria-busy="true">${esc(QI18N.t('df.loading_req_body'))}</div></div>`;
-            ensureReqBodyRaw(f).then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderSide('req', cur); })
-              .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderSide('req', cur); });
+            loadReqThenRender(false);
             return;
           }
           mountHexViewer(bodyEl, getRawBytesForHex('req', f, true));
+          { const fs = findStateOf('req'); if(fs.open && fs.q) applySideFind('req'); }
         } else {
           if(reqLite && typeof ensureReqBodyRaw === 'function' && !(typeof isBinaryReqBody === 'function' && isBinaryReqBody(f)) && !(typeof reqBodyOver === 'function' && reqBodyOver(f, LARGE_RAW_MAX))){
             if(!f._reqBodyLoadErr){
-              bodyEl.innerHTML = `<div class="det-scroll"><div class="img-loading" aria-busy="true">${esc(QI18N.t('df.loading_req_body'))}</div></div>`;
-              ensureReqBodyRaw(f).then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderSide('req', cur); })
-                .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderSide('req', cur); });
+              loadReqThenRender(false);
               return;
             }
           }
@@ -742,13 +905,29 @@
         return;
       }
       if(typeof isReqBodyLite === 'function' && isReqBodyLite(f) && typeof ensureReqBodyRaw === 'function'){
+        const reqSz = Number(f.reqBodySize || 0);
+        const loadReqBody = (force) => {
+          mountAreaLoading(bodyEl, { side: 'req', sizeBytes: reqSz, immediate: !!force });
+          ensureReqBodyRaw(f, force ? { force: true } : undefined)
+            .then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderSide('req', cur); })
+            .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderSide('req', cur); });
+        };
         if(f._reqBodyLoadErr){
-          bodyEl.innerHTML = `<div class="det-scroll"><div class="empty-hdr">${esc(QI18N.t('df.load_req_body_fail', { msg: f._reqBodyLoadErr }))}</div></div>`;
+          mountAreaError(bodyEl, QI18N.t('df.load_req_body_fail', { msg: f._reqBodyLoadErr }), () => loadReqBody(true));
           return;
         }
-        bodyEl.innerHTML = `<div class="det-scroll"><div class="img-loading" aria-busy="true">${esc(QI18N.t('df.loading_req_body'))}</div></div>`;
-        ensureReqBodyRaw(f).then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderSide('req', cur); })
-          .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderSide('req', cur); });
+        loadReqBody(false);
+        return;
+      }
+      const reqPlanNow = sideBodyPlan('req', f);
+      if(curView === 'multiparts' && reqPlanNow.asyncMultipart && typeof multipartParts === 'function'){
+        const myGen = mountAreaLoading(bodyEl, { kind: 'parse', sizeBytes: Math.max(body.length, Number(f.reqBodySize) || 0) }).gen;
+        requestAnimationFrame(() => setTimeout(() => {
+          if(!bodyEl.isConnected || bodyEl._qdAreaGen !== myGen) return;
+          multipartParts(f);
+          const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null);
+          if(cur) renderSide('req', cur);
+        }, 0));
         return;
       }
       if(curView === 'tree'){
@@ -757,6 +936,7 @@
       }
       if(curView === 'hex'){
         mountHexViewer(bodyEl, getRawBytesForHex('req', f, false));
+        { const fs = findStateOf('req'); if(fs.open && fs.q) applySideFind('req'); }
         return;
       }
       // 其余（json / text / urlencode / multiparts / decoded）沿用稳健基础渲染器并补挂折叠与查找
@@ -791,6 +971,9 @@
       const hasDraft = !!f.respDraft;
       if(_bpSt === 'pending' && !f.statusCode) return '等待断点放行，主视图暂不显示未发出的上游响应';
       if(_bpSt === 'aborted') return '断点已中止，客户端未收到 HTTP 响应';
+      if(f.directResponse && hasOrig && _bpMode === 'actual') return '主视图：客户端实际收到的直出响应';
+      if(f.directResponse && hasOrig && _bpMode === 'orig') return '后台上游返回的原始响应（非客户端最终收到）';
+      if(f.directResponse && hasOrig && _bpMode === 'diff') return '对比：后台上游 vs 直出响应';
       if(hasOrig && _bpMode === 'actual') return '主视图：客户端实际收到的最终响应';
       if(hasOrig && _bpMode === 'orig') return '原始响应：修改/中止前的上游响应（非客户端最终收到）';
       if(hasDraft && _bpMode === 'draft') return '未生效草稿：超时自动放行，此内容未发给客户端';
@@ -895,6 +1078,30 @@
       }
       if(_bpMode === 'diff'){
         const hasOrig = !!f.respOrig;
+        const snapTarget = hasOrig ? f.respOrig : f.respDraft;
+        const snapSide = hasOrig ? 'orig' : 'draft';
+        const needResp = typeof isRespBodyLite === 'function' && isRespBodyLite(f);
+        const needSnap = !!(snapTarget && snapTarget.bodyLite && !snapTarget._bodyLoaded);
+        if(needResp || needSnap){
+          const diffErr = (needResp && f._respBodyLoadErr) || (needSnap && snapTarget._bodyLoadErr) || '';
+          const loadDiffBodies = (force) => {
+            mountAreaLoading(bodyEl, { side: 'resp', sizeBytes: Number(f.respBodySize || 0) + Number((snapTarget && snapTarget.bodySize) || 0), immediate: !!force });
+            const tasks = [];
+            if(needResp && typeof ensureRespBodyLoaded === 'function') tasks.push(ensureRespBodyLoaded(f, { force: !!force, needBytes: false }));
+            if(needSnap && typeof ensureSnapshotBodyLoaded === 'function') tasks.push(ensureSnapshotBodyLoaded(f, snapSide, { force: !!force }));
+            Promise.allSettled(tasks).then(() => {
+              const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(_origRespFlow, 'resp') : (state._detailCache === _origRespFlow ? _origRespFlow : null);
+              if(cur) renderSide('resp', cur);
+            });
+          };
+          if(diffErr){
+            mountAreaError(bodyEl, QI18N.t('dr.load_resp_body_fail', { msg: diffErr }), () => loadDiffBodies(true));
+          } else {
+            loadDiffBodies(false);
+          }
+          _mountBpRespBar(_origRespFlow);
+          return;
+        }
         const leftLabel = hasOrig ? `原始响应 (${f.respOrig.statusCode || '-'})` : `实际响应 (${f.statusCode || '-'})`;
         const leftText = hasOrig ? (f.respOrig.body || '') : (f.respBody || '');
         const rightLabel = hasOrig ? `实际响应 (${f.statusCode || '-'})` : `未生效草稿 (${(f.respDraft && f.respDraft.statusCode) || '-'})`;
@@ -931,12 +1138,29 @@
       }
       if((_bpMode === 'orig' && f.respOrig) || (_bpMode === 'draft' && f.respDraft)){
         const snap = _bpMode === 'orig' ? f.respOrig : f.respDraft;
+        const snapMode = _bpMode;
+        if((tab === 'body' || tab === 'raw') && snap.bodyLite && !snap._bodyLoaded && typeof ensureSnapshotBodyLoaded === 'function'){
+          const loadSnap = (force) => {
+            mountAreaLoading(bodyEl, { side: 'resp', sizeBytes: Number(snap.bodyFileSize || snap.bodySize || 0), immediate: !!force });
+            ensureSnapshotBodyLoaded(_origRespFlow, snapMode, { force: !!force })
+              .then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(_origRespFlow, 'resp') : (state._detailCache === _origRespFlow ? _origRespFlow : null); if(cur) renderSide('resp', cur); })
+              .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(_origRespFlow, 'resp') : (state._detailCache === _origRespFlow ? _origRespFlow : null); if(cur) renderSide('resp', cur); });
+          };
+          if(snap._bodyLoadErr){
+            mountAreaError(bodyEl, QI18N.t('dr.load_resp_body_fail', { msg: snap._bodyLoadErr }), () => loadSnap(true));
+          } else {
+            loadSnap(false);
+          }
+          _mountBpRespBar(_origRespFlow);
+          return;
+        }
         const sf = Object.assign({}, f);
         sf.statusCode = snap.statusCode || 0;
         sf.statusText = snap.statusText || '';
         sf.respHeaders = Array.isArray(snap.headers) ? snap.headers : [];
         sf.respBody = snap.body || '';
         sf.respBodyBase64 = snap.bodyBase64 || '';
+        if(snap._bytes instanceof Uint8Array) sf._respBytes = snap._bytes;
         sf.respBodySize = snap.bodySize || sf.respBody.length;
         sf.respBodyKept = snap.bodyKept || sf.respBodySize;
         sf.respBodyFile = snap.bodyFile || '';
@@ -946,7 +1170,7 @@
         sf.respTruncated = !!snap.truncated;
         sf.respBodyLite = false;
         f = sf;
-        if(!f.respBody && f.respBodyFile && (tab === 'body' || tab === 'raw')){
+        if(!f.respBody && !f._respBytes && f.respBodyFile && (tab === 'body' || tab === 'raw')){
           const dlUrl = `/api/flow/${encodeURIComponent(f.id)}/body?side=${encodeURIComponent(_bpMode)}`;
           bodyEl.innerHTML = `<div class="det-scroll"><div class="qd-empty">快照正文已落盘（${esc(String(f.respBodyFileSize || f.respBodySize || 0))} 字节）：<a href="${esc(dlUrl)}" target="_blank">下载查看完整正文</a></div></div>`;
           _mountBpRespBar(_origRespFlow);
@@ -957,6 +1181,10 @@
     try {
     if(tab === 'headers'){
       const hs = (f.respHeaders || []).map(h => [h[0], h[1]]);
+      if(f._metaLoading && !hs.length){
+        mountAreaLoading(bodyEl, { text: QI18N.t('dr.loading_meta') });
+        return;
+      }
       const cfg = { key: 'respHeaders', title: QI18N.t('dr.resp_hdr_list'), emptyText: QI18N.t('dbt.no_resp_headers'), pairs: hs, allowTextMode: true, side: 'resp' };
       const res = renderStructuredTable(cfg);
       bodyEl.innerHTML = res.html;
@@ -965,6 +1193,10 @@
     }
     if(tab === 'setCookie'){
       const hs = (f.respHeaders || []).filter(h => String(h[0] || '').toLowerCase() === 'set-cookie');
+      if(f._metaLoading && !(f.respHeaders && f.respHeaders.length)){
+        mountAreaLoading(bodyEl, { text: QI18N.t('dr.loading_meta') });
+        return;
+      }
       const pairs = hs.map(h => {
         const m = parseSetCookieMeta(h[1]);
         return [m.name || 'Set-Cookie', m.value, m.attrs];
@@ -1001,6 +1233,19 @@
       return;
     }
     if(tab === 'ws'){
+      const sameWsView = !!(typeof wsPanel !== 'undefined' && wsPanel && wsPanel.id === f.id
+        && wsPanel.source === (typeof flowSource === 'function' ? flowSource(f) : '')
+        && bodyEl.querySelector('#wsView'));
+      if(sameWsView){
+        // 复用已挂载的 WS 视图，避免活跃流元数据刷新打断搜索焦点、发送草稿或滚动位置。
+        wsPanel.open = !f.wsClosed;
+        if(typeof wsFetch === 'function') wsFetch();
+        if(!isBatchTab() && wsPanel.open && !wsPanel.timer && typeof wsFetch === 'function'){
+          wsPanel.timer = setInterval(wsFetch, 1000);
+        }
+        if(typeof wsSyncActionButtons === 'function') wsSyncActionButtons();
+        return;
+      }
       bodyEl.innerHTML = typeof renderWSPanel === 'function' ? renderWSPanel(f) : '<div class="qd-empty">' + esc(QI18N.t('dr.not_ws')) + '</div>';
       if(typeof bindWSPanelEvents === 'function') bindWSPanelEvents();
       return;
@@ -1020,30 +1265,34 @@
       return;
     }
     if(tab === 'console'){
-      bodyEl.innerHTML = typeof renderConsoleTab === 'function' ? renderConsoleTab(f) : '<div class="qd-empty">' + esc(QI18N.t('dr.no_console_yet')) + '</div>';
+      bodyEl.innerHTML = typeof renderConsoleTab === 'function' ? renderConsoleTab(f, 'resp') : '<div class="qd-empty">' + esc(QI18N.t('dr.no_console_yet')) + '</div>';
       return;
     }
     if(tab === 'raw'){
       const respLite = typeof isRespBodyLite === 'function' && isRespBodyLite(f);
       const respCtRaw = f.respContentType || (typeof headerVal === 'function' ? headerVal(f.respHeaders, 'content-type') : '') || '';
+      const respSz = Number(f.respBodySize || f.respSize || 0);
+      const loadRespThenRender = (needBytes, force) => {
+        mountAreaLoading(bodyEl, { side: 'resp', sizeBytes: respSz, immediate: !!force });
+        ensureRespBodyLoaded(f, { needBytes: !!needBytes, force: !!force })
+          .then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur) renderSide('resp', cur); })
+          .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur) renderSide('resp', cur); });
+      };
       if(curView === 'hex'){
         if(respLite && typeof ensureRespBodyLoaded === 'function'){
           if(f._respBodyLoadErr){
-            bodyEl.innerHTML = `<div class="det-scroll"><div class="empty-hdr">${esc(QI18N.t('dr.load_resp_body_fail', { msg: f._respBodyLoadErr }))}</div></div>`;
+            mountAreaError(bodyEl, QI18N.t('dr.load_resp_body_fail', { msg: f._respBodyLoadErr }), () => loadRespThenRender(true, true));
             return;
           }
-          bodyEl.innerHTML = `<div class="det-scroll"><div class="img-loading" aria-busy="true">${esc(QI18N.t('dr.loading_resp_body'))}</div></div>`;
-          ensureRespBodyLoaded(f, { needBytes: true }).then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur) renderSide('resp', cur); })
-            .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur) renderSide('resp', cur); });
+          loadRespThenRender(true, false);
           return;
         }
         mountHexViewer(bodyEl, getRawBytesForHex('resp', f, true));
+        { const fs = findStateOf('resp'); if(fs.open && fs.q) applySideFind('resp'); }
       } else {
         if(respLite && typeof ensureRespBodyLoaded === 'function' && !(typeof BINARY_CT_RE !== 'undefined' && BINARY_CT_RE.test(respCtRaw)) && !(typeof respBodyOver === 'function' && respBodyOver(f, LARGE_RAW_MAX))){
           if(!f._respBodyLoadErr){
-            bodyEl.innerHTML = `<div class="det-scroll"><div class="img-loading" aria-busy="true">${esc(QI18N.t('dr.loading_resp_body'))}</div></div>`;
-            ensureRespBodyLoaded(f, { needBytes: false }).then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur) renderSide('resp', cur); })
-              .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur) renderSide('resp', cur); });
+            loadRespThenRender(false, false);
             return;
           }
         }
@@ -1072,16 +1321,32 @@
     if(typeof isRespBodyLite === 'function' && isRespBodyLite(f) && !_skipLiteServerDec && typeof ensureRespBodyLoaded === 'function'){
       const isTextLike = curView === 'json' || curView === 'tree' || curView === 'raw';
       if(!(isTextLike && !f._largeBodyLoaded && typeof respBodyOver === 'function' && respBodyOver(f, LARGE_BODY_MAX))){
+        const respSz = Number(f.respBodySize || f.respSize || 0);
+        const loadRespBody = (force) => {
+          mountAreaLoading(bodyEl, { side: 'resp', sizeBytes: respSz, immediate: !!force });
+          ensureRespBodyLoaded(f, { needBytes: curView === 'hex' || curView === 'multiparts' || curView === 'decoded', force: !!force })
+            .then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur) renderSide('resp', cur); })
+            .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur) renderSide('resp', cur); });
+        };
         if(f._respBodyLoadErr){
-          bodyEl.innerHTML = `<div class="det-scroll"><div class="empty-hdr">${esc(QI18N.t('dr.load_resp_body_fail', { msg: f._respBodyLoadErr }))}</div></div>`;
+          mountAreaError(bodyEl, QI18N.t('dr.load_resp_body_fail', { msg: f._respBodyLoadErr }), () => loadRespBody(true));
           return;
         }
-        bodyEl.innerHTML = `<div class="det-scroll"><div class="img-loading" aria-busy="true">${esc(QI18N.t('dr.loading_resp_body'))}</div></div>`;
-        ensureRespBodyLoaded(f, { needBytes: curView === 'hex' || curView === 'multiparts' || curView === 'decoded' })
-          .then(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur) renderSide('resp', cur); })
-          .catch(() => { const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null); if(cur) renderSide('resp', cur); });
+        loadRespBody(false);
         return;
       }
+    }
+    const respPlanNow = sideBodyPlan('resp', f);
+    if(curView === 'multiparts' && respPlanNow.asyncMultipart && typeof multipartPartsOf === 'function'){
+      const myGen = mountAreaLoading(bodyEl, { kind: 'parse', sizeBytes: Math.max(respBody.length, Number(f.respBodySize) || 0) }).gen;
+      requestAnimationFrame(() => setTimeout(() => {
+        if(!bodyEl.isConnected || bodyEl._qdAreaGen !== myGen) return;
+        f._mpPartsResp = multipartPartsOf(f.respHeaders, respBody, f._respBytes || f.respBodyBase64);
+        f._qdPlanResp = null;
+        const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'resp') : (state._detailCache === f ? f : null);
+        if(cur) renderSide('resp', cur);
+      }, 0));
+      return;
     }
     if(curView === 'tree'){
       mountJsonTree(bodyEl, respBody);
@@ -1093,6 +1358,7 @@
         return;
       }
       mountHexViewer(bodyEl, getRawBytesForHex('resp', f, false));
+      { const fs = findStateOf('resp'); if(fs.open && fs.q) applySideFind('resp'); }
       return;
     }
     bodyEl.innerHTML = typeof _origRenderResponseBody === 'function' ? _origRenderResponseBody(f) : `<div class="det-scroll${wrapCls}">${esc(respBody)}</div>`;
@@ -1202,6 +1468,8 @@
       st.querySelectorAll('.subtab').forEach(t => {
         t.onclick = () => {
           if(t.dataset.stab !== 'ws' && typeof wsStopPolling === 'function') wsStopPolling();
+          window._wsManualBodyFlowKey = (t.dataset.stab === 'body' && state._detailCache && state._detailCache.isWebSocket)
+            ? flowRefKey(state._detailCache.id, flowSource(state._detailCache)) : '';
           state.respTab = t.dataset.stab;
           state.respTabPref = state.respTab;
           state.lastArea = 'detail';
@@ -1248,13 +1516,18 @@
     bindPaneFocusTrack();
   }
 
+  let _lastRenderedFlowKey = '';
   window.setDetailEmpty = function(msg){
+    _lastRenderedFlowKey = '';
+    if(typeof _QD.resetStructuredFilters === 'function') _QD.resetStructuredFilters();
     cleanupPreviewResources();
     closePopovers();
     if(typeof closeDetStatusPopover === 'function') closeDetStatusPopover();
     if(typeof renderDetailStatus === 'function') renderDetailStatus(null);
     if(window.QKVOverlay) window.QKVOverlay.close(true);
     if(typeof wsStopPolling === 'function') wsStopPolling();
+    if(typeof wsCloseHoldPop === 'function') wsCloseHoldPop();
+    if(typeof wsCloseRowMenu === 'function') wsCloseRowMenu();
     const rt = $id('reqTabs'), st = $id('respTabs');
     if(rt) rt.hidden = true;
     if(st) st.hidden = true;
@@ -1289,10 +1562,14 @@
     bindPaneFocusTrack();
     if(_detRespRaf){ cancelAnimationFrame(_detRespRaf); _detRespRaf = 0; }
     const gen = ++_detBodyGen;
+    const targetKey = f ? flowRefKey(f.id, flowSource(f)) : '';
+    if(targetKey !== _lastRenderedFlowKey){
+      _lastRenderedFlowKey = targetKey;
+      if(typeof _QD.resetStructuredFilters === 'function') _QD.resetStructuredFilters();
+    }
     renderSide('req', f);
     // 面板刚展开、原始页签或中大响应体分帧渲染：先完成请求侧绘制，再于下一帧渲染响应侧避免双侧重任务叠加掉帧。
     // 按 flowRefKey 校验而非对象引用相等，避免同指纹新快照替换 state._detailCache 后导致响应侧静默跳过。
-    const targetKey = f ? flowRefKey(f.id, flowSource(f)) : '';
     const respLen = f ? Math.max((f.respBody || '').length, (f._respBytes && f._respBytes.length) || 0, Number(f.respBodySize) || 0) : 0;
     const justOpened = !!(window._detJustOpenedAt && (performance.now() - window._detJustOpenedAt) < 160);
     const respView = state.respTab === 'body' ? currentViewKeyOf('resp', f) : '';
@@ -1310,8 +1587,28 @@
     renderSide('resp', f);
   };
   window.bindSubTabs = bindSubTabsNew;
-  window.toggleFind = (side) => toggleSideFind(side === 'req' ? 'req' : 'resp');
-  window.openFind = (side) => toggleSideFind(side === 'req' ? 'req' : 'resp', true);
+  window.toggleFind = (side) => {
+    const s = side === 'req' ? 'req' : 'resp';
+    if(s === 'resp' && state._detailCache && state._detailCache.isWebSocket && state.respTab === 'ws'){
+      if(typeof isWsInspectorVisible === 'function' && isWsInspectorVisible() && typeof wsToggleInspFind === 'function' && wsToggleInspFind()) return;
+      if(typeof wsToggleListFind === 'function' && wsToggleListFind()) return;
+      const wf = $id('wsFilter');
+      if(wf){ wf.focus(); try{ wf.select(); }catch(_e){} }
+      return;
+    }
+    toggleSideFind(s);
+  };
+  window.openFind = (side) => {
+    const s = side === 'req' ? 'req' : 'resp';
+    if(s === 'resp' && state._detailCache && state._detailCache.isWebSocket && state.respTab === 'ws'){
+      if(typeof isWsInspectorVisible === 'function' && isWsInspectorVisible() && typeof wsToggleInspFind === 'function' && wsToggleInspFind(true)) return;
+      if(typeof wsToggleListFind === 'function' && wsToggleListFind(true)) return;
+      const wf = $id('wsFilter');
+      if(wf){ wf.focus(); try{ wf.select(); }catch(_e){} }
+      return;
+    }
+    toggleSideFind(s, true);
+  };
   window.applyReqFind = () => applySideFind('req');
   window.applyRespFind = () => applySideFind('resp');
   window.highlightSearch = (q, which) => {

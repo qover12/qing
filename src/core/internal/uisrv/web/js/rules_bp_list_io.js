@@ -1046,6 +1046,19 @@ function bpExecRender(){
   qsEnhance(body);            // 统一下拉：断点执行器里的正文类型/状态码下拉
   if(typeof EDX === 'object') EDX.autoBp();
   // 先尝试 CM6 接管，未接管时再走 codeHLFor 回退，避免创建透明底外层冻结旧主题色。
+  const _bpPrevInd = panes._bpAnimPrev || null;
+  panes._bpAnimPrev = null;
+  if(typeof syncTabIndicator === 'function'){
+    syncTabIndicator(panes, {
+      variant: 'bar',
+      activeSel: '.bppane.on',
+      keyAttr: 'data-p',
+      barH: 2,
+      animate: !!(_bpPrevInd && _bpPrevInd.rect),
+      prevKey: _bpPrevInd ? _bpPrevInd.key : undefined,
+      prevRect: _bpPrevInd ? _bpPrevInd.rect : undefined
+    });
+  }
   const _taBody = document.getElementById('bpBodyEdit');
   if(_taBody && _taBody.dataset.cm !== '1'){
     codeHLFor(_taBody, function(){

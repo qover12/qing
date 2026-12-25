@@ -280,6 +280,28 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 		}
 	}
 
+	// 直接响应（秒回）：在弱网限速与上游 roundTrip 之前短路，按需异步发往上游（不走弱网 Transport）。
+	if dr := s.matchDirectResponseRule(f); dr != nil {
+		bodyComplete := rb.cap == nil
+		doUp := func(bgReq *http.Request) (*http.Response, error) {
+			bgReq = bgReq.WithContext(withDialFlow(bgReq.Context(), f))
+			if dial, _ := chooseDialTarget(mapDialHit, ipDialTarget); dial != "" {
+				bgReq = bgReq.WithContext(withMapTarget(bgReq.Context(), dial))
+			}
+			if ipInsecure {
+				bgReq = bgReq.WithContext(withUpstreamInsecure(bgReq.Context()))
+			}
+			return s.roundTrip(s.transport, bgReq, f)
+		}
+		if !bodyComplete {
+			rb.drain()
+		}
+		if !s.respondDirectConn(f, conn, req, dr, outReq, reqBody, bodyComplete, start, doUp) {
+			return
+		}
+		return
+	}
+
 	// 网速限制·请求级：丢包掷骰 +「延迟放行」的请求前等待。
 	// 放在本地映射之后：Map Local 直接回文件、不去上游，不该被丢包打断。
 	// 定板：「离线（无响应）」挂住、其余丢包断开连接，都不再回 502。

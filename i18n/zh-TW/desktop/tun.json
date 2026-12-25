@@ -12,7 +12,7 @@
   "desktop.tun.outbound_iface": "實體出口 {name}",
   "desktop.tun.recover_none": "未發現有效殘留路由，快照已自動清理",
   "desktop.tun.recovered": "已清理殘留路由並恢復網路連線",
-  "desktop.tun.stale_routes_warn": "偵測到上次異常退出殘留的 TUN 分裂路由，若無法上網請點擊「恢復網路（UAC）」清理。",
+  "desktop.tun.stale_routes_warn": "偵測到上次異常退出殘留的 TUN 分裂路由，若無法上網請點擊「恢復網路（UAC）」清理",
   "desktop.tun.started": "Windows TUN 透明抓包已開啟",
   "desktop.tun.status_running": "執行中（活躍 {active} / 累計 {total}）",
   "desktop.tun.status_stopped": "未開啟",

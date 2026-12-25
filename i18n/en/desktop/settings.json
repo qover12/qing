@@ -1,6 +1,6 @@
 {
   "desktop.settings.appearance.group.appearance": "Appearance",
-  "desktop.settings.appearance.language.desc": "Follow System matches your OS locale (falling back to English if unsupported). Changes apply immediately without restarting.",
+  "desktop.settings.appearance.language.desc": "Follow System matches your OS locale (falling back to English if unsupported). Changes apply immediately without restarting",
   "desktop.settings.appearance.language.title": "Language",
   "desktop.settings.appearance.title": "Appearance & Theme",
   "desktop.settings.auto_debug_off": "Auto-capture disabled: capture will not start on launch",

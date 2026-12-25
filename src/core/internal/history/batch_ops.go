@@ -15,19 +15,80 @@ import (
 
 const largeBatchMetaFastBytes = 1024 * 1024 // 超过 1MB 的批次改名/星标走轻量 meta.json 覆写，避免重写几十 MB
 
+func fileSizeOrZero(p string) int64 {
+	if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+		return st.Size()
+	}
+	return 0
+}
+
+// flatDirBytes 仅统计单个会话目录（1~9 个文件）的扁平体积，绝不递归目录树。
+func flatDirBytes(dir string) int64 {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	var sum int64
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		if fi, ierr := e.Info(); ierr == nil && fi.Mode().IsRegular() {
+			sum += fi.Size()
+		}
+	}
+	return sum
+}
+
+// batchTopIndexBytes 固定 stat 批次顶层 5 个索引文件体积之和（O(1)）。
+func batchTopIndexBytes(dir string) int64 {
+	var sum int64
+	for _, name := range []string{"batch.json", "flows.ndjson", "list.json", "list.ndjson", "meta.json"} {
+		sum += fileSizeOrZero(filepath.Join(dir, name))
+	}
+	return sum
+}
+
 func (s *Store) saveBatchLocked(b *Batch) error {
+	return s.saveBatchWithTopDeltaLocked(b, false)
+}
+
+func (s *Store) saveBatchWithTopDeltaLocked(b *Batch, isNew bool) error {
 	b.Count = len(b.Flows)
+	dir := s.batchDir(b.ID)
+	oldTop := int64(0)
+	if !isNew {
+		oldTop = batchTopIndexBytes(dir)
+	}
 	data, err := json.MarshalIndent(b, "", "  ")
 	if err != nil {
 		return err
 	}
-	dir := s.batchDir(b.ID)
 	if err := atomicWrite(filepath.Join(dir, "batch.json"), data); err != nil {
 		return err
 	}
 	// 全量 batch.json 已包含所有会话，移除已归并的增量日志，避免下次重复回放。
 	_ = os.Remove(filepath.Join(dir, "flows.ndjson"))
 	s.writeSidecarIndexes(b)
+	if isNew || b.SizeBytes > 0 {
+		newTop := batchTopIndexBytes(dir)
+		next := b.SizeBytes + (newTop - oldTop)
+		if next < 0 {
+			next = 0
+		}
+		if next != b.SizeBytes {
+			b.SizeBytes = next
+			bSz, bMod, _, ndSz, ndMod, _, _ := batchIndexSig(dir)
+			var dm batchMetaDisk
+			if raw, rerr := os.ReadFile(filepath.Join(dir, "meta.json")); rerr == nil {
+				_ = json.Unmarshal(raw, &dm)
+			}
+			dm.DirBytes = next
+			s.writeMetaDiskFull(b.ID, dm)
+			mSz, mMod, _ := statOptional(filepath.Join(dir, "meta.json"))
+			s.putMetaCache(b.ID, b, bSz, bMod, ndSz, ndMod, mSz, mMod)
+		}
+	}
 	s.statsAt = time.Time{}
 	return nil
 }
@@ -40,8 +101,9 @@ func isAutoSaveReason(reason string) bool {
 // commitAutoDeltaLocked 供自动保存（reason=="auto"/"自动保存"）走增量追加提交：
 // 只把本轮新增/变更会话追加写入 flows.ndjson + list.ndjson，并刷新几百字节 meta.json，
 // 彻底避免每 30 秒整包重写几十 MB 的 batch.json 与 list.json。
-func (s *Store) commitAutoDeltaLocked(b *Batch, delta []*proxy.Flow) error {
+func (s *Store) commitAutoDeltaLocked(b *Batch, delta []*proxy.Flow, flowDelta int64) error {
 	dir := s.batchDir(b.ID)
+	oldTop := batchTopIndexBytes(dir)
 	if len(delta) > 0 {
 		var fBuf, lBuf bytes.Buffer
 		fBuf.Grow(len(delta) * 1024)
@@ -71,6 +133,14 @@ func (s *Store) commitAutoDeltaLocked(b *Batch, delta []*proxy.Flow) error {
 			return err
 		}
 	}
+	if b.SizeBytes > 0 {
+		newTop := batchTopIndexBytes(dir)
+		next := b.SizeBytes + flowDelta + (newTop - oldTop)
+		if next < 0 {
+			next = 0
+		}
+		b.SizeBytes = next
+	}
 	bSz, bMod, _, ndSz, ndMod, _, _ := batchIndexSig(dir)
 	_, _, hasListND := statOptional(filepath.Join(dir, "list.ndjson"))
 	dm := batchMetaDisk{
@@ -90,6 +160,7 @@ func (s *Store) commitAutoDeltaLocked(b *Batch, delta []*proxy.Flow) error {
 		ListReady:              false, // 已有增量变更，旧 list.json 不再直接命中
 		ListNdjsonReady:        hasListND,
 		ListV2:                 hasListND,
+		DirBytes:               b.SizeBytes,
 	}
 	s.writeMetaDiskFull(b.ID, dm)
 	mSz, mMod, _ := statOptional(filepath.Join(dir, "meta.json"))
@@ -120,6 +191,7 @@ func (s *Store) Save(in SaveInput) (*Batch, SaveResult, error) {
 	_, _, hasBaseBatch := statOptional(filepath.Join(dir, "batch.json"))
 	_, _, hasListND := statOptional(filepath.Join(dir, "list.ndjson"))
 
+	isNewBatch := false
 	// 命中内存热缓存且磁盘目录存在时，直接复用避免每 30 秒反复反序列化整份大 batch.json。
 	if s.activeBatch != nil && s.activeBatch.id == appRunID && (hasBaseBatch || hasListND) {
 		b = s.activeBatch.batch
@@ -130,6 +202,7 @@ func (s *Store) Save(in SaveInput) (*Batch, SaveResult, error) {
 			if !os.IsNotExist(err) {
 				return nil, res, err
 			}
+			isNewBatch = true
 			loaded = &Batch{ID: appRunID, AppRunID: in.AppRunID, StartedAt: in.StartedAt}
 		}
 		b = loaded
@@ -161,6 +234,7 @@ func (s *Store) Save(in SaveInput) (*Batch, SaveResult, error) {
 	// 并行写盘：8 个 worker 并行写 per-flow 文件，批次索引仍在主协程按输入顺序更新。
 	const saveWorkers = 8
 	sums := make([]*proxy.Flow, len(in.Flows))
+	deltas := make([]int64, len(in.Flows))
 	valid := make([]bool, len(in.Flows))
 	todo := make([]int, 0, len(in.Flows))
 	for i, fi := range in.Flows {
@@ -245,7 +319,7 @@ func (s *Store) Save(in SaveInput) (*Batch, SaveResult, error) {
 				if fi.Flow == nil || strings.TrimSpace(fi.Flow.ID) == "" {
 					continue
 				}
-				sum, err := s.writeFlowFiles(b.ID, fi)
+				sum, deltaBytes, err := s.writeFlowFiles(b.ID, fi)
 				if err != nil {
 					errMu.Lock()
 					if firstErr == nil {
@@ -255,6 +329,7 @@ func (s *Store) Save(in SaveInput) (*Batch, SaveResult, error) {
 					continue
 				}
 				sums[i] = sum
+				deltas[i] = deltaBytes
 				valid[i] = true
 			}
 		}()
@@ -268,11 +343,13 @@ func (s *Store) Save(in SaveInput) (*Batch, SaveResult, error) {
 		return nil, res, firstErr
 	}
 	delta := make([]*proxy.Flow, 0, len(todo))
+	var flowDelta int64
 	for i := range in.Flows {
 		if !valid[i] {
 			continue
 		}
 		sum := sums[i]
+		flowDelta += deltas[i]
 		if j, ok := index[sum.ID]; ok {
 			b.Flows[j] = sum
 			res.Updated++
@@ -285,29 +362,42 @@ func (s *Store) Save(in SaveInput) (*Batch, SaveResult, error) {
 	}
 	res.Total = len(b.Flows)
 	b.Count = res.Total
+	if isNewBatch {
+		b.SizeBytes = flowDelta
+		if b.SizeBytes < 0 {
+			b.SizeBytes = 0
+		}
+	} else if b.SizeBytes > 0 {
+		b.SizeBytes += flowDelta
+		if b.SizeBytes < 0 {
+			b.SizeBytes = 0
+		}
+	}
 	closeWindow() // 索引提交前关窗：此后所有读都走 s.mu，必见完整新快照
 
 	// 定时自动保存且本批已有基础索引时走增量追加，不再整包重写几十 MB batch.json / list.json。
 	if isAutoSaveReason(in.Reason) && hasBaseBatch && hasListND {
-		if err := s.commitAutoDeltaLocked(b, delta); err != nil {
+		// flowDelta 已在上方并入 b.SizeBytes，此处仅修正顶层索引文件差值。
+		if err := s.commitAutoDeltaLocked(b, delta, 0); err != nil {
 			return nil, res, err
 		}
 		s.upsertBatchesIndex(b)
 		return b, res, nil
 	}
-	if err := s.saveBatchLocked(b); err != nil {
+	if err := s.saveBatchWithTopDeltaLocked(b, isNewBatch); err != nil {
 		return nil, res, err
 	}
 	s.upsertBatchesIndex(b)
 	return b, res, nil
 }
 
-// writeFlowFiles 把一条会话连同附属数据写进批次目录，返回放进批次索引的摘要。
-func (s *Store) writeFlowFiles(batchID string, fi FlowInput) (*proxy.Flow, error) {
+// writeFlowFiles 把一条会话连同附属数据写进批次目录，返回放进批次索引的摘要与目录字节增量。
+func (s *Store) writeFlowFiles(batchID string, fi FlowInput) (*proxy.Flow, int64, error) {
 	f := fi.Flow
 	fdir := s.flowDir(batchID, f.ID)
+	oldBytes := flatDirBytes(fdir)
 	if err := os.MkdirAll(fdir, 0o755); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	// 存完整 Flow；RespBodyFile/ReqBodyFile 是抓包时的临时 spool 路径，不能带进历史
 	// （正文另存为 resp.bin / req.bin，读取时由 flowLocked 重新指回来）。
@@ -327,15 +417,15 @@ func (s *Store) writeFlowFiles(batchID string, fi FlowInput) (*proxy.Flow, error
 	// 紧凑 JSON 落盘：内部存档文件无需缩进，减少批量自动保存时的临时缓冲分配与 GC 停顿。
 	data, err := json.Marshal(&stored)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if err := atomicWriteNoSync(filepath.Join(fdir, "flow.json"), data); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if strings.TrimSpace(fi.BodyPath) != "" {
 		if _, statErr := os.Stat(fi.BodyPath); statErr == nil {
 			if err := copyFile(filepath.Join(fdir, "resp.bin"), fi.BodyPath); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		}
 	}
@@ -343,7 +433,7 @@ func (s *Store) writeFlowFiles(batchID string, fi FlowInput) (*proxy.Flow, error
 	if strings.TrimSpace(fi.ReqBodyPath) != "" {
 		if _, statErr := os.Stat(fi.ReqBodyPath); statErr == nil {
 			if err := copyFile(filepath.Join(fdir, "req.bin"), fi.ReqBodyPath); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		}
 	}
@@ -351,14 +441,14 @@ func (s *Store) writeFlowFiles(batchID string, fi FlowInput) (*proxy.Flow, error
 	if strings.TrimSpace(fi.OrigRespBodyPath) != "" {
 		if _, statErr := os.Stat(fi.OrigRespBodyPath); statErr == nil {
 			if err := copyFile(filepath.Join(fdir, "resp_orig.bin"), fi.OrigRespBodyPath); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		}
 	}
 	if strings.TrimSpace(fi.DraftRespBodyPath) != "" {
 		if _, statErr := os.Stat(fi.DraftRespBodyPath); statErr == nil {
 			if err := copyFile(filepath.Join(fdir, "resp_draft.bin"), fi.DraftRespBodyPath); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		}
 	}
@@ -366,28 +456,28 @@ func (s *Store) writeFlowFiles(batchID string, fi FlowInput) (*proxy.Flow, error
 	if strings.TrimSpace(fi.WSLogPath) != "" {
 		if _, statErr := os.Stat(fi.WSLogPath); statErr == nil {
 			if err := copyFile(filepath.Join(fdir, "ws.bin"), fi.WSLogPath); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		}
 	}
 	if len(fi.WSJSON) > 0 {
 		if err := atomicWriteNoSync(filepath.Join(fdir, "ws.json"), fi.WSJSON); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
 	if len(fi.SSEJSON) > 0 {
 		if err := atomicWriteNoSync(filepath.Join(fdir, "sse.json"), fi.SSEJSON); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
 	if len(fi.TCPJSON) > 0 {
 		if err := atomicWriteNoSync(filepath.Join(fdir, "tcp.json"), fi.TCPJSON); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
 	// 批次索引里放「摘要+头」，正文不进索引；旧 spool 路径不能带进索引。
 	sum := f.ArchiveSummary()
-	return sum, nil
+	return sum, flatDirBytes(fdir) - oldBytes, nil
 }
 
 // DeleteFlow 删除批次内的一条会话；批次变空时整批删除。
@@ -412,7 +502,9 @@ func (s *Store) DeleteFlow(batchID, flowID string) (*Batch, error) {
 		return b, nil
 	}
 	b.Flows = kept
-	if err := os.RemoveAll(s.flowDir(batchID, flowID)); err != nil {
+	fdir := s.flowDir(batchID, flowID)
+	removedBytes := flatDirBytes(fdir)
+	if err := os.RemoveAll(fdir); err != nil {
 		return nil, err
 	}
 	if len(b.Flows) == 0 {
@@ -424,6 +516,12 @@ func (s *Store) DeleteFlow(batchID, flowID string) (*Batch, error) {
 		}
 		s.removeBatchesIndex(batchID)
 		return b, nil
+	}
+	if b.SizeBytes > 0 {
+		b.SizeBytes -= removedBytes
+		if b.SizeBytes < 0 {
+			b.SizeBytes = 0
+		}
 	}
 	if err := s.saveBatchLocked(b); err != nil {
 		return nil, err
@@ -458,8 +556,16 @@ func (s *Store) UpdateFlowMeta(batchID, flowID string, patch map[string]any) (*p
 	if err != nil {
 		return nil, err
 	}
-	if err := atomicWrite(filepath.Join(s.flowDir(batchID, flowID), "flow.json"), data); err != nil {
+	flowPath := filepath.Join(s.flowDir(batchID, flowID), "flow.json")
+	oldSz := fileSizeOrZero(flowPath)
+	if err := atomicWrite(flowPath, data); err != nil {
 		return nil, err
+	}
+	if b.SizeBytes > 0 {
+		b.SizeBytes += int64(len(data)) - oldSz
+		if b.SizeBytes < 0 {
+			b.SizeBytes = 0
+		}
 	}
 	for i, sf := range b.Flows {
 		if sf != nil && sf.ID == flowID {
@@ -472,6 +578,7 @@ func (s *Store) UpdateFlowMeta(batchID, flowID string, patch map[string]any) (*p
 	if err := s.saveBatchLocked(b); err != nil {
 		return nil, err
 	}
+	s.upsertBatchesIndex(b)
 	return f, nil
 }
 
@@ -536,6 +643,11 @@ func (s *Store) updateBatchHeaderFastLocked(batchID string, mutate func(b *Batch
 		dm.FlowsNdjsonSize = ndSz
 		dm.FlowsNdjsonModUnixNano = ndMod.UnixNano()
 		dm.MetaOverride = true
+		if dm.DirBytes == 0 && cp.SizeBytes > 0 {
+			dm.DirBytes = cp.SizeBytes
+		} else if dm.DirBytes > 0 {
+			cp.SizeBytes = dm.DirBytes
+		}
 		s.writeMetaDiskFull(batchID, dm)
 		mSz2, mMod2, _ := statOptional(filepath.Join(dir, "meta.json"))
 		s.putMetaCache(batchID, &cp, bSz, bMod, ndSz, ndMod, mSz2, mMod2)

@@ -41,8 +41,28 @@ func (a *Server) handleFlowBodyDecoded(w http.ResponseWriter, r *http.Request, i
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
 	}
-	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("side")), "req") {
+	side := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("side")))
+	if side == "req" {
 		a.handleFlowReqBodyDecoded(w, r, f)
+		return
+	}
+	if side == "orig" || side == "draft" {
+		var (
+			snap *proxy.RespSnapshot
+			path string
+		)
+		if side == "orig" {
+			snap = f.RespOrig
+			path, _ = a.srv.OrigRespBodyFilePath(id)
+		} else {
+			snap = f.RespDraft
+			path, _ = a.srv.DraftRespBodyFilePath(id)
+		}
+		if snap == nil && path == "" {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found", "reason": "no_snapshot"})
+			return
+		}
+		serveRespSnapshotDecoded(w, r, snap, path, f.URL, f.Path)
 		return
 	}
 	var body []byte
@@ -69,6 +89,63 @@ func (a *Server) handleFlowBodyDecoded(w http.ResponseWriter, r *http.Request, i
 		body = b
 	}
 	ct := resolvePreviewContentType(f.RespContentType, headerValue(f.RespHeaders, "Content-Type"), f.URL, f.Path)
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Content-Disposition", "inline")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+}
+
+// serveRespSnapshotDecoded 下发断点快照（原始响应/未生效草稿）按 Content-Encoding 解码后的正文。
+// 优先读落盘文件，无落盘文件时回落内存快照副本。
+func serveRespSnapshotDecoded(w http.ResponseWriter, r *http.Request, snap *proxy.RespSnapshot, spoolPath, rawURL, rawPath string) {
+	var (
+		enc        string
+		primaryCT  string
+		headerCT   string
+		body       []byte
+		statusCode = http.StatusOK
+		errMsg     string
+	)
+	if snap != nil {
+		enc = headerValue(snap.Headers, "Content-Encoding")
+		primaryCT = snap.ContentType
+		headerCT = headerValue(snap.Headers, "Content-Type")
+	}
+	if spoolPath != "" {
+		body, statusCode, errMsg = decodeSpooledBody(spoolPath, enc)
+		if statusCode != http.StatusOK {
+			writeJSON(w, statusCode, map[string]string{"error": errMsg})
+			return
+		}
+	} else if snap != nil && snap.BodyBase64 != "" {
+		raw, err := base64.StdEncoding.DecodeString(snap.BodyBase64)
+		if err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": i18n.TActive(i18n.KeyCoreErrRespBase64Fail)})
+			return
+		}
+		ctLow := strings.ToLower(strings.TrimSpace(primaryCT))
+		if ctLow == "" {
+			ctLow = strings.ToLower(strings.TrimSpace(headerCT))
+		}
+		if strings.HasPrefix(ctLow, "image/") {
+			body = raw
+		} else {
+			body, statusCode, errMsg = decodeRawBody(raw, enc)
+			if statusCode != http.StatusOK {
+				writeJSON(w, statusCode, map[string]string{"error": errMsg})
+				return
+			}
+		}
+	} else if snap != nil && snap.Body != "" {
+		body = []byte(snap.Body)
+	} else if snap != nil && snap.BodySize == 0 && snap.BodyFile == "" && snap.BodyOmitted == "" {
+		body = []byte{}
+	} else {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found", "reason": "no_body_file"})
+		return
+	}
+	ct := resolvePreviewContentType(primaryCT, headerCT, rawURL, rawPath)
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Disposition", "inline")
 	w.Header().Set("Cache-Control", "no-store")

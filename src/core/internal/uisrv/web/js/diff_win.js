@@ -87,6 +87,9 @@
     hunkIdx: -1,
     findOpen: false,
     findQuery: '',
+    findCs: false,
+    findRe: false,
+    findErr: false,
     findHits: [],
     findIdx: -1,
     cache: new Map(),
@@ -712,12 +715,25 @@
   }
 
   function applyFindHighlight(html){
-    const q = D.findOpen ? String(D.findQuery || '').trim() : '';
-    if(!q) return html;
-    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    const q = D.findOpen ? String(D.findQuery || '') : '';
+    if(!q){ D.findErr = false; return html; }
+    const built = QFINDBAR.buildRx(q, !!D.findCs, !!D.findRe);
+    D.findErr = built.err;
+    if(built.err || !built.rx) return html;
+    const rx = built.rx;
     return html.replace(/(<[^>]+>)|([^<]+)/g, (m, tag, txt) => {
       if(tag) return tag;
-      return txt.replace(re, hit => '<mark class="dw-find-hit">' + hit + '</mark>');
+      rx.lastIndex = 0;
+      let out = '', last = 0, hit, n = 0;
+      while((hit = rx.exec(txt)) && n < 500){
+        if(!hit[0].length){ rx.lastIndex++; continue; }
+        if(hit.index > last) out += txt.slice(last, hit.index);
+        out += '<mark class="dw-find-hit">' + hit[0] + '</mark>';
+        last = hit.index + hit[0].length;
+        n++;
+      }
+      if(last < txt.length) out += txt.slice(last);
+      return out;
     });
   }
 
@@ -978,19 +994,22 @@
       + '<div class="dw-subbar" id="dwSubbar" hidden></div>'
       + '<div class="dw-banner" id="dwBanner" hidden></div>'
       + '<div class="dw-stage" id="dwStage">'
-      +   '<div class="dw-find-float" id="dwFindFloat">'
-      +     '<input type="text" class="finput" id="dwFindInput" data-qsearch autocomplete="off">'
-      +     '<span class="dw-find-cnt" id="dwFindCnt">0/0</span>'
-      +     '<button type="button" class="btn sm dw-ico-btn" id="dwFindPrev">' + upIco + '</button>'
-      +     '<button type="button" class="btn sm dw-ico-btn" id="dwFindNext">' + dnIco + '</button>'
-      +     '<button type="button" class="btn sm dw-ico-btn" id="dwFindClose">' + closeIco + '</button>'
-      +   '</div>'
+      +   '<div class="dw-find-float qfind qfind-float" id="dwFindFloat"></div>'
       +   '<div class="dw-body" id="dwBody"></div>'
       +   '<div class="dw-minimap" id="dwMinimap" hidden></div>'
       + '</div>';
 
-    const findInput = document.getElementById('dwFindInput');
-    if(findInput && window.QSEARCH && typeof QSEARCH.mount === 'function') QSEARCH.mount(findInput);
+    const findFloat = document.getElementById('dwFindFloat');
+    if(findFloat && window.QFINDBAR && typeof QFINDBAR.mountInto === 'function'){
+      const ui = QFINDBAR.mountInto(findFloat, { placeholder: QI18N.t('diff.find_ph') });
+      ui.qin.id = 'dwFindInput';
+      ui.tCs.id = 'dwFindAa';
+      ui.tRe.id = 'dwFindRe';
+      ui.cnt.id = 'dwFindCnt';
+      ui.bPrev.id = 'dwFindPrev';
+      ui.bNext.id = 'dwFindNext';
+      ui.bClose.id = 'dwFindClose';
+    }
 
     bindShellEvents();
   }
@@ -1488,8 +1507,18 @@
 
   function paintFindCurrent(scrollToCur){
     D.findHits.forEach((el, i) => el.classList.toggle('cur', i === D.findIdx));
-    const cnt = document.getElementById('dwFindCnt');
-    if(cnt) cnt.textContent = D.findHits.length ? ((D.findIdx + 1) + '/' + D.findHits.length) : '0/0';
+    const bar = document.getElementById('dwFindFloat');
+    if(bar && window.QFINDBAR && typeof QFINDBAR.setStatus === 'function'){
+      if(D.findErr){
+        QFINDBAR.setStatus(bar, { text: QI18N.t('ex.regex_invalid'), bad: true, hasHits: false, boxBad: true });
+      } else if(!D.findQuery){
+        QFINDBAR.setStatus(bar, { text: '', bad: false, hasHits: false, boxBad: false });
+      } else if(!D.findHits.length){
+        QFINDBAR.setStatus(bar, { text: QI18N.t('common.no_results'), bad: true, hasHits: false, boxBad: false });
+      } else {
+        QFINDBAR.setStatus(bar, { text: (D.findIdx + 1) + '/' + D.findHits.length, bad: false, hasHits: true, boxBad: false });
+      }
+    }
     if(scrollToCur && D.findIdx >= 0 && D.findHits[D.findIdx]){
       const behavior = document.body.classList.contains('motion-reduced') ? 'auto' : 'smooth';
       try{ D.findHits[D.findIdx].scrollIntoView({ block: 'center', behavior: behavior }); }catch(e){ D.findHits[D.findIdx].scrollIntoView(); }
@@ -1927,6 +1956,18 @@
     bindClick('dwFindBtn', () => { if(D.findOpen) closeFindBar(); else openFindBar(); });
     bindClick('dwReloadBtn', () => loadFromIntent(null, true));
     bindClick('dwFindClose', closeFindBar);
+    bindClick('dwFindAa', () => {
+      D.findCs = !D.findCs;
+      document.getElementById('dwFindAa')?.classList.toggle('on', D.findCs);
+      D.findIdx = 0;
+      renderBody({ preserveScroll: true });
+    });
+    bindClick('dwFindRe', () => {
+      D.findRe = !D.findRe;
+      document.getElementById('dwFindRe')?.classList.toggle('on', D.findRe);
+      D.findIdx = 0;
+      renderBody({ preserveScroll: true });
+    });
     bindClick('dwFindPrev', () => { if(!D.findHits.length) return; D.findIdx = (D.findIdx - 1 + D.findHits.length) % D.findHits.length; paintFindCurrent(true); });
     bindClick('dwFindNext', () => { if(!D.findHits.length) return; D.findIdx = (D.findIdx + 1) % D.findHits.length; paintFindCurrent(true); });
 

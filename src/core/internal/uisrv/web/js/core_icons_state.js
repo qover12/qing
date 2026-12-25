@@ -226,6 +226,7 @@ const state = {
   reqFindQ: '',             // 查询串
   reqFindCs: false,         // 区分大小写
   reqFindRe: false,         // 正则表达式（.*）
+  reqFindHex: false,        // Hex 字节序列模式
   reqFindCur: 0,            // 当前命中序号（0 基）
   // ---- 详情操作栏----
   reqFindOnly: false,       // 请求栏临时「只放查找条」：该页签本无可操作项时按 Ctrl+F 打开
@@ -233,6 +234,7 @@ const state = {
   respFindQ: '',
   respFindCs: false,
   respFindRe: false,
+  respFindHex: false,
   respFindCur: 0,
   // ---- 列表区：资源类型筛选 + 结构化搜索 + tab ----
   // kind 保留但不再由界面写入（停在 all），只作旧引用的兼容位。
@@ -421,7 +423,96 @@ const statusClassFor = f => {
   return statusClass(c);
 };
 
-// CONNECT/隧道为空心灰环；2xx 绿；3xx 蓝；4xx/5xx/失败 红；进行中 灰；带提示 琥珀橙。
+// 统一分类会话运行提醒（Flow.Notes）：决定归属侧（请求/响应）、严重度、分类徽标与快捷跳转动作。
+// 无响应时把本该归响应侧的提醒落到请求侧，避免被响应面板的断开遮罩覆盖而不可见。
+function classifyFlowNote(rawNote, flow){
+  const raw = String(rawNote || '').trim();
+  if(!raw) return { raw: '', side: 'resp', level: 'info', category: 'other', action: '' };
+  const noResp = !!(flow && (
+    (typeof respOverlayKind === 'function' && respOverlayKind(flow)) ||
+    (!flow.statusCode && !flow.isWebSocket && !flow.isSSE && !(Number(flow.tcpChunkCount || 0) > 0))
+  ));
+  const respSide = noResp ? 'req' : 'resp';
+
+  if(raw.indexOf('请求脚本') === 0){ // i18n-ignore: backend note prefix
+    return { raw, side: 'req', level: raw.indexOf('执行失败') >= 0 ? 'err' : 'warn', category: 'script', action: 'scripts' }; // i18n-ignore: backend note prefix
+  }
+  if(raw.indexOf('响应脚本') === 0){ // i18n-ignore: backend note prefix
+    return { raw, side: respSide, level: raw.indexOf('执行失败') >= 0 ? 'err' : 'warn', category: 'script', action: 'scripts' }; // i18n-ignore: backend note prefix
+  }
+  if(raw.indexOf('脚本') === 0 && raw.indexOf('想改请求体') >= 0){ // i18n-ignore: backend note prefix
+    return { raw, side: 'req', level: 'warn', category: 'script', action: 'scripts' };
+  }
+  if(raw.indexOf('脚本') === 0){ // i18n-ignore: backend note prefix
+    return { raw, side: respSide, level: raw.indexOf('执行失败') >= 0 ? 'err' : 'warn', category: 'script', action: 'scripts' }; // i18n-ignore: backend note prefix
+  }
+  if(raw.indexOf('WebSocket') === 0 || raw.indexOf('WebSocket 升级无法用文件响应') >= 0){ // i18n-ignore: backend note prefix
+    return { raw, side: respSide, level: 'warn', category: 'ws', action: '' };
+  }
+  if(raw.indexOf('请求体超过断点') === 0 || raw.indexOf('本次未拦截') >= 0){ // i18n-ignore: backend note prefix
+    return { raw, side: 'req', level: 'warn', category: 'breakpoint', action: '' };
+  }
+  if(raw.indexOf('本次响应体不可编辑') >= 0){ // i18n-ignore: backend note prefix
+    return { raw, side: respSide, level: 'warn', category: 'breakpoint', action: '' };
+  }
+  if(raw.indexOf('请求体') === 0 || raw.indexOf('文件替换请求体未应用') === 0 || raw.indexOf('动态请求未应用') === 0){ // i18n-ignore: backend note prefix
+    return { raw, side: 'req', level: 'warn', category: 'body', action: '' };
+  }
+  if(raw.indexOf('响应体') === 0 || raw.indexOf('文件替换响应体未应用') === 0 || raw.indexOf('动态响应未应用') === 0){ // i18n-ignore: backend note prefix
+    return { raw, side: respSide, level: 'warn', category: 'body', action: '' };
+  }
+  if(raw.indexOf('该请求经由本机二级代理') === 0){ // i18n-ignore: backend note prefix
+    return { raw, side: 'req', level: 'err', category: 'proxy', action: 'upstream' };
+  }
+  if(raw.indexOf('二级代理') === 0){ // i18n-ignore: backend note prefix
+    return { raw, side: 'req', level: 'warn', category: 'proxy', action: 'upstream' };
+  }
+  if((raw.indexOf('目标解析为') === 0 && raw.indexOf('Fake-IP') >= 0) || raw.indexOf('上游连接超时') === 0){ // i18n-ignore: backend note prefix
+    return { raw, side: 'req', level: 'err', category: 'network', action: 'tunBypass' };
+  }
+  if(raw.indexOf('上游旧连接已断开') === 0 || raw.indexOf('已阻断 HTTP3/QUIC') === 0){ // i18n-ignore: backend note prefix
+    return { raw, side: 'req', level: 'info', category: 'network', action: '' };
+  }
+  if(raw.indexOf('网络限制：') === 0){ // i18n-ignore: backend note prefix
+    return { raw, side: 'req', level: 'info', category: 'throttle', action: '' };
+  }
+  if(raw.indexOf('上游证书不受信任（已放行）') === 0){ // i18n-ignore: backend note prefix
+    return { raw, side: 'req', level: 'warn', category: 'tls', action: '' };
+  }
+  if(raw.indexOf('IP 目标且客户端未发送 SNI') === 0){ // i18n-ignore: backend note prefix
+    return { raw, side: 'req', level: 'info', category: 'tls', action: '' };
+  }
+  return { raw, side: respSide, level: 'warn', category: 'other', action: '' };
+}
+
+function flowAlertsBySide(f, side){
+  const ns = (f && Array.isArray(f.notes)) ? f.notes : [];
+  if(!ns.length) return [];
+  const rank = { err: 0, warn: 1, info: 2 };
+  const out = [];
+  for(let i = 0; i < ns.length; i++){
+    const item = classifyFlowNote(ns[i], f);
+    if(!item.raw) continue;
+    if(side && side !== 'all' && item.side !== side) continue;
+    out.push(item);
+  }
+  out.sort((a, b) => (rank[a.level] - rank[b.level]));
+  return out;
+}
+
+function flowPrimaryWarnNote(f){
+  const all = flowAlertsBySide(f, 'all');
+  if(!all.length) return '';
+  for(let i = 0; i < all.length; i++){
+    if(all[i].level === 'err') return all[i].raw;
+  }
+  for(let i = 0; i < all.length; i++){
+    if(all[i].level === 'warn') return all[i].raw;
+  }
+  return '';
+}
+
+// CONNECT/隧道为空心灰环；2xx 绿；3xx 蓝；4xx/5xx/失败 红；进行中 灰；带错误/警告提醒 琥珀橙。
 function resultDot(f){
   let cls = 'rdot-wait', tip = t('flow.status_pending');
   if(f.method === 'CONNECT' || f.tunnel || f.scheme === 'socks5'){
@@ -435,7 +526,8 @@ function resultDot(f){
     else if(c >= 400){ cls = 'rdot-err'; tip = t('flow.status_err', { code: c }); }
     else { tip = c ? t('flow.status_code', { code: c }) : t('flow.status_pending'); }
   }
-  if(cls !== 'rdot-err' && f.notes && f.notes.length){ cls = 'rdot-warn'; tip = f.notes[0]; }
+  const warnNote = flowPrimaryWarnNote(f);
+  if(cls !== 'rdot-err' && warnNote){ cls = 'rdot-warn'; tip = warnNote; }
   return `<span class="rdot ${cls}" data-tip="${esc(tip)}" data-tip-always="1" aria-label="${esc(tip)}"></span>`;
 }
 
@@ -556,23 +648,6 @@ function qFmtDuration(ms, opts){
   return m > 0 ? (h + 'h ' + m + 'm') : (h + 'h');
 }
 
-function qDownloadBlob(blobOrText, filename, mime){
-  const blob = blobOrText instanceof Blob
-    ? blobOrText
-    : new Blob([String(blobOrText == null ? '' : blobOrText)], { type: mime || 'application/octet-stream' });
-  const url = URL.createObjectURL(blob);
-  try{
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename || 'download.bin';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  }finally{
-    setTimeout(function(){ try{ URL.revokeObjectURL(url); }catch(_e){} }, 1000);
-  }
-}
-
 // 跨窗传递设置页目标选择器（如「帮助→关于」「代理认证」），支持未开窗与已开窗两种场景。
 // 放在全路由必载模块中，确保主窗裁剪掉 ai_tasks_settings.js 后跨窗定位仍正常工作。
 const GOTO_PUSH_KEY = 'qing.settings.goto.push';
@@ -607,6 +682,5 @@ window.QCore = {
   copyText: qCopyText,
   fmtBytes: qFmtBytes,
   fmtDuration: qFmtDuration,
-  downloadBlob: qDownloadBlob,
   whenDeferred: qWhenDeferred
 };

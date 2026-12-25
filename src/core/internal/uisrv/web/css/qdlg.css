@@ -90,9 +90,8 @@ body.dragging-file::after{
   background:var(--glass-sub-bg, var(--bg));
   border-color:var(--glass-div, var(--line));
 }
-.bpdlg-h .x:hover{
-  background:var(--qm-hover);
-}
+  /* 标注见 docs/ui/UI-基础控件与动效规范.md：弹窗关闭按钮统一使用 .qicon.sm.dlg-x，此处仅管贴右定位 */
+:is(.rpd-head,.bpdlg-h,.thdlg-h) > .dlg-x{margin-left:auto}
 /* 键值展开框使用实底单层边框，避免半透明玻璃与底层单元格选中态叠色 */
 #qkvOverlay{
   background-color:var(--bg);

@@ -690,6 +690,8 @@
   "shell.menu.file.close_all_tabs": "Close All Tabs",
   "shell.menu.file.close_tab": "Close Tab",
   "shell.menu.file.close_window": "Close Window",
+  "shell.menu.file.export_data": "Export Config Bundle…",
+  "shell.menu.file.import_data": "Import Config Bundle…",
   "shell.menu.file.new_http": "New HTTP",
   "shell.menu.file.new_raw": "New Raw HTTP",
   "shell.menu.file.new_ws": "New WebSocket",

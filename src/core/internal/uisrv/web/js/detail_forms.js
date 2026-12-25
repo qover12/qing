@@ -210,15 +210,15 @@ const KV_ICON = {
 function kvToolBtn(act, title, icon, extraCls){
   return `<button type="button" class="tb${extraCls ? ' ' + extraCls : ''}" data-kvact="${act}" data-tip="${esc(title)}">${icon}</button>`;
 }
-function kvRowHTML(row, i){
-  const key = `<td class="rhk rh-cell" data-kvcol="k"><span class="kv-k-txt">${esc(row.k)}</span></td>`;
+function kvRowHTML(row, i, rx){
+  const key = `<td class="rhk rh-cell" data-kvcol="k"><span class="kv-k-txt">${rx ? QFINDBAR.highlightText(row.k, rx) : esc(row.k)}</span></td>`;
   let val;
   if(row.file){
     const fl = row.file;
     const tip = fl.img ? (fl.hasBytes ? QI18N.t('df.click_preview_img') : QI18N.t('df.no_bytes_preview')) : (fl.hasBytes ? QI18N.t('df.click_save_file') : QI18N.t('df.no_bytes_save'));
     val = `<td class="rhv rht-file"><span class="mp-file${fl.img && fl.hasBytes ? ' mp-img' : ''}${fl.hasBytes ? '' : ' mp-nobytes'}" data-kvfile="${i}"`
         + ` tabindex="0" role="button" data-tip="${esc(tip)}">`
-        + `<span class="mp-fname">${esc(fl.name)}</span>`
+        + `<span class="mp-fname">${rx ? QFINDBAR.highlightText(fl.name, rx) : esc(fl.name)}</span>`
         + (fl.type ? `<span class="mp-ftype">${esc(String(fl.type).split(';')[0])}</span>` : '')
         + `<span class="mp-fsize">${esc(fmtSize(fl.size))}</span>`
         + `</span>`
@@ -226,7 +226,7 @@ function kvRowHTML(row, i){
         + `</td>`;
   } else {
     const vRaw = row.v || '';
-    val = `<td class="rhv rh-cell" data-kvcol="v"><span class="kv-v-txt">${esc(vRaw)}</span>`
+    val = `<td class="rhv rh-cell" data-kvcol="v"><span class="kv-v-txt">${rx ? QFINDBAR.highlightText(vRaw, rx) : esc(vRaw)}</span>`
         + `<span class="qd-row-acts"><button type="button" class="qd-mini-btn" data-kv-cpv="${i}" data-tip="${esc(QI18N.t('bc.copy_value'))}">${KV_ICON.copy}</button><button type="button" class="qd-mini-btn" data-kv-cpl="${i}" data-tip="${esc(QI18N.t('df.copy_line'))}">${KV_ICON.text}</button></span>`
         + `</td>`;
   }
@@ -236,21 +236,41 @@ function kvRowHTML(row, i){
 function kvRenderTable(spec, f, side){
   const id = 'kv' + (++_kvSeq);
   const rows = (spec.rows || []).map((r, idx) => Object.assign({}, r, { _idx: idx }));
-  KV_TABLES[id] = { spec: spec, flow: f, side: side || 'req', rows: rows.slice(), allRows: rows, sortDir: 'none', q: '', mounted: false };
+  KV_TABLES[id] = {
+    spec: spec, flow: f, side: side || 'req', rows: rows.slice(), allRows: rows,
+    sortDir: 'none', q: '', cs: false, re: false, cur: 0, rx: null, rxErr: false, mounted: false, findCtrl: null
+  };
   const tools = kvToolBtn('sort', QI18N.t('df.sort_default'), KV_ICON.sortNone, 'is-muted')
     + kvToolBtn('copy', QI18N.t('common.copy'), KV_ICON.copy)
     + kvToolBtn('json', QI18N.t('df.copy_as_json'), KV_ICON.json)
     + kvToolBtn('save', QI18N.t('df.save_as_txt'), KV_ICON.save);
   const filterHtml = rows.length > 0
-    ? `<div class="qd-filter-box">${KV_ICON.search}`
-      + `<input type="text" data-kv-filter="1" data-qsearch placeholder="${esc(QI18N.t('df.filter_kv_ph'))}" spellcheck="false" value="">`
-      + `<span class="qd-filter-count" data-kv-cnt="1"></span></div>`
+    ? QFINDBAR.inlineHTML({ attr: 'data-kv-filter="1"', placeholder: QI18N.t('df.filter_kv_ph') })
     : '';
   return `<div class="reqhdr kvtable" data-kvid="${id}">`
     + `<div class="reqhdr-bar"><span class="reqhdr-title">${esc(spec.title)}</span>`
     + `<div class="qd-bar-right">${filterHtml}<div class="reqhdr-tools">${tools}</div></div></div>`
     + `<div class="reqhdr-body" data-kvbody="1"><table class="reqhdr-table"><tbody></tbody></table></div>`
     + `</div>`;
+}
+function kvSyncFindHits(entry, scrollCur){
+  if(!entry || !entry.body) return;
+  const hits = entry.rx ? Array.from(entry.body.querySelectorAll('mark.search-mark')) : [];
+  if(hits.length){
+    entry.cur = QFINDBAR.setCurrentHit(hits, entry.cur, scrollCur);
+  } else {
+    entry.cur = 0;
+  }
+  if(entry.findCtrl){
+    entry.findCtrl.updateStatus({
+      q: entry.q,
+      cur: entry.cur,
+      hits: hits.length,
+      rowMatched: entry.rows.length,
+      rowTotal: entry.allRows.length,
+      err: entry.rxErr
+    });
+  }
 }
 function kvApplyFilterAndSort(entry){
   let list = entry.allRows.slice();
@@ -259,13 +279,13 @@ function kvApplyFilterAndSort(entry){
   } else if(entry.sortDir === 'desc'){
     list.sort((a, b) => String(b.k).toLowerCase().localeCompare(String(a.k).toLowerCase()) || (a._idx - b._idx));
   }
-  const qLow = (entry.q || '').trim().toLowerCase();
-  entry.rows = qLow
-    ? list.filter(r => String(r.k || '').toLowerCase().includes(qLow) || kvRowText(r).toLowerCase().includes(qLow))
-    : list;
-  const cnt = entry.host ? entry.host.querySelector('[data-kv-cnt]') : null;
-  if(cnt){
-    cnt.textContent = qLow ? `${entry.rows.length}/${entry.allRows.length}` : '';
+  const built = QFINDBAR.buildRx(entry.q || '', !!entry.cs, !!entry.re);
+  entry.rx = built.rx;
+  entry.rxErr = built.err;
+  if(built.err || !built.rx){
+    entry.rows = list;
+  } else {
+    entry.rows = list.filter(r => QFINDBAR.matchText(r.k, built.rx) || QFINDBAR.matchText(kvRowText(r), built.rx));
   }
 }
 function kvRowHeight(entry){
@@ -278,16 +298,18 @@ function kvRenderWindow(entry, reset){
   const body = entry.body, tbody = body ? body.querySelector('tbody') : null;
   if(!tbody) return;
   const rows = entry.rows, total = rows.length;
+  const rx = entry.rx || null;
   if(!total && entry.allRows.length > 0){
     entry.virtual = false;
     tbody.innerHTML = `<tr class="kvpad kvmore"><td colspan="2">${esc(QI18N.t('df.no_match_total', { total: entry.allRows.length }))}</td></tr>`;
     return;
   }
-  const virtual = total > KV_VIRT_THRESHOLD && !entry.expandAll;
+  const expandForFind = !!rx && total <= KV_FIND_MAX;
+  const virtual = total > KV_VIRT_THRESHOLD && !entry.expandAll && !expandForFind;
   entry.virtual = virtual;
   if(!virtual){
-    const shown = entry.expandAll ? Math.min(total, KV_FIND_MAX) : total;
-    let html = rows.slice(0, shown).map((r, i) => kvRowHTML(r, i)).join('');
+    const shown = (entry.expandAll || expandForFind) ? Math.min(total, KV_FIND_MAX) : total;
+    let html = rows.slice(0, shown).map((r, i) => kvRowHTML(r, i, rx)).join('');
     if(shown < total){
       html += `<tr class="kvpad kvmore"><td colspan="2">${esc(QI18N.t('df.kv_find_limit', { total: total, shown: shown }))}</td></tr>`;
     }
@@ -305,7 +327,7 @@ function kvRenderWindow(entry, reset){
   entry.start = start; entry.end = end;
   let html = '';
   if(start > 0) html += `<tr class="kvpad"><td colspan="2" style="height:${start * h}px"></td></tr>`; // ssot-allow: 虚拟滚动动态占位高
-  for(let i = start; i < end; i++) html += kvRowHTML(rows[i], i);
+  for(let i = start; i < end; i++) html += kvRowHTML(rows[i], i, rx);
   const bottom = (total - end) * h;
   if(bottom > 0) html += `<tr class="kvpad" data-kvbot="1"><td colspan="2" style="height:${bottom}px"></td></tr>`; // ssot-allow: 虚拟滚动动态占位高
   tbody.innerHTML = html;
@@ -502,24 +524,30 @@ function kvMountAll(){
         if(fl && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); kvOpenFile(entry.flow, Number(fl.getAttribute('data-kvfile')), entry.side); }
       });
     }
-    const finp = host.querySelector('[data-kv-filter]');
-    if(finp){
-      let kvt = 0;
-      finp.addEventListener('input', () => {
-        entry.q = finp.value;
-        clearTimeout(kvt);
-        kvt = setTimeout(() => { kvApplyFilterAndSort(entry); kvRenderWindow(entry, true); }, 90);
-      });
-      finp.addEventListener('keydown', (e) => {
-        if(e.key === 'Escape' && finp.value){
-          e.stopPropagation();
-          finp.value = '';
-          entry.q = '';
-          kvApplyFilterAndSort(entry);
-          kvRenderWindow(entry, true);
+    entry.findCtrl = QFINDBAR.bindInline(host, {
+      debounceMs: 90,
+      onChange(st){
+        entry.q = st.q;
+        entry.cs = st.cs;
+        entry.re = st.re;
+        entry.cur = 0;
+        kvApplyFilterAndSort(entry);
+        kvRenderWindow(entry, true);
+        kvSyncFindHits(entry, true);
+      },
+      onStep(delta){
+        if(!entry.body || !entry.rx) return;
+        const hits = entry.body.querySelectorAll('mark.search-mark');
+        if(!hits.length) return;
+        entry.cur = QFINDBAR.setCurrentHit(hits, entry.cur + delta, true);
+        if(entry.findCtrl){
+          entry.findCtrl.updateStatus({
+            q: entry.q, cur: entry.cur, hits: hits.length,
+            rowMatched: entry.rows.length, rowTotal: entry.allRows.length, err: false
+          });
         }
-      });
-    }
+      }
+    });
     const tools = host.querySelector('.reqhdr-tools');
     if(tools) tools.addEventListener('click', (e) => {
       const t = e.target;
@@ -528,6 +556,7 @@ function kvMountAll(){
       if(btn) kvTool(entry, btn.getAttribute('data-kvact'));
     });
     kvRenderWindow(entry, true);
+    kvSyncFindHits(entry, false);
   });
   kvPruneDetached();
 }
@@ -1083,12 +1112,7 @@ window.QKVOverlay = (function(){
       qingDownload(fname, blob);
       return;
     }
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fname;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(t('io.export_desktop_only'));
   }
 
   function copyViewerContent(text){
@@ -1856,8 +1880,8 @@ function renderReqBody(f){
     if(f._reqBodyLoadErr){
       return `<div class="det-scroll"><div class="empty-hdr">${esc(QI18N.t('df.load_req_body_fail', { msg: f._reqBodyLoadErr }))}</div></div>`;
     }
-    ensureReqBodyRaw(f).then(()=>{ const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderDetailBody(cur); })
-      .catch(()=>{ const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur) renderDetailBody(cur); });
+    ensureReqBodyRaw(f).then(()=>{ const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur){ if(window.QDetail && typeof window.QDetail.renderSide === 'function') window.QDetail.renderSide('req', cur); else renderDetailBody(cur); } })
+      .catch(()=>{ const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, 'req') : (state._detailCache === f ? f : null); if(cur){ if(window.QDetail && typeof window.QDetail.renderSide === 'function') window.QDetail.renderSide('req', cur); else renderDetailBody(cur); } });
     return `<div class="det-scroll"><div class="img-loading" aria-busy="true">${esc(QI18N.t('df.loading_req_body'))}</div></div>`;
   }
   if(view === 'multiparts' || view === 'urlencode'){

@@ -690,6 +690,8 @@
   "shell.menu.file.close_all_tabs": "关闭全部Tab",
   "shell.menu.file.close_tab": "关闭Tab",
   "shell.menu.file.close_window": "关闭窗口",
+  "shell.menu.file.export_data": "导出配置数据…",
+  "shell.menu.file.import_data": "导入配置数据…",
   "shell.menu.file.new_http": "新建HTTP",
   "shell.menu.file.new_raw": "新建HTTP报文",
   "shell.menu.file.new_ws": "新建WebSocket",

@@ -187,6 +187,15 @@ func (s *Store) loadLocked() {
 	}
 }
 
+// Reload 在外部导入覆盖磁盘 JSON 后重新加载 gRPC 历史与预设。
+func (s *Store) Reload() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.history = []HistoryItem{}
+	s.presets = []PresetItem{}
+	s.loadLocked()
+}
+
 func (s *Store) flushHistory(snap []HistoryItem, seq uint64) error {
 	s.histSaveMu.Lock()
 	defer s.histSaveMu.Unlock()
@@ -232,6 +241,13 @@ func (s *Store) ListHistory() []HistoryItem {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]HistoryItem{}, s.history...)
+}
+
+// HistoryCount 返回内存中的历史条数（O(1)）。
+func (s *Store) HistoryCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.history)
 }
 
 func (s *Store) ListHistorySummaries() []HistorySummary {

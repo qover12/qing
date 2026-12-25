@@ -114,9 +114,6 @@
     "legacy": true,
     "ref": "mobile/lib/pages/collab_page.dart:206"
   },
-  "mobile.collab.disc_id_mismatch": {
-    "desc": "协同页探测到目标地址 desktopId 与已配对桌面端不一致时的拦截提示"
-  },
   "mobile.collab.disc_non_qing_port": {
     "desc": "协同页探测端口返回非 Qing 桌面端响应时的提示"
   },
@@ -181,12 +178,6 @@
   },
   "mobile.collab.ep_extra_count": {
     "desc": "+{count} 个地址",
-    "platforms": [
-      "flutter"
-    ]
-  },
-  "mobile.collab.ep_id_conflict": {
-    "desc": "该地址对应另一台桌面端，未切换",
     "platforms": [
       "flutter"
     ]

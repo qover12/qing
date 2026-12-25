@@ -690,6 +690,8 @@
   "shell.menu.file.close_all_tabs": "すべてのタブを閉じる",
   "shell.menu.file.close_tab": "タブを閉じる",
   "shell.menu.file.close_window": "ウインドウを閉じる",
+  "shell.menu.file.export_data": "設定データをエクスポート…",
+  "shell.menu.file.import_data": "設定データをインポート…",
   "shell.menu.file.new_http": "新規 HTTP",
   "shell.menu.file.new_raw": "新規 HTTP メッセージ",
   "shell.menu.file.new_ws": "新規 WebSocket",

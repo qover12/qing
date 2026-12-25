@@ -497,6 +497,25 @@ func (s *aiConvStore) convPath(id string) string {
 	return filepath.Join(s.baseDir, aiConvSubDir, aiConvFileName(id))
 }
 
+// Reload 在外部导入覆盖 AI 对话目录后重置加载态，下次访问重新从磁盘读取。
+func (s *aiConvStore) Reload() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loaded = false
+	s.projects = nil
+	s.index = map[string]aiConvMeta{}
+	s.persistedIDs = map[string]bool{}
+	s.ensureLoadedLocked()
+}
+
+// Count 返回内存中的 AI 对话条数（O(1)）。
+func (s *aiConvStore) Count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureLoadedLocked()
+	return len(s.index)
+}
+
 func (s *aiConvStore) ensureLoadedLocked() {
 	if s.loaded {
 		return

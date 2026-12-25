@@ -376,8 +376,11 @@ function tabHasContentFor(side, key, f){
   // 没有会话（init）⇒ 其余内容档一律不可见；同时**不要去读** f.url / f.reqHeaders（会抛异常拖垮整页）。
   if(!f) return false;
   if(key === 'query'){ return typeof detFlowTabMeta === 'function' ? detFlowTabMeta(f).hasQuery : String(flowURL(f) || '').indexOf('?') >= 0; }
-  if(key === 'setCookie'){ return typeof detFlowTabMeta === 'function' ? detFlowTabMeta(f).nSC > 0 : !!(f && (f.respHeaders || []).some(h => String(h[0] || '').toLowerCase() === 'set-cookie')); }
-  if(key === 'console'){ return !!(f && Array.isArray(f.notes) && f.notes.length); }
+  if(key === 'setCookie'){
+    if(f._metaLoading && (state.respTab === 'setCookie' || state.respTabPref === 'setCookie')) return true;
+    return typeof detFlowTabMeta === 'function' ? detFlowTabMeta(f).nSC > 0 : !!(f && (f.respHeaders || []).some(h => String(h[0] || '').toLowerCase() === 'set-cookie'));
+  }
+  if(key === 'console'){ return typeof flowAlertsBySide === 'function' ? flowAlertsBySide(f, side).length > 0 : !!(f && Array.isArray(f.notes) && f.notes.length); }
   if(key === 'trailers'){ return side === 'req' ? hasReqTrailers(f) : hasRespTrailers(f); }
   if(key === 'ws'){ return !!(f && f.isWebSocket); }
   if(key === 'sse'){ return !!(f && f.isSSE); }
@@ -392,7 +395,10 @@ function tabHasContentFor(side, key, f){
     // ：脚本失败等 notes 已改到「控制台」页签，不再让拦截器页签因它现身。
     return false;
   }
-  if(key === 'cookies'){ return typeof detFlowTabMeta === 'function' ? detFlowTabMeta(f).nC > 0 : parseCookies(f).length > 0; }
+  if(key === 'cookies'){
+    if(f._metaLoading && (f.reqCookie || state.reqTab === 'cookies' || state.reqTabPref === 'cookies')) return true;
+    return typeof detFlowTabMeta === 'function' ? detFlowTabMeta(f).nC > 0 : parseCookies(f).length > 0;
+  }
   if(key === 'earlyHint'){ return !!(f && Array.isArray(f.earlyHints) && f.earlyHints.length); }
   return true;
 }
@@ -443,14 +449,79 @@ function renderRespSetCookie(f){
   });
   return `<div class="det-scroll">${renderHeaderTable(rows)}</div>`;
 }
-// 控制台：本会话的 notes（脚本失败也在这里 —— ext.go 走的是 AddNote 通道）
-function renderConsoleTab(f){
-  const ns = (f && Array.isArray(f.notes)) ? f.notes : [];
-  if(!ns.length) return renderTrailerTab([], QI18N.t('dbt.no_console'));
-  const rows = ns.map(function(n){
-    return `<div class="dn-r"><span class="dn-i">!</span><span>${esc(n)}</span></div>`;
+// 提醒页签：按严重度排序渲染紧凑语义卡片列表（单侧过滤，支持单条/全部复制与快捷跳转）
+function renderConsoleTab(f, side){
+  const normSide = (side === 'req' || side === 'resp') ? side : 'all';
+  const items = (typeof flowAlertsBySide === 'function')
+    ? flowAlertsBySide(f, normSide)
+    : ((f && Array.isArray(f.notes)) ? f.notes.map(n => ({ raw: String(n || ''), side: 'resp', level: 'warn', category: 'other', action: '' })).filter(it => it.raw) : []);
+  if(!items.length) return renderTrailerTab([], QI18N.t('dbt.no_console'));
+
+  let nErr = 0, nWarn = 0, nInfo = 0;
+  for(let i = 0; i < items.length; i++){
+    if(items[i].level === 'err') nErr++;
+    else if(items[i].level === 'warn') nWarn++;
+    else nInfo++;
+  }
+  const statParts = [];
+  if(nErr) statParts.push(`<span class="qal-stat err">${esc(QI18N.t('al.lvl_err'))} ${nErr}</span>`);
+  if(nWarn) statParts.push(`<span class="qal-stat warn">${esc(QI18N.t('al.lvl_warn'))} ${nWarn}</span>`);
+  if(nInfo) statParts.push(`<span class="qal-stat info">${esc(QI18N.t('al.lvl_info'))} ${nInfo}</span>`);
+  const summaryHtml = `<span class="qal-total">${esc(QI18N.t('al.head_total', { n: items.length }))}</span>` +
+    (statParts.length ? `<span class="qal-sep">·</span>${statParts.join('<span class="qal-sep">·</span>')}` : '');
+
+  const iconByLvl = { err: 'ic_state_error', warn: 'ic_warning', info: 'ic_editor_event' };
+  const lvlKey = { err: 'al.lvl_err', warn: 'al.lvl_warn', info: 'al.lvl_info' };
+  const catKey = {
+    proxy: 'al.cat_proxy',
+    network: 'al.cat_network',
+    tls: 'al.cat_tls',
+    script: 'al.cat_script',
+    body: 'al.cat_body',
+    breakpoint: 'al.cat_breakpoint',
+    throttle: 'al.cat_throttle',
+    ws: 'al.cat_ws',
+    other: 'al.cat_other'
+  };
+  const actMeta = {
+    upstream: { icon: 'ic_upstream_plane_on', key: 'al.act_upstream' },
+    tunBypass: { icon: 'ic_action_settings', key: 'al.act_tun_bypass' },
+    scripts: { icon: 'ic_capture_script', key: 'al.act_scripts' }
+  };
+
+  const cards = items.map(function(it, idx){
+    const lvl = it.level === 'err' ? 'err' : (it.level === 'info' ? 'info' : 'warn');
+    const ico = qSvg(iconByLvl[lvl], 'qal-ico-svg');
+    const lvlLabel = QI18N.t(lvlKey[lvl]);
+    const catLabel = QI18N.t(catKey[it.category] || 'al.cat_other');
+    let actHtml = '';
+    const am = it.action && actMeta[it.action];
+    if(am){
+      actHtml = `<div class="qal-foot"><button type="button" class="btn sm qal-act-btn" data-qal-act="${esc(it.action)}">${qSvg(am.icon, 'qal-act-ico')}<span>${esc(QI18N.t(am.key))}</span></button></div>`;
+    }
+    return `<article class="qal-card lvl-${lvl}">` +
+      `<span class="qal-ico" aria-hidden="true">${ico}</span>` +
+      `<div class="qal-main">` +
+        `<div class="qal-meta">` +
+          `<span class="qal-lvl">${esc(lvlLabel)}</span>` +
+          `<span class="qal-cat">${esc(catLabel)}</span>` +
+        `</div>` +
+        `<div class="qal-msg">${esc(it.raw)}</div>` +
+        actHtml +
+      `</div>` +
+      `<button type="button" class="tb qal-copy-btn" data-qal-copy="${esc(normSide)}:${idx}" data-tip="${esc(QI18N.t('common.copy'))}" data-tip-always="1" aria-label="${esc(QI18N.t('common.copy'))}">${qSvg('ic_action_copy')}</button>` +
+    `</article>`;
   }).join('');
-  return `<div class="det-scroll">${rows}</div>`;
+
+  return `<div class="qal-root">` +
+    `<div class="qal-head">` +
+      `<div class="qal-summary">${summaryHtml}</div>` +
+      `<div class="qal-head-tools">` +
+        `<button type="button" class="btn sm ghost" data-qal-copy-all="${esc(normSide)}">${esc(QI18N.t('al.copy_all'))}</button>` +
+      `</div>` +
+    `</div>` +
+    `<div class="qal-scroll"><div class="qal-list">${cards}</div></div>` +
+  `</div>`;
 }
 // ：备注页签已从请求/响应面板移除 —— 写/改备注只走列表右键「添加备注」与「备注」列。
 function renderTrailerTab(list, emptyText){
@@ -526,11 +597,12 @@ function reqFirstBytes(f, n){
   if(!txt) return null;
   try{ return new TextEncoder().encode(txt.slice(0, n || 16)); }catch(e){ return null; }
 }
-// 请求体是否是图片：优先 Content-Type；缺失/错误时按前 16 字节魔数嗅探。
+// 请求体是否是图片：优先 Content-Type；缺失/错误时依次检查轻嗅探提示与前 16 字节魔数。
 function hasReqImage(f){
   if(!f || f.pending) return false;
   const ct = String(f.reqContentType || headerVal(f.reqHeaders, 'content-type') || '');
   if(/^\s*image\//i.test(ct)) return true;
+  if(f.reqBodySniff === 'image') return true;
   return looksLikeImageBytes(reqFirstBytes(f, 16));
 }
 function looksLikeImageBytes(b){
@@ -567,14 +639,156 @@ function isBinaryReqBody(f){
   const cls = classifyBody(f.reqBody || '', sample, ct, f.url);
   return cls.kind === 'binary';
 }
-// 请求体或响应体任一侧 ≥ 64KB（含图片/二进制/multipart/大正文）：详情只拿元数据，
-// 正文按当前激活视图按需走 /body/decoded；实时列表、历史批次、导入文件标签统一生效。
-// 始终携带 ?lite=1 交由后端 liteFlowDetail 按实际解压后字节精确判定 64KB 门槛：
-// 小正文（< 64KB）仍内联返回（零额外请求），压缩膨胀的大正文（传输 < 64KB 但解压数百 KB）也不会绕过保护。
-const REQ_LITE_MIN = 64 * 1024;
+// 详情请求始终携带 ?lite=1，后端按 0B 严格全剥离正文与断点快照正文，统一经 /body/decoded 按需拉取。
+const REQ_LITE_MIN = 0;
 function bodyLiteWanted(f){
   return !!f;
 }
+
+// ---------- 正文有界 LRU 缓存（16MB 硬顶，按 flowKey|side 隔离） ----------
+const DET_BODY_CACHE_MAX_BYTES = 16 * 1024 * 1024;
+const _detBodyCache = new Map();
+let _detBodyCacheBytes = 0;
+
+function _detBodyKeyOf(f, side){
+  if(!f || !f.id) return '';
+  return flowRefKey(f.id, flowSource(f)) + '|' + side;
+}
+function _detBodyEntrySize(e){
+  if(!e) return 0;
+  if(e.size > 0) return e.size;
+  return (e.bytes ? e.bytes.byteLength : 0) + (e.text ? e.text.length : 0);
+}
+function detBodyCacheGet(f, side){
+  const k = _detBodyKeyOf(f, side);
+  if(!k || !_detBodyCache.has(k)) return null;
+  const v = _detBodyCache.get(k);
+  _detBodyCache.delete(k);
+  _detBodyCache.set(k, v);
+  return v;
+}
+function detBodyCachePut(f, side, entry){
+  const k = _detBodyKeyOf(f, side);
+  if(!k || !entry) return;
+  const sz = _detBodyEntrySize(entry);
+  if(sz > DET_BODY_CACHE_MAX_BYTES) return;
+  if(_detBodyCache.has(k)){
+    _detBodyCacheBytes -= _detBodyEntrySize(_detBodyCache.get(k));
+    _detBodyCache.delete(k);
+  }
+  entry.size = sz;
+  _detBodyCache.set(k, entry);
+  _detBodyCacheBytes += sz;
+  while(_detBodyCacheBytes > DET_BODY_CACHE_MAX_BYTES && _detBodyCache.size > 0){
+    const oldestKey = _detBodyCache.keys().next().value;
+    if(oldestKey === undefined) break;
+    const oldVal = _detBodyCache.get(oldestKey);
+    _detBodyCacheBytes -= _detBodyEntrySize(oldVal);
+    _detBodyCache.delete(oldestKey);
+  }
+}
+function detBodyCacheClear(){
+  _detBodyCache.clear();
+  _detBodyCacheBytes = 0;
+}
+function _applyBodyCacheEntry(f, side, entry){
+  if(!f || !entry) return false;
+  if(side === 'req'){
+    const isMp = !!entry.isMp || /multipart\//i.test(entry.ct || '');
+    const isBin = !!entry.isBin || BINARY_CT_RE.test(entry.ct || '') || (entry.bytes && (looksLikeImageBytes(entry.bytes.subarray(0, 16)) || !!binReasonFromBytes(entry.bytes)));
+    if(entry.bytes instanceof Uint8Array) f._reqBytes = entry.bytes;
+    if(entry.text != null){
+      f.reqBody = entry.text;
+    } else if(!isMp && !isBin && entry.bytes instanceof Uint8Array){
+      f.reqBody = new TextDecoder('utf-8').decode(entry.bytes);
+      entry.text = f.reqBody;
+      entry.isBin = false;
+      entry.isMp = false;
+    }
+    if(!f.reqBodySize && entry.bytes) f.reqBodySize = entry.bytes.byteLength;
+    entry.rawOnly = false;
+    f._reqBodyLoaded = true;
+    f._reqBodyLoadErr = '';
+    f._planReq = null; f._qdPlanReq = null; f._mpPartsReq = null;
+    return true;
+  }
+  if(side === 'resp'){
+    const isMp = !!entry.isMp || /multipart\//i.test(entry.ct || '');
+    const isBin = !!entry.isBin || BINARY_CT_RE.test(entry.ct || '') || (entry.bytes && !!binReasonFromBytes(entry.bytes));
+    if(entry.bytes instanceof Uint8Array){
+      f._respBytes = entry.bytes;
+      f._respBytesLoaded = true;
+    }
+    if(entry.text != null){
+      f.respBody = entry.text;
+    } else if(!isBin && entry.bytes instanceof Uint8Array){
+      f.respBody = new TextDecoder('utf-8').decode(entry.bytes);
+      entry.text = f.respBody;
+      entry.isBin = false;
+      entry.isMp = isMp;
+    }
+    if(!f.respBodySize && entry.bytes) f.respBodySize = entry.bytes.byteLength;
+    entry.rawOnly = false;
+    f._respBodyLoaded = true;
+    f._respBodyLoadErr = '';
+    f._planResp = null; f._qdPlanResp = null;
+    return true;
+  }
+  const snap = side === 'orig' ? f.respOrig : (side === 'draft' ? f.respDraft : null);
+  if(!snap) return false;
+  if(entry.bytes instanceof Uint8Array) snap._bytes = entry.bytes;
+  if(entry.text != null){
+    snap.body = entry.text;
+  } else if(!entry.isBin && entry.bytes instanceof Uint8Array){
+    snap.body = new TextDecoder('utf-8').decode(entry.bytes);
+    entry.text = snap.body;
+  }
+  if(!snap.bodySize && entry.bytes) snap.bodySize = entry.bytes.byteLength;
+  entry.rawOnly = false;
+  snap._bodyLoaded = true;
+  snap._bodyLoadErr = '';
+  return true;
+}
+function detHydrateCachedBody(f){
+  if(!f || !f.id) return f;
+  if(isReqBodyLite(f)){
+    const e = detBodyCacheGet(f, 'req');
+    if(e && !e.rawOnly) _applyBodyCacheEntry(f, 'req', e);
+  }
+  if(isRespBodyLite(f)){
+    const e = detBodyCacheGet(f, 'resp');
+    if(e && !e.rawOnly) _applyBodyCacheEntry(f, 'resp', e);
+  }
+  if(f.respOrig && f.respOrig.bodyLite && !f.respOrig._bodyLoaded){
+    const e = detBodyCacheGet(f, 'orig');
+    if(e) _applyBodyCacheEntry(f, 'orig', e);
+  }
+  if(f.respDraft && f.respDraft.bodyLite && !f.respDraft._bodyLoaded){
+    const e = detBodyCacheGet(f, 'draft');
+    if(e) _applyBodyCacheEntry(f, 'draft', e);
+  }
+  return f;
+}
+
+// ---------- 按会话中断在途正文拉取（AbortController） ----------
+const _bodyFetchCtls = { req: null, resp: null, orig: null, draft: null };
+const _bodyInFlight = { req: null, resp: null, orig: null, draft: null };
+
+function abortDetailBodyFetches(keepFlowKey){
+  const keep = keepFlowKey ? String(keepFlowKey) : '';
+  ['req', 'resp', 'orig', 'draft'].forEach(side => {
+    const rec = _bodyFetchCtls[side];
+    if(rec && rec.flowKey !== keep){
+      try{ rec.ctl.abort(); }catch(_e){}
+      _bodyFetchCtls[side] = null;
+      _bodyInFlight[side] = null;
+    }
+  });
+}
+function _isAbortErr(e){
+  return !!(e && (e.name === 'AbortError' || e.code === 20));
+}
+
 function isReqBodyLite(f){
   if(!f || f._reqBodyLoaded) return false;
   if(typeof f.reqBodyLite === 'boolean') return f.reqBodyLite;
@@ -585,79 +799,261 @@ function isRespBodyLite(f){
   if(typeof f.respBodyLite === 'boolean') return f.respBodyLite;
   return !!(f.bodyLite && !f.respBody && !f._respBytes && !f.respBodyBase64 && Number(f.respBodySize || 0) > 0);
 }
-// 把被 ?lite=1 剥离的请求体按需拉回来；原始字节直接以 Uint8Array 存入 _reqBytes，避免主线程 Base64 往返卡顿。
-async function ensureReqBodyRaw(f){
+
+// 把被 ?lite=1 剥离的请求体按需拉回来；原始字节直接以 Uint8Array 存入 _reqBytes 并写入 16MB LRU。
+async function ensureReqBodyRaw(f, opts){
+  opts = opts || {};
   if(!f || !isReqBodyLite(f)) return f;
-  if(f._reqBodyPromise) return f._reqBodyPromise;
+  if(!opts.force){
+    const hit = detBodyCacheGet(f, 'req');
+    if(hit){
+      _applyBodyCacheEntry(f, 'req', hit);
+      if(typeof syncLoadedBodyToCache === 'function') syncLoadedBodyToCache(f, 'req');
+      return f;
+    }
+  }
+  const fk = flowRefKey(f.id, flowSource(f));
+  if(_bodyInFlight.req && _bodyInFlight.req.flowKey === fk && !opts.force){
+    return _bodyInFlight.req.promise.then(() => {
+      const hit = detBodyCacheGet(f, 'req');
+      if(hit) _applyBodyCacheEntry(f, 'req', hit);
+      return f;
+    });
+  }
+  if(f._reqBodyPromise && !opts.force) return f._reqBodyPromise;
+  if(_bodyFetchCtls.req){ try{ _bodyFetchCtls.req.ctl.abort(); }catch(_e){} _bodyFetchCtls.req = null; }
+  const ctl = new AbortController();
+  _bodyFetchCtls.req = { flowKey: fk, ctl };
   f._reqBodyLoading = true;
   f._reqBodyLoadErr = '';
   const p = (async () => {
     try{
-      const r = await fetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded?side=req');
+      const r = await fetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded?side=req', { signal: ctl.signal });
       if(!r.ok){ const d = await r.json().catch(()=>({})); throw new Error((d && d.error) || ('HTTP ' + r.status)); }
       const buf = new Uint8Array(await r.arrayBuffer());
       const ct = String(r.headers.get('Content-Type') || f.reqContentType || headerVal(f.reqHeaders, 'content-type') || '').toLowerCase();
       const isMp = /multipart\//i.test(ct);
       const isBin = BINARY_CT_RE.test(ct) || looksLikeImageBytes(buf.subarray(0, 16)) || !!binReasonFromBytes(buf);
-      f._reqBytes = buf;
-      if(!isMp && !isBin){
-        f.reqBody = new TextDecoder('utf-8').decode(buf);
-      }
-      if(!f.reqBodySize) f.reqBodySize = buf.length;
-      f._reqBodyLoaded = true;
-      f._planReq = null; f._qdPlanReq = null; f._mpPartsReq = null;
+      const txt = (!isMp && !isBin) ? new TextDecoder('utf-8').decode(buf) : null;
+      const entry = { bytes: buf, text: txt, size: buf.byteLength, ct, isBin, isMp };
+      detBodyCachePut(f, 'req', entry);
+      _applyBodyCacheEntry(f, 'req', entry);
       return f;
     } catch(e){
+      if(_isAbortErr(e)) return f;
       f._reqBodyLoadErr = (e && e.message) ? e.message : String(e);
       throw e;
     } finally {
+      if(_bodyFetchCtls.req && _bodyFetchCtls.req.ctl === ctl) _bodyFetchCtls.req = null;
+      if(_bodyInFlight.req && _bodyInFlight.req.promise === p) _bodyInFlight.req = null;
       f._reqBodyLoading = false;
       f._reqBodyPromise = null;
       if(typeof syncLoadedBodyToCache === 'function') syncLoadedBodyToCache(f, 'req');
     }
   })();
   f._reqBodyPromise = p;
+  _bodyInFlight.req = { flowKey: fk, promise: p };
   return p;
 }
-// 把被 ?lite=1 剥离的响应体按需拉回来；原始字节直接存 _respBytes（Uint8Array），消除大响应切 Hex 时的 Base64 往返阻塞。
+
+// 把被 ?lite=1 剥离的响应体按需拉回来；原始字节直接存 _respBytes（Uint8Array）并写入 16MB LRU。
 async function ensureRespBodyLoaded(f, opts){
   opts = opts || {};
   if(!f) return f;
   const needBytes = !!opts.needBytes;
   if(!isRespBodyLite(f) && (!needBytes || f._respBytes || f.respBodyBase64 || f._respBytesLoaded)) return f;
-  if(f._respBodyPromise) return f._respBodyPromise;
+  if(!opts.force){
+    const hit = detBodyCacheGet(f, 'resp');
+    if(hit){
+      _applyBodyCacheEntry(f, 'resp', hit);
+      if(typeof syncLoadedBodyToCache === 'function') syncLoadedBodyToCache(f, 'resp');
+      return f;
+    }
+  }
+  const fk = flowRefKey(f.id, flowSource(f));
+  if(_bodyInFlight.resp && _bodyInFlight.resp.flowKey === fk && !opts.force){
+    return _bodyInFlight.resp.promise.then(() => {
+      const hit = detBodyCacheGet(f, 'resp');
+      if(hit) _applyBodyCacheEntry(f, 'resp', hit);
+      return f;
+    });
+  }
+  if(f._respBodyPromise && !opts.force) return f._respBodyPromise;
+  if(_bodyFetchCtls.resp){ try{ _bodyFetchCtls.resp.ctl.abort(); }catch(_e){} _bodyFetchCtls.resp = null; }
+  const ctl = new AbortController();
+  _bodyFetchCtls.resp = { flowKey: fk, ctl };
   f._respBodyLoading = true;
   f._respBodyLoadErr = '';
   const p = (async () => {
     try{
-      const r = await fetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded');
+      const r = await fetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded', { signal: ctl.signal });
       if(!r.ok){ const d = await r.json().catch(()=>({})); throw new Error((d && d.error) || ('HTTP ' + r.status)); }
       const buf = new Uint8Array(await r.arrayBuffer());
       const ct = String(r.headers.get('Content-Type') || f.respContentType || headerVal(f.respHeaders, 'content-type') || '').toLowerCase();
       const isMp = /multipart\//i.test(ct);
       const isBin = BINARY_CT_RE.test(ct) || !!binReasonFromBytes(buf);
-      if(needBytes || isMp || isBin){
-        f._respBytes = buf;
-        f._respBytesLoaded = true;
-      }
-      if(!isBin){
-        f.respBody = new TextDecoder('utf-8').decode(buf);
-      }
-      if(!f.respBodySize) f.respBodySize = buf.length;
-      f._respBodyLoaded = true;
-      f._planResp = null; f._qdPlanResp = null;
+      const txt = !isBin ? new TextDecoder('utf-8').decode(buf) : null;
+      const entry = { bytes: (needBytes || isMp || isBin) ? buf : buf, text: txt, size: buf.byteLength, ct, isBin, isMp };
+      detBodyCachePut(f, 'resp', entry);
+      _applyBodyCacheEntry(f, 'resp', entry);
       return f;
     } catch(e){
+      if(_isAbortErr(e)) return f;
       f._respBodyLoadErr = (e && e.message) ? e.message : String(e);
       throw e;
     } finally {
+      if(_bodyFetchCtls.resp && _bodyFetchCtls.resp.ctl === ctl) _bodyFetchCtls.resp = null;
+      if(_bodyInFlight.resp && _bodyInFlight.resp.promise === p) _bodyInFlight.resp = null;
       f._respBodyLoading = false;
       f._respBodyPromise = null;
       if(typeof syncLoadedBodyToCache === 'function') syncLoadedBodyToCache(f, 'resp');
     }
   })();
   f._respBodyPromise = p;
+  _bodyInFlight.resp = { flowKey: fk, promise: p };
   return p;
+}
+
+// 按需拉取断点快照（orig / draft）的解码后正文。
+async function ensureSnapshotBodyLoaded(f, mode, opts){
+  opts = opts || {};
+  const side = mode === 'draft' ? 'draft' : 'orig';
+  const snap = f ? (side === 'orig' ? f.respOrig : f.respDraft) : null;
+  if(!f || !snap) return f;
+  if(!snap.bodyLite && snap._bodyLoaded) return f;
+  if(!snap.bodyLite && (snap.body || snap.bodyBase64)) { snap._bodyLoaded = true; return f; }
+  if(!opts.force){
+    const hit = detBodyCacheGet(f, side);
+    if(hit){ _applyBodyCacheEntry(f, side, hit); return f; }
+  }
+  const fk = flowRefKey(f.id, flowSource(f));
+  if(snap._bodyPromise && !opts.force) return snap._bodyPromise;
+  if(_bodyFetchCtls[side]){ try{ _bodyFetchCtls[side].ctl.abort(); }catch(_e){} _bodyFetchCtls[side] = null; }
+  const ctl = new AbortController();
+  _bodyFetchCtls[side] = { flowKey: fk, ctl };
+  snap._bodyLoading = true;
+  snap._bodyLoadErr = '';
+  const p = (async () => {
+    try{
+      const r = await fetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded?side=' + side, { signal: ctl.signal });
+      if(!r.ok){ const d = await r.json().catch(()=>({})); throw new Error((d && d.error) || ('HTTP ' + r.status)); }
+      const buf = new Uint8Array(await r.arrayBuffer());
+      const ct = String(r.headers.get('Content-Type') || snap.contentType || headerVal(snap.headers, 'content-type') || '').toLowerCase();
+      const isBin = BINARY_CT_RE.test(ct) || !!binReasonFromBytes(buf);
+      const txt = !isBin ? new TextDecoder('utf-8').decode(buf) : null;
+      const entry = { bytes: buf, text: txt, size: buf.byteLength, ct, isBin, isMp: /multipart\//i.test(ct) };
+      detBodyCachePut(f, side, entry);
+      _applyBodyCacheEntry(f, side, entry);
+      return f;
+    } catch(e){
+      if(_isAbortErr(e)) return f;
+      snap._bodyLoadErr = (e && e.message) ? e.message : String(e);
+      throw e;
+    } finally {
+      if(_bodyFetchCtls[side] && _bodyFetchCtls[side].ctl === ctl) _bodyFetchCtls[side] = null;
+      snap._bodyLoading = false;
+      snap._bodyPromise = null;
+    }
+  })();
+  snap._bodyPromise = p;
+  return p;
+}
+
+// ---------- 低耗空闲预热（驻留 ≥250ms、窗口聚焦、无滚动、单并发、≤256KB、仅缓存字节） ----------
+const PREFETCH_DWELL_MS = 250;
+const PREFETCH_MAX_BYTES = 256 * 1024;
+let _prefetchTimer = 0;
+let _prefetchIdleId = 0;
+let _prefetchCtl = null;
+let _prefetchFlowKey = '';
+let _prefetchListenersBound = false;
+
+function cancelBodyPrefetch(){
+  if(_prefetchTimer){ clearTimeout(_prefetchTimer); _prefetchTimer = 0; }
+  if(_prefetchIdleId){
+    if(typeof cancelIdleCallback === 'function') cancelIdleCallback(_prefetchIdleId);
+    else clearTimeout(_prefetchIdleId);
+    _prefetchIdleId = 0;
+  }
+  if(_prefetchCtl){
+    try{ _prefetchCtl.abort(); }catch(_e){}
+    _prefetchCtl = null;
+  }
+  _prefetchFlowKey = '';
+}
+function _bindPrefetchGuards(){
+  if(_prefetchListenersBound) return;
+  _prefetchListenersBound = true;
+  document.addEventListener('visibilitychange', () => {
+    if(document.visibilityState !== 'visible') cancelBodyPrefetch();
+  });
+  window.addEventListener('blur', () => cancelBodyPrefetch());
+  window.addEventListener('wheel', () => cancelBodyPrefetch(), { passive: true });
+}
+function _runSinglePrefetch(f, fk, queue){
+  if(!queue.length) return;
+  if(!state.detailOpen || _prefetchFlowKey !== fk) return;
+  if(document.visibilityState !== 'visible') return;
+  if(typeof document.hasFocus === 'function' && !document.hasFocus()) return;
+  const cur = state._detailCache;
+  if(!cur || flowRefKey(cur.id, flowSource(cur)) !== fk) return;
+  const side = queue.shift();
+  if(_bodyFetchCtls[side]) return;
+  if(detBodyCacheGet(cur, side)){
+    _runSinglePrefetch(cur, fk, queue);
+    return;
+  }
+  const ctl = new AbortController();
+  _prefetchCtl = ctl;
+  const url = flowApiBase(cur.id, flowSource(cur)) + '/body/decoded' + (side === 'req' ? '?side=req' : '');
+  fetch(url, { signal: ctl.signal, priority: 'low' })
+    .then(r => r.ok ? r.arrayBuffer().then(ab => ({ buf: new Uint8Array(ab), ct: String(r.headers.get('Content-Type') || '').toLowerCase() })) : null)
+    .then(res => {
+      if(!res || ctl.signal.aborted) return;
+      if(res.buf.byteLength <= PREFETCH_MAX_BYTES){
+        detBodyCachePut(cur, side, { bytes: res.buf, text: null, size: res.buf.byteLength, ct: res.ct, rawOnly: true });
+      }
+      if(_prefetchFlowKey === fk && queue.length){
+        _runSinglePrefetch(cur, fk, queue);
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      if(_prefetchCtl === ctl) _prefetchCtl = null;
+    });
+}
+function scheduleBodyPrefetch(f){
+  _bindPrefetchGuards();
+  cancelBodyPrefetch();
+  if(!f || !f.id || f.pending || !state.detailOpen) return;
+  if(document.visibilityState !== 'visible') return;
+  if(typeof document.hasFocus === 'function' && !document.hasFocus()) return;
+  const fk = flowRefKey(f.id, flowSource(f));
+  const queue = [];
+  const respSz = Number(f.respBodySize || f.respSize || 0);
+  if(isRespBodyLite(f) && respSz > 0 && respSz <= PREFETCH_MAX_BYTES && !detBodyCacheGet(f, 'resp')){
+    queue.push('resp');
+  }
+  const reqSz = Number(f.reqBodySize || 0);
+  if(isReqBodyLite(f) && reqSz > 0 && reqSz <= PREFETCH_MAX_BYTES && !detBodyCacheGet(f, 'req')){
+    queue.push('req');
+  }
+  if(!queue.length) return;
+  _prefetchFlowKey = fk;
+  _prefetchTimer = setTimeout(() => {
+    _prefetchTimer = 0;
+    if(_prefetchFlowKey !== fk) return;
+    const kick = () => {
+      _prefetchIdleId = 0;
+      if(_prefetchFlowKey !== fk) return;
+      _runSinglePrefetch(f, fk, queue);
+    };
+    if(typeof requestIdleCallback === 'function'){
+      _prefetchIdleId = requestIdleCallback(kick, { timeout: 600 });
+    } else {
+      _prefetchIdleId = setTimeout(kick, 80);
+    }
+  }, PREFETCH_DWELL_MS);
 }
 // 响应体可用的子视图：图片只给 Image + Hex（对齐参考实现）
 function respBodyViews(f){ return respBodyPlan(f).views; }

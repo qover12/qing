@@ -733,6 +733,52 @@ func (fl *FlowFilter) String() string {
 	return fl.src
 }
 
+// NeedsResponse 报告该表达式是否包含依赖上游响应字段的谓词（状态码、响应头或响应阶段 Content-Type）。
+func (fl *FlowFilter) NeedsResponse() bool {
+	if fl == nil || fl.root == nil {
+		return false
+	}
+	return nodeNeedsResponse(fl.root)
+}
+
+func nodeNeedsResponse(n filterNode) bool {
+	switch v := n.(type) {
+	case filterStatus:
+		return true
+	case filterContentType:
+		return true
+	case filterHeader:
+		return v.scope == "" || v.scope == "resp"
+	case filterAnd:
+		for _, it := range v.items {
+			if nodeNeedsResponse(it) {
+				return true
+			}
+		}
+	case filterOr:
+		for _, it := range v.items {
+			if nodeNeedsResponse(it) {
+				return true
+			}
+		}
+	case filterNot:
+		return nodeNeedsResponse(v.x)
+	}
+	return false
+}
+
+// filterNeedsResponse 判断过滤表达式是否依赖上游响应；空串返回 false，非法表达式按 fail closed 视为需要等待响应。
+func filterNeedsResponse(src string) bool {
+	if strings.TrimSpace(src) == "" {
+		return false
+	}
+	fl, err := CompileFlowFilter(src)
+	if err != nil || fl == nil {
+		return true
+	}
+	return fl.NeedsResponse()
+}
+
 // Match 判断该表达式是否命中给定的流与阶段。
 //
 // 注意：fl 为 nil 或表达式为空时返回 false。调用方**不要**据此认为"不命中就是没配过滤"，

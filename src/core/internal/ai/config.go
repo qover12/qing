@@ -215,6 +215,121 @@ func NewStoreInDir(dir string) *Store {
 // Path 返回落盘路径（空串 = 无配置目录）。
 func (s *Store) Path() string { return s.path }
 
+// Reload 在外部导入覆盖 ai.json 后清空内存缓存，触发下次读取重载。
+func (s *Store) Reload() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg = nil
+	s.configLocked()
+}
+
+// ExportJSON 返回用于跨机导出的 ai.json 字节：
+// 排除本机 workDir；includeSecrets=true 时把本机密文解为明文以便目标机重新加密；
+// includeSecrets=false 时清空所有 API Key 与 MCP 令牌。
+func (s *Store) ExportJSON(includeSecrets bool) ([]byte, error) {
+	s.mu.Lock()
+	c := *s.configLocked()
+	c.WorkDir = ""
+	c.MCPTokenCipher = ""
+	profiles := make([]Profile, len(c.Profiles))
+	for i, p := range c.Profiles {
+		cp := p
+		cp.ClearKey = false
+		if includeSecrets {
+			if p.APIKey != "" {
+				if plain, err := unprotectString(p.APIKey); err == nil {
+					cp.APIKey = plain
+				} else {
+					cp.APIKey = ""
+				}
+			}
+		} else {
+			cp.APIKey = ""
+		}
+		profiles[i] = cp
+	}
+	c.Profiles = profiles
+	if includeSecrets {
+		if c.SearchKey != "" {
+			if plain, err := unprotectString(c.SearchKey); err == nil {
+				c.SearchKey = plain
+			} else {
+				c.SearchKey = ""
+			}
+		}
+		if len(c.MCPTokens) > 0 {
+			toks := make([]MCPToken, 0, len(c.MCPTokens))
+			for _, tk := range c.MCPTokens {
+				cp := tk
+				if plain, err := unprotectString(tk.Cipher); err == nil && plain != "" {
+					cp.Cipher = plain
+					toks = append(toks, cp)
+				}
+			}
+			c.MCPTokens = toks
+		}
+	} else {
+		c.SearchKey = ""
+		c.MCPTokens = nil
+		c.MCPTokenEnabled = false
+	}
+	s.mu.Unlock()
+	return json.MarshalIndent(c, "", "  ")
+}
+
+// ImportJSON 从跨机导出包的 ai.json 导入配置：保留目标机原 WorkDir，
+// 并用当前机器的 secret protector 重新加密明文凭据后原子落盘。
+func (s *Store) ImportJSON(raw []byte) error {
+	var in Config
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return fmt.Errorf("解析 ai.json 失败: %w", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur := s.configLocked()
+	in.WorkDir = cur.WorkDir
+	in.MCPTokenCipher = ""
+	for i := range in.Profiles {
+		in.Profiles[i].ClearKey = false
+		if k := in.Profiles[i].APIKey; k != "" {
+			if plain, err := unprotectString(k); err == nil {
+				k = plain
+			}
+			if enc, err := protectString(k); err == nil {
+				in.Profiles[i].APIKey = enc
+			}
+		}
+	}
+	if in.SearchKey != "" {
+		if plain, err := unprotectString(in.SearchKey); err == nil {
+			in.SearchKey = plain
+		}
+		if enc, err := protectString(in.SearchKey); err == nil {
+			in.SearchKey = enc
+		}
+	}
+	if len(in.MCPTokens) > 0 {
+		toks := make([]MCPToken, 0, len(in.MCPTokens))
+		for _, tk := range in.MCPTokens {
+			if tk.Cipher == "" {
+				continue
+			}
+			plain := tk.Cipher
+			if p, err := unprotectString(plain); err == nil {
+				plain = p
+			}
+			if enc, err := protectString(plain); err == nil {
+				tk.Cipher = enc
+				toks = append(toks, tk)
+			}
+		}
+		in.MCPTokens = toks
+	}
+	in.withDefaults()
+	s.cfg = &in
+	return s.saveLocked()
+}
+
 // lock 载入 + 返回配置。调用方必须持有 mu（内部用）。
 func (s *Store) configLocked() *Config {
 	if s.cfg != nil {

@@ -923,13 +923,20 @@ if(window.LAYER && typeof LAYER.regEsc === 'function'){
     onEscape: mcpAiDlgClose
   });
 }
+  const mcpTabsEl = document.getElementById('mcpTabs');
   document.querySelectorAll('[data-mcp-tab]').forEach(b=>{
     b.onclick = ()=>{
       document.querySelectorAll('[data-mcp-tab]').forEach(x=>x.classList.toggle('on', x === b));
       document.querySelectorAll('[data-mcp-pane]').forEach(p=>p.classList.toggle('on', p.dataset.mcpPane === b.dataset.mcpTab));
+      if(typeof syncTabIndicator === 'function'){
+        syncTabIndicator(mcpTabsEl, { variant: 'bar', activeSel: '.mcp-tab.on', keyAttr: 'data-mcp-tab', barH: 2, animate: true });
+      }
     };
   });
-  bindClassTabList(document.getElementById('mcpTabs'),'.mcp-tab','mcpTab','[data-mcp-pane]',QI18N.t('tw.mcp_mode_aria'));
+  if(typeof scheduleTabIndicator === 'function'){
+    scheduleTabIndicator(mcpTabsEl, { variant: 'bar', activeSel: '.mcp-tab.on', keyAttr: 'data-mcp-tab', barH: 2, animate: false });
+  }
+  bindClassTabList(mcpTabsEl,'.mcp-tab','mcpTab','[data-mcp-pane]',QI18N.t('tw.mcp_mode_aria'));
   mcpWinRender();
   setInterval(()=>{ if(!document.hidden && !window.__qingWinHidden) mcpWinRender(); }, 5000);
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && !window.__qingWinHidden) mcpWinRender(); });

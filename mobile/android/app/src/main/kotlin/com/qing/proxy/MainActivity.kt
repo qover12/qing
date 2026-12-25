@@ -22,8 +22,6 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import android.os.storage.StorageManager
-import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -61,9 +59,6 @@ class MainActivity : FlutterActivity() {
         private const val REQ_PICK_BINARY_FILE = 4004
         private const val REQ_BATTERY_OPT = 4005
         private const val REQ_NOTIF_SETTINGS = 4006
-        private const val REQ_PICK_FOLDER = 4007
-        private const val REQ_ALL_FILES_ACCESS = 4008
-        private const val REQ_LEGACY_STORAGE = 4009
         private const val REQ_INSTALL_PACKAGES = 4010
 
         const val EXTRA_OPEN_ROUTE = "open_route"
@@ -83,9 +78,6 @@ class MainActivity : FlutterActivity() {
     private var pendingStartResult: MethodChannel.Result? = null
     private var pendingPickFileResult: MethodChannel.Result? = null
     private var pendingPickBinaryResult: MethodChannel.Result? = null
-    private var pendingPickFolderResult: MethodChannel.Result? = null
-    private var pendingAllFilesResult: MethodChannel.Result? = null
-    private var pendingLegacyStorageResult: MethodChannel.Result? = null
     @Volatile
     private var pendingRoute: String = ""
     @Volatile
@@ -848,18 +840,6 @@ class MainActivity : FlutterActivity() {
                             candidateCaHashFile = res.candidateCaHashFile,
                             postNotif = false,
                         )
-                    } else if (res.identityMismatch) {
-                        val title = QingLocaleHelper.getString(applicationContext, R.string.vpn_alert_identity_mismatch_title)
-                        val msg = res.error.ifBlank {
-                            QingLocaleHelper.getString(
-                                applicationContext,
-                                R.string.vpn_alert_identity_mismatch_msg,
-                                active?.displayName ?: controlAddr,
-                                controlAddr,
-                                controlAddr,
-                            )
-                        }
-                        QingVpnService.recordCollabIdentityMismatch(applicationContext, title, msg)
                     }
                     mainHandler.post {
                         result.success(
@@ -871,7 +851,6 @@ class MainActivity : FlutterActivity() {
                                 "proxyAddr" to updatedProxyAddr,
                                 "controlAddr" to updatedControlAddr,
                                 "rediscovered" to res.rediscovered,
-                                "identityMismatch" to res.identityMismatch,
                                 "candidateProxyAddr" to res.newProxyAddr,
                                 "candidateControlAddr" to res.newControlAddr,
                                 "candidateName" to res.candidateName,
@@ -907,14 +886,13 @@ class MainActivity : FlutterActivity() {
                         desktopId = desktopId,
                         caSha256 = caSha256,
                         caHashFile = caHashFile,
-                        requireIdentityMatch = true,
                     )
                     if (updated == null) {
                         mainHandler.post {
                             result.success(
                                 mapOf(
                                     "ok" to false,
-                                    "error" to QingLocaleHelper.getString(applicationContext, R.string.main_err_desktop_update_mismatch),
+                                    "error" to QingLocaleHelper.getString(applicationContext, R.string.main_err_desktop_not_found),
                                 )
                             )
                         }
@@ -1333,87 +1311,6 @@ class MainActivity : FlutterActivity() {
                 )
             }
 
-            "hasAllFilesAccess" -> {
-                result.success(
-                    mapOf(
-                        "granted" to hasAllFilesAccess(),
-                        "sdkInt" to Build.VERSION.SDK_INT,
-                    ),
-                )
-            }
-
-            "requestAllFilesAccess" -> {
-                if (hasAllFilesAccess()) {
-                    result.success(mapOf("granted" to true, "requested" to false))
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    pendingAllFilesResult?.success(mapOf("granted" to false, "cancelled" to true))
-                    pendingAllFilesResult = result
-                    val launched = try {
-                        val intent = Intent(
-                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                            Uri.parse("package:$packageName"),
-                        )
-                        @Suppress("DEPRECATION")
-                        startActivityForResult(intent, REQ_ALL_FILES_ACCESS)
-                        true
-                    } catch (_: Exception) {
-                        try {
-                            @Suppress("DEPRECATION")
-                            startActivityForResult(
-                                Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
-                                REQ_ALL_FILES_ACCESS,
-                            )
-                            true
-                        } catch (_: Exception) {
-                            false
-                        }
-                    }
-                    if (!launched) {
-                        pendingAllFilesResult = null
-                        result.success(
-                            mapOf(
-                                "granted" to false,
-                                "error" to QingLocaleHelper.getString(applicationContext, R.string.main_err_open_all_files),
-                            ),
-                        )
-                    }
-                } else {
-                    pendingLegacyStorageResult?.success(mapOf("granted" to false, "cancelled" to true))
-                    pendingLegacyStorageResult = result
-                    requestPermissions(
-                        arrayOf(
-                            Manifest.permission.READ_EXTERNAL_STORAGE,
-                            Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                        ),
-                        REQ_LEGACY_STORAGE,
-                    )
-                }
-            }
-
-            "pickStorageFolder" -> {
-                pendingPickFolderResult?.success(mapOf("ok" to false, "cancelled" to true))
-                pendingPickFolderResult = result
-                try {
-                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                        addFlags(
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                        )
-                        putExtra("android.content.extra.SHOW_ADVANCED", true)
-                    }
-                    @Suppress("DEPRECATION")
-                    startActivityForResult(intent, REQ_PICK_FOLDER)
-                } catch (_: Exception) {
-                    pendingPickFolderResult = null
-                    result.success(
-                        mapOf(
-                            "ok" to false,
-                            "error" to QingLocaleHelper.getString(applicationContext, R.string.main_err_no_dir_picker),
-                        ),
-                    )
-                }
-            }
-
             "readNoticeAsset" -> bgExec.execute {
                 val fileName = call.argument<String>("fileName").orEmpty().trim()
                 val res = readNoticeAssetSafe(fileName)
@@ -1570,11 +1467,8 @@ class MainActivity : FlutterActivity() {
                     ""
                 }
             } else {
-                @Suppress("DEPRECATION")
-                val dir = File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                    "Qing",
-                ).apply { mkdirs() }
+                val baseDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
+                val dir = File(baseDir, "Qing").apply { mkdirs() }
                 val out = File(dir, fileName)
                 out.writeBytes(bytes)
                 out.absolutePath
@@ -1646,12 +1540,6 @@ class MainActivity : FlutterActivity() {
                 pushStateSnapshotAsync()
                 mainHandler.postDelayed({ pushStateSnapshotAsync() }, 400L)
             }
-            REQ_ALL_FILES_ACCESS -> {
-                val cb = pendingAllFilesResult
-                pendingAllFilesResult = null
-                // 部分 ROM 即便用户已打开授权开关也返回 RESULT_CANCELED，以系统 API 实测为准。
-                cb?.success(mapOf("granted" to hasAllFilesAccess(), "requested" to true))
-            }
             REQ_INSTALL_PACKAGES -> {
                 val apkPath = pendingInstallApkPath
                 pendingInstallApkPath = ""
@@ -1660,40 +1548,6 @@ class MainActivity : FlutterActivity() {
                 ) {
                     launchApkInstaller(apkPath)
                 }
-            }
-            REQ_PICK_FOLDER -> {
-                val cb = pendingPickFolderResult
-                pendingPickFolderResult = null
-                if (resultCode != Activity.RESULT_OK || data?.data == null) {
-                    cb?.success(mapOf("ok" to false, "cancelled" to true))
-                    return
-                }
-                val uri = data.data!!
-                val pickedPath = resolveDocumentTreeToPath(uri)
-                if (pickedPath == null) {
-                    cb?.success(
-                        mapOf(
-                            "ok" to false,
-                            "error" to QingLocaleHelper.getString(applicationContext, R.string.main_err_local_dir_only),
-                        ),
-                    )
-                    return
-                }
-                val pickedFile = File(pickedPath)
-                val appendedQing = !pickedFile.name.equals("Qing", ignoreCase = true)
-                val resolvedPath = if (appendedQing) {
-                    File(pickedFile, "Qing").absolutePath
-                } else {
-                    pickedFile.absolutePath
-                }
-                cb?.success(
-                    mapOf(
-                        "ok" to true,
-                        "pickedPath" to pickedFile.absolutePath,
-                        "resolvedPath" to resolvedPath,
-                        "appendedQing" to appendedQing,
-                    ),
-                )
             }
             REQ_PICK_BINARY_FILE -> {
                 val cb = pendingPickBinaryResult
@@ -1936,75 +1790,6 @@ class MainActivity : FlutterActivity() {
                     e.message ?: e.javaClass.simpleName,
                 ),
             )
-        }
-    }
-
-    private fun hasAllFilesAccess(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-                PackageManager.PERMISSION_GRANTED
-        }
-    }
-
-    private fun resolveDocumentTreeToPath(uri: Uri): String? {
-        if (uri.authority != "com.android.externalstorage.documents") {
-            return null
-        }
-        val docId = try {
-            DocumentsContract.getTreeDocumentId(uri)
-        } catch (_: Exception) {
-            return null
-        }
-        val sep = docId.indexOf(':')
-        if (sep <= 0) return null
-        val volumeId = docId.substring(0, sep)
-        val rawRel = docId.substring(sep + 1).replace('\\', '/').trim('/')
-        val safeSegments = rawRel.split('/').filter { it.isNotEmpty() && it != "." }
-        if (safeSegments.any { it == ".." }) return null
-
-        val baseDir: File? = when {
-            volumeId.equals("primary", ignoreCase = true) -> {
-                @Suppress("DEPRECATION")
-                Environment.getExternalStorageDirectory()
-            }
-            volumeId.equals("home", ignoreCase = true) -> {
-                @Suppress("DEPRECATION")
-                File(Environment.getExternalStorageDirectory(), "Documents")
-            }
-            else -> {
-                val sm = getSystemService(Context.STORAGE_SERVICE) as? StorageManager
-                var matched: File? = null
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && sm != null) {
-                    for (vol in sm.storageVolumes) {
-                        if (vol.uuid?.equals(volumeId, ignoreCase = true) == true) {
-                            matched = vol.directory
-                            break
-                        }
-                    }
-                }
-                matched ?: File("/storage/$volumeId").takeIf { it.exists() && it.isDirectory }
-            }
-        }
-        if (baseDir == null) return null
-        var target = baseDir
-        for (seg in safeSegments) {
-            target = File(target, seg)
-        }
-        return target.absolutePath
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray,
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_LEGACY_STORAGE) {
-            val cb = pendingLegacyStorageResult
-            pendingLegacyStorageResult = null
-            cb?.success(mapOf("granted" to hasAllFilesAccess(), "requested" to true))
         }
     }
 

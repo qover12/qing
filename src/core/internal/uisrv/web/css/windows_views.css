@@ -628,13 +628,27 @@
   .switch input:checked + .slider,.sw input:checked + i{background:var(--accent)}
   .switch input:checked + .slider:before,.sw input:checked + i:before{transform:translateX(var(--sw-travel));background:var(--accent-ink)}
   .switch.sw-dragging input,.sw.sw-dragging input{cursor:grabbing}
-  .switch.sw-dragging .slider,.sw.sw-dragging i,
-  .switch.sw-dragging .slider:before,.sw.sw-dragging i:before{transition:none}
-  .switch.sw-dragging .slider:before,.sw.sw-dragging i:before{transform:translateX(var(--sw-x, 0px))}
-  .switch.sw-dragging.sw-preview-on .slider,.sw.sw-dragging.sw-preview-on i{background:var(--accent)}
-  .switch.sw-dragging.sw-preview-on .slider:before,.sw.sw-dragging.sw-preview-on i:before{background:var(--accent-ink)}
-  .switch.sw-dragging.sw-preview-off .slider,.sw.sw-dragging.sw-preview-off i{background:var(--hb)}
-  .switch.sw-dragging.sw-preview-off .slider:before,.sw.sw-dragging.sw-preview-off i:before{background:var(--sw-knob-off)}
+  /* 拖动规则显式包含 input + 轨道，确保特异性高于 :checked，避免开启态圆点被锁死在右侧 */
+  .switch.sw-dragging input + .slider,
+  .switch.sw-dragging input:checked + .slider,
+  .sw.sw-dragging input + i,
+  .sw.sw-dragging input:checked + i,
+  .switch.sw-dragging input + .slider:before,
+  .switch.sw-dragging input:checked + .slider:before,
+  .sw.sw-dragging input + i:before,
+  .sw.sw-dragging input:checked + i:before{transition:none}
+  .switch.sw-dragging input + .slider:before,
+  .switch.sw-dragging input:checked + .slider:before,
+  .sw.sw-dragging input + i:before,
+  .sw.sw-dragging input:checked + i:before{transform:translateX(var(--sw-x, 0px))}
+  .switch.sw-dragging.sw-preview-on input + .slider,
+  .sw.sw-dragging.sw-preview-on input + i{background:var(--accent)}
+  .switch.sw-dragging.sw-preview-on input + .slider:before,
+  .sw.sw-dragging.sw-preview-on input + i:before{background:var(--accent-ink)}
+  .switch.sw-dragging.sw-preview-off input + .slider,
+  .sw.sw-dragging.sw-preview-off input + i{background:var(--hb)}
+  .switch.sw-dragging.sw-preview-off input + .slider:before,
+  .sw.sw-dragging.sw-preview-off input + i:before{background:var(--sw-knob-off)}
   body.sw-dragging-active{user-select:none;-webkit-user-select:none;cursor:grabbing !important}
   body.motion-reduced .switch .slider,body.motion-reduced .sw i,
   body.motion-reduced .switch .slider:before,body.motion-reduced .sw i:before{transition:none}
@@ -1216,3 +1230,77 @@
     .rpd-ta.hdrs{height:86px}
     .rpd-ta.bodies{height:116px}
   }
+
+/* 数据导出 / 导入弹窗 */
+#dataTransferOverlay { z-index: calc(var(--z-panel) + 1); }
+#dataTransferDlg { z-index: calc(var(--z-panel) + 2); }
+.dt-dlg { width: min(560px, calc(100vw - 40px)); }
+.dt-dlg .rpd-body { display: flex; flex-direction: column; gap: 10px; max-height: 70vh; overflow: auto; }
+.dt-section { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--surface-1); }
+.dt-section-title { font-size: var(--fs-1); font-weight: 600; color: var(--fg); }
+.dt-head-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dt-head-bar .spacer { margin-left: auto; }
+.dt-tree { display: flex; flex-direction: column; gap: 4px; }
+.dt-group { border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--bg); overflow: hidden; }
+.dt-group-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; }
+.dt-group-head:hover { background: var(--hover); }
+.dt-exp-btn { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--fg2); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-0); transition: transform var(--m-micro) var(--ease-enter); }
+.dt-group.is-open .dt-exp-btn { transform: rotate(90deg); }
+.dt-group-lbl { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; font-size: var(--fs-1); color: var(--fg); cursor: pointer; -webkit-user-select: none; user-select: none; }
+.dt-group-lbl.is-disabled { color: var(--fg-dis); cursor: default; }
+.dt-group-meta { flex: none; font-size: var(--fs-0); color: var(--fg3); font-variant-numeric: tabular-nums; }
+.dt-group-children { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px 6px 32px; border-top: 1px solid var(--hairline); background: var(--surface-1); }
+.dt-group-children[hidden] { display: none; }
+.dt-child-row { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: var(--r-xs); font-size: var(--fs-0); color: var(--fg); cursor: pointer; -webkit-user-select: none; user-select: none; }
+.dt-child-row:hover { background: var(--hover); }
+.dt-child-row.is-disabled { color: var(--fg-dis); cursor: default; }
+.dt-note { font-size: var(--fs-0); color: var(--fg2); line-height: var(--lh-ui); }
+.dt-note-warn { color: var(--orange); }
+.dt-muted { color: var(--fg3); }
+.dt-chk-row { display: flex; align-items: center; gap: 8px; font-size: var(--fs-1); color: var(--fg); cursor: pointer; }
+.dt-chk-row.is-disabled { color: var(--fg-dis); cursor: default; }
+.dt-batch-wrap { display: flex; flex-direction: column; gap: 6px; margin-left: 22px; }
+.dt-batch-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dt-batch-search { flex: 1 1 160px; min-width: 120px; }
+.dt-batch-summary { font-size: var(--fs-0); color: var(--fg2); font-variant-numeric: tabular-nums; }
+.dt-batch-rows { display: flex; flex-direction: column; gap: 2px; max-height: 180px; overflow: auto; border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: 4px; background: var(--bg); }
+.dt-batch-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: var(--r-xs); cursor: pointer; }
+.dt-batch-row:hover { background: var(--hover); }
+.dt-batch-row.is-disabled { color: var(--fg-dis); cursor: default; }
+.dt-batch-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.dt-batch-name { font-size: var(--fs-1); color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-batch-row.is-disabled .dt-batch-name { color: var(--fg-dis); }
+.dt-batch-meta { font-size: var(--fs-0); color: var(--fg3); font-variant-numeric: tabular-nums; }
+.dt-empty { padding: 14px 8px; text-align: center; font-size: var(--fs-0); color: var(--fg3); }
+.dt-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 18px 12px; border: 1px dashed var(--line); border-radius: var(--r-md); background: var(--surface-1); cursor: pointer; color: var(--fg2); font-size: var(--fs-1); }
+.dt-drop:hover, .dt-drop.is-dragover { border-color: var(--accent); background: var(--accent-a10); color: var(--fg); }
+.dt-mod-grid { display: flex; flex-direction: column; gap: 5px; }
+.dt-dir-path { font-family: var(--font-mono); font-size: var(--fs-0); color: var(--fg2); word-break: break-all; line-height: var(--lh-ui); -webkit-user-select: text; user-select: text; }
+.dt-dir-path.is-empty { font-family: var(--font-ui); color: var(--fg3); -webkit-user-select: none; user-select: none; }
+.dt-prog-box { gap: 10px; padding: 14px 14px; }
+.dt-prog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dt-prog-stage { font-size: var(--fs-2); font-weight: 600; color: var(--fg); }
+.dt-prog-pct { flex: none; font-size: var(--fs-2); font-weight: 600; color: var(--accent-text); font-variant-numeric: tabular-nums; }
+.dt-prog-bar { display: block; width: 100%; height: 6px; border: 0; border-radius: var(--r-pill); overflow: hidden; appearance: none; -webkit-appearance: none; background: var(--bg3); }
+.dt-prog-bar::-webkit-progress-bar { background: var(--bg3); border-radius: var(--r-pill); }
+.dt-prog-bar::-webkit-progress-value { background: var(--accent); border-radius: var(--r-pill); transition: width var(--m-fast) var(--ease-enter); }
+.dt-prog-bar::-moz-progress-bar { background: var(--accent); border-radius: var(--r-pill); }
+@keyframes dtProgIndet { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+.dt-prog-bar.is-indet::-webkit-progress-bar { background: linear-gradient(90deg, var(--bg3) 0%, var(--bg3) 25%, var(--accent) 50%, var(--bg3) 75%, var(--bg3) 100%); background-size: 200% 100%; animation: dtProgIndet 1.4s linear infinite; }
+body.motion-reduced .dt-prog-bar.is-indet::-webkit-progress-bar { animation: none; background: var(--accent-a15); }
+.dt-prog-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; font-size: var(--fs-0); color: var(--fg2); font-variant-numeric: tabular-nums; }
+.dt-prog-meta > span:empty { display: none; }
+.dt-prog-mod:empty, .dt-prog-dest:empty { display: none; }
+.dt-prog-dest { color: var(--fg3); }
+.dt-batch-wrap[hidden],
+.dt-section[hidden],
+.dt-tree[hidden],
+.dt-mod-grid[hidden],
+#dtExportPane[hidden],
+#dtExportProgressPane[hidden],
+#dtImportPane[hidden],
+#dtImportPreview[hidden],
+#dtExportLoading[hidden],
+#dtExportDirWarn[hidden],
+#dtExportSizeWarn[hidden],
+#dtOkBtn[hidden] { display: none; }

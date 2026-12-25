@@ -2765,12 +2765,6 @@ abstract class AppLocalizations {
   /// **'桌面端连接正常 · 后台自动守护中'**
   String get captureListCollabHealthy;
 
-  /// 协同异常卡片身份冲突标题
-  ///
-  /// In zh, this message translates to:
-  /// **'目标地址对应另一台电脑'**
-  String get captureListCollabIdentityMismatch;
-
   /// 抓包页协同异常卡片：检测到同台桌面端新 IP 时的标题
   ///
   /// In zh, this message translates to:
@@ -2782,12 +2776,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'尚未配置协同 / 外部代理地址'**
   String get captureListCollabNotConfigured;
-
-  /// 目标设备身份与已保存记录不一致，可能 IP 已被其他设备占用，请重新配对或切换目标
-  ///
-  /// In zh, this message translates to:
-  /// **'目标设备身份与已保存记录不一致，可能 IP 已被其他设备占用，请重新配对或切换目标'**
-  String get captureListCollabPreflightIdMismatch;
 
   /// 桌面端在线且抓包中，可立即开始
   ///
@@ -5396,12 +5384,6 @@ abstract class AppLocalizations {
   /// **'桌面端当前未开抓包（点击「开始抓包」将自动尝试开启）'**
   String get collabDeskStoppedHint;
 
-  /// 协同页探测到目标地址 desktopId 与已配对桌面端不一致时的拦截提示
-  ///
-  /// In zh, this message translates to:
-  /// **'地址「{addr}」的身份标识与已配对的「{name}」不一致，已拦截防串台'**
-  String collabDiscIdMismatch(Object addr, Object name);
-
   /// 协同页探测端口返回非 Qing 桌面端响应时的提示
   ///
   /// In zh, this message translates to:
@@ -5497,12 +5479,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'+{count} 个地址'**
   String collabEpExtraCount(Object count);
-
-  /// 该地址对应另一台桌面端，未切换
-  ///
-  /// In zh, this message translates to:
-  /// **'该地址对应另一台桌面端，未切换'**
-  String get collabEpIdConflict;
 
   /// 至少保留 1 个地址；如需移除整台电脑请使用删除按钮
   ///

@@ -54,6 +54,9 @@ const MENU_DEFS = {
     { get t(){ return t('menu.file.open_recent'); }, subSource:()=>recentFileItems(), onSub:(id)=>openRecentFile(id) },
     { scId:'file.openClipboard', get t(){ return t('menu.file.open_clip'); }, k:'Shift+Ctrl+O', act:()=>openFromClipboard() },
     { sep:true },
+    { id:'file_export_data', get t(){ return t('datatransfer.menu_export'); }, act:()=>window.QDATATRANSFER && window.QDATATRANSFER.openExport() },
+    { id:'file_import_data', get t(){ return t('datatransfer.menu_import'); }, act:()=>window.QDATATRANSFER && window.QDATATRANSFER.openImport() },
+    { sep:true },
     { scId:'file.closeTab', get t(){ return t('menu.file.close_tab'); }, k:'Ctrl+W', act:()=>closeCurrentTab() },
     { scId:'file.closeAllTabs', get t(){ return t('menu.file.close_all_tabs'); }, k:'Shift+Ctrl+W', act:()=>closeAllTabs() },
     { sep:true },
@@ -909,6 +912,8 @@ window.__qingRunNativeMenuAction = function(actionId, arg){
       case 'file.open': return openFileDialog();
       case 'file.openRecent': return openRecentFile(arg);
       case 'file.openClipboard': return openFromClipboard();
+      case 'file.exportData': return window.QDATATRANSFER && window.QDATATRANSFER.openExport();
+      case 'file.importData': return window.QDATATRANSFER && window.QDATATRANSFER.openImport();
       case 'file.closeTab': return closeCurrentTab();
       case 'file.closeAllTabs': return closeAllTabs();
       case 'view.workbench': return switchToolRail('workbench');

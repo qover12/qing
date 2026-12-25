@@ -386,6 +386,9 @@ func buildFileMenuItems(locale string, st macMenuStateView, childFocused bool) [
 		{Title: i18n.T(locale, i18n.KeyShellMenuFileOpenRecent), Enabled: true, SubmenuSlot: slotRecentFiles, Submenu: buildRecentFilesMenuItems(locale, st.UI.RecentFiles)},
 		menuJSItem(i18n.T(locale, i18n.KeyShellMenuFileOpenClip), "o", macModShift|macModCommand, "file.openClipboard", "", true),
 		menuSep(),
+		menuJSItem(i18n.T(locale, i18n.KeyShellMenuFileExportData), "", 0, "file.exportData", "", true),
+		menuJSItem(i18n.T(locale, i18n.KeyShellMenuFileImportData), "", 0, "file.importData", "", true),
+		menuSep(),
 		{
 			Title:         closeTitle,
 			Enabled:       true,

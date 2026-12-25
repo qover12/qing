@@ -1153,8 +1153,7 @@
         <div class="grpc-side-bar">
           <div class="csearch">
             ${GRPC_ICO('ui_search')}
-            <input id="gSideFilter" placeholder="${GRPC_ESC(GRPC_T('grpc.search_ph'))}" value="${GRPC_ESC(gState.sideFilter)}">
-            <button class="qicon sm" type="button" id="gSideFilterClr" data-tip="${GRPC_ESC(GRPC_T('common.clear_search'))}" hidden>${GRPC_ICO('ic_close')}</button>
+            <input id="gSideFilter" data-qsearch placeholder="${GRPC_ESC(GRPC_T('grpc.search_ph'))}" value="${GRPC_ESC(gState.sideFilter)}">
           </div>
           <div class="grpc-side-actions">
             <button class="btn sm" type="button" id="gQuickReflBtn">${GRPC_ICO('ui_refresh')}<span>${GRPC_ESC(GRPC_T('grpc.fetch_refl'))}</span></button>
@@ -1217,21 +1216,12 @@
       });
     }
     const flt = document.getElementById('gSideFilter');
-    const fltClr = document.getElementById('gSideFilterClr');
     if(flt){
       flt.oninput = () => {
         gState.sideFilter = flt.value;
-        if(fltClr) fltClr.hidden = !flt.value;
         gRenderSideList();
       };
-    }
-    if(fltClr){
-      fltClr.onclick = () => {
-        gState.sideFilter = '';
-        if(flt){ flt.value = ''; flt.focus(); }
-        fltClr.hidden = true;
-        gRenderSideList();
-      };
+      if(window.QSEARCH && typeof QSEARCH.mount === 'function') QSEARCH.mount(flt);
     }
     const histSeg = document.getElementById('gHistSeg');
     if(histSeg){
@@ -2462,8 +2452,7 @@
         </div>
         <div class="csearch grpc-tl-search">
           ${GRPC_ICO('ui_search')}
-          <input id="gTlSearch" placeholder="${GRPC_ESC(GRPC_T('grpc.tl_search_ph'))}" value="${GRPC_ESC(tab.msgSearch || '')}">
-          <button class="qicon sm" type="button" id="gTlSearchClr" data-tip="${GRPC_ESC(GRPC_T('common.clear_search'))}"${tab.msgSearch ? '' : ' hidden'}>${GRPC_ICO('ic_close')}</button>
+          <input id="gTlSearch" data-qsearch placeholder="${GRPC_ESC(GRPC_T('grpc.tl_search_ph'))}" value="${GRPC_ESC(tab.msgSearch || '')}">
         </div>
         <span class="gp-spacer"></span>
         <button class="qicon sm${tab.autoScroll ? ' active' : ''}" type="button" id="gAutoScrollBtn" data-tip="${GRPC_ESC(GRPC_T('grpc.auto_scroll'))}">${GRPC_ICO('ui_auto_scroll')}</button>
@@ -2487,24 +2476,14 @@
       });
     }
     const tlSearch = host.querySelector('#gTlSearch');
-    const tlClr = host.querySelector('#gTlSearchClr');
     let tlSearchTimer = null;
     if(tlSearch){
       tlSearch.oninput = () => {
         tab.msgSearch = tlSearch.value;
-        if(tlClr) tlClr.hidden = !tlSearch.value;
         if(tlSearchTimer) clearTimeout(tlSearchTimer);
         tlSearchTimer = setTimeout(() => gRenderTimelineList(tab), 150);
       };
-    }
-    if(tlClr){
-      tlClr.onclick = () => {
-        if(tlSearchTimer) clearTimeout(tlSearchTimer);
-        tab.msgSearch = '';
-        if(tlSearch){ tlSearch.value = ''; tlSearch.focus(); }
-        tlClr.hidden = true;
-        gRenderTimelineList(tab);
-      };
+      if(window.QSEARCH && typeof QSEARCH.mount === 'function') QSEARCH.mount(tlSearch);
     }
     const autoBtn = host.querySelector('#gAutoScrollBtn');
     if(autoBtn){

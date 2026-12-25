@@ -6,12 +6,21 @@
     ? renderHighlightUrlHtml(v) : esc(v);
   // ==================== 5. 统一结构化表格（头 / 参数 / Cookie / Set-Cookie） ====================
   const _tblState = {
-    reqHeaders: { q: '', sortDir: 'none', mode: 'table', wrap: false },
-    respHeaders: { q: '', sortDir: 'none', mode: 'table', wrap: false },
-    reqQuery: { q: '', sortDir: 'none' },
-    reqCookies: { q: '', sortDir: 'none' },
-    respSetCookie: { q: '', sortDir: 'none' },
+    reqHeaders: { q: '', cs: false, re: false, cur: 0, sortDir: 'none', mode: 'table', wrap: false },
+    respHeaders: { q: '', cs: false, re: false, cur: 0, sortDir: 'none', mode: 'table', wrap: false },
+    reqQuery: { q: '', cs: false, re: false, cur: 0, sortDir: 'none' },
+    reqCookies: { q: '', cs: false, re: false, cur: 0, sortDir: 'none' },
+    respSetCookie: { q: '', cs: false, re: false, cur: 0, sortDir: 'none' },
   };
+
+  function resetStructuredFilters(){
+    Object.keys(_tblState).forEach(k => {
+      if(_tblState[k]){
+        _tblState[k].q = '';
+        _tblState[k].cur = 0;
+      }
+    });
+  }
 
   function sortIconOf(dir){
     if(dir === 'asc') return ICONS.sortAsc;
@@ -62,11 +71,17 @@
       rows.sort((a, b) => b.k.toLowerCase().localeCompare(a.k.toLowerCase()) || (a.idx - b.idx));
     }
     const total = rows.length;
-    const qLow = (st.q || '').trim().toLowerCase();
-    const filtered = qLow
-      ? rows.filter(r => r.k.toLowerCase().includes(qLow) || r.v.toLowerCase().includes(qLow))
-      : rows;
-    return { rows, filtered, total, qLow };
+    const built = QFINDBAR.buildRx(st.q || '', !!st.cs, !!st.re);
+    const filtered = (built.err || !built.rx)
+      ? rows
+      : rows.filter(r => {
+          if(QFINDBAR.matchText(r.k, built.rx) || QFINDBAR.matchText(r.v, built.rx)) return true;
+          if(r.attrs && r.attrs.length){
+            return r.attrs.some(a => QFINDBAR.matchText(a.text, built.rx));
+          }
+          return false;
+        });
+    return { rows, filtered, total, rx: built.rx, rxErr: built.err };
   }
 
   function renderStructuredTools(cfg, st){
@@ -87,7 +102,7 @@
     return tools.join('');
   }
 
-  function renderStructuredBody(cfg, st, filtered, total){
+  function renderStructuredBody(cfg, st, filtered, total, rx){
     const isText = !!cfg.allowTextMode && st.mode === 'text';
     if(!total){
       return `<div class="qd-empty empty-hdr">${esc(cfg.emptyText || QI18N.t('dv.no_data'))}</div>`;
@@ -106,12 +121,12 @@
         const decs = detectSmartDecodes(r.v);
         const chips = renderSmartChipsHTML(decs);
         const attrsHtml = (r.attrs && r.attrs.length)
-          ? `<span class="qd-sc-flags">${r.attrs.map(a => `<span class="qd-sc-badge${a.sec ? ' sec' : ''}">${esc(a.text)}</span>`).join('')}</span>`
+          ? `<span class="qd-sc-flags">${r.attrs.map(a => `<span class="qd-sc-badge${a.sec ? ' sec' : ''}">${rx ? QFINDBAR.highlightText(a.text, rx) : esc(a.text)}</span>`).join('')}</span>`
           : '';
         return `<tr data-qd-ridx="${i}">` +
-          `<td class="qd-k rhk hk rh-cell" data-qd-col="k"><span class="qd-k-txt">${esc(r.k)}</span></td>` +
+          `<td class="qd-k rhk hk rh-cell" data-qd-col="k"><span class="qd-k-txt">${rx ? QFINDBAR.highlightText(r.k, rx) : esc(r.k)}</span></td>` +
           `<td class="qd-v rhv hv rh-cell" data-qd-col="v">` +
-            `<div class="qd-v-line"><span class="qd-v-txt">${esc(r.v)}</span>${chips}${attrsHtml}</div>` +
+            `<div class="qd-v-line"><span class="qd-v-txt">${rx ? QFINDBAR.highlightText(r.v, rx) : esc(r.v)}</span>${chips}${attrsHtml}</div>` +
             `<span class="qd-row-acts">` +
               `<button type="button" class="qd-mini-btn" data-qd-cpv="${i}" data-tip="${esc(QI18N.t('bc.copy_value'))}">${ICONS.copy}</button>` +
               `<button type="button" class="qd-mini-btn" data-qd-cpl="${i}" data-tip="${esc(QI18N.t('df.copy_line'))}">${ICONS.text}</button>` +
@@ -122,17 +137,20 @@
 
   function renderStructuredTable(cfg){
     // cfg: { key, title, emptyText, pairs: [[k, v, extra?]], allowTextMode, side }
-    const st = _tblState[cfg.key] || (_tblState[cfg.key] = { q: '', sortDir: 'none', mode: 'table', wrap: false });
+    const st = _tblState[cfg.key] || (_tblState[cfg.key] = { q: '', cs: false, re: false, cur: 0, sortDir: 'none', mode: 'table', wrap: false });
     if(!st.sortDir) st.sortDir = 'none';
-    const { filtered, total, qLow } = computeStructuredRows(cfg, st);
+    const { filtered, total, rx } = computeStructuredRows(cfg, st);
     const toolsHtml = renderStructuredTools(cfg, st);
     const filterHtml = total > 0
-      ? `<div class="qd-filter-box">${ICONS.search}` +
-        `<input type="text" data-qt-filter="1" data-qsearch placeholder="${esc(QI18N.t('df.filter_kv_ph'))}" spellcheck="false" value="${esc(st.q || '')}">` +
-        `<span class="qd-filter-count">${qLow ? `${filtered.length}/${total}` : ''}</span>` +
-        `</div>`
+      ? QFINDBAR.inlineHTML({
+          attr: 'data-qt-filter="1"',
+          placeholder: QI18N.t('df.filter_kv_ph'),
+          value: st.q || '',
+          cs: !!st.cs,
+          re: !!st.re
+        })
       : '';
-    const bodyHtml = renderStructuredBody(cfg, st, filtered, total);
+    const bodyHtml = renderStructuredBody(cfg, st, filtered, total, rx);
     return {
       html: `<div class="reqhdr qd-tbl-wrap" data-qd-tkey="${cfg.key}">` +
         `<div class="reqhdr-bar"><span class="reqhdr-title qd-tbl-title">${esc(cfg.title)}</span>` +
@@ -149,10 +167,36 @@
     const decCache = new WeakMap();
     const scrollEl = wrap.querySelector('.qd-tbl-scroll');
     const toolsEl = wrap.querySelector('.qd-tbl-tools');
-    const cntEl = wrap.querySelector('.qd-filter-count');
     let curFiltered = filtered;
+    let curTotal = (cfg.pairs || []).length;
+    let curRx = null;
+    let curRxErr = false;
+    let findCtrl = null;
 
-    const patchTable = (updateTools) => {
+    const syncTableHits = (scrollCur) => {
+      if(!scrollEl) return;
+      const isText = !!cfg.allowTextMode && st.mode === 'text';
+      const hits = curRx
+        ? (isText ? QFINDBAR.highlightDom(scrollEl, curRx) : Array.from(scrollEl.querySelectorAll('mark.search-mark')))
+        : [];
+      if(hits.length){
+        st.cur = QFINDBAR.setCurrentHit(hits, st.cur || 0, scrollCur);
+      } else {
+        st.cur = 0;
+      }
+      if(findCtrl){
+        findCtrl.updateStatus({
+          q: st.q || '',
+          cur: st.cur,
+          hits: hits.length,
+          rowMatched: curFiltered.length,
+          rowTotal: curTotal,
+          err: curRxErr
+        });
+      }
+    };
+
+    const patchTable = (updateTools, scrollCur) => {
       if(!scrollEl || !scrollEl.isConnected){
         if(typeof rerenderSide === 'function') rerenderSide();
         return;
@@ -163,34 +207,45 @@
       }
       const next = computeStructuredRows(cfg, st);
       curFiltered = next.filtered;
-      if(cntEl){
-        cntEl.textContent = next.qLow ? `${next.filtered.length}/${next.total}` : '';
-      }
-      scrollEl.innerHTML = renderStructuredBody(cfg, st, next.filtered, next.total);
+      curTotal = next.total;
+      curRx = next.rx;
+      curRxErr = next.rxErr;
+      scrollEl.innerHTML = renderStructuredBody(cfg, st, next.filtered, next.total, next.rx);
       if(updateTools && toolsEl){
         toolsEl.innerHTML = renderStructuredTools(cfg, st);
         bindTools();
       }
+      syncTableHits(!!scrollCur);
     };
 
-    const inp = wrap.querySelector('[data-qt-filter]');
-    let timer = 0;
-    if(inp){
-      inp.addEventListener('input', () => {
-        st.q = inp.value;
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-          patchTable(false);
-        }, 90);
-      });
-      inp.addEventListener('keydown', (e) => {
-        if(e.key === 'Escape' && inp.value){
-          e.stopPropagation();
-          inp.value = '';
-          inp.dispatchEvent(new Event('input', { bubbles: true }));
+    findCtrl = QFINDBAR.bindInline(wrap, {
+      debounceMs: 90,
+      onChange(nextSt){
+        st.q = nextSt.q;
+        st.cs = nextSt.cs;
+        st.re = nextSt.re;
+        st.cur = 0;
+        patchTable(false, true);
+      },
+      onStep(delta){
+        if(!scrollEl || !curRx) return;
+        const hits = scrollEl.querySelectorAll('mark.search-mark');
+        if(!hits.length) return;
+        st.cur = QFINDBAR.setCurrentHit(hits, (st.cur || 0) + delta, true);
+        if(findCtrl){
+          findCtrl.updateStatus({
+            q: st.q || '', cur: st.cur, hits: hits.length,
+            rowMatched: curFiltered.length, rowTotal: curTotal, err: false
+          });
         }
-      });
-    }
+      }
+    });
+    const initBuilt = computeStructuredRows(cfg, st);
+    curFiltered = initBuilt.filtered;
+    curTotal = initBuilt.total;
+    curRx = initBuilt.rx;
+    curRxErr = initBuilt.rxErr;
+    syncTableHits(false);
 
     const bindTools = () => {
       if(!toolsEl) return;
@@ -384,11 +439,11 @@
     return n;
   }
 
-  function nodeMatchesFilter(key, val, qLow){
-    if(!qLow) return { self: false, any: true };
-    const kHit = key != null && String(key).toLowerCase().includes(qLow);
+  function nodeMatchesFilter(key, val, rx){
+    if(!rx) return { self: false, any: true };
+    const kHit = key != null && QFINDBAR.matchText(String(key), rx);
     if(val === null || typeof val !== 'object'){
-      const vHit = String(val).toLowerCase().includes(qLow);
+      const vHit = QFINDBAR.matchText(typeof val === 'string' ? JSON.stringify(val) : String(val), rx);
       return { self: kHit || vHit, any: kHit || vHit };
     }
     if(kHit) return { self: true, any: true };
@@ -398,7 +453,7 @@
     for(let i = 0; i < len; i++){
       const ck = isArr ? i : keys[i];
       const cv = isArr ? val[i] : val[ck];
-      if(nodeMatchesFilter(ck, cv, qLow).any) return { self: false, any: true };
+      if(nodeMatchesFilter(ck, cv, rx).any) return { self: false, any: true };
     }
     return { self: false, any: false };
   }
@@ -421,6 +476,12 @@
       const totalEst = countJsonNodes(parsed, 10000);
       const countText = totalEst >= 10000 ? QI18N.t('dv.nodes_10k_plus') : QI18N.t('dv.n_nodes', { n: totalEst });
       let filterQ = '';
+      let filterCs = false;
+      let filterRe = false;
+      let filterCur = 0;
+      let curRx = null;
+      let curRxErr = false;
+      let matchedNodes = 0;
       let maxAutoDepth = rawStr.length > JTREE_COMPACT_BYTES ? 1 : 2;
       let renderBudget = Infinity;
       let budgetHit = false;
@@ -428,9 +489,7 @@
       host.innerHTML =
         `<div class="qd-jtree-wrap">` +
           `<div class="qd-jtree-bar">` +
-            `<div class="qd-filter-box">${ICONS.search}` +
-              `<input type="text" data-jt-filter="1" data-qsearch placeholder="${esc(QI18N.t('dv.filter_key_val_ph'))}" spellcheck="false">` +
-            `</div>` +
+            QFINDBAR.inlineHTML({ attr: 'data-jt-filter="1"', placeholder: QI18N.t('dv.filter_key_val_ph') }) +
             `<button type="button" class="btn sm" data-jt-act="expand2">${esc(QI18N.t('dv.expand_2'))}</button>` +
             `<button type="button" class="btn sm" data-jt-act="expandAll">${esc(QI18N.t('dp.expand_all'))}</button>` +
             `<button type="button" class="btn sm" data-jt-act="collapseAll">${esc(QI18N.t('dp.collapse_all'))}</button>` +
@@ -440,7 +499,7 @@
         `</div>`;
 
       const scrollEl = host.querySelector('.qd-jtree-scroll');
-      const filterInp = host.querySelector('[data-jt-filter]');
+      let findCtrl = null;
       const rowMeta = new WeakMap();
       let selectedRowEl = null;
 
@@ -509,14 +568,14 @@
       });
 
       function createNodeEl(key, val, path, depth, isArrItem, forceExpand){
-        const qLow = filterQ.trim().toLowerCase();
-        const match = qLow ? nodeMatchesFilter(key, val, qLow) : { self: false, any: true };
+        const match = curRx ? nodeMatchesFilter(key, val, curRx) : { self: false, any: true };
         if(!match.any) return null;
+        if(curRx && match.self) matchedNodes++;
 
         const isObj = val !== null && typeof val === 'object';
         const isArr = Array.isArray(val);
         const entriesLen = isObj ? (isArr ? val.length : Object.keys(val).length) : 0;
-        let expandedInit = isObj && (forceExpand !== undefined ? forceExpand : (qLow ? true : depth < maxAutoDepth));
+        let expandedInit = isObj && (forceExpand !== undefined ? forceExpand : (curRx ? true : depth < maxAutoDepth));
         if(renderBudget !== Infinity){
           if(renderBudget <= 0){
             budgetHit = true;
@@ -541,7 +600,9 @@
         if(key !== null){
           const kEl = document.createElement('span');
           kEl.className = 'qd-jn-key';
-          kEl.textContent = isArrItem ? `[${key}]` : `"${key}"`;
+          const kText = isArrItem ? `[${key}]` : `"${key}"`;
+          if(curRx && match.self) kEl.innerHTML = QFINDBAR.highlightText(kText, curRx);
+          else kEl.textContent = kText;
           row.appendChild(kEl);
           const col = document.createElement('span');
           col.className = 'qd-jn-colon';
@@ -572,7 +633,9 @@
             typeof val === 'string' ? 't-str' :
             typeof val === 'number' ? 't-num' : 't-bool'
           );
-          vEl.textContent = typeof val === 'string' ? JSON.stringify(val) : String(val);
+          const vText = typeof val === 'string' ? JSON.stringify(val) : String(val);
+          if(curRx && match.self) vEl.innerHTML = QFINDBAR.highlightText(vText, curRx);
+          else vEl.textContent = vText;
           row.appendChild(vEl);
           if(typeof val === 'string'){
             decs = detectSmartDecodes(val);
@@ -677,9 +740,32 @@
         return nodeWrap;
       }
 
-      function renderTree(forceExpand){
+      function syncTreeHits(scrollCur){
+        const hits = curRx ? Array.from(scrollEl.querySelectorAll('mark.search-mark')) : [];
+        if(hits.length){
+          filterCur = QFINDBAR.setCurrentHit(hits, filterCur, scrollCur);
+        } else {
+          filterCur = 0;
+        }
+        if(findCtrl){
+          findCtrl.updateStatus({
+            q: filterQ,
+            cur: filterCur,
+            hits: hits.length,
+            rowMatched: matchedNodes,
+            rowTotal: totalEst,
+            err: curRxErr
+          });
+        }
+      }
+
+      function renderTree(forceExpand, scrollCur){
         selectedRowEl = null;
         scrollEl.innerHTML = '';
+        const built = QFINDBAR.buildRx(filterQ, filterCs, filterRe);
+        curRx = built.rx;
+        curRxErr = built.err;
+        matchedNodes = 0;
         renderBudget = forceExpand === true ? JTREE_EXPAND_ALL_MAX : Infinity;
         budgetHit = false;
         const rootNode = createNodeEl(null, parsed, '$', 0, false, forceExpand);
@@ -692,29 +778,40 @@
             toast(QI18N.t('dv.expand_capped', { max: JTREE_EXPAND_ALL_MAX }));
           }
         }
+        syncTreeHits(!!scrollCur);
       }
 
-      let filterTimer = 0;
-      filterInp.addEventListener('input', () => {
-        filterQ = filterInp.value;
-        clearTimeout(filterTimer);
-        filterTimer = setTimeout(() => renderTree(undefined), 120);
-      });
-      filterInp.addEventListener('keydown', (e) => {
-        if(e.key === 'Escape' && filterInp.value){
-          e.stopPropagation();
-          filterInp.value = '';
-          filterInp.dispatchEvent(new Event('input', { bubbles: true }));
+      findCtrl = QFINDBAR.bindInline(host, {
+        debounceMs: 120,
+        onChange(st){
+          filterQ = st.q;
+          filterCs = st.cs;
+          filterRe = st.re;
+          filterCur = 0;
+          renderTree(undefined, true);
+        },
+        onStep(delta){
+          if(!curRx) return;
+          const hits = scrollEl.querySelectorAll('mark.search-mark');
+          if(!hits.length) return;
+          filterCur = QFINDBAR.setCurrentHit(hits, filterCur + delta, true);
+          if(findCtrl){
+            findCtrl.updateStatus({
+              q: filterQ, cur: filterCur, hits: hits.length,
+              rowMatched: matchedNodes, rowTotal: totalEst, err: false
+            });
+          }
         }
       });
 
-      host.querySelector('[data-jt-act="expand2"]').onclick = () => { maxAutoDepth = 2; renderTree(undefined); };
-      host.querySelector('[data-jt-act="expandAll"]').onclick = () => { maxAutoDepth = 32; renderTree(true); };
-      host.querySelector('[data-jt-act="collapseAll"]').onclick = () => { maxAutoDepth = 0; renderTree(false); };
+      host.querySelector('[data-jt-act="expand2"]').onclick = () => { maxAutoDepth = 2; renderTree(undefined, false); };
+      host.querySelector('[data-jt-act="expandAll"]').onclick = () => { maxAutoDepth = 32; renderTree(true, false); };
+      host.querySelector('[data-jt-act="collapseAll"]').onclick = () => { maxAutoDepth = 0; renderTree(false, false); };
 
-      renderTree(undefined);
+      renderTree(undefined, false);
     }
 
+    const JTREE_ASYNC_BYTES = 64 * 1024;
     if(rawStr.length > JTREE_DEFER_BYTES){
       const mb = (rawStr.length / (1024 * 1024)).toFixed(2);
       host.innerHTML =
@@ -723,7 +820,30 @@
           `<button type="button" class="btn sm primary" data-jt-build="1">${esc(QI18N.t('dv.build_json_tree'))}</button>` +
         `</div>`;
       const btn = host.querySelector('[data-jt-build="1"]');
-      if(btn) btn.onclick = () => buildAndRender();
+      if(btn) btn.onclick = () => {
+        const myGen = (host._jtGen || 0) + 1;
+        host._jtGen = myGen;
+        if(typeof _QD.mountAreaLoading === 'function'){
+          _QD.mountAreaLoading(host, { kind: 'parse', sizeBytes: rawStr.length, immediate: true });
+        }
+        requestAnimationFrame(() => setTimeout(() => {
+          if(host._jtGen !== myGen || !host.isConnected) return;
+          buildAndRender();
+        }, 0));
+      };
+      return;
+    }
+
+    if(rawStr.length > JTREE_ASYNC_BYTES && typeof requestAnimationFrame === 'function'){
+      const myGen = (host._jtGen || 0) + 1;
+      host._jtGen = myGen;
+      if(typeof _QD.mountAreaLoading === 'function'){
+        _QD.mountAreaLoading(host, { kind: 'parse', sizeBytes: rawStr.length });
+      }
+      requestAnimationFrame(() => setTimeout(() => {
+        if(host._jtGen !== myGen || !host.isConnected) return;
+        buildAndRender();
+      }, 0));
       return;
     }
 
@@ -841,6 +961,121 @@
     }
 
     let lastStart = -1, lastEnd = -1;
+    let findMatches = [];
+    let findCur = -1;
+    const HEX_FIND_CAP = 5000;
+
+    function parseHexBytesQuery(q){
+      const cleaned = String(q || '').replace(/0x|\\x/gi, '').replace(/[\s,:\-]/g, '');
+      if(!cleaned || cleaned.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(cleaned)) return null;
+      const out = new Uint8Array(cleaned.length / 2);
+      for(let i = 0; i < out.length; i++) out[i] = parseInt(cleaned.slice(i * 2, i * 2 + 2), 16);
+      return out;
+    }
+
+    function findPatternBytes(pat){
+      const res = [];
+      const plen = pat.length;
+      if(!plen || plen > total) return { matches: res, capped: false };
+      const first = pat[0];
+      for(let i = 0; i <= total - plen; i++){
+        if(bytes[i] !== first) continue;
+        let ok = true;
+        for(let j = 1; j < plen; j++){
+          if(bytes[i + j] !== pat[j]){ ok = false; break; }
+        }
+        if(ok){
+          res.push({ start: i, len: plen });
+          i += plen - 1;
+          if(res.length >= HEX_FIND_CAP) return { matches: res, capped: true };
+        }
+      }
+      return { matches: res, capped: false };
+    }
+
+    function findTextBytes(q, cs, isRe){
+      const built = QFINDBAR.buildRx(q, cs, isRe);
+      if(built.err) return { matches: [], capped: false, err: 'regex' };
+      if(!built.rx) return { matches: [], capped: false, err: '' };
+      if(!isRe && cs){
+        return Object.assign(findPatternBytes(toByteArray(q)), { err: '' });
+      }
+      if(total <= 2 * 1024 * 1024){
+        const dec = new TextDecoder('utf-8', { fatal: false });
+        const txt = dec.decode(bytes);
+        const enc = new TextEncoder();
+        const charToByte = new Int32Array(txt.length + 1);
+        let bOff = 0;
+        for(let ci = 0; ci < txt.length; ){
+          const cp = txt.codePointAt(ci);
+          const step = cp > 0xffff ? 2 : 1;
+          const ch = txt.slice(ci, ci + step);
+          const bLen = enc.encode(ch).length;
+          charToByte[ci] = bOff;
+          if(step === 2) charToByte[ci + 1] = bOff;
+          bOff += bLen;
+          ci += step;
+        }
+        charToByte[txt.length] = bOff;
+        const rx = built.rx;
+        rx.lastIndex = 0;
+        const res = [];
+        let m, capped = false;
+        while((m = rx.exec(txt))){
+          if(!m[0].length){ rx.lastIndex++; continue; }
+          const bs = charToByte[m.index];
+          const be = charToByte[m.index + m[0].length];
+          if(be > bs && bs < total){
+            res.push({ start: bs, len: Math.min(be, total) - bs });
+            if(res.length >= HEX_FIND_CAP){ capped = true; break; }
+          }
+        }
+        return { matches: res, capped, err: '' };
+      }
+      // 超大缓冲区（>2MB）按 Latin-1 1:1 映射避免构建巨型字符偏移表
+      let latin = '';
+      for(let i = 0; i < total; i += 32768){
+        latin += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(total, i + 32768)));
+      }
+      const rx = built.rx;
+      rx.lastIndex = 0;
+      const res = [];
+      let m, capped = false;
+      while((m = rx.exec(latin))){
+        if(!m[0].length){ rx.lastIndex++; continue; }
+        res.push({ start: m.index, len: m[0].length });
+        if(res.length >= HEX_FIND_CAP){ capped = true; break; }
+      }
+      return { matches: res, capped, err: '' };
+    }
+
+    function hitStateAt(idx){
+      if(!findMatches.length) return 0;
+      let lo = 0, hi = findMatches.length - 1;
+      while(lo <= hi){
+        const mid = (lo + hi) >> 1;
+        const mt = findMatches[mid];
+        if(idx < mt.start) hi = mid - 1;
+        else if(idx >= mt.start + mt.len) lo = mid + 1;
+        else return mid === findCur ? 2 : 1;
+      }
+      return 0;
+    }
+
+    function scrollToMatch(mt){
+      if(!mt) return;
+      const row = Math.floor(mt.start / 16);
+      const vh = scrollEl.clientHeight || 360;
+      const top = row * HEX_ROW_H;
+      if(top < scrollEl.scrollTop || top + HEX_ROW_H > scrollEl.scrollTop + vh){
+        scrollEl.scrollTop = Math.max(0, top - Math.floor(vh / 3));
+      }
+      selStart = mt.start;
+      selEnd = Math.min(total - 1, mt.start + mt.len - 1);
+      renderWindow(true);
+      updateInspector();
+    }
+
     function renderWindow(force, initH){
       const st = initH != null ? 0 : scrollEl.scrollTop;
       const vh = initH != null ? initH : (scrollEl.clientHeight || 360);
@@ -863,10 +1098,12 @@
             const v = bytes[idx];
             const inSel = idx >= a && idx <= b;
             const isHov = idx === hovIdx;
-            const cls = (i === 7 ? ' gap' : '') + (v === 0 ? ' zero' : '') + (inSel ? ' sel' : '') + (isHov ? ' hov' : '');
+            const hs = hitStateAt(idx);
+            const hCls = hs === 2 ? ' hit hit-cur' : (hs === 1 ? ' hit' : '');
+            const cls = (i === 7 ? ' gap' : '') + (v === 0 ? ' zero' : '') + hCls + (inSel ? ' sel' : '') + (isHov ? ' hov' : '');
             hexHtml += `<span class="qd-hxb${cls}" data-bi="${idx}">${_HEX_BYTE_UP[v]}</span>`;
             const printable = v >= 0x20 && v <= 0x7e;
-            const aCls = (printable ? '' : ' np') + (inSel ? ' sel' : '') + (isHov ? ' hov' : '');
+            const aCls = (printable ? '' : ' np') + hCls + (inSel ? ' sel' : '') + (isHov ? ' hov' : '');
             ascHtml += `<span class="qd-hxa${aCls}" data-bi="${idx}">${_HEX_ASCII_ESC[v]}</span>`;
           } else {
             hexHtml += `<span class="qd-hxb${i === 7 ? ' gap' : ''} u-vhide">00</span>`;
@@ -877,6 +1114,50 @@
       }
       winEl.style.transform = `translateY(${startRow * HEX_ROW_H}px)`;
       winEl.innerHTML = rowParts.join('');
+    }
+
+    const wrapEl = host.querySelector('.qd-hex-wrap');
+    if(wrapEl){
+      wrapEl._qdHexFind = {
+        search(q, opts){
+          const o = opts || {};
+          const rawQ = String(q == null ? '' : q);
+          if(!rawQ){
+            findMatches = []; findCur = -1; renderWindow(true);
+            return { hits: 0, cur: 0, capped: false, err: '' };
+          }
+          let res;
+          if(o.hexMode){
+            const pat = parseHexBytesQuery(rawQ);
+            if(!pat){
+              findMatches = []; findCur = -1; renderWindow(true);
+              return { hits: 0, cur: 0, capped: false, err: 'hex' };
+            }
+            res = Object.assign(findPatternBytes(pat), { err: '' });
+          } else {
+            res = findTextBytes(rawQ, !!o.cs, !!o.re);
+          }
+          if(res.err){
+            findMatches = []; findCur = -1; renderWindow(true);
+            return { hits: 0, cur: 0, capped: false, err: res.err };
+          }
+          findMatches = res.matches;
+          findCur = findMatches.length ? 0 : -1;
+          if(findCur >= 0) scrollToMatch(findMatches[findCur]);
+          else renderWindow(true);
+          return { hits: findMatches.length, cur: findCur >= 0 ? findCur : 0, capped: !!res.capped, err: '' };
+        },
+        step(delta){
+          if(!findMatches.length) return { hits: 0, cur: 0 };
+          findCur = (findCur + delta + findMatches.length) % findMatches.length;
+          scrollToMatch(findMatches[findCur]);
+          return { hits: findMatches.length, cur: findCur };
+        },
+        clear(){
+          if(!findMatches.length && findCur === -1) return;
+          findMatches = []; findCur = -1; renderWindow(true);
+        }
+      };
     }
 
     let raf = 0;
@@ -954,7 +1235,7 @@
   }
 
   Object.assign(_QD, {
-    parseSetCookieMeta, renderStructuredTable, bindStructuredTable,
+    parseSetCookieMeta, renderStructuredTable, bindStructuredTable, resetStructuredFilters,
     mountJsonTree, base64ToBytes, toByteArray, mountHexViewer
   });
 })();

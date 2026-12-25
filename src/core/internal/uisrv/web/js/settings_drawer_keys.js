@@ -878,6 +878,8 @@ function bindSettingsDrawer(){
       else toast(t('settings.clear_failed_msg', { msg: (d.error || t('io.unknown_error')) }));
     }catch(e){ toast(t('settings.clear_failed_msg', { msg: coreErrText(e) })); }
   };
+  if($('#setBtnDataExport')) $('#setBtnDataExport').onclick=()=>{ if(window.QDATATRANSFER) window.QDATATRANSFER.openExport(); };
+  if($('#setBtnDataImport')) $('#setBtnDataImport').onclick=()=>{ if(window.QDATATRANSFER) window.QDATATRANSFER.openImport(); };
 
   // 自动解密开关（即时生效，未装证书时拦截并弹窗引导）
   $('#setAutoDecrypt').onchange=async(e)=>{

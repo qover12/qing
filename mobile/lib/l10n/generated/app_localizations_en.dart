@@ -1554,18 +1554,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get captureListCollabHealthy => 'Desktop connected · auto-guarded';
 
   @override
-  String get captureListCollabIdentityMismatch =>
-      'Address Belongs to Another Desktop';
-
-  @override
   String get captureListCollabIpChanged => 'Desktop address changed';
 
   @override
   String get captureListCollabNotConfigured => 'Collab / proxy address not set';
-
-  @override
-  String get captureListCollabPreflightIdMismatch =>
-      'Target identity does not match the saved record. The IP may belong to another device; re-pair or switch targets.';
 
   @override
   String get captureListCollabPreflightOkHint =>
@@ -3096,11 +3088,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Desktop capture stopped (auto-starts when you capture)';
 
   @override
-  String collabDiscIdMismatch(Object addr, Object name) {
-    return 'Address \"$addr\" has a different desktop ID than paired \"$name\" and was blocked to avoid cross-talk.';
-  }
-
-  @override
   String collabDiscNonQingPort(Object addr) {
     return 'Address \"$addr\" did not respond as Qing Desktop (another proxy may use this port). Switch to External Proxy manually if needed.';
   }
@@ -3157,10 +3144,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String collabEpExtraCount(Object count) {
     return '+$count more';
   }
-
-  @override
-  String get collabEpIdConflict =>
-      'Address belongs to another desktop (unchanged)';
 
   @override
   String get collabEpKeepOneHint =>

@@ -66,6 +66,19 @@ func (s *Store) ensureLoadedLocked() {
 	s.normalizeWorkspaceLocked()
 }
 
+// Reload 在外部导入覆盖磁盘 JSON 后重新加载内存快照。
+func (s *Store) Reload() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loaded = false
+	s.collections = nil
+	s.envs = EnvStoreData{}
+	s.cookies = nil
+	s.history = nil
+	s.workspace = WorkspaceState{}
+	s.ensureLoadedLocked()
+}
+
 func (s *Store) normalizeEnvsLocked() {
 	hasGlobal := false
 	for i := range s.envs.Environments {
@@ -315,6 +328,13 @@ func (s *Store) History() []HistoryEntry {
 	out := make([]HistoryEntry, len(s.history))
 	copy(out, s.history)
 	return out
+}
+
+// HistoryCount 返回内存中的历史条数（O(1)，避免调用方为统计重读 JSON）。
+func (s *Store) HistoryCount() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.history)
 }
 
 func (s *Store) AddHistory(item APIItem, res *SendResult) {

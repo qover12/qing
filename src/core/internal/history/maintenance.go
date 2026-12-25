@@ -64,6 +64,7 @@ func (s *Store) Stats() Stats {
 		close(done)
 		s.mu.Unlock()
 	}()
+	var backfilled []*Batch
 	for _, b := range list {
 		bdir := filepath.Join(dir, "batches", safeID(b.ID))
 		bSz, bMod, _, ndSz, ndMod, mSz, _ := batchIndexSig(bdir)
@@ -92,19 +93,33 @@ func (s *Store) Stats() Stats {
 		})
 		st.Bytes += dirSum
 		// 回写 DirBytes 供下次零 Walk 复用；短暂持锁二次校验指纹，避免覆盖并发写入的新 meta.json。
-		if dirSum > 0 && metaValid {
+		if dirSum > 0 {
 			s.mu.Lock()
 			if s.dir == dir {
 				bSz2, bMod2, _, ndSz2, ndMod2, _, _ := batchIndexSig(bdir)
 				if bSz2 == bSz && bMod2.Equal(bMod) && ndSz2 == ndSz && ndMod2.Equal(ndMod) {
+					if !metaValid {
+						dm = batchMetaDisk{
+							ID: b.ID, AppRunID: b.AppRunID, StartedAt: b.StartedAt, EndedAt: b.EndedAt,
+							Count: b.Count, Reason: b.Reason, Star: b.Star, Name: b.Name, LegacySummary: b.LegacySummary,
+							BatchSize: bSz2, BatchModUnixNano: bMod2.UnixNano(),
+							FlowsNdjsonSize: ndSz2, FlowsNdjsonModUnixNano: ndMod2.UnixNano(),
+						}
+					}
 					dm.DirBytes = dirSum
 					s.writeMetaDiskFull(b.ID, dm)
+					cp := *b
+					cp.SizeBytes = dirSum
 					mSz2, mMod2, _ := statOptional(filepath.Join(bdir, "meta.json"))
-					s.putMetaCache(b.ID, b, bSz2, bMod2, ndSz2, ndMod2, mSz2, mMod2)
+					s.putMetaCache(b.ID, &cp, bSz2, bMod2, ndSz2, ndMod2, mSz2, mMod2)
+					backfilled = append(backfilled, &cp)
 				}
 			}
 			s.mu.Unlock()
 		}
+	}
+	if len(backfilled) > 0 {
+		s.upsertBatchesIndex(backfilled...)
 	}
 	return st
 }
@@ -248,6 +263,7 @@ func (s *Store) ImportLegacy(batches []*Batch) (int, error) {
 		if nb.Reason == "" {
 			nb.Reason = "升级前的历史记录"
 		}
+		var flowBytes int64
 		for _, f := range b.Flows {
 			if f == nil || f.ID == "" {
 				continue
@@ -265,6 +281,7 @@ func (s *Store) ImportLegacy(batches []*Batch) (int, error) {
 			if err := atomicWrite(filepath.Join(fdir, "flow.json"), data); err != nil {
 				return imported, err
 			}
+			flowBytes += int64(len(data))
 			sum := f.ArchiveSummary()
 			nb.Flows = append(nb.Flows, sum)
 		}
@@ -272,7 +289,8 @@ func (s *Store) ImportLegacy(batches []*Batch) (int, error) {
 		if len(nb.Flows) == 0 {
 			continue
 		}
-		if err := s.saveBatchLocked(nb); err != nil {
+		nb.SizeBytes = flowBytes
+		if err := s.saveBatchWithTopDeltaLocked(nb, true); err != nil {
 			s.upsertBatchesIndex(added...)
 			return imported, err
 		}
@@ -433,7 +451,58 @@ func (s *Store) BackfillHeaders(batchID string) (int, error) {
 	if err := s.saveBatchLocked(b2); err != nil {
 		return 0, err
 	}
+	s.upsertBatchesIndex(b2)
 	return filled, nil
+}
+
+// RecordBatchSize 供跨机导入批次在解压完成后直接写入总字节数（零额外目录扫描）。
+// 若目标批次 meta.json 缺失或 DirBytes == 0，则补齐 DirBytes；不覆盖已有有效值。
+func (s *Store) RecordBatchSize(batchID string, dirBytes int64) {
+	if batchID == "" || dirBytes <= 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dir == "" {
+		return
+	}
+	dir := s.batchDir(batchID)
+	bSz, bMod, bOk, ndSz, ndMod, mSz, _ := batchIndexSig(dir)
+	if !bOk && ndSz == 0 {
+		return
+	}
+	var dm batchMetaDisk
+	if mSz > 0 {
+		if raw, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
+			_ = json.Unmarshal(raw, &dm)
+		}
+	}
+	if dm.DirBytes > 0 {
+		return
+	}
+	if dm.ID == "" {
+		if b, err := s.loadBatchMetaLocked(batchID); err == nil {
+			dm.ID = b.ID
+			dm.AppRunID = b.AppRunID
+			dm.StartedAt = b.StartedAt
+			dm.EndedAt = b.EndedAt
+			dm.Count = b.Count
+			dm.Reason = b.Reason
+			dm.Star = b.Star
+			dm.Name = b.Name
+			dm.LegacySummary = b.LegacySummary
+		} else {
+			dm.ID = batchID
+		}
+	}
+	dm.BatchSize = bSz
+	dm.BatchModUnixNano = bMod.UnixNano()
+	dm.FlowsNdjsonSize = ndSz
+	dm.FlowsNdjsonModUnixNano = ndMod.UnixNano()
+	dm.DirBytes = dirBytes
+	s.writeMetaDiskFull(batchID, dm)
+	s.invalidateMetaCache(batchID)
+	s.statsAt = time.Time{}
 }
 
 // PurgeExpired 删除超过保留天数的非星标批次；days<=0 表示不清理。

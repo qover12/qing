@@ -16,11 +16,6 @@
 .det-status .s-acts{flex:0 0 auto;display:flex;align-items:center;gap:6px;margin-left:auto}
 /* 页签名后的「这里有提示」小圆点（本次运行内点开即消） */
 .subtab .ndot{position:absolute;top:2px;right:2px;width:5px;height:5px;border-radius:50%;background:var(--orange)}
-/* 页签内的提示块（拦截器 / WebSocket 用；正文的提示并进状态条，不走这里） */
-.det-note-list{display:flex;align-items:flex-start;gap:8px;padding:8px 12px;font-size:var(--fs-1);line-height:1.7;
-  color:var(--fg2);border-bottom:1px solid var(--line);background:transparent}
-.det-note-list .dot{width:6px;height:6px;border-radius:50%;flex:0 0 auto;margin-top:6px;background:var(--orange)}
-.det-note-list .det-note-body{flex:1 1 auto;min-width:0}
 
 
   /* ---------- 编辑器增强 EDX----------

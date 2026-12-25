@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"qing/core/internal/i18n"
 )
@@ -74,8 +75,7 @@ func (a *Server) handleFlowDetail(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 404, map[string]string{"error": "not found"})
 		return
 	}
-	// ?lite=1：按 64KB 门槛独立剥离请求侧 / 响应侧大正文，由 /body/decoded 按需取。
-	// 小的一侧保留内联，避免为几十字节回执多一次请求；注意必须复制一份再清空。
+	// ?lite=1：0B 严格全剥离正文与断点快照正文，仅返回轻元数据与嗅探提示，正文统一由 /body/decoded 按需拉取。
 	if strings.TrimSpace(r.URL.Query().Get("lite")) == "1" {
 		writeJSON(w, 200, liteFlowDetail(f))
 		return
@@ -83,30 +83,241 @@ func (a *Server) handleFlowDetail(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, f)
 }
 
-const flowDetailLiteThreshold = 64 * 1024
-
-// liteFlowDetail 复制一份 Flow 并按 64KB 门槛独立剥离请求侧 / 响应侧的大正文。
+// liteFlowDetail 复制一份 Flow 并严格剥离请求体、响应体及断点快照正文（0B 内联），
+// 同时保留或补齐轻量嗅探类型与体积元数据，避免未拉正文时子视图页签跳动。
 // 实时详情、历史批次详情、导入文件标签详情共用此口径。
 func liteFlowDetail(f *proxy.Flow) *proxy.Flow {
 	c := *f
-	// 完整 Flow 上不一定有 ReqContentType（它是 Summary 派生字段）；lite 响应
-	// 自己补一份，前端不必再从头里二次推导。
-	c.ReqContentType = headerValue(f.ReqHeaders, "Content-Type")
-	reqSize := max(f.ReqBodySize, f.ReqSize, len(f.ReqBody), len(f.ReqBodyRawB64), len(f.ReqBodyBase64))
-	if reqSize >= flowDetailLiteThreshold && (f.ReqBody != "" || f.ReqBodyRawB64 != "" || f.ReqBodyBase64 != "") {
+	if c.ReqContentType == "" {
+		c.ReqContentType = headerValue(f.ReqHeaders, "Content-Type")
+	}
+	hasReq := f.ReqBody != "" || f.ReqBodyRawB64 != "" || f.ReqBodyBase64 != "" || f.ReqBodyFile != "" || f.ReqBodySize > 0
+	if hasReq {
+		if c.ReqBodySniff == "" {
+			b64 := f.ReqBodyBase64
+			if b64 == "" {
+				b64 = f.ReqBodyRawB64
+			}
+			c.ReqBodySniff = sniffLiteBodyKind(c.ReqContentType, f.ReqBody, b64)
+		}
+		if c.ReqBodySize == 0 {
+			c.ReqBodySize = max(len(f.ReqBody), decodedB64Len(f.ReqBodyBase64), decodedB64Len(f.ReqBodyRawB64), int(f.ReqBodyFileSize))
+		}
 		c.ReqBody = ""
 		c.ReqBodyRawB64 = ""
 		c.ReqBodyBase64 = ""
 		c.ReqBodyLite = true
 	}
-	respSize := max(f.RespBodySize, f.RespSize, len(f.RespBody), len(f.RespBodyBase64))
-	if respSize >= flowDetailLiteThreshold && (f.RespBody != "" || f.RespBodyBase64 != "") {
+	respCT := f.RespContentType
+	if respCT == "" {
+		respCT = headerValue(f.RespHeaders, "Content-Type")
+	}
+	hasResp := f.RespBody != "" || f.RespBodyBase64 != "" || f.RespBodyFile != "" || f.RespBodySize > 0
+	if hasResp {
+		if c.RespBodySniff == "" {
+			c.RespBodySniff = sniffLiteBodyKind(respCT, f.RespBody, f.RespBodyBase64)
+		}
+		if c.RespBodySize == 0 {
+			c.RespBodySize = max(len(f.RespBody), decodedB64Len(f.RespBodyBase64), int(f.RespBodyFileSize))
+		}
 		c.RespBody = ""
 		c.RespBodyBase64 = ""
 		c.RespBodyLite = true
 	}
+	if f.RespOrig != nil {
+		c.RespOrig = liteRespSnapshot(f.RespOrig)
+	}
+	if f.RespDraft != nil {
+		c.RespDraft = liteRespSnapshot(f.RespDraft)
+	}
 	c.BodyLite = c.ReqBodyLite || c.RespBodyLite
 	return &c
+}
+
+// liteRespSnapshot 复制一份断点快照并剥离其正文，绝不原地修改原指针。
+func liteRespSnapshot(s *proxy.RespSnapshot) *proxy.RespSnapshot {
+	if s == nil {
+		return nil
+	}
+	cp := *s
+	hasBody := s.Body != "" || s.BodyBase64 != "" || s.BodyFile != "" || s.BodySize > 0
+	if hasBody {
+		if cp.BodySniff == "" {
+			ct := s.ContentType
+			if ct == "" {
+				ct = headerValue(s.Headers, "Content-Type")
+			}
+			cp.BodySniff = sniffLiteBodyKind(ct, s.Body, s.BodyBase64)
+		}
+		if cp.BodySize == 0 {
+			cp.BodySize = max(len(s.Body), decodedB64Len(s.BodyBase64), int(s.BodyFileSize))
+		}
+		cp.Body = ""
+		cp.BodyBase64 = ""
+		cp.BodyLite = true
+	}
+	return &cp
+}
+
+func decodedB64Len(b64 string) int {
+	n := len(b64)
+	if n == 0 {
+		return 0
+	}
+	pad := 0
+	if strings.HasSuffix(b64, "==") {
+		pad = 2
+	} else if strings.HasSuffix(b64, "=") {
+		pad = 1
+	}
+	sz := (n*3)/4 - pad
+	if sz < 0 {
+		return 0
+	}
+	return sz
+}
+
+// sniffLiteBodyKind 仅基于 Content-Type 与前 512 字节做 O(1) 轻量类型嗅探，
+// 供 0B 剥离后的详情页准确初始化子视图页签。
+func sniffLiteBodyKind(ct, text, b64 string) string {
+	lowCT := strings.ToLower(strings.TrimSpace(ct))
+	switch {
+	case strings.Contains(lowCT, "image/svg+xml"):
+		return "svg"
+	case strings.HasPrefix(lowCT, "image/"):
+		return "image"
+	case strings.Contains(lowCT, "json"):
+		return "json"
+	case strings.Contains(lowCT, "text/html"), strings.Contains(lowCT, "application/xhtml+xml"):
+		return "html"
+	case strings.Contains(lowCT, "xml"):
+		return "xml"
+	case strings.Contains(lowCT, "x-www-form-urlencoded"):
+		return "form"
+	}
+
+	var sample []byte
+	if b64 != "" {
+		need := 700
+		if len(b64) < need {
+			need = len(b64)
+		}
+		cut := b64[:need]
+		cut = cut[:len(cut)-(len(cut)%4)]
+		if cut != "" {
+			if decoded, err := base64.StdEncoding.DecodeString(cut); err == nil {
+				sample = decoded
+			}
+		}
+	}
+	if len(sample) == 0 && text != "" {
+		if len(text) > 512 {
+			sample = []byte(text[:512])
+		} else {
+			sample = []byte(text)
+		}
+	}
+	if len(sample) == 0 {
+		return ""
+	}
+	if len(sample) > 512 {
+		sample = sample[:512]
+	}
+
+	if looksLikeImageMagic(sample) {
+		return "image"
+	}
+	if bytes.IndexByte(sample, 0) >= 0 {
+		return "binary"
+	}
+	if !utf8.Valid(sample) {
+		// 仅在末尾可能被截断的 UTF-8 多字节序列以外出现非法字节时判为二进制。
+		trimEnd := len(sample)
+		for i := 1; i < 4 && i <= trimEnd; i++ {
+			if sample[trimEnd-i]&0xC0 == 0xC0 {
+				trimEnd -= i
+				break
+			}
+		}
+		if trimEnd > 0 && !utf8.Valid(sample[:trimEnd]) {
+			return "binary"
+		}
+	}
+
+	s := strings.TrimPrefix(string(sample), "\ufeff")
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	low := strings.ToLower(s)
+	switch {
+	case strings.HasPrefix(low, "<svg"), strings.HasPrefix(low, "<?xml") && strings.Contains(low, "<svg"):
+		return "svg"
+	case strings.HasPrefix(low, "<!doctype html"), strings.HasPrefix(low, "<html"), strings.HasPrefix(low, "<head"), strings.HasPrefix(low, "<body"):
+		return "html"
+	case strings.HasPrefix(low, "<?xml"), strings.HasPrefix(low, "<rss"), strings.HasPrefix(low, "<feed"):
+		return "xml"
+	case strings.HasPrefix(s, "{"), strings.HasPrefix(s, "["):
+		return "json"
+	case looksLikeFormSample(s):
+		return "form"
+	}
+	return ""
+}
+
+func looksLikeImageMagic(b []byte) bool {
+	if len(b) < 4 {
+		return false
+	}
+	if b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4e && b[3] == 0x47 {
+		return true
+	}
+	if b[0] == 0xff && b[1] == 0xd8 && b[2] == 0xff {
+		return true
+	}
+	if b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x38 {
+		return true
+	}
+	if len(b) >= 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F' &&
+		b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P' {
+		return true
+	}
+	if b[0] == 0x42 && b[1] == 0x4d {
+		return true
+	}
+	if b[0] == 0x00 && b[1] == 0x00 && b[2] == 0x01 && b[3] == 0x00 {
+		return true
+	}
+	return false
+}
+
+func looksLikeFormSample(s string) bool {
+	if strings.ContainsAny(s, "\r\n{}<>") {
+		return false
+	}
+	parts := strings.Split(s, "&")
+	if len(parts) < 2 {
+		return false
+	}
+	valid := 0
+	for _, p := range parts {
+		if p == "" {
+			continue
+		}
+		eq := strings.IndexByte(p, '=')
+		if eq <= 0 {
+			return false
+		}
+		key := p[:eq]
+		for i := 0; i < len(key); i++ {
+			c := key[i]
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.' || c == '[' || c == ']' || c == '%') {
+				return false
+			}
+		}
+		valid++
+	}
+	return valid >= 2
 }
 
 // handleFlowBody 下发「落盘的完整正文」。

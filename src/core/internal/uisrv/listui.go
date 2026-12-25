@@ -159,6 +159,14 @@ func (a *Server) listUIPath() string {
 	return filepath.Join(filepath.Dir(a.configPath), listUIFileName)
 }
 
+// reloadListUI 在外部导入覆盖 listui.json 后清空内存缓存，使下次读取重读磁盘。
+func (a *Server) reloadListUI() {
+	a.listuiMu.Lock()
+	defer a.listuiMu.Unlock()
+	a.listui = nil
+	a.listUILocked()
+}
+
 // listUILocked 取（必要时首次读盘）配置本体。调用方必须持有 listuiMu。
 func (a *Server) listUILocked() *ListUI {
 	if a.listui != nil {

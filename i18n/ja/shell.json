@@ -213,5 +213,7 @@
   "shell.title.ssl_autobypass": "SSL 自動バイパス — qing",
   "shell.title.terminal": "プロキシターミナル — qing",
   "shell.title.throttle": "ネットワーク制限 — qing",
-  "shell.title.upstream": "アップストリームプロキシ — qing"
+  "shell.title.upstream": "アップストリームプロキシ — qing",
+  "shell.menu.file.export_data": "設定データをエクスポート…",
+  "shell.menu.file.import_data": "設定データをインポート…"
 }

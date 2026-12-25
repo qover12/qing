@@ -690,6 +690,8 @@
   "shell.menu.file.close_all_tabs": "[Ƈĺöšé Àĺĺ Ţàƀš··]",
   "shell.menu.file.close_tab": "[Ƈĺöšé Ţàƀ··]",
   "shell.menu.file.close_window": "[Ƈĺöšé Ẅîñđöẅ··]",
+  "shell.menu.file.export_data": "[Éẍþöřţ Ƈöñƒîğ Ɓüñđĺé…···]",
+  "shell.menu.file.import_data": "[Îḿþöřţ Ƈöñƒîğ Ɓüñđĺé…···]",
   "shell.menu.file.new_http": "[Ñéẅ ĤŢŢÞ··]",
   "shell.menu.file.new_raw": "[Ñéẅ Řàẅ ĤŢŢÞ··]",
   "shell.menu.file.new_ws": "[Ñéẅ ẄéƀŠöƈķéţ··]",

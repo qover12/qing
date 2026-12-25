@@ -1235,8 +1235,6 @@
         add(QI18N.t('ds.tls_client_exp'), t.clientCert.notAfter);
       }
       if(t.certWarning) add(QI18N.t('det.tls_cert_warn'), t.certWarning);
-      const sniNote = (Array.isArray(f.notes) ? f.notes : []).find(n => String(n || '').indexOf('IP 目标且客户端未发送 SNI') === 0); // i18n-ignore: backend note prefix
-      if(sniNote) add(QI18N.t('det.tls_verify_note'), sniNote);
       if(t.handshakeError) add(QI18N.t('ds.tls_handshake_err'), t.handshakeError);
       if(tRows.length){
         tlsHtml = `<div class="conn-head" id="tlsHead"><span>TLS</span><span class="cv">▾</span></div>` +

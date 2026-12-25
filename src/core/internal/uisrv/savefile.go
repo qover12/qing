@@ -68,7 +68,7 @@ func (a *Server) handleSaveFile(w http.ResponseWriter, r *http.Request) {
 	}
 	hook := currentSaveFileHook()
 	if hook == nil {
-		// ⚠ 这是「能力缺失」不是错误：前端看到 501 就回退浏览器下载。
+		// 无桌面壳时前端仅提示「仅桌面版支持导出」，绝不回退浏览器下载。
 		writeJSON(w, http.StatusNotImplemented, map[string]any{"ok": false, "reason": "no-native-dialog"})
 		return
 	}

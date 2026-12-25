@@ -530,6 +530,28 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 	}
 	mirrorT.applyTo(outReq)
 
+	// 直接响应（秒回）：在弱网限速与上游 roundTrip 之前短路，按需异步发往上游（不走弱网 Transport）。
+	if dr := s.matchDirectResponseRule(f); dr != nil {
+		bodyComplete := rb.cap == nil
+		doUp := func(bgReq *http.Request) (*http.Response, error) {
+			bgReq = bgReq.WithContext(withDialFlow(bgReq.Context(), f))
+			if dial, _ := chooseDialTarget(mapDialHit, ipDialTarget); dial != "" {
+				bgReq = bgReq.WithContext(withMapTarget(bgReq.Context(), dial))
+			}
+			if ipInsecure {
+				bgReq = bgReq.WithContext(withUpstreamInsecure(bgReq.Context()))
+			}
+			return s.roundTripH3(bgReq, f)
+		}
+		if !bodyComplete {
+			rb.drain()
+		}
+		if !s.respondDirectWriter(f, w, r, dr, outReq, reqBody, bodyComplete, start, doUp) {
+			panic(http.ErrAbortHandler)
+		}
+		return
+	}
+
 	switch s.throttleBeforeRequest(r.Context(), f, f.Host) {
 	case throttleHang:
 		<-r.Context().Done()

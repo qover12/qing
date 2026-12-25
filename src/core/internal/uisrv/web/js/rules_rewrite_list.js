@@ -25,6 +25,9 @@ function ruleSummary(r){
     if(on(r.bodyOn, r.bodyValue)){
       parts.push(r.bodyValue ? QI18N.t('rw.side_body_len', { side: side, n: r.bodyValue.length }) : QI18N.t('rw.side_body_empty', { side: side }));
     }
+    if(r.type === 'replaceResponse' && r.directResponse){
+      parts.push(QI18N.t('rw.direct_tag'));
+    }
     if(r.mods && r.mods.length){
       const modScopeActive = (sc) => {
         const flag = sc === 'query' ? r.queryOn : sc === 'header' ? r.headersOn : sc === 'body' ? r.bodyOn : undefined;
@@ -106,6 +109,9 @@ function rwRowHTML(r, idx, depth){
     : (r.urlPattern ? esc(r.urlPattern) : '<span class="u-fg3">' + esc(QI18N.t('rw.any_url')) + '</span>');
   const mtPre = (!r.filter && r.method && r.method !== 'ANY') ? esc(r.method) + ' ' : '';
   const bhv = RW_BHV_NAME[r.type] || sm.name || '';
+  const directBadge = (r.type === 'replaceResponse' && r.directResponse)
+    ? ` <span class="rw-tag-direct" data-tip="${esc(QI18N.t(r.directSendUpstream === false ? 'rw.direct_local_tip' : 'rw.direct_up_tip'))}">${esc(QI18N.t('rw.direct_tag'))}</span>`
+    : '';
   const dCls = window.QRFOLDER ? QRFOLDER.depthClass(depth) : '';
   return `<tr class="frow ${on ? '' : 'off'} ${sel ? 'sel' : ''}" data-id="${esc(r.id)}">
 
@@ -113,7 +119,7 @@ function rwRowHTML(r, idx, depth){
     <td><div class="nm${dCls ? ' ' + dCls : ''}">
       <span class="rw-foldind"></span><span class="rwname">${esc(r.name || QI18N.t('rw.rule_hash', { n: idx + 1 }))}</span></div></td>
     <td class="pat">${mtPre}${pat}</td>
-    <td class="bhv">${esc(bhv)}</td>
+    <td class="bhv">${esc(bhv)}${directBadge}</td>
   </tr>`;
 }
 

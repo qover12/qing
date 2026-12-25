@@ -50,16 +50,17 @@
       ? (f.reqContentType || (typeof headerVal === 'function' ? headerVal(f.reqHeaders, 'content-type') : '') || '')
       : (f.respContentType || (typeof headerVal === 'function' ? headerVal(f.respHeaders, 'content-type') : '') || '')
     ).toLowerCase();
+    const sniff = String(isReq ? (f.reqBodySniff || '') : (f.respBodySniff || '')).toLowerCase();
     const body = String(isReq ? (f.reqBody || '') : (f.respBody || ''));
     let h0 = 0;
     while(h0 < body.length && body.charCodeAt(h0) <= 32) h0++;
     const head = body.slice(h0, h0 + 260).toLowerCase();
     const ext = previewExtOf(f);
 
-    if(/image\/svg\+xml/.test(ct) || ext === '.svg' || head.startsWith('<svg') || (/^<\?xml/.test(head) && head.includes('<svg'))){
+    if(sniff === 'svg' || /image\/svg\+xml/.test(ct) || ext === '.svg' || head.startsWith('<svg') || (/^<\?xml/.test(head) && head.includes('<svg'))){
       return 'svg';
     }
-    if(/text\/html|application\/xhtml\+xml/.test(ct) || ext === '.html' || ext === '.htm' ||
+    if(sniff === 'html' || /text\/html|application\/xhtml\+xml/.test(ct) || ext === '.html' || ext === '.htm' ||
        head.startsWith('<!doctype html') || head.startsWith('<html') || head.startsWith('<head') || head.startsWith('<body')){
       return 'html';
     }
@@ -78,7 +79,7 @@
     if(/^font\//.test(ct) || /font-(woff|ttf|otf|sfnt)|vnd\.ms-fontobject/.test(ct) || ['.woff2', '.woff', '.ttf', '.otf'].includes(ext)){
       return 'font';
     }
-    if(/xml/.test(ct) || ['.xml', '.rss', '.atom', '.xhtml'].includes(ext) || head.startsWith('<?xml') || head.startsWith('<rss') || head.startsWith('<feed')){
+    if(sniff === 'xml' || /xml/.test(ct) || ['.xml', '.rss', '.atom', '.xhtml'].includes(ext) || head.startsWith('<?xml') || head.startsWith('<rss') || head.startsWith('<feed')){
       return 'xml';
     }
     return '';
@@ -145,6 +146,16 @@
       return side === 'req' ? (f.reqBody || '') : (f.respBody || '');
     }
     try{
+      if(side === 'req' && typeof ensureReqBodyRaw === 'function' && typeof isReqBodyLite === 'function' && isReqBodyLite(f)){
+        await ensureReqBodyRaw(f);
+        f[flag] = true;
+        return f.reqBody || '';
+      }
+      if(side === 'resp' && typeof ensureRespBodyLoaded === 'function' && typeof isRespBodyLite === 'function' && isRespBodyLite(f)){
+        await ensureRespBodyLoaded(f, { needBytes: false });
+        f[flag] = true;
+        return f.respBody || '';
+      }
       const r = await fetch(previewStreamUrl(side, f), { cache: 'no-store' });
       if(!r.ok) throw new Error('HTTP ' + r.status);
       const buf = new Uint8Array(await r.arrayBuffer());
@@ -356,11 +367,25 @@
     }
 
     let filterQ = '';
+    let filterCs = false;
+    let filterRe = false;
+    let filterCur = 0;
+    let curRx = null;
+    let curRxErr = false;
+    let matchedNodes = 0;
     let maxDepth = 3;
+    let findCtrl = null;
+    const countXmlNodes = (el) => {
+      let n = 1;
+      for(let i = 0; i < el.children.length; i++) n += countXmlNodes(el.children[i]);
+      return n;
+    };
+    const totalXmlNodes = countXmlNodes(rootEl);
+
     host.innerHTML =
       `<div class="qd-preview-wrap"><div class="qd-jtree-wrap">` +
         `<div class="qd-jtree-bar">` +
-          `<div class="qd-filter-box">${ICONS.search}<input type="text" data-xt-filter="1" data-qsearch placeholder="${esc(QI18N.t('dp.xml_filter_ph'))}" spellcheck="false"></div>` +
+          QFINDBAR.inlineHTML({ attr: 'data-xt-filter="1"', placeholder: QI18N.t('dp.xml_filter_ph') }) +
           `<button type="button" class="btn sm" data-xt-act="expandAll">${esc(QI18N.t('dp.expand_all'))}</button>` +
           `<button type="button" class="btn sm" data-xt-act="collapseAll">${esc(QI18N.t('dp.collapse_all'))}</button>` +
           `<span class="qd-jtree-meta">${esc(QI18N.t('dp.xml_tree'))}</span>` +
@@ -369,25 +394,33 @@
       `</div></div>`;
 
     const scrollEl = host.querySelector('.qd-jtree-scroll');
-    const filterInp = host.querySelector('[data-xt-filter]');
 
-    function xmlMatches(el, qLow){
-      if(!qLow) return true;
-      if(el.tagName.toLowerCase().includes(qLow)) return true;
+    function xmlSelfMatches(el, rx){
+      if(!rx) return false;
+      if(QFINDBAR.matchText(el.tagName, rx)) return true;
       for(let i = 0; i < el.attributes.length; i++){
         const a = el.attributes[i];
-        if(a.name.toLowerCase().includes(qLow) || a.value.toLowerCase().includes(qLow)) return true;
+        if(QFINDBAR.matchText(a.name, rx) || QFINDBAR.matchText(a.value, rx)) return true;
       }
       for(let c = el.firstChild; c; c = c.nextSibling){
-        if(c.nodeType === 3 && (c.nodeValue || '').toLowerCase().includes(qLow)) return true;
-        if(c.nodeType === 1 && xmlMatches(c, qLow)) return true;
+        if((c.nodeType === 3 || c.nodeType === 4) && QFINDBAR.matchText(c.nodeValue || '', rx)) return true;
+      }
+      return false;
+    }
+
+    function xmlMatches(el, rx){
+      if(!rx) return true;
+      if(xmlSelfMatches(el, rx)) return true;
+      for(let c = el.firstChild; c; c = c.nextSibling){
+        if(c.nodeType === 1 && xmlMatches(c, rx)) return true;
       }
       return false;
     }
 
     function buildXmlNode(el, depth, forceExp){
-      const qLow = filterQ.trim().toLowerCase();
-      if(qLow && !xmlMatches(el, qLow)) return null;
+      if(curRx && !xmlMatches(el, curRx)) return null;
+      const selfHit = !!(curRx && xmlSelfMatches(el, curRx));
+      if(selfHit) matchedNodes++;
 
       const childEls = Array.from(el.children || []);
       let directText = '';
@@ -396,12 +429,12 @@
       }
       directText = directText.trim();
       const hasChildren = childEls.length > 0;
-      const expandedInit = hasChildren && (forceExp !== undefined ? forceExp : (qLow ? true : depth < maxDepth));
+      const expandedInit = hasChildren && (forceExp !== undefined ? forceExp : (curRx ? true : depth < maxDepth));
 
       const wrap = document.createElement('div');
       wrap.className = 'qd-jn-wrap';
       const row = document.createElement('div');
-      row.className = 'qd-jn-row';
+      row.className = 'qd-jn-row' + (selfHit ? ' hit' : '');
 
       const toggle = document.createElement('span');
       toggle.className = 'qd-jn-toggle' + (!hasChildren ? ' leaf' : (expandedInit ? '' : ' collapsed'));
@@ -415,13 +448,16 @@
 
       const tagSpan = document.createElement('span');
       tagSpan.className = 'qd-xml-name';
-      tagSpan.textContent = el.tagName;
+      if(selfHit) tagSpan.innerHTML = QFINDBAR.highlightText(el.tagName, curRx);
+      else tagSpan.textContent = el.tagName;
       row.appendChild(tagSpan);
 
       for(let i = 0; i < el.attributes.length; i++){
         const a = el.attributes[i];
         const aEl = document.createElement('span');
-        aEl.innerHTML = ` <span class="qd-xml-attr">${esc(a.name)}</span><span class="qd-xml-punct">=</span><span class="qd-xml-aval">"${esc(a.value)}"</span>`;
+        const nHtml = selfHit ? QFINDBAR.highlightText(a.name, curRx) : esc(a.name);
+        const vHtml = selfHit ? QFINDBAR.highlightText(a.value, curRx) : esc(a.value);
+        aEl.innerHTML = ` <span class="qd-xml-attr">${nHtml}</span><span class="qd-xml-punct">=</span><span class="qd-xml-aval">"${vHtml}"</span>`;
         row.appendChild(aEl);
       }
 
@@ -438,7 +474,8 @@
       } else if(directText){
         const vEl = document.createElement('span');
         vEl.className = 'qd-jn-val t-str';
-        vEl.textContent = directText;
+        if(selfHit) vEl.innerHTML = QFINDBAR.highlightText(directText, curRx);
+        else vEl.textContent = directText;
         row.appendChild(vEl);
       }
 
@@ -466,7 +503,7 @@
             if(directText){
               const tRow = document.createElement('div');
               tRow.className = 'qd-jn-row';
-              tRow.innerHTML = `<span class="qd-jn-val t-str">${esc(directText)}</span>`;
+              tRow.innerHTML = `<span class="qd-jn-val t-str">${curRx ? QFINDBAR.highlightText(directText, curRx) : esc(directText)}</span>`;
               box.appendChild(tRow);
             }
             childEls.forEach(ch => {
@@ -487,22 +524,58 @@
       return wrap;
     }
 
-    function paint(forceExp){
+    function syncXmlHits(scrollCur){
+      const hits = curRx ? Array.from(scrollEl.querySelectorAll('mark.search-mark')) : [];
+      if(hits.length){
+        filterCur = QFINDBAR.setCurrentHit(hits, filterCur, scrollCur);
+      } else {
+        filterCur = 0;
+      }
+      if(findCtrl){
+        findCtrl.updateStatus({
+          q: filterQ, cur: filterCur, hits: hits.length,
+          rowMatched: matchedNodes, rowTotal: totalXmlNodes, err: curRxErr
+        });
+      }
+    }
+
+    function paint(forceExp, scrollCur){
       scrollEl.innerHTML = rssHtml;
+      const built = QFINDBAR.buildRx(filterQ, filterCs, filterRe);
+      curRx = built.rx;
+      curRxErr = built.err;
+      matchedNodes = 0;
       const rootNode = buildXmlNode(rootEl, 0, forceExp);
       if(rootNode) scrollEl.appendChild(rootNode);
       else scrollEl.insertAdjacentHTML('beforeend', `<div class="qd-empty">${esc(QI18N.t('dp.no_match_node'))}</div>`);
+      syncXmlHits(!!scrollCur);
     }
 
-    let tm = 0;
-    filterInp.addEventListener('input', () => {
-      filterQ = filterInp.value;
-      clearTimeout(tm);
-      tm = setTimeout(() => paint(undefined), 120);
+    findCtrl = QFINDBAR.bindInline(host, {
+      debounceMs: 120,
+      onChange(st){
+        filterQ = st.q;
+        filterCs = st.cs;
+        filterRe = st.re;
+        filterCur = 0;
+        paint(undefined, true);
+      },
+      onStep(delta){
+        if(!curRx) return;
+        const hits = scrollEl.querySelectorAll('mark.search-mark');
+        if(!hits.length) return;
+        filterCur = QFINDBAR.setCurrentHit(hits, filterCur + delta, true);
+        if(findCtrl){
+          findCtrl.updateStatus({
+            q: filterQ, cur: filterCur, hits: hits.length,
+            rowMatched: matchedNodes, rowTotal: totalXmlNodes, err: false
+          });
+        }
+      }
     });
-    host.querySelector('[data-xt-act="expandAll"]').onclick = () => { maxDepth = 32; paint(true); };
-    host.querySelector('[data-xt-act="collapseAll"]').onclick = () => { maxDepth = 0; paint(false); };
-    paint(undefined);
+    host.querySelector('[data-xt-act="expandAll"]').onclick = () => { maxDepth = 32; paint(true, false); };
+    host.querySelector('[data-xt-act="collapseAll"]').onclick = () => { maxDepth = 0; paint(false, false); };
+    paint(undefined, false);
   }
 
   async function mountPreviewViewer(host, side, f, opts){

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"qing/core/internal/proxy"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -27,6 +28,7 @@ type batchIndexEntry struct {
 	StartedAt     int64  `json:"startedAt"`
 	EndedAt       int64  `json:"endedAt,omitempty"`
 	Count         int    `json:"count"`
+	SizeBytes     int64  `json:"sizeBytes,omitempty"`
 	Reason        string `json:"reason,omitempty"`
 	Star          bool   `json:"star,omitempty"`
 	Name          string `json:"name,omitempty"`
@@ -49,6 +51,7 @@ func batchToIndexEntry(b *Batch) batchIndexEntry {
 		StartedAt:     b.StartedAt,
 		EndedAt:       b.EndedAt,
 		Count:         cnt,
+		SizeBytes:     b.SizeBytes,
 		Reason:        b.Reason,
 		Star:          b.Star,
 		Name:          b.Name,
@@ -63,6 +66,7 @@ func indexEntryToBatch(e batchIndexEntry) *Batch {
 		StartedAt:     e.StartedAt,
 		EndedAt:       e.EndedAt,
 		Count:         e.Count,
+		SizeBytes:     e.SizeBytes,
 		Reason:        e.Reason,
 		Star:          e.Star,
 		Name:          e.Name,
@@ -328,6 +332,9 @@ func (s *Store) loadBatchLocked(batchID string) (*Batch, error) {
 				b.Star = dm.Star
 				b.Name = dm.Name
 				b.LegacySummary = dm.LegacySummary
+				if dm.DirBytes > 0 {
+					b.SizeBytes = dm.DirBytes
+				}
 			} else {
 				if dm.EndedAt > b.EndedAt {
 					b.EndedAt = dm.EndedAt
@@ -335,6 +342,9 @@ func (s *Store) loadBatchLocked(batchID string) (*Batch, error) {
 				if dm.MetaOverride {
 					b.Name = dm.Name
 					b.Star = dm.Star
+				}
+				if dm.DirBytes > 0 {
+					b.SizeBytes = dm.DirBytes
 				}
 			}
 		}
@@ -454,6 +464,7 @@ func (s *Store) writeMetaDisk(batchID string, b *Batch, batchSize int64, batchMo
 		ListReady:              listReady,
 		ListNdjsonReady:        hasListND,
 		ListV2:                 listReady || hasListND,
+		DirBytes:               b.SizeBytes,
 	}
 	s.writeMetaDiskFull(batchID, dm)
 }
@@ -498,6 +509,7 @@ func (s *Store) writeSidecarIndexes(b *Batch) {
 		ListReady:              listReady,
 		ListNdjsonReady:        listNDReady,
 		ListV2:                 listReady || listNDReady,
+		DirBytes:               b.SizeBytes,
 	}
 	s.writeMetaDiskFull(b.ID, dm)
 	mSz, mMod, _ := statOptional(filepath.Join(dir, "meta.json"))
@@ -512,6 +524,7 @@ func (s *Store) putMetaCache(batchID string, b *Batch, bSz int64, bMod time.Time
 		StartedAt:     b.StartedAt,
 		EndedAt:       b.EndedAt,
 		Count:         b.Count,
+		SizeBytes:     b.SizeBytes,
 		Reason:        b.Reason,
 		Star:          b.Star,
 		Name:          b.Name,
@@ -639,7 +652,7 @@ func (s *Store) loadBatchMetaLocked(batchID string) (*Batch, error) {
 				dm.FlowsNdjsonModUnixNano == ndMod.UnixNano() {
 				b := &Batch{
 					ID: dm.ID, AppRunID: dm.AppRunID, StartedAt: dm.StartedAt, EndedAt: dm.EndedAt,
-					Count: dm.Count, Reason: dm.Reason, Star: dm.Star, Name: dm.Name, LegacySummary: dm.LegacySummary,
+					Count: dm.Count, SizeBytes: dm.DirBytes, Reason: dm.Reason, Star: dm.Star, Name: dm.Name, LegacySummary: dm.LegacySummary,
 				}
 				if b.ID == "" {
 					b.ID = batchID
@@ -661,7 +674,7 @@ func (s *Store) loadBatchMetaLocked(batchID string) (*Batch, error) {
 		s.putMetaCache(batchID, b, bSz, bMod, ndSz, ndMod, mSz2, mMod2)
 		return &Batch{
 			ID: b.ID, AppRunID: b.AppRunID, StartedAt: b.StartedAt, EndedAt: b.EndedAt,
-			Count: b.Count, Reason: b.Reason, Star: b.Star, Name: b.Name, LegacySummary: b.LegacySummary,
+			Count: b.Count, SizeBytes: b.SizeBytes, Reason: b.Reason, Star: b.Star, Name: b.Name, LegacySummary: b.LegacySummary,
 		}, nil
 	}
 
@@ -675,6 +688,7 @@ func (s *Store) loadBatchMetaLocked(batchID string) (*Batch, error) {
 		StartedAt     int64           `json:"startedAt"`
 		EndedAt       int64           `json:"endedAt"`
 		Count         int             `json:"count"`
+		SizeBytes     int64           `json:"sizeBytes"`
 		Reason        string          `json:"reason"`
 		Star          bool            `json:"star"`
 		Name          string          `json:"name"`
@@ -686,7 +700,7 @@ func (s *Store) loadBatchMetaLocked(batchID string) (*Batch, error) {
 	}
 	b := &Batch{
 		ID: m.ID, AppRunID: m.AppRunID, StartedAt: m.StartedAt, EndedAt: m.EndedAt,
-		Count: m.Count, Reason: m.Reason, Star: m.Star, Name: m.Name, LegacySummary: m.LegacySummary,
+		Count: m.Count, SizeBytes: m.SizeBytes, Reason: m.Reason, Star: m.Star, Name: m.Name, LegacySummary: m.LegacySummary,
 	}
 	if b.ID == "" {
 		b.ID = batchID
@@ -833,6 +847,7 @@ func (s *Store) loadListPageEntryLocked(batchID string) (*listPageCacheEntry, er
 			ID: b.ID, AppRunID: b.AppRunID, StartedAt: b.StartedAt, EndedAt: b.EndedAt,
 			Count: len(lines), Reason: b.Reason, Star: b.Star, Name: b.Name, LegacySummary: b.LegacySummary,
 		}
+		oldTop := batchTopIndexBytes(dir)
 		listNDReady := atomicWrite(filepath.Join(dir, "list.ndjson"), ndBuf.Bytes()) == nil
 		listReady := dm.ListReady && dm.ListV2
 		if !listReady {
@@ -842,18 +857,31 @@ func (s *Store) loadListPageEntryLocked(batchID string) (*listPageCacheEntry, er
 				}
 			}
 		}
+		dirBytes := dm.DirBytes
+		if dirBytes > 0 {
+			if deltaTop := batchTopIndexBytes(dir) - oldTop; deltaTop != 0 {
+				dirBytes += deltaTop
+				if dirBytes < 0 {
+					dirBytes = 0
+				}
+			}
+		}
+		meta.SizeBytes = dirBytes
 		newDM := batchMetaDisk{
 			ID: meta.ID, AppRunID: meta.AppRunID, StartedAt: meta.StartedAt, EndedAt: meta.EndedAt,
 			Count: meta.Count, Reason: meta.Reason, Star: meta.Star, Name: meta.Name, LegacySummary: meta.LegacySummary,
 			BatchSize: bSz, BatchModUnixNano: bMod.UnixNano(),
 			FlowsNdjsonSize: ndSz, FlowsNdjsonModUnixNano: ndMod.UnixNano(),
 			ListReady: listReady, ListNdjsonReady: listNDReady, ListV2: true,
-			DirBytes: dm.DirBytes, MetaOverride: dm.MetaOverride,
+			DirBytes: dirBytes, MetaOverride: dm.MetaOverride,
 		}
 		s.writeMetaDiskFull(batchID, newDM)
 		mSz2, mMod2, _ := statOptional(filepath.Join(dir, "meta.json"))
 		lndSz2, lndMod2, _ := statOptional(filepath.Join(dir, "list.ndjson"))
 		s.putMetaCache(batchID, &meta, bSz, bMod, ndSz, ndMod, mSz2, mMod2)
+		if dirBytes > 0 {
+			s.upsertBatchesIndex(&meta)
+		}
 		sig = fmt.Sprintf("%d:%d|%d:%d|%d:%d|%d:%d",
 			bSz, bMod.UnixNano(), ndSz, ndMod.UnixNano(), mSz2, mMod2.UnixNano(), lndSz2, lndMod2.UnixNano())
 	}
@@ -1018,12 +1046,21 @@ func (s *Store) BatchLiteRaw(batchID string) ([]byte, error) {
 	}
 	listPath := filepath.Join(dir, "list.json")
 	if _, statErr := os.Stat(listPath); os.IsNotExist(statErr) {
+		oldTop := batchTopIndexBytes(dir)
 		if atomicWrite(listPath, raw) == nil {
 			bSz2, bMod2, _, ndSz2, ndMod2, _, _ := batchIndexSig(dir)
 			_, _, hasListND := statOptional(filepath.Join(dir, "list.ndjson"))
 			var dm batchMetaDisk
 			if mdata, rerr := os.ReadFile(filepath.Join(dir, "meta.json")); rerr == nil {
 				_ = json.Unmarshal(mdata, &dm)
+			}
+			if dm.DirBytes > 0 {
+				if deltaTop := batchTopIndexBytes(dir) - oldTop; deltaTop != 0 {
+					dm.DirBytes += deltaTop
+					if dm.DirBytes < 0 {
+						dm.DirBytes = 0
+					}
+				}
 			}
 			dm.ID = entry.meta.ID
 			dm.AppRunID = entry.meta.AppRunID
@@ -1042,6 +1079,11 @@ func (s *Store) BatchLiteRaw(batchID string) ([]byte, error) {
 			dm.ListNdjsonReady = hasListND
 			dm.ListV2 = true
 			s.writeMetaDiskFull(batchID, dm)
+			if dm.DirBytes > 0 {
+				m := entry.meta
+				m.SizeBytes = dm.DirBytes
+				s.upsertBatchesIndex(&m)
+			}
 		}
 	}
 	return raw, nil
@@ -1158,6 +1200,63 @@ func (s *Store) ReqBodyPath(batchID, flowID string) (string, bool) {
 		return p, true
 	}
 	return "", false
+}
+
+// OrigBodyPath 返回某会话断点修改/中止前原始响应快照的字节路径。
+func (s *Store) OrigBodyPath(batchID, flowID string) (string, bool) {
+	defer s.readLock(batchID)()
+	p := filepath.Join(s.flowDir(batchID, flowID), "resp_orig.bin")
+	if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+		return p, true
+	}
+	return "", false
+}
+
+// DraftBodyPath 返回某会话断点未生效草稿快照的字节路径。
+func (s *Store) DraftBodyPath(batchID, flowID string) (string, bool) {
+	defer s.readLock(batchID)()
+	p := filepath.Join(s.flowDir(batchID, flowID), "resp_draft.bin")
+	if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+		return p, true
+	}
+	return "", false
+}
+
+// FlowLite 读取历史会话的轻元数据：优先直接复用批次索引里的 ArchiveSummary
+// （已包含完整请求/响应头与基础元信息），避免点开历史会话看头/Cookie 时整份读盘反序列化 flow.json；
+// 仅在缺失索引摘要、旧版缺头批次或存在断点快照时回退读取 flow.json。
+func (s *Store) FlowLite(batchID, flowID string) (*proxy.Flow, error) {
+	defer s.readLock(batchID)()
+	if b, err := s.loadBatchLocked(batchID); err == nil && b != nil {
+		for _, sum := range b.Flows {
+			if sum == nil || sum.ID != flowID {
+				continue
+			}
+			hasBreakpoint := sum.BreakpointDraftDirty || slices.Contains(sum.Interceptors, "breakpoint")
+			hasHeaderInfo := len(sum.ReqHeaders) > 0 || len(sum.RespHeaders) > 0 || (sum.ReqHeadersSize == 0 && sum.RespHeadersSize == 0)
+			if !hasBreakpoint && hasHeaderInfo {
+				cp := *sum
+				cp.ReqHeaders = append([][2]string(nil), sum.ReqHeaders...)
+				cp.RespHeaders = append([][2]string(nil), sum.RespHeaders...)
+				cp.ReqTrailers = append([][2]string(nil), sum.ReqTrailers...)
+				cp.RespTrailers = append([][2]string(nil), sum.RespTrailers...)
+				cp.Interceptors = append([]string(nil), sum.Interceptors...)
+				cp.Notes = append([]string(nil), sum.Notes...)
+				fdir := s.flowDir(batchID, flowID)
+				if st, serr := os.Stat(filepath.Join(fdir, "resp.bin")); serr == nil {
+					cp.RespBodyFile = filepath.Join(fdir, "resp.bin")
+					cp.RespBodyFileSize = st.Size()
+				}
+				if st, serr := os.Stat(filepath.Join(fdir, "req.bin")); serr == nil {
+					cp.ReqBodyFile = filepath.Join(fdir, "req.bin")
+					cp.ReqBodyFileSize = st.Size()
+				}
+				return &cp, nil
+			}
+			break
+		}
+	}
+	return s.flowLocked(batchID, flowID)
 }
 
 // WSLogPath 返回某会话归档的 ws 消息日志路径（ws.json 的 FileOff/FileLen 指向它）。

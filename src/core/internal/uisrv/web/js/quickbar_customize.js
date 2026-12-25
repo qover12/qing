@@ -273,7 +273,7 @@
           itemSelector: '.qb-row',
           draggingClass: 'qb-dragging',
           scrollEl: () => dlg.querySelector('.rpd-body') || list,
-          ignoreSelector: '[data-qdrag-ignore], button, input, label.sw',
+          ignoreSelector: '[data-qdrag-ignore], button, input, .switch, .sw',
           onCommit: (ctx) => {
             if(!ctx.didMove) return;
             const body = dlg.querySelector('.rpd-body');

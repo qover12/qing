@@ -21,25 +21,16 @@ void main() {
   late String mockAddr;
   late List<String> receivedRequests;
   late String mockMode;
-  late bool mockAllFilesGranted;
   late String mockStoragePath;
   late String mockEffectiveStoragePath;
-  late Map<String, dynamic> mockPickFolderResult;
   HttpOverrides? prevHttpOverrides;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     receivedRequests = [];
     mockMode = 'standalone';
-    mockAllFilesGranted = true;
     mockStoragePath = '';
     mockEffectiveStoragePath = '/data/user/0/com.qing.proxy/files/qing_core';
-    mockPickFolderResult = <String, dynamic>{
-      'ok': true,
-      'pickedPath': '/storage/emulated/0/Documents/MyLogs',
-      'resolvedPath': '/storage/emulated/0/Documents/MyLogs/Qing',
-      'appendedQing': true,
-    };
     prevHttpOverrides = HttpOverrides.current;
     HttpOverrides.global = null;
 
@@ -151,13 +142,6 @@ void main() {
             'externalDir':
                 '/storage/emulated/0/Android/data/com.qing.proxy/files/qing_storage',
           };
-        case 'hasAllFilesAccess':
-          return <String, dynamic>{'granted': mockAllFilesGranted};
-        case 'requestAllFilesAccess':
-          mockAllFilesGranted = true;
-          return <String, dynamic>{'granted': true, 'requested': true};
-        case 'pickStorageFolder':
-          return mockPickFolderResult;
         default:
           return <String, dynamic>{'ok': true};
       }
@@ -388,12 +372,11 @@ void main() {
     expect(find.text('数据存储目录'), findsOneWidget);
     expect(find.text('内部私有目录（默认）'), findsOneWidget);
     expect(find.text('外部应用专属目录'), findsOneWidget);
-    expect(find.text('自定义文件夹'), findsOneWidget);
+    expect(find.text('自定义文件夹'), findsNothing);
     expect(find.byType(TextField), findsNothing);
   });
 
-  testWidgets('自定义文件夹按需申请权限并自动衔接选择器与 Qing 子目录提示', (tester) async {
-    mockAllFilesGranted = false;
+  testWidgets('切换外部应用专属目录无需外部权限并弹出迁移确认框', (tester) async {
     final ctrl = await buildCtrl();
     addTearDown(ctrl.dispose);
     await tester.binding.setSurfaceSize(const Size(360, 760));
@@ -401,9 +384,9 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-          locale: const Locale('zh'),
-          supportedLocales: AppLocalizations.supportedLocales,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+        locale: const Locale('zh'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
         theme: buildQingTheme(kDefaultAccentColor, Brightness.dark),
         home: Builder(
           builder: (ctx) => Scaffold(
@@ -427,32 +410,21 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );
       await tester.pump(const Duration(milliseconds: 80));
-      if (find.text('自定义文件夹').evaluate().isNotEmpty) break;
+      if (find.text('外部应用专属目录').evaluate().isNotEmpty) break;
     }
     await tester.pumpAndSettle();
-    await tester.tap(find.text('自定义文件夹'));
+    await tester.tap(find.text('外部应用专属目录'));
     await tester.pumpAndSettle();
-    expect(find.byType(TextField), findsNothing);
-
-    await tester.tap(find.widgetWithText(FilledButton, '选择文件夹'));
-    await tester.pumpAndSettle();
-    expect(find.text('需要「所有文件访问权限」'), findsOneWidget);
-
-    await tester.tap(find.text('前往授权'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('/storage/emulated/0/Documents/MyLogs/Qing'),
-      findsOneWidget,
-    );
-    expect(
-      find.textContaining('已自动附加 Qing 子目录'),
-      findsOneWidget,
-    );
+    expect(find.text('自定义文件夹'), findsNothing);
+    expect(find.text('需要「所有文件访问权限」'), findsNothing);
     expect(find.widgetWithText(FilledButton, '迁移并应用'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, '迁移并应用'));
+    await tester.pumpAndSettle();
+    expect(find.text('开始迁移'), findsOneWidget);
   });
 
-  testWidgets('权限失效时显示横幅并支持无迁移切回默认目录', (tester) async {
-    mockAllFilesGranted = false;
+  testWidgets('历史遗留自定义目录显示横幅并支持无迁移切回默认目录', (tester) async {
     mockStoragePath = '/storage/emulated/0/Documents/Qing';
     mockEffectiveStoragePath = '/storage/emulated/0/Documents/Qing';
     final ctrl = await buildCtrl();
@@ -472,7 +444,7 @@ void main() {
     await pumpUntilReady(tester);
 
     expect(find.text('存储目录访问权限已失效'), findsOneWidget);
-    expect(find.text('前往重新授权'), findsOneWidget);
+    expect(find.text('前往重新授权'), findsNothing);
     expect(find.text('切回默认目录'), findsOneWidget);
 
     await tester.tap(find.text('切回默认目录'));

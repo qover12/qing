@@ -21,7 +21,6 @@ package uisrv
 // 迁移逻辑见 migrateIgnoreHostsLocked。
 
 import (
-	"qing/core/internal/i18n"
 	"encoding/json"
 	"log"
 	"net"
@@ -29,6 +28,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"qing/core/internal/i18n"
 	"strings"
 	"sync"
 
@@ -55,6 +55,15 @@ func (a *Server) sslProxyingPath() string {
 		return ""
 	}
 	return filepath.Join(filepath.Dir(a.configPath), sslProxyingFileName)
+}
+
+// reloadSSLProxying 在外部导入覆盖 sslproxying.json 后重读磁盘并重新下发给代理内核。
+func (a *Server) reloadSSLProxying() {
+	a.sslmu.Lock()
+	defer a.sslmu.Unlock()
+	a.sslui = nil
+	a.loadSSLProxying()
+	a.applySSLProxyingLocked()
 }
 
 // loadSSLProxying 首次读盘（或返回默认）。调用方必须持有 a.sslmu。

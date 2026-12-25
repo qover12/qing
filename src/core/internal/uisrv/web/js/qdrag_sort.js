@@ -10,7 +10,7 @@ window.QDRAGSORT = (() => {
   const FLIP_MS = 150;
   const SETTLE_MS = 140;
   const EASE_OUT = 'cubic-bezier(.22,1,.36,1)';
-  const DEFAULT_IGNORE = '[data-qdrag-ignore], button, input, select, textarea, a, label.sw, .col-resizer, .qlist-resizer';
+  const DEFAULT_IGNORE = '[data-qdrag-ignore], button, input, select, textarea, a, .switch, .sw, .col-resizer, .qlist-resizer';
 
   let _suppressClickUntil = 0;
   let _clickGuardBound = false;

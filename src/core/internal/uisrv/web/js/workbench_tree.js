@@ -542,6 +542,7 @@ const FAV_KEEP = [
   'reqStartMs','reqEndMs','respStartMs','respEndMs','durationMs','time',
   'reqSize','respSize','totalSize','reqBodySize','respBodySize','reqHeadersSize','respHeadersSize',
   'reqContentType','respContentType','highlight','remark','read','interceptors','interceptorHits','notes','error',
+  'directResponse','directUpstream','directUpstreamStatus','directUpstreamError',
   'appName','clientModel','source',
 ];
 function favSnapshot(f){

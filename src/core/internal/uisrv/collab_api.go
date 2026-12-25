@@ -393,6 +393,22 @@ func shouldSwitchListenIPForCollab(listenIP, reqHost string) bool {
 	return false
 }
 
+func (a *Server) desktopIdentityMeta() (hostName, caSha256, caHashFile string) {
+	hostName, _ = os.Hostname()
+	if strings.TrimSpace(hostName) == "" {
+		hostName = "qing Desktop"
+	}
+	if a.certMgr != nil {
+		caSha256 = a.certMgr.CAInfo().SHA256
+		if der := a.certMgr.CADERBytes(); len(der) > 0 {
+			if h, err := subjectHashOld(der); err == nil {
+				caHashFile = fmt.Sprintf("%08x.0", h)
+			}
+		}
+	}
+	return hostName, caSha256, caHashFile
+}
+
 // handleCollabStartCapture 允许已配对的手机在协同模式下请求开启桌面端抓包监听。
 // 当桌面端处于纯看包态或未抓包（暂停）态时，默认拒绝未显式标记 manual:true 的后台自动唤起，
 // 防止手机端后台自愈在用户关闭/暂停桌面端后悄悄重新拉起监听。
@@ -439,6 +455,7 @@ func (a *Server) handleCollabStartCapture(w http.ResponseWriter, r *http.Request
 
 	needSwitchListen := shouldSwitchListenIPForCollab(listenIP, r.Host)
 	if running && wasCapturing && !needSwitchListen {
+		hostName, caSha256, caHashFile := a.desktopIdentityMeta()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":         true,
 			"capturing":  true,
@@ -446,6 +463,9 @@ func (a *Server) handleCollabStartCapture(w http.ResponseWriter, r *http.Request
 			"uiPort":     a.uiPortNumber(),
 			"desktopId":  a.desktopID(),
 			"instanceId": a.serverInstanceID(),
+			"name":       hostName,
+			"caSha256":   caSha256,
+			"caHashFile": caHashFile,
 			"listen":     liveAddr,
 			"alreadyOn":  true,
 		})
@@ -480,6 +500,7 @@ func (a *Server) handleCollabStartCapture(w http.ResponseWriter, r *http.Request
 	a.cfgMu.Lock()
 	port = a.cfg.Port
 	a.cfgMu.Unlock()
+	hostName, caSha256, caHashFile := a.desktopIdentityMeta()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":         true,
 		"capturing":  true,
@@ -487,6 +508,9 @@ func (a *Server) handleCollabStartCapture(w http.ResponseWriter, r *http.Request
 		"uiPort":     a.uiPortNumber(),
 		"desktopId":  a.desktopID(),
 		"instanceId": a.serverInstanceID(),
+		"name":       hostName,
+		"caSha256":   caSha256,
+		"caHashFile": caHashFile,
 		"listen":     addr,
 	})
 }

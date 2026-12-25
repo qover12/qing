@@ -845,6 +845,33 @@ function aiEffectiveSendMode(){
   const m = aiS.overrideMode || aiS.sendMode || 'queue';
   return m === 'interrupt' ? 'interrupt' : 'queue';
 }
+function aiFocusInput(){
+  const inp = document.getElementById('aiInput');
+  if(!inp || inp.disabled) return false;
+  // 若用户正在其他输入控件中输入，或存在打开的浮层/弹窗，避免抢走焦点。
+  const ae = document.activeElement;
+  if(ae && ae !== inp && ae !== document.body && ae !== document.documentElement){
+    const tag = ae.tagName;
+    if(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ae.isContentEditable){
+      return false;
+    }
+  }
+  const popIds = ['aiModelPop', 'aiCtxList', 'aiPlusMenu', 'aiTriggerPop'];
+  for(let i = 0; i < popIds.length; i++){
+    const el = document.getElementById(popIds[i]);
+    if(el && !el.hidden && el.offsetParent !== null) return false;
+  }
+  // 窄屏下侧栏以抽屉形式覆盖主对话区，打开时避让；宽屏常驻侧栏不阻断聚焦。
+  const pg = document.getElementById('aiPage');
+  if(pg && pg.classList.contains('histopen') && window.innerWidth <= 900) return false;
+  const dialogs = document.querySelectorAll('.dlg.show, .modal.show, .ov.show, dialog[open], [role="dialog"]:not([hidden])');
+  for(let i = 0; i < dialogs.length; i++){
+    const d = dialogs[i];
+    if(d && d.offsetParent !== null) return false;
+  }
+  try{ inp.focus(); return true; }catch(e){ return false; }
+}
+window.aiFocusInput = aiFocusInput;
 function aiHasDraftContent(){
   const inp = document.getElementById('aiInput');
   const txt = inp ? inp.value.trim() : '';
@@ -2086,4 +2113,5 @@ async function initAIWindow(){
   aiSyncSendControls();
   aiFillEfforts();
   hideBootMask();
+  aiFocusInput();
 }

@@ -163,7 +163,8 @@ function buildJsonRowsHTML(rawLines, hlLines, fromIdx, toIdx){
     const ln = qhlLineHtmlWithCap(rawLines[idx], hlLines ? hlLines[idx] : null, 'json');
     const trimmed = rawLines[idx].trim();
     const isOpen = /[{[]\s*$/.test(trimmed);
-    const fold = isOpen ? '<span class="jfold" data-ln="'+idx+'">▾</span>' : '<span class="jfold leaf">▾</span>';
+    const _jfSvg = qSvg('ui_chevron_down');
+    const fold = isOpen ? `<span class="jfold" data-ln="${idx}">${_jfSvg}</span>` : `<span class="jfold leaf">${_jfSvg}</span>`;
     rows += `<div class="jrow"><span class="jln">${idx + 1}</span>${fold}<span class="jcontent">${ln || ' '}</span></div>`;
   }
   return rows;
@@ -420,7 +421,10 @@ async function loadLargeRespText(f, which, side, opts){
     f._largeLoading = false;
     if(typeof syncLoadedBodyToCache === 'function') syncLoadedBodyToCache(f, isReq ? 'req' : 'resp');
     const cur = typeof resolveCurrentDetailFlow === 'function' ? resolveCurrentDetailFlow(f, isReq ? 'req' : 'resp') : (state._detailCache === f ? f : null);
-    if(cur) renderDetailBody(cur);
+    if(cur){
+      if(window.QDetail && typeof window.QDetail.renderSide === 'function') window.QDetail.renderSide(isReq ? 'req' : 'resp', cur);
+      else renderDetailBody(cur);
+    }
   }
 }
 
@@ -881,9 +885,10 @@ function vbodyRowHTML(lines, row, isJson, lang, headHtml, expandedLines){
   if(isJson){
     const inner = canColor ? qhlLines(visRaw, 'json').join('') : esc(visRaw);
     let fold;
-    if(folded) fold = `<span class="jfold on" data-line="${row.i}" data-tip="${esc(QI18N.t('db.fold_expand'))}">▸</span>`;
-    else if(/[{[]\s*$/.test(visRaw.trim())) fold = `<span class="jfold" data-line="${row.i}" data-tip="${esc(QI18N.t('db.fold_collapse'))}">▾</span>`;
-    else fold = '<span class="jfold u-vhide">▾</span>';
+    const _jfSvg = qSvg('ui_chevron_down');
+    if(folded) fold = `<span class="jfold on" data-line="${row.i}" data-tip="${esc(QI18N.t('db.fold_expand'))}">${_jfSvg}</span>`;
+    else if(/[{[]\s*$/.test(visRaw.trim())) fold = `<span class="jfold" data-line="${row.i}" data-tip="${esc(QI18N.t('db.fold_collapse'))}">${_jfSvg}</span>`;
+    else fold = `<span class="jfold u-vhide">${_jfSvg}</span>`;
     const more = folded ? `<span class="vbody-foldsum"> … (${esc(QI18N.t('db.n_lines', { n: row.end - row.i }))})</span>` : '';
     return `<div class="jrow" data-line="${row.i}"><span class="jln">${n}</span>${fold}<span class="jcontent">${inner || ' '}${expandBadge}${more}</span></div>`;
   }

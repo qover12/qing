@@ -257,6 +257,9 @@ type Server struct {
 
 	// ---- 检查更新缓存与内置下载器运行时状态 ----
 	updState updateRuntimeState
+
+	// ---- 异步配置导出任务管理（进度 SSE / 随时取消） ----
+	dtExport dtExportManager
 }
 
 // New 构造一个管理服务。
@@ -611,6 +614,14 @@ func (a *Server) routes() {
 	a.mux.HandleFunc("/api/sslproxying/autobypass", a.handleSSLAutoBypass)
 	// 配置/规则变更轻量 SSE 广播
 	a.mux.HandleFunc("/api/config/stream", a.handleConfigStream)
+	// 一键导出/导入配置数据（不含 CA 证书，支持多选历史批次）
+	a.mux.HandleFunc("/api/data-transfer/overview", a.handleDataTransferOverview)
+	a.mux.HandleFunc("/api/data-transfer/export", a.handleDataTransferExport)
+	a.mux.HandleFunc("/api/data-transfer/export/start", a.handleDataTransferExportStart)
+	a.mux.HandleFunc("/api/data-transfer/export/progress", a.handleDataTransferExportProgress)
+	a.mux.HandleFunc("/api/data-transfer/export/cancel", a.handleDataTransferExportCancel)
+	a.mux.HandleFunc("/api/data-transfer/import/inspect", a.handleDataTransferImportInspect)
+	a.mux.HandleFunc("/api/data-transfer/import/apply", a.handleDataTransferImportApply)
 	// AI 操作：配置 / 流式对话 / 审批 / 中断 / 清空 / 连通性自测。
 	a.mux.HandleFunc("/api/ai/config", a.handleAIConfig)
 	a.mux.HandleFunc("/api/ai/ping", a.handleAIPing)

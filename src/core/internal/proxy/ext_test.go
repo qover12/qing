@@ -329,12 +329,38 @@ func TestApplyScriptRequest_TimeoutReported(t *testing.T) {
 	}
 	hit := false
 	for _, n := range f.Notes {
-		if strings.Contains(n, "执行失败") {
+		if strings.HasPrefix(n, "请求脚本 ") && strings.Contains(n, "执行失败") {
 			hit = true
 		}
 	}
 	if !hit {
-		t.Fatalf("超时应记入 Notes，实际 %v", f.Notes)
+		t.Fatalf("超时应记入带「请求脚本 」前缀的 Notes，实际 %v", f.Notes)
+	}
+}
+
+func TestApplyScriptResponse_TimeoutReported(t *testing.T) {
+	script := writePy(t, "import sys, time\nsys.stdin.readline()\ntime.sleep(3)\n")
+	s := extTestServer(t)
+	s.scriptLimit = 300 * time.Millisecond
+	s.SetExtConfig(&ExtConfig{ScriptEnabled: true})
+	s.SetExtRules([]*ExtRule{{
+		ID: "s", Kind: ExtKindScript, Enabled: true,
+		Filter: "~u /api/", Script: script, Phase: "response",
+	}})
+	f := makeFlow("f", "GET", "http://a.com/api/x")
+	resp := &http.Response{StatusCode: 200, Status: "200 OK", Header: http.Header{}}
+	body := s.ApplyScriptResponse(f, resp, []byte("orig"))
+	if string(body) != "orig" {
+		t.Fatalf("超时后正文应保持原样，实际 %q", string(body))
+	}
+	hit := false
+	for _, n := range f.Notes {
+		if strings.HasPrefix(n, "响应脚本 ") && strings.Contains(n, "执行失败") {
+			hit = true
+		}
+	}
+	if !hit {
+		t.Fatalf("超时应记入带「响应脚本 」前缀的 Notes，实际 %v", f.Notes)
 	}
 }
 

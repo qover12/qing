@@ -517,7 +517,32 @@ function blankReDraft(){
   _reModFilter = { query: '', header: '', body: '' };
   return { statusOn:false, queryOn:false, status:'', headersOn:false, headers:'', bodyOn:false, body:'',
            filter:'', bodyType:'text', reqMethod:'', reqPath:'',
-           redirectTo:'', redirectExclude:'', preserveHost:false, mods: [] };
+           redirectTo:'', redirectExclude:'', preserveHost:false,
+           directResponse:false, directSendUpstream:true, mods: [] };
+}
+
+function reFilterHasRespPredicate(filterText){
+  const s = String(filterText || '').trim();
+  if(!s) return false;
+  return /(?:^|[\s!(|&])(?:~s\b|~c\b|~h\s+(?!req:))/i.test(s);
+}
+function syncReDirectUI(){
+  const row = $('#reDirectRow');
+  if(!row) return;
+  const show = (reType === 'replaceResponse');
+  row.hidden = !show;
+  const sw = $('#reDirectResp');
+  const upWrap = $('#reDirectUpWrap');
+  const up = $('#reDirectUp');
+  const hint = $('#reDirectFilterHint');
+  const on = show && !!reDraft.directResponse;
+  if(sw) sw.checked = on;
+  if(up) up.checked = reDraft.directSendUpstream !== false;
+  if(upWrap) upWrap.hidden = !on;
+  if(hint){
+    const flt = (typeof currentRuleFilter === 'function') ? currentRuleFilter() : (reDraft.filter || '');
+    hint.hidden = !(on && reFilterHasRespPredicate(flt));
+  }
 }
 
 // 「请求行」面板（替换请求专用：Method + Path）。
@@ -950,8 +975,8 @@ function modRowActionsHTML(posInScope, scopeLen, isFiltered){
   const copySvg = qSvg('ic_action_copy', 'qi', 'aria-hidden="true"');
   const delSvg = qSvg('ic_close', 'qi', 'aria-hidden="true"');
   return `<div class="re-mod-ops">`
-    + `<button class="re-mod-ibtn" type="button" data-act="up" title="${upTitle}"${upDis}>↑</button>`
-    + `<button class="re-mod-ibtn" type="button" data-act="down" title="${dnTitle}"${dnDis}>↓</button>`
+    + `<button class="re-mod-ibtn" type="button" data-act="up" data-tip="${upTitle}"${upDis}>↑</button>`
+    + `<button class="re-mod-ibtn" type="button" data-act="down" data-tip="${dnTitle}"${dnDis}>↓</button>`
     + `<button class="re-mod-ibtn" type="button" data-act="dup" data-tip="${esc(QI18N.t('re.dup_row'))}">${copySvg}</button>`
     + `<button class="re-mod-ibtn del" type="button" data-act="del" data-tip="${esc(QI18N.t('re.del_item'))}">${delSvg}</button>`
     + `</div>`;
@@ -1949,6 +1974,7 @@ function startNewRule(typeId){
   $('#reHint').textContent = '';
   syncReBackTypeBtn();
   resetDraft();          // 每个字段都回到默认值
+  if(typeof syncReDirectUI === 'function') syncReDirectUI();
   markRewriteBaseline(); // 空表单 = 干净基线
   openRulesEditor();
   setTimeout(()=>{ const el = $('#reName'); if(el) el.focus(); }, 120);

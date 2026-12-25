@@ -749,8 +749,15 @@ function applyTabVisibility(opts){
     if(state.respTab && _lastSyncedRespTab !== null && state.respTab !== _lastSyncedRespTab){
       state.respTabPref = state.respTab;
     }
+    const curFlowKey = cache ? flowRefKey(cache.id, flowSource(cache)) : '';
+    if(curFlowKey !== window._wsManualBodyFlowKey){
+      window._wsManualBodyFlowKey = '';
+    }
     const sPref = state.respTabPref || state.respTab;
-    if(sKeys.includes(sPref)){
+    // 在响应体偏好下查看 WS 会话时临时切到消息页签，不覆写用户偏好以便切回 HTTP 自动恢复。
+    if(cache && cache.isWebSocket && sPref === 'body' && sKeys.includes('ws') && curFlowKey !== window._wsManualBodyFlowKey){
+      state.respTab = 'ws';
+    } else if(sKeys.includes(sPref)){
       state.respTab = sPref;
     } else {
       const order = ['body', 'headers'];

@@ -49,7 +49,7 @@ type InterceptorHit struct {
 	// 取值见下方 BpStatus* 常量。
 	ReqStatus      string `json:"reqStatus,omitempty"`
 	RespStatus     string `json:"respStatus,omitempty"`
-	ReqStatusNote  string `json:"reqStatusNote,omitempty"`  // 逗号分隔原因标记：body_limit / mem_limit / headers_only / draft_dirty
+	ReqStatusNote  string `json:"reqStatusNote,omitempty"` // 逗号分隔原因标记：body_limit / mem_limit / headers_only / draft_dirty
 	RespStatusNote string `json:"respStatusNote,omitempty"`
 }
 
@@ -61,6 +61,14 @@ const (
 	BpStatusTimeout     = "timeout"     // 超时自动放行
 	BpStatusAborted     = "aborted"     // 已中止
 	BpStatusBypassed    = "bypassed"    // 命中但未拦截（如超 64MB / 长度未知 / 内存超限）
+)
+
+// 重写规则「直接响应（秒回）」在响应侧的处置状态常量。
+const (
+	RwStatusDirectLocal   = "direct_local"   // 仅本地直出（未发上游）
+	RwStatusDirectPending = "direct_pending" // 已本地秒回，后台转发中
+	RwStatusDirectSent    = "direct_sent"    // 已本地秒回，后台已发上游
+	RwStatusDirectFailed  = "direct_failed"  // 已本地秒回，后台发上游失败
 )
 
 // 断点状态补充原因标记（以逗号分隔存入 ReqStatusNote / RespStatusNote）。
@@ -131,6 +139,42 @@ func (f *Flow) addInterceptorHit(kind, id, name, dir string) {
 func (f *Flow) markInterceptor(kind, id, name, dir string) {
 	f.addInterceptor(kind)
 	f.addInterceptorHit(kind, id, name, dir)
+}
+
+// setRewriteStatus 更新指定重写规则在某个方向（request / response）上的处置状态与原因。
+// 与 setBreakpointStatus 同构：未登记时调用 markInterceptor 补齐。
+func (f *Flow) setRewriteStatus(id, name, dir, status, note string) {
+	if f == nil {
+		return
+	}
+	name = strings.TrimSpace(name)
+	for i := range f.InterceptorHits {
+		h := &f.InterceptorHits[i]
+		if h.Kind == "rewrite" && h.ID == id && h.Name == name {
+			if dir == HitDirResponse {
+				h.RespStatus = status
+				h.RespStatusNote = note
+			} else {
+				h.ReqStatus = status
+				h.ReqStatusNote = note
+			}
+			return
+		}
+	}
+	f.markInterceptor("rewrite", id, name, dir)
+	for i := len(f.InterceptorHits) - 1; i >= 0; i-- {
+		h := &f.InterceptorHits[i]
+		if h.Kind == "rewrite" && h.ID == id && h.Name == name {
+			if dir == HitDirResponse {
+				h.RespStatus = status
+				h.RespStatusNote = note
+			} else {
+				h.ReqStatus = status
+				h.ReqStatusNote = note
+			}
+			return
+		}
+	}
 }
 
 // setBreakpointStatus 更新指定断点规则在某个方向（request / response）上的处置状态与原因。

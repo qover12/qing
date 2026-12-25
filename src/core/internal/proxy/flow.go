@@ -84,11 +84,14 @@ type Flow struct {
 	RespServer    string `json:"respServer,omitempty"`
 	ReqTruncated  bool   `json:"reqTruncated,omitempty"`
 	RespTruncated bool   `json:"respTruncated,omitempty"`
-	// BodyLite 表示详情接口按 ?lite=1 剥离了至少一侧的大正文，正文需按需请求；
-	// ReqBodyLite / RespBodyLite 精确标明哪一侧被剥离（小的一侧仍内联下发）。
-	BodyLite     bool `json:"bodyLite,omitempty"`
-	ReqBodyLite  bool `json:"reqBodyLite,omitempty"`
-	RespBodyLite bool `json:"respBodyLite,omitempty"`
+	// BodyLite 表示详情接口按 ?lite=1 剥离了正文，正文需按需请求；
+	// ReqBodyLite / RespBodyLite 精确标明哪一侧被剥离；
+	// ReqBodySniff / RespBodySniff 保存轻量类型嗅探提示，避免无正文时子视图跳动。
+	BodyLite      bool   `json:"bodyLite,omitempty"`
+	ReqBodyLite   bool   `json:"reqBodyLite,omitempty"`
+	RespBodyLite  bool   `json:"respBodyLite,omitempty"`
+	ReqBodySniff  string `json:"reqBodySniff,omitempty"`
+	RespBodySniff string `json:"respBodySniff,omitempty"`
 
 	// ---- 正文保留情况----
 	//
@@ -256,6 +259,13 @@ type Flow struct {
 	// GatewayRule 是命中的网关条目名（用户起的名字，可能为空）。
 	// ：与 GatewayAction 一起在详情「总览」里显示「命中网关：<规则名> / <行为>」。
 	GatewayRule string `json:"gatewayRule,omitempty"`
+
+	// DirectResponse 标记该会话命中了「直接响应（秒回）」规则并已跳过弱网限速本地返回。
+	// DirectUpstream 取值："" | "local" | "pending" | "sent" | "failed"。
+	DirectResponse       bool   `json:"directResponse,omitempty"`
+	DirectUpstream       string `json:"directUpstream,omitempty"`
+	DirectUpstreamStatus int    `json:"directUpstreamStatus,omitempty"`
+	DirectUpstreamError  string `json:"directUpstreamError,omitempty"`
 	// 见 SPEC/ref §7
 	// 「仅允许」未命中都走这条）。刻意 json:"-" —— 它一旦为 true，这条 Flow
 	// 根本不会被下发，前端没有它的概念；publish / publishStarted 都直接短路。
@@ -297,6 +307,8 @@ type RespSnapshot struct {
 	BodyFileCapped bool        `json:"bodyFileCapped,omitempty"`
 	Truncated      bool        `json:"truncated,omitempty"`
 	ContentType    string      `json:"contentType,omitempty"`
+	BodyLite       bool        `json:"bodyLite,omitempty"`
+	BodySniff      string      `json:"bodySniff,omitempty"`
 }
 
 // Summary 返回不含 Body 的轻量副本，供列表展示，显著降低传输与渲染压力。

@@ -267,6 +267,25 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 直接响应（秒回）：在弱网限速与上游 roundTrip 之前短路，按需异步发往上游（不走弱网 Transport）。
+	if dr := s.matchDirectResponseRule(f); dr != nil {
+		bodyComplete := rb.cap == nil
+		doUp := func(bgReq *http.Request) (*http.Response, error) {
+			bgReq = bgReq.WithContext(withDialFlow(bgReq.Context(), f))
+			if scheme == "http" && r.ProtoMajor == 2 {
+				return s.roundTripH2C(bgReq, f)
+			}
+			return s.roundTrip(s.transportFor(r.Proto), bgReq, f)
+		}
+		if !bodyComplete {
+			rb.drain()
+		}
+		if !s.respondDirectWriter(f, w, r, dr, outReq, reqBody, bodyComplete, start, doUp) {
+			panic(http.ErrAbortHandler)
+		}
+		return
+	}
+
 	// 网速限制·请求级：丢包掷骰 +「延迟放行」的请求前等待。
 	// 放在本地映射之后：Map Local 直接回文件、不去上游，不该被丢包打断。
 	// 定板：丢包不再回 502 —— 「离线（无响应）」挂住、其余丢包断开连接。

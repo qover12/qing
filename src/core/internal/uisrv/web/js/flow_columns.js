@@ -132,7 +132,7 @@ const REQ_ICONS = {
 // 图标：按官方文档语义选择（未解密/进行中/内容类型/证书/WS/SSE/空/未知）
 function reqIcon(name, title, cls){
   const inner = REQ_ICONS[name] || REQ_ICONS.unknown;
-  return `<svg class="fico ${cls||''}" viewBox="0 0 24 24" fill="currentColor" width="15" height="15" title="${esc(title||'')}" aria-label="${esc(title||'')}">${inner}</svg>`;
+  return `<svg class="fico ${cls||''}" viewBox="0 0 24 24" fill="currentColor" width="15" height="15"${title ? ` data-tip="${esc(title)}"` : ''} aria-label="${esc(title||'')}">${inner}</svg>`;
 }
 function flowIcon(f){
   const ct = (f.respContentType||'').toLowerCase();
@@ -549,7 +549,19 @@ function flowInterceptors(f){
     const k = list[i];
     const iconKey = FLOW_ITC_ICON_MAP[k];
     if(iconKey){
-      out += `<svg class="fico" viewBox="0 0 24 24" fill="currentColor" width="12" height="12" title="${QI18N.t(FLOW_ITC_I18N_KEY[k])}">${REQ_ICONS[iconKey]}</svg>`;
+      let tip = QI18N.t(FLOW_ITC_I18N_KEY[k]);
+      if(k === 'rewrite' && f && f.directResponse){
+        if(f.directUpstream === 'sent' && f.directUpstreamStatus){
+          tip = QI18N.t('fc.itc_rewrite_direct_sent', { code: f.directUpstreamStatus });
+        }else if(f.directUpstream === 'pending'){
+          tip = QI18N.t('fc.itc_rewrite_direct_pending');
+        }else if(f.directUpstream === 'failed'){
+          tip = QI18N.t('fc.itc_rewrite_direct_failed');
+        }else{
+          tip = QI18N.t('fc.itc_rewrite_direct_local');
+        }
+      }
+      out += `<svg class="fico" viewBox="0 0 24 24" fill="currentColor" width="12" height="12" data-tip="${esc(tip)}">${REQ_ICONS[iconKey]}</svg>`;
     }
   }
   return out;
@@ -642,6 +654,31 @@ function bpHitStatusHTML(h, side){
   return `<span class="${cls}" data-tip="${esc(tip)}">${esc(label)}</span>${noteHtml}`;
 }
 
+const RW_STATUS_CLS = {
+  direct_local: 'st-modified',
+  direct_pending: 'st-pending',
+  direct_sent: 'st-modified',
+  direct_failed: 'st-aborted',
+};
+const RW_STATUS_I18N_KEY = {
+  direct_local: 'fc.rw_st_direct_local',
+  direct_pending: 'fc.rw_st_direct_pending',
+  direct_sent: 'fc.rw_st_direct_sent',
+  direct_failed: 'fc.rw_st_direct_failed',
+};
+function rwHitStatusHTML(h, side){
+  if(!h || h.kind !== 'rewrite') return '';
+  const st = String(side === 'resp' ? (h.respStatus || '') : (h.reqStatus || '')).trim();
+  const key = RW_STATUS_I18N_KEY[st];
+  if(!key) return '';
+  const note = String(side === 'resp' ? (h.respStatusNote || '') : (h.reqStatusNote || '')).trim();
+  const label = QI18N.t(key);
+  const tip = note ? (label + ' · ' + note) : label;
+  const cls = 'itc-bp-st ' + (RW_STATUS_CLS[st] || 'st-passthrough');
+  const noteHtml = note ? `<span class="itc-bp-note">${esc(note)}</span>` : '';
+  return `<span class="${cls}" data-tip="${esc(tip)}">${esc(label)}</span>${noteHtml}`;
+}
+
 function renderInterceptorPanel(f, side){
   const normSide = side === 'resp' ? 'resp' : 'req';
   const hits = interceptorSideHits(f, normSide);
@@ -651,7 +688,7 @@ function renderInterceptorPanel(f, side){
     const name = h.name || label || QI18N.t('fc.unnamed');
     const kind = String(h.kind || '');
     const id = String(h.id || '');
-    const statusHtml = bpHitStatusHTML(h, normSide);
+    const statusHtml = bpHitStatusHTML(h, normSide) || rwHitStatusHTML(h, normSide);
     let btn;
     if(INTERCEPTOR_NO_EDITOR[kind]){
       btn = `<button class="itc-open dis" disabled data-tip="${esc(QI18N.t('fc.itc_no_ui_tip', { label: label }))}">${esc(QI18N.t('fc.open'))}</button>`;
@@ -674,7 +711,11 @@ function renderInterceptorPanel(f, side){
     const parts = [];
     if(f.respOrig){
       const osz = f.respOrig.bodyFileSize || f.respOrig.bodySize || (f.respOrig.body || '').length;
-      parts.push(`<div>已保留修改/中止前的上游原始响应（状态 ${esc(String(f.respOrig.statusCode || '-'))}，正文 ${esc(String(osz))} 字节），可在响应面板顶部切换「原始响应」或「对比」。</div>`);
+      if(f.directResponse){
+        parts.push(`<div>${esc(QI18N.t('fc.rw_snap_direct_orig', { code: String(f.respOrig.statusCode || '-'), size: String(osz) }))}</div>`);
+      }else{
+        parts.push(`<div>已保留修改/中止前的上游原始响应（状态 ${esc(String(f.respOrig.statusCode || '-'))}，正文 ${esc(String(osz))} 字节），可在响应面板顶部切换「原始响应」或「对比」。</div>`);
+      }
     }
     if(f.respDraft){
       const dsz = f.respDraft.bodyFileSize || f.respDraft.bodySize || (f.respDraft.body || '').length;

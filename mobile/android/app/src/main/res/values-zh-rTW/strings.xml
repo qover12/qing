@@ -52,7 +52,6 @@
     <string name="collab_title_start_failed">協同啟動失敗</string>
     <string name="keystore_err_invalid_cipher">密文長度無效</string>
     <string name="main_err_desktop_not_found">找不到指定桌面端</string>
-    <string name="main_err_desktop_update_mismatch">目標桌面端狀態已變更，未執行位址更新</string>
     <string name="main_err_empty_ctrl_addr">桌面端控制位址為空</string>
     <string name="main_err_export_cert">匯出憑證失敗</string>
     <string name="main_err_export_failed">匯出失敗</string>
@@ -114,7 +113,6 @@
     <string name="overlay_summary_collab_forwarding">協同轉送：%1$s</string>
     <string name="overlay_summary_connecting">正在連線桌面端：%1$s</string>
     <string name="overlay_summary_desktop_stopped">桌面端未開啟擷取封包</string>
-    <string name="overlay_summary_identity_mismatch">目標位址對應另一台電腦，請開啟主畫面檢查</string>
     <string name="overlay_summary_idle">未執行擷取封包 · 點右側「開始」一鍵啟動</string>
     <string name="overlay_summary_ip_changed">偵測到桌面端新位址，請開啟主畫面確認更新</string>
     <string name="overlay_summary_local_running">本機 MITM 擷取封包中 · 最近工作階段</string>
@@ -143,8 +141,6 @@
     <string name="vpn_alert_ext_proxy_title">外部代理轉發異常</string>
     <string name="vpn_alert_forward_err_msg">桌面端控制口線上，但代理轉發連續失敗 %1$d 次%2$s。</string>
     <string name="vpn_alert_forward_err_title">Qing 協同轉發異常</string>
-    <string name="vpn_alert_identity_mismatch_msg">「%1$s」的位址（%2$s）目前回應的是「%3$s」，為防止串台已阻止覆寫；請檢查目標 IP 或前往協同頁更新。</string>
-    <string name="vpn_alert_identity_mismatch_title">目標位址對應另一台電腦</string>
     <string name="vpn_alert_ip_changed_msg">偵測到「%1$s」的新位址（%2$s → %3$s），已暫不自動覆寫，請確認更新並重連。</string>
     <string name="vpn_alert_ip_changed_title">桌面端 IP 位址已變更</string>
     <string name="vpn_alert_no_target_msg">請前往「協同」頁新增桌面端或自訂代理位址。</string>

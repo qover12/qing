@@ -97,6 +97,23 @@ func (a *Server) saveProtoSchemas(cfg proxy.ProtoSchemaConfig) error {
 	return atomicfile.WriteFile(a.protoSchemaPath(), b, 0o600)
 }
 
+// reloadProtoSchemas 从磁盘重新加载 proto_schemas.json 并应用到解码注册表。
+func (a *Server) reloadProtoSchemas() {
+	if a.srv == nil {
+		return
+	}
+	b, err := os.ReadFile(a.protoSchemaPath())
+	if err != nil {
+		return
+	}
+	var cfg proxy.ProtoSchemaConfig
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		log.Printf("reload proto_schemas.json failed: %v", err)
+		return
+	}
+	a.srv.ProtoRegistry().Load(cfg)
+}
+
 func (a *Server) handleProtoConfig(w http.ResponseWriter, r *http.Request) {
 	reg := a.srv.ProtoRegistry()
 	switch r.Method {

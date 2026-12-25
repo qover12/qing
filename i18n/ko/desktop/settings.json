@@ -1,6 +1,6 @@
 {
   "desktop.settings.appearance.group.appearance": "모양",
-  "desktop.settings.appearance.language.desc": "'시스템 설정 따르기'를 선택하면 운영체제 언어에 자동으로 맞춥니다(미지원 언어는 영어로 대체). 재시작 없이 즉시 적용됩니다.",
+  "desktop.settings.appearance.language.desc": "'시스템 설정 따르기'를 선택하면 운영체제 언어에 자동으로 맞춥니다(미지원 언어는 영어로 대체). 재시작 없이 즉시 적용됩니다",
   "desktop.settings.appearance.language.title": "언어",
   "desktop.settings.appearance.title": "모양 및 테마",
   "desktop.settings.auto_debug_off": "자동 캡처 꺼짐: 시작 시 자동으로 캡처하지 않습니다",

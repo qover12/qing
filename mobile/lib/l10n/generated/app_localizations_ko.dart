@@ -1532,17 +1532,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get captureListCollabHealthy => '데스크톱 연결 정상 · 자동 보호 중';
 
   @override
-  String get captureListCollabIdentityMismatch => '대상이 다른 데스크톱입니다';
-
-  @override
   String get captureListCollabIpChanged => '데스크톱 새 주소 감지됨';
 
   @override
   String get captureListCollabNotConfigured => '협업/외부 프록시 주소 미설정';
-
-  @override
-  String get captureListCollabPreflightIdMismatch =>
-      '대상 기기 ID가 저장된 기록과 다릅니다. IP가 다른 기기에 할당되었을 수 있으니 다시 페어링하거나 대상을 전환하세요.';
 
   @override
   String get captureListCollabPreflightOkHint => '데스크톱이 온라인이며 캡처 중입니다';
@@ -3012,11 +3005,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get collabDeskStoppedHint => '데스크톱 캡처 중지됨(캡처 시작 시 자동 실행 시도)';
 
   @override
-  String collabDiscIdMismatch(Object addr, Object name) {
-    return '주소 \"$addr\"의 데스크톱 ID가 페어링된 \"$name\"과 일치하지 않아 오연결 방지를 위해 차단했습니다.';
-  }
-
-  @override
   String collabDiscNonQingPort(Object addr) {
     return '주소 \"$addr\"가 Qing 데스크톱 응답이 아닙니다(다른 프록시 사용 가능). 필요하면 외부 프록시로 직접 전환하세요.';
   }
@@ -3073,9 +3061,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String collabEpExtraCount(Object count) {
     return '+$count개';
   }
-
-  @override
-  String get collabEpIdConflict => '다른 데스크톱의 주소이므로 전환하지 않았습니다';
 
   @override
   String get collabEpKeepOneHint => '최소 1개 주소를 유지해야 합니다. 전체 삭제는 삭제 버튼을 사용하세요';

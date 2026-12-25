@@ -57,20 +57,7 @@ body.hostswin .bodyrow{
   z-index:calc(var(--z-modal-top) + 5);
   width:min(680px, calc(100vw - 40px));
 }
-#hostsDlg .rpd-head .x{
-  margin-left:auto;
-  cursor:pointer;
-  color:var(--fg3);
-  display:inline-flex;
-  align-items:center;
-  justify-content:center;
-  width:24px;
-  height:24px;
-  border-radius:var(--r-sm);
-  transition:background-color var(--m-micro) var(--ease-enter),color var(--m-micro) var(--ease-enter);
-}
-#hostsDlg .rpd-head .x:hover{background:var(--qm-hover);color:var(--fg)}
-#hostsDlg .rpd-head .x svg{width:13px;height:13px;display:block}
+/* 标注见 docs/ui/UI-基础控件与动效规范.md：#hostsDlg 关闭按钮已统一为 .qicon.sm.dlg-x */
 #hostsDlg .rpd-body{gap:12px}
 #hostsDlg .rpd-foot{display:flex;align-items:center;gap:8px}
 #hostsDlg .rpd-foot .spacer{margin-left:auto}
@@ -112,8 +99,3 @@ body.hostswin .bodyrow{
 #hostsDlgDevBox .thdev-list{max-height:190px}
 #hostsDlgRulesWrap.sslrules{height:240px;margin-top:0}
 
-/* 减弱档与系统减弱降级 */
-@media (prefers-reduced-motion: reduce){
-  body[data-motion="system"] #hostsDlg .rpd-head .x{transition:none !important}
-}
-body.motion-reduced #hostsDlg .rpd-head .x{transition:none !important}

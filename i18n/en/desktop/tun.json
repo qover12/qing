@@ -12,7 +12,7 @@
   "desktop.tun.outbound_iface": "Outbound {name}",
   "desktop.tun.recover_none": "No active stale routes found; snapshot cleaned up",
   "desktop.tun.recovered": "Stale routes cleared and network restored",
-  "desktop.tun.stale_routes_warn": "Stale TUN split routes from a previous crash were detected. Click 'Restore Network (UAC)' if internet access is affected.",
+  "desktop.tun.stale_routes_warn": "Stale TUN split routes from a previous crash were detected. Click 'Restore Network (UAC)' if internet access is affected",
   "desktop.tun.started": "Windows TUN transparent capture enabled",
   "desktop.tun.status_running": "Running (Active {active} / Total {total})",
   "desktop.tun.status_stopped": "Stopped",

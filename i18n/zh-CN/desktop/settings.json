@@ -1,6 +1,6 @@
 {
   "desktop.settings.appearance.group.appearance": "外观",
-  "desktop.settings.appearance.language.desc": "选择“跟随系统”后，界面语言将随操作系统区域设置自动匹配（未支持语言回退为英文）；切换后立即生效，无需重启。",
+  "desktop.settings.appearance.language.desc": "选择“跟随系统”后按系统区域自动匹配（未支持语言回退为英文），切换即时生效、无需重启",
   "desktop.settings.appearance.language.title": "界面语言",
   "desktop.settings.appearance.title": "外观与主题",
   "desktop.settings.auto_debug_off": "已关闭自动调试：启动时不自动抓包",

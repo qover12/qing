@@ -213,5 +213,7 @@
   "shell.title.ssl_autobypass": "SSL Auto-Bypass — qing",
   "shell.title.terminal": "Proxy Terminal — qing",
   "shell.title.throttle": "Throttling — qing",
-  "shell.title.upstream": "Upstream Proxy — qing"
+  "shell.title.upstream": "Upstream Proxy — qing",
+  "shell.menu.file.export_data": "Export Config Bundle…",
+  "shell.menu.file.import_data": "Import Config Bundle…"
 }

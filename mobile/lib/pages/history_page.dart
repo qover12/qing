@@ -38,7 +38,6 @@ class _HistoryPageState extends State<HistoryPage> {
   String _effectiveStoragePath = '';
   String _internalDir = '';
   String _externalDir = '';
-  bool _allFilesGranted = true;
   List<FlowItem> _importedFlows = const [];
   String _importedFileName = '';
   bool _loading = true;
@@ -67,14 +66,12 @@ class _HistoryPageState extends State<HistoryPage> {
         widget.ctrl.api.fetchProxyConfig(),
         NativeBridge.getStoragePaths(),
         widget.ctrl.api.fetchStorageStats(),
-        NativeBridge.hasAllFilesAccess(),
       ]);
       if (!mounted) return;
       final ov = results[0] as HistoryOverviewData;
       final cfg = results[1] as ProxyEngineConfig?;
       final paths = results[2] as Map<String, String>;
       final st = results[3] as StorageStatsData?;
-      final allFilesGranted = results[4] as bool;
       final effectiveBytes = (ov.totalBytes > 0 || ov.batches.isEmpty)
           ? ov.totalBytes
           : (st?.historyBytes ?? 0);
@@ -85,7 +82,6 @@ class _HistoryPageState extends State<HistoryPage> {
         _retentionDays = ov.retentionDays;
         _internalDir = paths['internalDir'] ?? '';
         _externalDir = paths['externalDir'] ?? '';
-        _allFilesGranted = allFilesGranted;
         if (cfg != null) {
           _storagePath = cfg.storagePath;
           _effectiveStoragePath = cfg.effectiveStoragePath.isNotEmpty
@@ -138,20 +134,6 @@ class _HistoryPageState extends State<HistoryPage> {
       _effectiveStoragePath = res.effectiveStoragePath;
     });
     await _loadBatches();
-  }
-
-  Future<void> _reauthorizeStorage() async {
-    final res = await NativeBridge.requestAllFilesAccess();
-    if (!mounted) return;
-    if (res.granted) {
-      setState(() => _allFilesGranted = true);
-      _toast(AppLocalizations.of(context)!.historyRegranted);
-      await _loadBatches();
-    } else {
-      _toast(
-        res.error.isNotEmpty ? res.error : AppLocalizations.of(context)!.historyRegrantStillNo,
-      );
-    }
   }
 
   Future<void> _resetStorageToDefault() async {
@@ -715,8 +697,7 @@ class _HistoryPageState extends State<HistoryPage> {
           _effectiveStoragePath,
           internalDir: _internalDir,
           externalDir: _externalDir,
-        ) &&
-        !_allFilesGranted;
+        );
     final displayFlows = _totalFlows > 0
         ? _totalFlows
         : _batches.fold<int>(0, (sum, b) => sum + b.count);
@@ -815,18 +796,6 @@ class _HistoryPageState extends State<HistoryPage> {
                           spacing: 8,
                           runSpacing: 6,
                           children: [
-                            FilledButton.tonal(
-                              style: FilledButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 12),
-                              ),
-                              onPressed: _busy ? null : _reauthorizeStorage,
-                              child: Text(
-                                AppLocalizations.of(context)!.historyStorageRegrantBtn,
-                                style: TextStyle(fontSize: 12.2),
-                              ),
-                            ),
                             OutlinedButton(
                               style: OutlinedButton.styleFrom(
                                 visualDensity: VisualDensity.compact,

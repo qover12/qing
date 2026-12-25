@@ -1,6 +1,6 @@
 {
   "desktop.settings.appearance.group.appearance": "外観",
-  "desktop.settings.appearance.language.desc": "「システムに従う」を選択すると OS のロケールに自動で合わせます（未対応言語は英語へフォールバック）。再起動不要で即座に反映されます。",
+  "desktop.settings.appearance.language.desc": "「システムに従う」を選択すると OS のロケールに自動で合わせます（未対応言語は英語へフォールバック）。再起動不要で即座に反映されます",
   "desktop.settings.appearance.language.title": "言語",
   "desktop.settings.appearance.title": "外観とテーマ",
   "desktop.settings.auto_debug_off": "自動キャプチャ無効: 起動時に自動開始しません",

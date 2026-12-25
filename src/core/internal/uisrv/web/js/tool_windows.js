@@ -370,6 +370,7 @@ function initDevToolsWindow(){
     want = localStorage.getItem('qing.tool.tab.devtools') || 'ts';
     localStorage.removeItem('qing.tool.tab.devtools');
   }catch(e){}
+  const dtTabsEl = document.getElementById('dtTabs');
   const tabs = document.querySelectorAll('#dtTabs .dt-tab');
   tabs.forEach(t => {
     t.classList.toggle('on', t.dataset.dt === want);
@@ -378,6 +379,9 @@ function initDevToolsWindow(){
       document.querySelectorAll('#dtBody .dt-pane').forEach(p => {
         p.hidden = p.dataset.dt !== t.dataset.dt;
       });
+      if(typeof syncTabIndicator === 'function'){
+        syncTabIndicator(dtTabsEl, { variant: 'bar', activeSel: '.dt-tab.on', keyAttr: 'data-dt', barH: 2, animate: true });
+      }
     };
   });
   tabs.forEach(t => {
@@ -385,7 +389,10 @@ function initDevToolsWindow(){
     t.classList.toggle('on', on);
   });
   document.querySelectorAll('#dtBody .dt-pane').forEach(p => { p.hidden = p.dataset.dt !== want; });
-  bindClassTabList(document.getElementById('dtTabs'),'.dt-tab','dt','#dtBody .dt-pane',QI18N.t('tw2.devtools_aria'));
+  if(typeof scheduleTabIndicator === 'function'){
+    scheduleTabIndicator(dtTabsEl, { variant: 'bar', activeSel: '.dt-tab.on', keyAttr: 'data-dt', barH: 2, animate: false });
+  }
+  bindClassTabList(dtTabsEl,'.dt-tab','dt','#dtBody .dt-pane',QI18N.t('tw2.devtools_aria'));
 
   // 时间戳
   const tsBtn = document.getElementById('dtTsRun');

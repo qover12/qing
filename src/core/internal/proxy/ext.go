@@ -546,7 +546,7 @@ func (s *Server) ApplyScriptRequest(f *Flow, req *nethttp.Request, body []byte, 
 		}
 		out, err := s.runScript(r, wire)
 		if err != nil {
-			f.AddNote("脚本 " + filepath.Base(r.Script) + " 执行失败：" + err.Error())
+			f.AddNote("请求脚本 " + filepath.Base(r.Script) + " 执行失败：" + err.Error())
 			continue
 		}
 		if out == nil {
@@ -580,7 +580,7 @@ func (s *Server) ApplyScriptRequest(f *Flow, req *nethttp.Request, body []byte, 
 				f.ReqBody = decodeContent(nb, "")
 				req.ContentLength = int64(len(nb))
 			} else {
-				f.AddNote("脚本 " + filepath.Base(r.Script) + " 返回的 body 不是合法 base64，已忽略")
+				f.AddNote("请求脚本 " + filepath.Base(r.Script) + " 返回的 body 不是合法 base64，已忽略")
 			}
 		}
 	}
@@ -605,7 +605,7 @@ func (s *Server) ApplyScriptResponse(f *Flow, resp *nethttp.Response, body []byt
 		}
 		out, err := s.runScript(r, wire)
 		if err != nil {
-			f.AddNote("脚本 " + filepath.Base(r.Script) + " 执行失败：" + err.Error())
+			f.AddNote("响应脚本 " + filepath.Base(r.Script) + " 执行失败：" + err.Error())
 			continue
 		}
 		if out == nil {
@@ -626,7 +626,7 @@ func (s *Server) ApplyScriptResponse(f *Flow, resp *nethttp.Response, body []byt
 			if nb, err := base64.StdEncoding.DecodeString(out.Body); err == nil {
 				body = nb
 			} else {
-				f.AddNote("脚本 " + filepath.Base(r.Script) + " 返回的 body 不是合法 base64，已忽略")
+				f.AddNote("响应脚本 " + filepath.Base(r.Script) + " 返回的 body 不是合法 base64，已忽略")
 			}
 		}
 	}

@@ -213,5 +213,7 @@
   "shell.title.ssl_autobypass": "SSL 자동 우회 — qing",
   "shell.title.terminal": "프록시 터미널 — qing",
   "shell.title.throttle": "네트워크 제한 — qing",
-  "shell.title.upstream": "업스트림 프록시 — qing"
+  "shell.title.upstream": "업스트림 프록시 — qing",
+  "shell.menu.file.export_data": "설정 데이터 내보내기…",
+  "shell.menu.file.import_data": "설정 데이터 가져오기…"
 }

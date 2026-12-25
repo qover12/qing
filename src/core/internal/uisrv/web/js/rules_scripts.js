@@ -1605,7 +1605,7 @@
     return BUILTIN.filter(function(t){ return t.id === T.builtinSel; })[0] || BUILTIN[0];
   }
 
-  function paintTpl(){
+  function paintTpl(animate){
     var list = document.getElementById('qsTplList');
     if(!list) return;
     var html = '';
@@ -1635,11 +1635,14 @@
     Array.prototype.forEach.call(document.querySelectorAll('.qs-tab'), function(el){
       el.classList.toggle('on', el.getAttribute('data-tab') === T.tab);
     });
+    if(typeof syncTabIndicator === 'function'){
+      syncTabIndicator(document.querySelector('#qsRoot .qs-tabs'), { variant: 'bar', activeSel: '.qs-tab.on', keyAttr: 'data-tab', barH: 2, animate: !!animate });
+    }
   }
 
   function bindTpl(){
     document.querySelectorAll('.qs-tab').forEach(function(el){
-      el.onclick = function(){ T.tab = el.getAttribute('data-tab'); paintTpl(); };
+      el.onclick = function(){ T.tab = el.getAttribute('data-tab'); paintTpl(true); };
     });
     document.getElementById('qsTplList').onclick = function(e){
       var it = e.target.closest('[data-t]');

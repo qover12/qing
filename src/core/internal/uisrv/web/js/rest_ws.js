@@ -772,8 +772,8 @@ function renderWsMessagesPane(tab, rt){
   const body = q('restWsRespBody');
   if(!body) return;
   body.innerHTML = `<div class="ws-view">
-    <div class="ws-bar">
-      <div class="ws-filter-wrap"><input data-qsearch class="finput ws-filter" id="rwsFilterIn" value="${esc(rt.filter || '')}" placeholder="${esc(QI18N.t('di.ws_filter_ph'))}"></div>
+    <div class="ws-bar ws-bar-v2">
+      ${QFINDBAR.inlineHTML({ id: 'rwsFilterIn', placeholder: QI18N.t('di.ws_filter_ph'), value: rt.filter || '', cs: !!rt.filterCs, re: !!rt.filterRe })}
       <span class="ws-bar-sep"></span>
       <button type="button" class="tb${rt.viewMode === 'chat' ? ' on' : ''}" id="rwsViewBtn" data-tip="${esc(QI18N.t(rt.viewMode === 'chat' ? 'di.ws_mode_chat' : 'di.ws_mode_list'))}">${qSvg('ic_editor_chat')}</button>
       <button type="button" class="tb${!rt.hideHeartbeat ? ' on' : ''}" id="rwsHbFilterBtn" data-tip="${esc(QI18N.t(!rt.hideHeartbeat ? 'di.ws_hb_shown' : 'di.ws_hb_hidden'))}">${qSvg('ic_editor_event')}</button>
@@ -790,7 +790,29 @@ function renderWsMessagesPane(tab, rt){
     <div class="ws-list${rt.viewMode === 'chat' ? ' chat' : ''}" id="rwsMsgList"></div>
   </div>`;
 
-  q('rwsFilterIn').oninput = (e) => { rt.filter = e.target.value; renderWsMessages(tab, rt); };
+  rt.findCtrl = QFINDBAR.bindInline(body, {
+    debounceMs: 90,
+    onChange(st){
+      rt.filter = st.q;
+      rt.filterCs = st.cs;
+      rt.filterRe = st.re;
+      rt.filterCur = 0;
+      renderWsMessages(tab, rt);
+    },
+    onStep(delta){
+      const listEl = q('rwsMsgList');
+      if(!listEl || !rt._filterRx) return;
+      const hits = listEl.querySelectorAll('mark.search-mark');
+      if(!hits.length) return;
+      rt.filterCur = QFINDBAR.setCurrentHit(hits, (rt.filterCur || 0) + delta, true);
+      if(rt.findCtrl){
+        rt.findCtrl.updateStatus({
+          q: rt.filter || '', cur: rt.filterCur, hits: hits.length,
+          rowMatched: rt._lastMatched, rowTotal: rt.messages.length, err: false
+        });
+      }
+    }
+  });
   q('rwsViewBtn').onclick = () => { rt.viewMode = rt.viewMode === 'chat' ? 'list' : 'chat'; renderWsMessagesPane(tab, rt); };
   q('rwsHbFilterBtn').onclick = () => { rt.hideHeartbeat = !rt.hideHeartbeat; q('rwsHbFilterBtn').classList.toggle('on', !rt.hideHeartbeat); q('rwsHbFilterBtn').dataset.tip = QI18N.t(!rt.hideHeartbeat ? 'di.ws_hb_shown' : 'di.ws_hb_hidden'); renderWsMessages(tab, rt); };
   q('rwsAutoScrBtn').onclick = () => { rt.autoScroll = !rt.autoScroll; q('rwsAutoScrBtn').classList.toggle('on', rt.autoScroll); };
@@ -866,11 +888,11 @@ async function loadWsFullPayload(tabKey, rt, m){
   return m.kind === 'binary' ? (m.rawB64 || '') : (m.text || '');
 }
 
-function wsMsgMatches(m, kw, hideHb){
+function wsMsgMatches(m, rx, hideHb){
   if(hideHb && (m.kind === 'ping' || m.kind === 'pong')) return false;
-  if(!kw) return true;
+  if(!rx) return true;
   const hay = (m.text || '') + ' ' + (m.kind || '') + ' ' + (m.closeReason || '') + ' ' + (m.sysEvent || '');
-  return hay.toLowerCase().includes(kw);
+  return QFINDBAR.matchText(hay, rx);
 }
 
 function fmtWsTime(ms){
@@ -960,24 +982,38 @@ function renderWsMsgHtml(rt, m){
 function renderWsMessages(tab, rt){
   const list = q('rwsMsgList');
   if(!list) return;
-  const kw = (rt.filter || '').trim().toLowerCase();
-  const visible = rt.messages.filter(m => wsMsgMatches(m, kw, rt.hideHeartbeat));
+  const built = QFINDBAR.buildRx(rt.filter || '', !!rt.filterCs, !!rt.filterRe);
+  rt._filterRx = built.rx;
+  rt._filterErr = built.err;
+  const rx = built.err ? null : built.rx;
+  const visible = rt.messages.filter(m => wsMsgMatches(m, rx, rt.hideHeartbeat));
+  rt._lastMatched = visible.length;
   const stat = q('rwsMsgStat');
   if(stat) stat.textContent = `${visible.length}/${rt.messages.length}` + (rt.dropped ? ` (+${rt.dropped})` : '');
   if(!visible.length){
     list.innerHTML = `<div class="rest-empty rest-empty-pad">${esc(QI18N.t('rws.msg_empty'))}</div>`;
+    if(rt.findCtrl){
+      rt.findCtrl.updateStatus({ q: rt.filter || '', cur: 0, hits: 0, rowMatched: 0, rowTotal: rt.messages.length, err: built.err });
+    }
     return;
   }
   list.innerHTML = visible.map(m => renderWsMsgHtml(rt, m)).join('');
+  const hits = rx ? QFINDBAR.highlightDom(list, rx) : [];
+  if(hits.length) rt.filterCur = QFINDBAR.setCurrentHit(hits, rt.filterCur || 0, false);
+  else rt.filterCur = 0;
+  if(rt.findCtrl){
+    rt.findCtrl.updateStatus({ q: rt.filter || '', cur: rt.filterCur, hits: hits.length, rowMatched: visible.length, rowTotal: rt.messages.length, err: built.err });
+  }
   if(rt.autoScroll) list.scrollTop = list.scrollHeight;
 }
 
 function appendWsMessageDom(tab, rt, msg){
   const list = q('rwsMsgList');
   if(!list) return;
-  const kw = (rt.filter || '').trim().toLowerCase();
+  const built = QFINDBAR.buildRx(rt.filter || '', !!rt.filterCs, !!rt.filterRe);
+  const rx = built.err ? null : built.rx;
   const stat = q('rwsMsgStat');
-  if(!wsMsgMatches(msg, kw, rt.hideHeartbeat)){
+  if(!wsMsgMatches(msg, rx, rt.hideHeartbeat)){
     if(stat) stat.textContent = `${list.querySelectorAll('[data-seq]').length}/${rt.messages.length}` + (rt.dropped ? ` (+${rt.dropped})` : '');
     return;
   }
@@ -985,6 +1021,7 @@ function appendWsMessageDom(tab, rt, msg){
   if(empty) empty.remove();
   list.insertAdjacentHTML('beforeend', renderWsMsgHtml(rt, msg));
   while(list.children.length > 2000){ list.firstElementChild.remove(); }
+  if(rx && list.lastElementChild) QFINDBAR.highlightDom(list.lastElementChild, rx);
   if(stat) stat.textContent = `${list.querySelectorAll('[data-seq]').length}/${rt.messages.length}` + (rt.dropped ? ` (+${rt.dropped})` : '');
   if(rt.autoScroll) list.scrollTop = list.scrollHeight;
 }

@@ -643,5 +643,11 @@
   },
   "shell.title.upstream": {
     "desc": "二级代理子窗标题"
+  },
+  "shell.menu.file.export_data": {
+    "desc": "File menu: Export configuration bundle"
+  },
+  "shell.menu.file.import_data": {
+    "desc": "File menu: Import configuration bundle"
   }
 }

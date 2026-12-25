@@ -55,7 +55,7 @@ Thank you for your interest in contributing to **qing**! Please read the notes b
   python3 scripts/preflight.py --with-test
   ```
   This verifies multi-platform version consistency, Magisk ZIP reproducibility, `cmd/desktop` cross-platform symbol parity (`*_windows.go` vs `*_other.go`), `go vet -tags http2legacy` across `darwin`/`linux`/`windows`, `GOOS=linux` full test cross-compilation & Linux stub test parity, SVG sprite icons (`icons:check`), dual-source CSS/theme tokens (`tokens:check`), `svelte-check`, `tsc`, ESLint rules, and Go unit tests.
-- **Cloud CI timing relaxation & Linux test parity** (see `docs/agents/regression-and-reviewgate.md`):
+- **Cloud CI timing relaxation & Linux test parity**:
   - For timing- or performance-sensitive Go tests, keep functional assertions and lower bounds strict, and wrap upper-bound durations/timeouts with `internal/testutil` (`RelaxUpper` / `RelaxSlack`) so cloud CI (`CI=true` / `GITHUB_ACTIONS=true`) automatically relaxes runner jitter (`3x` default).
   - For any Windows-targeted change or test, provide equivalent Linux test coverage (cross-platform test execution for shared logic, or `!windows` / `!windows && !darwin` stub-contract tests for Win32-only subsystems).
 - **Never use `[skip ci]`** in commits touching `src/`, `frontend/`, `tests/`, `scripts/`, or `.github/`, so `crosscheck` always validates cross-platform builds and Playwright E2E tests before tagging a release.

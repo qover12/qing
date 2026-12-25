@@ -1527,17 +1527,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get captureListCollabHealthy => '桌面端连接正常 · 后台自动守护中';
 
   @override
-  String get captureListCollabIdentityMismatch => '目标地址对应另一台电脑';
-
-  @override
   String get captureListCollabIpChanged => '检测到桌面端新地址';
 
   @override
   String get captureListCollabNotConfigured => '尚未配置协同 / 外部代理地址';
-
-  @override
-  String get captureListCollabPreflightIdMismatch =>
-      '目标设备身份与已保存记录不一致，可能 IP 已被其他设备占用，请重新配对或切换目标';
 
   @override
   String get captureListCollabPreflightOkHint => '桌面端在线且抓包中，可立即开始';
@@ -3000,11 +2993,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get collabDeskStoppedHint => '桌面端当前未开抓包（点击「开始抓包」将自动尝试开启）';
 
   @override
-  String collabDiscIdMismatch(Object addr, Object name) {
-    return '地址「$addr」的身份标识与已配对的「$name」不一致，已拦截防串台';
-  }
-
-  @override
   String collabDiscNonQingPort(Object addr) {
     return '地址「$addr」响应的不是 Qing 桌面端（可能被其他代理占用）。未自动转为外部代理，请手动切换。';
   }
@@ -3061,9 +3049,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String collabEpExtraCount(Object count) {
     return '+$count 个地址';
   }
-
-  @override
-  String get collabEpIdConflict => '该地址对应另一台桌面端，未切换';
 
   @override
   String get collabEpKeepOneHint => '至少保留 1 个地址；如需移除整台电脑请使用删除按钮';
@@ -9895,17 +9880,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get captureListCollabHealthy => '桌面端連線正常 · 背景自動守護中';
 
   @override
-  String get captureListCollabIdentityMismatch => '目標位址對應另一台電腦';
-
-  @override
   String get captureListCollabIpChanged => '偵測到桌面端新位址';
 
   @override
   String get captureListCollabNotConfigured => '尚未設定協同 / 外部代理位址';
-
-  @override
-  String get captureListCollabPreflightIdMismatch =>
-      '目標裝置身分與已儲存紀錄不一致，可能 IP 已被其他裝置佔用，請重新配對或切換目標';
 
   @override
   String get captureListCollabPreflightOkHint => '桌面端在線且抓包中，可立即開始';
@@ -11366,11 +11344,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get collabDeskStoppedHint => '桌面端目前未開抓包（點擊「開始抓包」將自動嘗試開啟）';
 
   @override
-  String collabDiscIdMismatch(Object addr, Object name) {
-    return '位址「$addr」的身分識別與已配對的「$name」不一致，已攔截防串台';
-  }
-
-  @override
   String collabDiscNonQingPort(Object addr) {
     return '位址「$addr」回應的不是 Qing 桌面端（可能被其他代理佔用）。未自動轉為外部代理，請手動切換。';
   }
@@ -11427,9 +11400,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String collabEpExtraCount(Object count) {
     return '+$count 個位址';
   }
-
-  @override
-  String get collabEpIdConflict => '該位址對應另一台桌面端，未切換';
 
   @override
   String get collabEpKeepOneHint => '至少保留 1 個位址；如需移除整台電腦請使用刪除按鈕';

@@ -421,6 +421,10 @@
     font-size:var(--fs-3);outline:none;
   }
   .re-wild{display:flex;align-items:center;gap:6px;font-size:var(--fs-1);color:var(--green);white-space:nowrap}
+  .re-direct-wrap{display:flex;flex-direction:column;gap:4px;min-width:0}
+  .re-direct-line{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .re-direct-up{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-1);color:var(--fg2);white-space:nowrap}
+  .re-direct-hint{margin:0;color:var(--orange)}
   /* 重写详情顶部页签（接入 syncTabIndicator 滑动条） */
   .re-tabs{position:relative;display:flex;gap:2px;border-bottom:1px solid var(--line)}
   .re-tab{

@@ -227,6 +227,7 @@ def scan_all() -> tuple[dict[str, int], dict[str, list[str]]]:
     re_esc = re.compile(r"\.replace\(/&/g,\s*['\"]&amp;['\"]\)")
     re_escape_key = re.compile(r"e\.key\s*===?\s*['\"]Escape['\"]")
     re_inline_style = re.compile(r'style\s*=\s*["\'`]')
+    re_browser_dl = re.compile(r"\.download\s*=|setAttribute\(\s*['\"]download['\"]|\bqDownloadBlob\b|\bQCore\.downloadBlob\b")
 
     for p in js_files:
         rel = norm_rel(p)
@@ -244,6 +245,8 @@ def scan_all() -> tuple[dict[str, int], dict[str, list[str]]]:
                 details["js_manual_html_escape"].append(f"{rel}:L{i} | {s[:90]}")
             if re_escape_key.search(line):
                 details["js_manual_escape_key"].append(f"{rel}:L{i} | {s[:90]}")
+            if re_browser_dl.search(line):
+                details["js_browser_download"].append(f"{rel}:L{i} | {s[:90]}")
             for _ in re_inline_style.finditer(line):
                 details["js_inline_style"].append(f"{rel}:L{i} | {s[:90]}")
 
@@ -251,11 +254,14 @@ def scan_all() -> tuple[dict[str, int], dict[str, list[str]]]:
     idx_path = UISRV_DIR / "index.html"
     if idx_path.exists():
         re_html_style = re.compile(r'style="[^"]+"')
+        re_html_dl = re.compile(r"<a\b[^>]*\bdownload\b", re.IGNORECASE)
         for i, line in enumerate(read_lines(idx_path), 1):
             if ALLOW_MARKER in line:
                 continue
             for m in re_html_style.finditer(line):
                 details["html_inline_style"].append(f"index.html:L{i} | {m.group(0)[:90]}")
+            if re_html_dl.search(line):
+                details["js_browser_download"].append(f"index.html:L{i} | {line.strip()[:90]}")
 
     metric_order = [
         "css_dup_selectors",
@@ -270,6 +276,7 @@ def scan_all() -> tuple[dict[str, int], dict[str, list[str]]]:
         "js_raw_clipboard",
         "js_manual_html_escape",
         "js_manual_escape_key",
+        "js_browser_download",
         "js_inline_style",
         "html_inline_style",
     ]
@@ -290,6 +297,7 @@ LABELS = {
     "js_raw_clipboard": "业务直调剪贴板",
     "js_manual_html_escape": "业务手写 HTML 转义",
     "js_manual_escape_key": "业务手写 Escape 监听",
+    "js_browser_download": "禁用浏览器下载（<a download> / qDownloadBlob）",
     "js_inline_style": "JS 模板内联 style=",
     "html_inline_style": "index.html 内联 style=",
 }

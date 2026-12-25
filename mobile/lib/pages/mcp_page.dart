@@ -68,14 +68,11 @@ class _McpPageState extends State<McpPage> {
   bool _isDesktopKnownOffline() {
     final c = widget.ctrl;
     if (c.collabAlertKind == 'unreachable' ||
-        c.collabAlertKind == 'desktop_stopped' ||
-        c.collabAlertKind == 'identity_mismatch') {
+        c.collabAlertKind == 'desktop_stopped') {
       return true;
     }
     final st = c.status.collabState;
-    return st == 'unreachable' ||
-        st == 'desktop_stopped' ||
-        st == 'identity_mismatch';
+    return st == 'unreachable' || st == 'desktop_stopped';
   }
 
   Future<void> _loadDesktopMcpInfoAsync({required bool forceProbe}) async {

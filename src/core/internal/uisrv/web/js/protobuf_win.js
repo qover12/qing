@@ -971,8 +971,7 @@
     cbar.innerHTML = `
       <div class="csearch">
         ${PB_ICO('ui_search')}
-        <input id="pbRuleSearch" placeholder="${PB_ESC(PB_T('pb.rules_search_ph'))}" value="${PB_ESC(pbState.ruleFilter)}">
-        <button class="qicon sm" type="button" id="pbRuleSearchClr" data-tip="${PB_ESC(PB_T('common.clear_search'))}"${pbState.ruleFilter ? '' : ' hidden'}>${PB_ICO('ic_close')}</button>
+        <input id="pbRuleSearch" data-qsearch placeholder="${PB_ESC(PB_T('pb.rules_search_ph'))}" value="${PB_ESC(pbState.ruleFilter)}">
       </div>
       <span class="csp"></span>
       <button class="btn primary" type="button" id="pbRuleAddBtn">${PB_ICO('ic_action_add')}<span>${PB_ESC(PB_T('pb.rule_add'))}</span></button>`;
@@ -995,21 +994,12 @@
     </div>`;
 
     const srch = cbar.querySelector('#pbRuleSearch');
-    const clr = cbar.querySelector('#pbRuleSearchClr');
     if(srch){
       srch.oninput = () => {
         pbState.ruleFilter = srch.value;
-        if(clr) clr.hidden = !srch.value;
         pbRenderRulesBody();
       };
-    }
-    if(clr){
-      clr.onclick = () => {
-        pbState.ruleFilter = '';
-        if(srch){ srch.value = ''; srch.focus(); }
-        clr.hidden = true;
-        pbRenderRulesBody();
-      };
+      if(window.QSEARCH && typeof QSEARCH.mount === 'function') QSEARCH.mount(srch);
     }
     cbar.querySelector('#pbRuleAddBtn').onclick = () => pbOpenRuleDialog(-1);
     pbRenderRulesBody();
@@ -1266,8 +1256,7 @@
     cbar.innerHTML = `
       <div class="csearch">
         ${PB_ICO('ui_search')}
-        <input id="pbTreeFilter" placeholder="${PB_ESC(PB_T('pb.explorer_filter'))}" value="${PB_ESC(pbState.explorerFilter)}">
-        <button class="qicon sm" type="button" id="pbTreeFilterClr" data-tip="${PB_ESC(PB_T('common.clear_search'))}"${pbState.explorerFilter ? '' : ' hidden'}>${PB_ICO('ic_close')}</button>
+        <input id="pbTreeFilter" data-qsearch placeholder="${PB_ESC(PB_T('pb.explorer_filter'))}" value="${PB_ESC(pbState.explorerFilter)}">
       </div>
       <button class="qicon sm" type="button" id="pbTreeExpAll" data-tip="${PB_ESC(PB_T('grpc.expand_all'))}">${PB_ICO('ic_action_folder_expand_all')}</button>
       <button class="qicon sm" type="button" id="pbTreeColAll" data-tip="${PB_ESC(PB_T('grpc.collapse_all'))}">${PB_ICO('ic_action_folder_collapse_all')}</button>
@@ -1308,18 +1297,13 @@
     }
 
     const flt = cbar.querySelector('#pbTreeFilter');
-    const clr = cbar.querySelector('#pbTreeFilterClr');
-    if(flt) flt.oninput = () => {
-      pbState.explorerFilter = flt.value;
-      if(clr) clr.hidden = !flt.value;
-      pbRenderTreeList();
-    };
-    if(clr) clr.onclick = () => {
-      pbState.explorerFilter = '';
-      if(flt){ flt.value = ''; flt.focus(); }
-      clr.hidden = true;
-      pbRenderTreeList();
-    };
+    if(flt){
+      flt.oninput = () => {
+        pbState.explorerFilter = flt.value;
+        pbRenderTreeList();
+      };
+      if(window.QSEARCH && typeof QSEARCH.mount === 'function') QSEARCH.mount(flt);
+    }
     cbar.querySelector('#pbTreeExpAll').onclick = () => {
       pbState.collapsedSvcs.clear();
       pbRenderTreeList();
@@ -1681,9 +1665,8 @@
       <div class="rpd-body">
         <div class="rpd-row"><label class="rp-lbl" for="prHost">${PB_ESC(PB_T('pb.rule_host'))}</label><input class="finput rpd-in mono" id="prHost" value="${PB_ESC(rule.hostPattern || '')}" placeholder="*.example.com"></div>
         <div class="rpd-row"><label class="rp-lbl" for="prPath">${PB_ESC(PB_T('pb.rule_path'))}</label><input class="finput rpd-in mono" id="prPath" value="${PB_ESC(rule.pathPattern || '')}" placeholder="/pkg.Service/*"></div>
-        <div class="rpd-row"><label class="rp-lbl" for="prReq">${PB_ESC(PB_T('pb.rule_req_msg'))}</label><input class="finput rpd-in mono" id="prReq" list="pbMsgDL" value="${PB_ESC(rule.reqMessage || '')}"></div>
-        <div class="rpd-row"><label class="rp-lbl" for="prResp">${PB_ESC(PB_T('pb.rule_resp_msg'))}</label><input class="finput rpd-in mono" id="prResp" list="pbMsgDL" value="${PB_ESC(rule.respMessage || '')}"></div>
-        <datalist id="pbMsgDL">${msgs.map(m => `<option value="${PB_ESC(m)}">`).join('')}</datalist>
+        <div class="rpd-row"><label class="rp-lbl" for="prReq">${PB_ESC(PB_T('pb.rule_req_msg'))}</label><input class="finput rpd-in mono" id="prReq" value="${PB_ESC(rule.reqMessage || '')}"></div>
+        <div class="rpd-row"><label class="rp-lbl" for="prResp">${PB_ESC(PB_T('pb.rule_resp_msg'))}</label><input class="finput rpd-in mono" id="prResp" value="${PB_ESC(rule.respMessage || '')}"></div>
       </div>
       <div class="rpd-foot">
         <span class="spacer"></span>
@@ -1692,8 +1675,13 @@
       </div>`;
     document.body.appendChild(ov);
     document.body.appendChild(dlg);
+    if(window.QCOMBO && typeof QCOMBO.suggest === 'function'){
+      QCOMBO.suggest(dlg.querySelector('#prReq'), msgs, { wide: true });
+      QCOMBO.suggest(dlg.querySelector('#prResp'), msgs, { wide: true });
+    }
 
     const close = () => {
+      if(window.QCOMBO && typeof QCOMBO.close === 'function') QCOMBO.close();
       pbState.closeRuleDlg = null;
       if(window.QSAVE && typeof QSAVE.unregister === 'function'){
         try{ QSAVE.unregister('pbRuleDlg'); }catch(_e){}

@@ -90,6 +90,16 @@ type Rule struct {
 	ReqMethod       string     `json:"reqMethod,omitempty"`       // 替换请求：方法
 	ReqPath         string     `json:"reqPath,omitempty"`         // 替换请求：路径（可带查询串）
 	Mods            []ModifyOp `json:"mods,omitempty"`            // 修改类：操作列表（按顺序执行）
+
+	// 直接响应（秒回）：仅对 typeReplaceResponse 生效。
+	// 开启后跳过弱网限速并本地合成响应立即返回客户端；
+	// DirectSendUpstream 为 nil 时默认 true（同步在后台将原请求发往真实服务器）。
+	DirectResponse     bool  `json:"directResponse,omitempty"`
+	DirectSendUpstream *bool `json:"directSendUpstream,omitempty"`
+}
+
+func (r *Rule) directSendUpstreamOn() bool {
+	return r == nil || r.DirectSendUpstream == nil || *r.DirectSendUpstream
 }
 
 // SetRulesE 先将重写规则原子落盘，落盘成功后再更新内存与匹配缓存。

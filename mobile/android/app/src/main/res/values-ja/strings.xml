@@ -52,7 +52,6 @@
     <string name="collab_title_start_failed">連携の開始に失敗</string>
     <string name="keystore_err_invalid_cipher">暗号文の長さが無効です</string>
     <string name="main_err_desktop_not_found">指定されたデスクトップが見つかりません</string>
-    <string name="main_err_desktop_update_mismatch">対象のデスクトップ状態が変更されたため、アドレス更新をスキップしました</string>
     <string name="main_err_empty_ctrl_addr">デスクトップ制御アドレスが空です</string>
     <string name="main_err_export_cert">証明書のエクスポートに失敗しました</string>
     <string name="main_err_export_failed">エクスポートに失敗しました</string>
@@ -114,7 +113,6 @@
     <string name="overlay_summary_collab_forwarding">転送先: %1$s</string>
     <string name="overlay_summary_connecting">デスクトップに接続中: %1$s</string>
     <string name="overlay_summary_desktop_stopped">デスクトップのキャプチャは停止中です</string>
-    <string name="overlay_summary_identity_mismatch">別のデスクトップが応答しています。Qing を開いて確認してください</string>
     <string name="overlay_summary_idle">停止中 · 右の「開始」をタップして起動</string>
     <string name="overlay_summary_ip_changed">デスクトップの新しいアドレスを検出しました。Qing で確認してください</string>
     <string name="overlay_summary_local_running">ローカル MITM キャプチャ中 · 最新セッション</string>
@@ -143,8 +141,6 @@
     <string name="vpn_alert_ext_proxy_title">外部プロキシ転送エラー</string>
     <string name="vpn_alert_forward_err_msg">制御ポートは応答していますが、プロキシ転送が %1$d 回連続失敗しました%2$s。</string>
     <string name="vpn_alert_forward_err_title">Qing 連携転送エラー</string>
-    <string name="vpn_alert_identity_mismatch_msg">「%1$s」のアドレス（%2$s）は現在「%3$s」が応答しています。取り違え防止のため上書きを中止しました。IP を確認するか連携タブで更新してください。</string>
-    <string name="vpn_alert_identity_mismatch_title">別のデスクトップが応答しています</string>
     <string name="vpn_alert_ip_changed_msg">「%1$s」の新しいアドレス（%2$s → %3$s）を検出しました。自動上書きは行いません。確認して更新・再接続してください。</string>
     <string name="vpn_alert_ip_changed_title">デスクトップの IP アドレスが変更されました</string>
     <string name="vpn_alert_no_target_msg">「連携」タブでデスクトップまたはカスタムプロキシを追加してください。</string>

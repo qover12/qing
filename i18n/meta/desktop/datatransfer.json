@@ -1,0 +1,356 @@
+{
+  "desktop.datatransfer.batch_exists": {
+    "desc": "本机已存在，将跳过"
+  },
+  "desktop.datatransfer.batch_selected": {
+    "desc": "已选 {sel} / {total} 个批次 · 约 {size}"
+  },
+  "desktop.datatransfer.batch_selected_plain": {
+    "desc": "数据导出/导入：抓包历史批次已选数量摘要（无体积时显示）"
+  },
+  "desktop.datatransfer.btn_cancel_export": {
+    "desc": "导出进行中的取消按钮"
+  },
+  "desktop.datatransfer.btn_change_dir": {
+    "desc": "更改导出目录按钮"
+  },
+  "desktop.datatransfer.btn_export": {
+    "desc": "导出配置包"
+  },
+  "desktop.datatransfer.btn_import_start": {
+    "desc": "开始导入"
+  },
+  "desktop.datatransfer.btn_open_export": {
+    "desc": "导出配置"
+  },
+  "desktop.datatransfer.btn_open_import": {
+    "desc": "导入配置"
+  },
+  "desktop.datatransfer.canceling": {
+    "desc": "点击取消后等待后端清理临时文件时的状态"
+  },
+  "desktop.datatransfer.cfg_selected": {
+    "desc": "数据导出/导入：已选 {sel} / {total} 项"
+  },
+  "desktop.datatransfer.empty_batches": {
+    "desc": "暂无抓包历史批次"
+  },
+  "desktop.datatransfer.empty_selection": {
+    "desc": "数据导出/导入：请至少选择一项配置或历史记录"
+  },
+  "desktop.datatransfer.excluded_note": {
+    "desc": "不包含本机 CA 证书私钥、运行缓存与本机路径，可安全导入其他电脑"
+  },
+  "desktop.datatransfer.export_canceled": {
+    "desc": "导出被用户取消后的 Toast 提示"
+  },
+  "desktop.datatransfer.export_cfg_title": {
+    "desc": "数据导出/导入：选择要导出的配置"
+  },
+  "desktop.datatransfer.export_fail": {
+    "desc": "导出失败：{err}"
+  },
+  "desktop.datatransfer.export_ok": {
+    "desc": "已导出配置包"
+  },
+  "desktop.datatransfer.export_ok_detail": {
+    "desc": "导出完成后的详细 Toast 提示"
+  },
+  "desktop.datatransfer.export_scope_title": {
+    "desc": "导出范围"
+  },
+  "desktop.datatransfer.export_title": {
+    "desc": "导出配置数据"
+  },
+  "desktop.datatransfer.exporting": {
+    "desc": "正在导出…"
+  },
+  "desktop.datatransfer.fixed_summary": {
+    "desc": "将包含主设置、视图与快捷键、规则（{rules}）、脚本（{scripts}）、"
+  },
+  "desktop.datatransfer.grp_ai": {
+    "desc": "数据导出/导入：AI 配置"
+  },
+  "desktop.datatransfer.grp_core": {
+    "desc": "数据导出/导入：核心设置"
+  },
+  "desktop.datatransfer.grp_rest": {
+    "desc": "数据导出/导入：REST 配置"
+  },
+  "desktop.datatransfer.grp_rules": {
+    "desc": "数据导出/导入：代理规则"
+  },
+  "desktop.datatransfer.grp_scripts": {
+    "desc": "数据导出/导入：自定义脚本"
+  },
+  "desktop.datatransfer.hist_opt_title": {
+    "desc": "历史记录（可选）"
+  },
+  "desktop.datatransfer.import_confirm": {
+    "desc": "将按所选模块覆盖本地配置（自动先留一份备份），历史批次按 ID 增量合并，CA "
+  },
+  "desktop.datatransfer.import_fail": {
+    "desc": "导入失败：{err}"
+  },
+  "desktop.datatransfer.import_meta_title": {
+    "desc": "配置包信息"
+  },
+  "desktop.datatransfer.import_modules_title": {
+    "desc": "选择要导入的模块"
+  },
+  "desktop.datatransfer.import_ok": {
+    "desc": "已导入配置并生效"
+  },
+  "desktop.datatransfer.import_ok_batches": {
+    "desc": "已导入配置（新增 {n} 个历史批次）"
+  },
+  "desktop.datatransfer.import_title": {
+    "desc": "导入配置数据"
+  },
+  "desktop.datatransfer.import_warn": {
+    "desc": "导入将覆盖所选配置模块（自动先留本地备份）；CA 证书、数据路径与当前抓包/系统"
+  },
+  "desktop.datatransfer.importing": {
+    "desc": "正在导入…"
+  },
+  "desktop.datatransfer.inc_ai_hist": {
+    "desc": "包含 AI 对话历史（{n} 项）"
+  },
+  "desktop.datatransfer.inc_ai_hist_plain": {
+    "desc": "包含 AI 对话历史"
+  },
+  "desktop.datatransfer.inc_cap_hist": {
+    "desc": "包含抓包历史批次（{n} 个）"
+  },
+  "desktop.datatransfer.inc_cap_hist_plain": {
+    "desc": "包含抓包历史批次"
+  },
+  "desktop.datatransfer.inc_grpc_hist": {
+    "desc": "包含 gRPC 调试历史（{n} 条）"
+  },
+  "desktop.datatransfer.inc_grpc_hist_plain": {
+    "desc": "包含 gRPC 调试历史"
+  },
+  "desktop.datatransfer.inc_rest_hist": {
+    "desc": "包含 REST 调试历史（{n} 条）"
+  },
+  "desktop.datatransfer.inc_rest_hist_plain": {
+    "desc": "包含 REST 调试历史"
+  },
+  "desktop.datatransfer.inc_secrets": {
+    "desc": "包含敏感凭据（AI API Key、代理认证密码、REST Cookie）"
+  },
+  "desktop.datatransfer.inspect_fail": {
+    "desc": "解析配置包失败：{err}"
+  },
+  "desktop.datatransfer.inspecting": {
+    "desc": "正在解析…"
+  },
+  "desktop.datatransfer.item_ai_config": {
+    "desc": "数据导出/导入：模型与服务配置（ai.json）"
+  },
+  "desktop.datatransfer.item_ai_skills": {
+    "desc": "数据导出/导入：自定义技能"
+  },
+  "desktop.datatransfer.item_core_config": {
+    "desc": "数据导出/导入：主设置与网络配置（config.json）"
+  },
+  "desktop.datatransfer.item_core_grpc_presets": {
+    "desc": "数据导出/导入：gRPC 请求预设（grpc_presets.json）"
+  },
+  "desktop.datatransfer.item_core_listui": {
+    "desc": "数据导出/导入：列表列宽与视图布局（listui.json）"
+  },
+  "desktop.datatransfer.item_core_proto": {
+    "desc": "数据导出/导入：Protobuf 描述定义（proto_schemas.json）"
+  },
+  "desktop.datatransfer.item_core_sslproxying": {
+    "desc": "数据导出/导入：SSL 解密名单（sslproxying.json）"
+  },
+  "desktop.datatransfer.item_core_tun": {
+    "desc": "数据导出/导入：TUN 过滤配置（tun_config.json）"
+  },
+  "desktop.datatransfer.item_rest_collections": {
+    "desc": "数据导出/导入：接口集合（collections.json）"
+  },
+  "desktop.datatransfer.item_rest_cookies": {
+    "desc": "数据导出/导入：Cookie（cookies.json，受凭据开关控制）"
+  },
+  "desktop.datatransfer.item_rest_environments": {
+    "desc": "数据导出/导入：环境变量（environments.json）"
+  },
+  "desktop.datatransfer.item_rest_workspace": {
+    "desc": "数据导出/导入：工作区状态（workspace.json）"
+  },
+  "desktop.datatransfer.item_rules_ai_rules": {
+    "desc": "数据导出/导入：AI 代理规则（ai_rules.json）"
+  },
+  "desktop.datatransfer.item_rules_autohighlight": {
+    "desc": "数据导出/导入：自动高亮规则（autohighlight.json）"
+  },
+  "desktop.datatransfer.item_rules_breakpoints": {
+    "desc": "数据导出/导入：断点规则（breakpoints.json）"
+  },
+  "desktop.datatransfer.item_rules_gateway": {
+    "desc": "数据导出/导入：网关规则（gateway.json）"
+  },
+  "desktop.datatransfer.item_rules_hosts": {
+    "desc": "数据导出/导入：Hosts 映射（hosts.json）"
+  },
+  "desktop.datatransfer.item_rules_interceptors": {
+    "desc": "数据导出/导入：镜像与拦截规则（interceptors.json）"
+  },
+  "desktop.datatransfer.item_rules_reverse_proxy": {
+    "desc": "数据导出/导入：反向代理规则（reverse_proxy.json）"
+  },
+  "desktop.datatransfer.item_rules_rewrite": {
+    "desc": "数据导出/导入：重写规则（rewrite.json）"
+  },
+  "desktop.datatransfer.item_rules_rules": {
+    "desc": "数据导出/导入：通用过滤规则（rules.json）"
+  },
+  "desktop.datatransfer.item_rules_throttle": {
+    "desc": "数据导出/导入：限速配置（throttle.json）"
+  },
+  "desktop.datatransfer.item_scripts_files": {
+    "desc": "数据导出/导入：脚本文件"
+  },
+  "desktop.datatransfer.item_scripts_templates": {
+    "desc": "数据导出/导入：脚本模板（script-templates.json）"
+  },
+  "desktop.datatransfer.loading_overview": {
+    "desc": "正在读取本地配置…"
+  },
+  "desktop.datatransfer.menu_export": {
+    "desc": "导出配置数据…"
+  },
+  "desktop.datatransfer.menu_import": {
+    "desc": "导入配置数据…"
+  },
+  "desktop.datatransfer.mod_ai": {
+    "desc": "AI 模型配置与技能（{n} 个技能）"
+  },
+  "desktop.datatransfer.mod_ai_hist": {
+    "desc": "AI 对话历史（{n} 项）"
+  },
+  "desktop.datatransfer.mod_cap_hist": {
+    "desc": "抓包历史批次（{n} 个批次）"
+  },
+  "desktop.datatransfer.mod_core": {
+    "desc": "核心设置与视图快捷键"
+  },
+  "desktop.datatransfer.mod_grpc_hist": {
+    "desc": "gRPC 调试历史（{n} 条）"
+  },
+  "desktop.datatransfer.mod_name_ai_hist": {
+    "desc": "进度条模块名：AI 对话历史"
+  },
+  "desktop.datatransfer.mod_name_cap_hist": {
+    "desc": "进度条模块名：抓包历史"
+  },
+  "desktop.datatransfer.mod_name_grpc_hist": {
+    "desc": "进度条模块名：gRPC 历史"
+  },
+  "desktop.datatransfer.mod_name_manifest": {
+    "desc": "进度条模块名：配置清单"
+  },
+  "desktop.datatransfer.mod_name_rest_hist": {
+    "desc": "进度条模块名：REST 历史"
+  },
+  "desktop.datatransfer.mod_rest": {
+    "desc": "REST 接口集合与环境（{n} 个文件）"
+  },
+  "desktop.datatransfer.mod_rest_hist": {
+    "desc": "REST 调试历史（{n} 条）"
+  },
+  "desktop.datatransfer.mod_rules": {
+    "desc": "代理与干预规则（{n} 个文件）"
+  },
+  "desktop.datatransfer.mod_scripts": {
+    "desc": "自定义脚本（{n} 个文件）"
+  },
+  "desktop.datatransfer.no_match_batches": {
+    "desc": "未找到匹配的历史批次"
+  },
+  "desktop.datatransfer.not_configured": {
+    "desc": "数据导出/导入：未配置"
+  },
+  "desktop.datatransfer.not_in_bundle": {
+    "desc": "包内未包含"
+  },
+  "desktop.datatransfer.overview_fail": {
+    "desc": "读取失败：{err}"
+  },
+  "desktop.datatransfer.pick_export_dir": {
+    "desc": "数据导出：原生选择导出文件夹对话框标题"
+  },
+  "desktop.datatransfer.pick_hint": {
+    "desc": "点击选择或拖入 .zip 配置包"
+  },
+  "desktop.datatransfer.prog_current": {
+    "desc": "当前正在处理的模块"
+  },
+  "desktop.datatransfer.prog_elapsed": {
+    "desc": "打包已耗时"
+  },
+  "desktop.datatransfer.prog_files": {
+    "desc": "打包阶段文件计数"
+  },
+  "desktop.datatransfer.prog_scan_found": {
+    "desc": "扫描阶段已发现文件数和体积"
+  },
+  "desktop.datatransfer.prog_speed": {
+    "desc": "打包速率"
+  },
+  "desktop.datatransfer.save_dir_invalid": {
+    "desc": "上次保存目录失效时的提示"
+  },
+  "desktop.datatransfer.save_dir_title": {
+    "desc": "保存位置"
+  },
+  "desktop.datatransfer.save_dir_unset": {
+    "desc": "未选择导出目录时的占位提示"
+  },
+  "desktop.datatransfer.search_batches": {
+    "desc": "搜索批次"
+  },
+  "desktop.datatransfer.secrets_excluded": {
+    "desc": "凭据开关关闭时 Cookie 子项提示"
+  },
+  "desktop.datatransfer.secrets_no": {
+    "desc": "已脱敏"
+  },
+  "desktop.datatransfer.secrets_yes": {
+    "desc": "含凭据"
+  },
+  "desktop.datatransfer.sel_all": {
+    "desc": "全选"
+  },
+  "desktop.datatransfer.sel_none": {
+    "desc": "清空"
+  },
+  "desktop.datatransfer.set_grp_title": {
+    "desc": "数据导出与导入"
+  },
+  "desktop.datatransfer.set_item_desc": {
+    "desc": "导出全部设置、规则、脚本与接口集合供另一台电脑一键复用（不含 CA 证书，可选多"
+  },
+  "desktop.datatransfer.set_item_title": {
+    "desc": "一键迁移本地配置"
+  },
+  "desktop.datatransfer.size_warn_large": {
+    "desc": "所选抓包历史体积超过 500 MB 时的温和提示"
+  },
+  "desktop.datatransfer.stage_finalizing": {
+    "desc": "导出收尾写清单落盘阶段文案"
+  },
+  "desktop.datatransfer.stage_packing": {
+    "desc": "导出打包压缩阶段文案"
+  },
+  "desktop.datatransfer.stage_scanning": {
+    "desc": "导出扫描阶段文案"
+  },
+  "desktop.datatransfer.unit_flows": {
+    "desc": "条"
+  }
+}

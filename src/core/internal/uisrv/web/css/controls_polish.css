@@ -217,6 +217,7 @@ body.motion-reduced #childSkeleton{transition:none}
   flex:1;min-width:0;
 }
 .csearch input::placeholder{color:var(--fg3)}
+.csearch .qsearch-clear{width:18px;height:18px;padding:0;line-height:1;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--r-xs)}
 
 /* 「…」更多菜单：外壳与悬停视觉统一收口于 qmenu_tokens.css */
 .cmenu{

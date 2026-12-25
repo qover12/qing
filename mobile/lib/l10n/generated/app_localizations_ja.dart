@@ -1528,17 +1528,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get captureListCollabHealthy => '接続正常 · バックグラウンド保護中';
 
   @override
-  String get captureListCollabIdentityMismatch => '別のデスクトップが応答しました';
-
-  @override
   String get captureListCollabIpChanged => 'デスクトップの新しいアドレスを検出';
 
   @override
   String get captureListCollabNotConfigured => '連携/外部プロキシ未設定';
-
-  @override
-  String get captureListCollabPreflightIdMismatch =>
-      '接続先の識別情報が保存済み記録と一致しません。別端末の IP の可能性があるため、再ペアリングするか切り替えてください。';
 
   @override
   String get captureListCollabPreflightOkHint => 'デスクトップはオンラインでキャプチャ中です';
@@ -3006,11 +2999,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get collabDeskStoppedHint => 'デスクトップは停止中（開始時に自動起動を試みます）';
 
   @override
-  String collabDiscIdMismatch(Object addr, Object name) {
-    return '「$addr」のデスクトップIDがペア済みの「$name」と一致しないため、誤接続防止のためブロックしました。';
-  }
-
-  @override
   String collabDiscNonQingPort(Object addr) {
     return '「$addr」は Qing デスクトップではありません（他のプロキシが使用中の可能性があります）。必要に応じて外部プロキシへ手動で切り替えてください。';
   }
@@ -3067,9 +3055,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String collabEpExtraCount(Object count) {
     return '+$count 件';
   }
-
-  @override
-  String get collabEpIdConflict => '別のデスクトップに対応しているため切り替えませんでした';
 
   @override
   String get collabEpKeepOneHint => '少なくとも 1 件保持してください。PC ごと削除するには削除ボタンを使います';

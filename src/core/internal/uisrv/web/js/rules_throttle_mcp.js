@@ -260,7 +260,7 @@ let _mcpDevFiltered = false;   // 是否已经点过刷新（决定头部文案�
 function mcpDevRow(d, i){
   const pin = d.pinned ? '★' : '☆';
   return '<div class="mcp-ai-devrow">'
-    + '<button class="mcp-dev-pin' + (d.pinned ? ' on' : '') + '" data-devpin="' + i + '" title="' + (d.pinned ? QI18N.t('wp.unpin') : QI18N.t('tm.pin_always')) + '">' + pin + '</button>'
+    + '<button class="mcp-dev-pin' + (d.pinned ? ' on' : '') + '" data-devpin="' + i + '" data-tip="' + (d.pinned ? QI18N.t('wp.unpin') : QI18N.t('tm.pin_always')) + '">' + pin + '</button>'
     + '<span class="nm">' + esc(mcpAiDevName(d)) + '</span>'
     + '<span>' + esc(d.ip || '') + '</span>'
     + '<span class="mac">' + esc(d.mac || '—') + '</span>'

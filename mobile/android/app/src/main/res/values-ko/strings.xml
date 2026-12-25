@@ -52,7 +52,6 @@
     <string name="collab_title_start_failed">협업 시작 실패</string>
     <string name="keystore_err_invalid_cipher">잘못된 암호문 길이입니다</string>
     <string name="main_err_desktop_not_found">지정한 데스크톱을 찾을 수 없습니다</string>
-    <string name="main_err_desktop_update_mismatch">대상 데스크톱 상태가 변경되어 주소 업데이트를 건너뛰었습니다</string>
     <string name="main_err_empty_ctrl_addr">데스크톱 제어 주소가 비어 있습니다</string>
     <string name="main_err_export_cert">인증서 내보내기 실패</string>
     <string name="main_err_export_failed">내보내기 실패</string>
@@ -114,7 +113,6 @@
     <string name="overlay_summary_collab_forwarding">전달 대상: %1$s</string>
     <string name="overlay_summary_connecting">데스크톱 연결 중: %1$s</string>
     <string name="overlay_summary_desktop_stopped">데스크톱 캡처가 중지되어 있습니다</string>
-    <string name="overlay_summary_identity_mismatch">대상 데스크톱 식별자가 일치하지 않습니다. Qing을 열어 확인하세요</string>
     <string name="overlay_summary_idle">캡처 중지됨 · 오른쪽 시작 버튼을 눌러 실행</string>
     <string name="overlay_summary_ip_changed">데스크톱 새 주소가 감지되었습니다. Qing을 열어 확인하세요</string>
     <string name="overlay_summary_local_running">로컬 MITM 캡처 중 · 최근 세션</string>
@@ -143,8 +141,6 @@
     <string name="vpn_alert_ext_proxy_title">외부 프록시 전달 오류</string>
     <string name="vpn_alert_forward_err_msg">데스크톱 제어 포트는 온라인이지만 프록시 전달이 %1$d회 연속 실패했습니다%2$s.</string>
     <string name="vpn_alert_forward_err_title">Qing 협업 전달 오류</string>
-    <string name="vpn_alert_identity_mismatch_msg">\"%1$s\"의 주소(%2$s)가 현재 \"%3$s\"(으)로 응답합니다. 혼선 방지를 위해 덮어쓰기를 차단했습니다. IP를 확인하거나 협업 탭에서 업데이트하세요.</string>
-    <string name="vpn_alert_identity_mismatch_title">다른 데스크톱이 응답하고 있습니다</string>
     <string name="vpn_alert_ip_changed_msg">\"%1$s\"의 새 주소(%2$s → %3$s)가 감지되었습니다. 자동 덮어쓰기는 비활성화되어 있으니 확인 후 업데이트하고 다시 연결하세요.</string>
     <string name="vpn_alert_ip_changed_title">데스크톱 IP 주소가 변경되었습니다</string>
     <string name="vpn_alert_no_target_msg">협업 탭에서 데스크톱 또는 사용자 지정 프록시 주소를 추가하세요.</string>

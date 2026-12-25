@@ -736,7 +736,22 @@ func (a *Server) handleImportTabBodyDecoded(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "not found"})
 		return
 	}
-	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("side")), "req") {
+	side := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("side")))
+	if side == "orig" || side == "draft" {
+		var snap *proxy.RespSnapshot
+		if side == "orig" {
+			snap = f.RespOrig
+		} else {
+			snap = f.RespDraft
+		}
+		if snap == nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "not found", "reason": "no_snapshot"})
+			return
+		}
+		serveRespSnapshotDecoded(w, r, snap, "", f.URL, f.Path)
+		return
+	}
+	if side == "req" {
 		serveReqBodyFromMemoryReq(w, r, f)
 		return
 	}

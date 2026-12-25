@@ -16,6 +16,7 @@ function resetDraft(){
   $('#reWildcard').checked = true;
   if($('#reFilter')) $('#reFilter').value = '';
   syncWildText();
+  if(typeof syncReDirectUI === 'function') syncReDirectUI();
   filterShowErr('reFilterErr', '');
   setEditorTabs(isModifyType(reType) ? defaultModifyTab() : 'url');
   renderRePane();
@@ -65,6 +66,7 @@ function loadRuleToEditor(id){
   $('#reWildcard').checked = r.wildcardEnabled !== false;
   if($('#reFilter')) $('#reFilter').value = r.filter || '';
   syncWildText();
+  if(typeof syncReDirectUI === 'function') syncReDirectUI();
   filterShowErr('reFilterErr', '');
   const isMod = isModifyType(reType);
   if(typeof resetReHdrFormCache === 'function') resetReHdrFormCache();
@@ -87,8 +89,11 @@ function loadRuleToEditor(id){
     redirectTo:      r.redirectTo || '',
     redirectExclude: r.redirectExclude || '',
     preserveHost:    !!r.preserveHost,
+    directResponse:  !!r.directResponse,
+    directSendUpstream: r.directSendUpstream !== false,
     mods: modList,
   };
+  if(typeof syncReDirectUI === 'function') syncReDirectUI();
   setEditorTabs(defaultEditorTab());   // 需求9：停在第一个已启用的部分
   renderRePane();
   openRulesEditor();
@@ -132,6 +137,17 @@ function bindAddRule(){
   if(rfInput) rfInput.onblur = ()=> filterValidate(rfInput.value, 'reFilterErr');
   const wc = $('#reWildcard');
   if(wc) wc.onchange = syncWildText;      // 需求7：开关一动就更新右侧文案
+  const drSw = $('#reDirectResp');
+  if(drSw) drSw.onchange = ()=>{
+    reDraft.directResponse = !!drSw.checked;
+    if(typeof syncReDirectUI === 'function') syncReDirectUI();
+    if(typeof syncRewriteDirtyTitle === 'function') syncRewriteDirtyTitle();
+  };
+  const drUp = $('#reDirectUp');
+  if(drUp) drUp.onchange = ()=>{
+    reDraft.directSendUpstream = !!drUp.checked;
+    if(typeof syncRewriteDirtyTitle === 'function') syncRewriteDirtyTitle();
+  };
 
   // 编辑窗的关闭途径：右上角 ✕ / 底部「取消」/ 点遮罩 / Esc —— 统一走脏确认
   $('#reClose').onclick = requestCloseRewriteEdit;
@@ -163,9 +179,10 @@ function bindAddRule(){
     // 否则迟早出现「界面说合法、内核说不合法」这种最难排查的分歧。
     if(filter && !(await filterValidate(filter, 'reFilterErr'))) return;
     if(!url && !filter){ toast(QI18N.t('fcp.err_url_match')); return; }
-    // 「三部分至少启用一项」只对替换类成立；重定向没有这三部分。
+    // 「三部分至少启用一项」只对非直出的替换类成立；开启直接响应时默认 200 OK 空体可直出。
     if(isReplaceType(reType)){
-      if(!reDraft.statusOn && !reDraft.headersOn && !reDraft.bodyOn){
+      const isDirectResp = (reType === 'replaceResponse' && !!reDraft.directResponse);
+      if(!isDirectResp && !reDraft.statusOn && !reDraft.headersOn && !reDraft.bodyOn){
         toast(QI18N.t('fcp.err_enable_one_side', { side: reSideLabel() })); return;
       }
       // 状态码是响应侧的概念：替换请求的「行」是方法+路径，不能拿状态码去卡它。
@@ -269,6 +286,8 @@ function bindAddRule(){
       preserveHost:    !!reDraft.preserveHost,
       reqMethod:       reDraft.reqMethod,
       reqPath:         reDraft.reqPath,
+      directResponse:  (reType === 'replaceResponse' && !!reDraft.directResponse),
+      ...(reType === 'replaceResponse' && reDraft.directResponse ? { directSendUpstream: reDraft.directSendUpstream !== false } : {}),
       mods: isModifyType(reType) ? cleanedMods : [],
     };
     // （批二）：从「文件夹右键 → 新建规则」进来的，新建的规则落到该夹

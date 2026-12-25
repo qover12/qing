@@ -1,7 +1,6 @@
 // ---------- 统一「保存文件」 ----------
-// 行为：桌面壳里弹系统「另存为」（默认系统「下载」文件夹，记住上次目录）；
-// 没有系统框（无窗口内核 + 普通浏览器）→ 回退到原来的浏览器下载，行为不倒退。
-// 返回 true = 已处理（保存 / 用户取消）；false = 当前环境没有系统框（调用方回退）。
+// 行为：桌面壳里弹系统原生对话框（记住上次目录）；
+// 没有系统框（无窗口内核 + 普通浏览器）→ 统一提示「仅桌面版支持导出」，绝不回退浏览器下载。
 let _qingSavedir = null;
 function qingSavedir(){
   if(_qingSavedir === null){
@@ -193,16 +192,21 @@ function currentReqText(f){
   }
 }
 
-// 去截断：复制 / 下载前确保拿到全文（内存副本不完整时先按需拉取）。
+// 去截断：复制 / 下载前确保拿到全文（0B 剥离或内存不完整时复用统一按需拉取通道）。
 async function copyCurrentWithFullBody(f, side){
   try{
-    const partial = side === 'resp' ? respPartial(f) : reqPartial(f);
-    if(partial){
-      const r = await fetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded' + (side === 'req' ? '?side=req' : ''));
-      if(r.ok){
-        const txt = new TextDecoder('utf-8').decode(new Uint8Array(await r.arrayBuffer()));
-        if(side === 'resp') f.respBody = txt; else f.reqBody = txt;
+    if(side === 'resp'){
+      if(typeof isRespBodyLite === 'function' && isRespBodyLite(f) && typeof ensureRespBodyLoaded === 'function'){
+        await ensureRespBodyLoaded(f, { needBytes: false });
+      } else if(respPartial(f)){
+        const r = await fetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded');
+        if(r.ok) f.respBody = new TextDecoder('utf-8').decode(new Uint8Array(await r.arrayBuffer()));
       }
+    } else if(typeof isReqBodyLite === 'function' && isReqBodyLite(f) && typeof ensureReqBodyRaw === 'function'){
+      await ensureReqBodyRaw(f);
+    } else if(reqPartial(f)){
+      const r = await fetch(flowApiBase(f.id, flowSource(f)) + '/body/decoded?side=req');
+      if(r.ok) f.reqBody = new TextDecoder('utf-8').decode(new Uint8Array(await r.arrayBuffer()));
     }
   }catch(e){}
   return side === 'resp' ? currentRespText(f) : currentReqText(f);
@@ -261,7 +265,7 @@ function foldJSONRow(arrow){
   const collapsed = arrow.dataset.collapsed === '1';
   for(let i = startIdx + 1; i < end; i++) rows[i].style.display = collapsed ? '' : 'none';
   arrow.dataset.collapsed = collapsed ? '0' : '1';
-  arrow.textContent = collapsed ? '▾' : '▸';
+  arrow.classList.toggle('on', !collapsed);
 }
 function leadingSpace(s){ const m = /^(\s*)/.exec(s); return m ? m[1].length : 0; }
 

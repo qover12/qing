@@ -52,7 +52,6 @@
     <string name="collab_title_start_failed">Collab start failed</string>
     <string name="keystore_err_invalid_cipher">Invalid ciphertext length</string>
     <string name="main_err_desktop_not_found">Specified desktop not found</string>
-    <string name="main_err_desktop_update_mismatch">Target desktop changed; address update skipped</string>
     <string name="main_err_empty_ctrl_addr">Desktop control address is empty</string>
     <string name="main_err_export_cert">Failed to export certificate</string>
     <string name="main_err_export_failed">Export failed</string>
@@ -114,7 +113,6 @@
     <string name="overlay_summary_collab_forwarding">Forwarding to: %1$s</string>
     <string name="overlay_summary_connecting">Connecting to desktop: %1$s</string>
     <string name="overlay_summary_desktop_stopped">Desktop capture is paused</string>
-    <string name="overlay_summary_identity_mismatch">Target desktop identity mismatch — open Qing to verify</string>
     <string name="overlay_summary_idle">Capture stopped · Tap Start to begin</string>
     <string name="overlay_summary_ip_changed">Desktop IP changed — open Qing to confirm update</string>
     <string name="overlay_summary_local_running">Local MITM capturing · Recent sessions</string>
@@ -143,8 +141,6 @@
     <string name="vpn_alert_ext_proxy_title">External Proxy Error</string>
     <string name="vpn_alert_forward_err_msg">Desktop control port is online, but proxy forwarding failed %1$d times%2$s.</string>
     <string name="vpn_alert_forward_err_title">Qing Collab Forward Error</string>
-    <string name="vpn_alert_identity_mismatch_msg">Address %2$s for \"%1$s\" now responds as \"%3$s\". Overwrite was blocked to avoid cross-wiring—verify the IP or update it on the Collab tab.</string>
-    <string name="vpn_alert_identity_mismatch_title">Address belongs to another desktop</string>
     <string name="vpn_alert_ip_changed_msg">Detected a new address for \"%1$s\" (%2$s → %3$s). Automatic overwrite is disabled—confirm to update and reconnect.</string>
     <string name="vpn_alert_ip_changed_title">Desktop IP address changed</string>
     <string name="vpn_alert_no_target_msg">Go to the Collab tab to add a desktop or custom proxy address.</string>

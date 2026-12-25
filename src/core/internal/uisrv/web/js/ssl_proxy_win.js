@@ -11,8 +11,12 @@
 let sslCfg = null;        // {profiles:[{id,name,mode,rules,silent,internal}], index, isEnabled, autoBypassOnFail, autoBypassSilentPin, autoBypassPromoteParent}
 let sslCfgLoaded = false; // 载入闸门：从没成功载入过就不许写回（否则空配置会盖掉用户策略）
 const sslState = { search:'', menuId:'', dlgId:null };
-const sslAutoBypassState = { enabled: false, silentPin: false, promoteParent: false, items: [], search: '', busy: false };
-const sslMainAbWatch = { initDone: false, count: 0, enabled: false, keys: new Set(), items: [], lastToastAt: 0 };
+const sslAutoBypassState = { enabled: false, silentPin: false, promoteParent: false, items: [], search: '', busy: false, loading: false, tickTimer: 0, pollTimer: 0, visBound: false, lastSig: '' };
+const sslMainAbWatch = { initDone: false, count: 0, enabled: false, keys: new Set(), items: [], lastToastAt: 0, expireTimer: 0, visBound: false };
+
+function sslAbWindowHidden(){
+  return !!(document.hidden || window.__qingWinHidden);
+}
 const SSL_MODE_LABEL = { get include(){ return QI18N.t('ssl.mode_include'); }, get exclude(){ return QI18N.t('ssl.mode_exclude'); } };
 
 function sslProfileDisplayName(p){
@@ -638,6 +642,78 @@ function openSSLAutoBypassWindowIfSupported(){
   }catch(e){ toast(QI18N.t('ssl.win_open_fail_msg', { msg: e.message || e })); }
 }
 
+function sslMainAbClearExpireTimer(){
+  if(sslMainAbWatch.expireTimer){
+    clearTimeout(sslMainAbWatch.expireTimer);
+    sslMainAbWatch.expireTimer = 0;
+  }
+}
+
+function sslMainAbPruneLocalExpired(nowMs){
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  const cur = Array.isArray(sslMainAbWatch.items) ? sslMainAbWatch.items : [];
+  if(!cur.length) return false;
+  const kept = cur.filter(function(it){
+    const exp = Number((it && it.expiresAt) || 0);
+    return !(exp > 0 && exp <= now);
+  });
+  if(kept.length === cur.length) return false;
+  const nextKeys = new Set();
+  kept.forEach(function(it){
+    nextKeys.add(String((it && it.deviceId) || '') + '|' + String((it && it.host) || ''));
+  });
+  sslMainAbWatch.items = kept;
+  sslMainAbWatch.count = kept.length;
+  sslMainAbWatch.keys = nextKeys;
+  if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
+  return true;
+}
+
+function sslMainAbScheduleNextExpire(){
+  sslMainAbClearExpireTimer();
+  if(document.body && (document.body.classList.contains('sslwin') || document.body.classList.contains('sslabwin'))) return;
+  if(sslAbWindowHidden()) return;
+  const items = Array.isArray(sslMainAbWatch.items) ? sslMainAbWatch.items : [];
+  if(!items.length) return;
+  let minExp = 0;
+  for(let i = 0; i < items.length; i++){
+    const exp = Number((items[i] && items[i].expiresAt) || 0);
+    if(exp > 0 && (!minExp || exp < minExp)) minExp = exp;
+  }
+  if(!minExp) return;
+  // 留 200ms 缓冲，避免客户端刚到点请求内核时后端尚未判定过期。
+  const rawWait = minExp - Date.now();
+  const delay = rawWait <= 0 ? 1500 : Math.min(rawWait + 200, 2147483000);
+  sslMainAbWatch.expireTimer = setTimeout(function(){
+    sslMainAbWatch.expireTimer = 0;
+    if(sslAbWindowHidden()) return;
+    sslMainAbPruneLocalExpired();
+    syncMainAutoBypassStatus({ notify: false });
+  }, delay);
+}
+
+function sslMainAbBindVis(){
+  if(sslMainAbWatch.visBound) return;
+  if(document.body && (document.body.classList.contains('sslwin') || document.body.classList.contains('sslabwin'))) return;
+  sslMainAbWatch.visBound = true;
+  const onVis = function(){
+    if(sslAbWindowHidden()){
+      sslMainAbClearExpireTimer();
+      return;
+    }
+    if(sslMainAbPruneLocalExpired()){
+      syncMainAutoBypassStatus({ notify: false });
+      return;
+    }
+    if(Array.isArray(sslMainAbWatch.items) && sslMainAbWatch.items.length){
+      sslMainAbScheduleNextExpire();
+    }
+  };
+  document.addEventListener('visibilitychange', onVis);
+  window.addEventListener('qing:win-vis', onVis);
+  window.addEventListener('beforeunload', sslMainAbClearExpireTimer);
+}
+
 // 主窗口同步自动绕行列表：刷新顶栏 SSL 图标角标，并在新增绕行域名时弹出一次防抖轻提示。
 async function syncMainAutoBypassStatus(opts){
   const notify = !!(opts && opts.notify);
@@ -663,6 +739,8 @@ async function syncMainAutoBypassStatus(opts){
     const wasInit = sslMainAbWatch.initDone;
     sslMainAbWatch.initDone = true;
     if(typeof refreshQuickIcons === 'function') refreshQuickIcons();
+    sslMainAbBindVis();
+    sslMainAbScheduleNextExpire();
     if(notify && wasInit && added.length > 0 && typeof toast === 'function'){
       const now = Date.now();
       if(now - sslMainAbWatch.lastToastAt > 2500){
@@ -755,7 +833,112 @@ function sslResetAutoBypassColumnStateOnce(){
   try{ localStorage.setItem(KEY, '1'); }catch(_e){}
 }
 
-async function sslAutoBypassLoad(){
+function sslAbDataSig(){
+  const items = Array.isArray(sslAutoBypassState.items) ? sslAutoBypassState.items : [];
+  const sslOn = sslCfg ? !!sslCfg.isEnabled : (typeof sslEnabled !== 'undefined' ? !!sslEnabled : true);
+  return JSON.stringify([
+    sslAutoBypassState.enabled === true,
+    (sslCfg && typeof sslCfg.autoBypassSilentPin === 'boolean') ? sslCfg.autoBypassSilentPin : !!sslAutoBypassState.silentPin,
+    (sslCfg && typeof sslCfg.autoBypassPromoteParent === 'boolean') ? sslCfg.autoBypassPromoteParent : !!sslAutoBypassState.promoteParent,
+    sslOn,
+    items.map(function(it){
+      return [
+        String((it && it.deviceId) || ''),
+        String((it && it.deviceName) || ''),
+        String((it && it.clientIp) || ''),
+        String((it && it.host) || ''),
+        String((it && it.reason) || ''),
+        String((it && it.triggerKind) || ''),
+        Number((it && it.hitCount) || 0),
+        Number((it && it.bypassCount) || 0),
+        Number((it && it.expiresAt) || 0)
+      ];
+    })
+  ]);
+}
+
+function sslAutoBypassPruneExpired(nowMs){
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  const cur = Array.isArray(sslAutoBypassState.items) ? sslAutoBypassState.items : [];
+  if(!cur.length) return false;
+  const kept = cur.filter(function(it){
+    const exp = Number((it && it.expiresAt) || 0);
+    return !(exp > 0 && exp <= now);
+  });
+  if(kept.length === cur.length) return false;
+  sslAutoBypassState.items = kept;
+  return true;
+}
+
+function sslAutoBypassStopTimers(){
+  if(sslAutoBypassState.tickTimer){
+    clearInterval(sslAutoBypassState.tickTimer);
+    sslAutoBypassState.tickTimer = 0;
+  }
+  if(sslAutoBypassState.pollTimer){
+    clearInterval(sslAutoBypassState.pollTimer);
+    sslAutoBypassState.pollTimer = 0;
+  }
+}
+
+function sslAutoBypassTickRemain(){
+  if(sslAbWindowHidden()) return;
+  const tb = document.getElementById('sslAutoBypassRows');
+  if(!tb) return;
+  const now = Date.now();
+  if(sslAutoBypassPruneExpired(now)){
+    sslAutoBypassRender();
+    sslAutoBypassLoad({ silent: true });
+    return;
+  }
+  // 仅原地更新倒计时文案，避免每秒重建整表 DOM 打断悬停与按钮点击。
+  const cells = tb.querySelectorAll('td.ssl-ab-remain[data-ab-exp]');
+  for(let i = 0; i < cells.length; i++){
+    const td = cells[i];
+    const next = sslAbRemainText(td.getAttribute('data-ab-exp'), now);
+    if(td.textContent !== next) td.textContent = next;
+  }
+}
+
+function sslAutoBypassSyncTimers(){
+  const tb = document.getElementById('sslAutoBypassRows');
+  const items = Array.isArray(sslAutoBypassState.items) ? sslAutoBypassState.items : [];
+  if(!tb || sslAbWindowHidden() || !items.length){
+    sslAutoBypassStopTimers();
+    return;
+  }
+  if(!sslAutoBypassState.tickTimer){
+    sslAutoBypassState.tickTimer = setInterval(sslAutoBypassTickRemain, 1000);
+  }
+  if(!sslAutoBypassState.pollTimer){
+    sslAutoBypassState.pollTimer = setInterval(function(){
+      sslAutoBypassLoad({ silent: true });
+    }, 5000);
+  }
+}
+
+function sslAutoBypassBindVis(){
+  if(sslAutoBypassState.visBound) return;
+  sslAutoBypassState.visBound = true;
+  const onVis = function(){
+    if(sslAbWindowHidden()){
+      sslAutoBypassStopTimers();
+      return;
+    }
+    sslAutoBypassTickRemain();
+    sslAutoBypassSyncTimers();
+    sslAutoBypassLoad({ silent: true });
+  };
+  document.addEventListener('visibilitychange', onVis);
+  window.addEventListener('qing:win-vis', onVis);
+  window.addEventListener('beforeunload', sslAutoBypassStopTimers);
+}
+
+async function sslAutoBypassLoad(opts){
+  const silent = !!(opts && opts.silent);
+  if(sslAutoBypassState.loading) return;
+  if(silent && sslAutoBypassState.busy) return;
+  sslAutoBypassState.loading = true;
   try{
     const r = await coreFetch('/api/sslproxying/autobypass', { cache:'no-store' });
     if(!r.ok) return;
@@ -775,14 +958,25 @@ async function sslAutoBypassLoad(){
       }
       sslAutoBypassState.items = Array.isArray(d.items) ? d.items : [];
     }
+    // 静默轮询若服务端数据未变，仅做倒计时文本刷新而不重建整表 DOM。
+    const nextSig = sslAbDataSig();
+    if(silent && nextSig === sslAutoBypassState.lastSig){
+      sslAutoBypassTickRemain();
+      sslAutoBypassSyncTimers();
+      return;
+    }
     sslAutoBypassRender();
   }catch(e){}
+  finally{
+    sslAutoBypassState.loading = false;
+  }
 }
 
-function sslAbRemainText(expiresAt){
+function sslAbRemainText(expiresAt, nowMs){
   const exp = Number(expiresAt || 0);
   if(!exp) return '—';
-  const left = exp - Date.now();
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  const left = exp - now;
   if(left <= 0) return QI18N.t('ssl.expired');
   const sec = Math.ceil(left / 1000);
   if(sec >= 3600) return QI18N.t('ssl.n_hours', { n: Math.floor(sec / 3600) });
@@ -807,6 +1001,7 @@ const SSL_AB_TRIGGER_LABEL = {
 };
 
 function sslAutoBypassRender(){
+  sslAutoBypassPruneExpired();
   sslEnsureAutoBypassSilentPinToggle();
   sslEnsureAutoBypassPromoteToggle();
   const masterOn = sslAutoBypassState.enabled === true;
@@ -876,13 +1071,14 @@ function sslAutoBypassRender(){
     const countText = hits + ' / ' + bypasses;
     const countTip = QI18N.t('ssl.count_tip', { kind, hits, bypasses });
     const devTip = devId ? (devText + '（' + devId + '）') : devText;
+    const expVal = it && it.expiresAt ? String(Number(it.expiresAt)) : '';
     const remainTip = it && it.expiresAt ? QI18N.t('ssl.expire_at', { ts: new Date(Number(it.expiresAt)).toLocaleString() }) : QI18N.t('ssl.no_expire');
     return '<tr data-ab-host="' + esc(host) + '" data-ab-dev="' + esc(devId) + '">'
       + '<td class="ssl-ab-host" data-tip="' + esc(host) + '">' + esc(host) + '</td>'
       + '<td class="ssl-ab-reason" data-tip="' + esc(reason) + '">' + esc(reason) + '</td>'
       + '<td class="ssl-ab-count" data-tip="' + esc(countTip) + '">' + esc(countText) + '</td>'
       + '<td class="ssl-ab-dev" data-tip="' + esc(devTip) + '">' + esc(devText) + '</td>'
-      + '<td class="ssl-ab-remain" data-tip="' + esc(remainTip) + '">' + esc(remain) + '</td>'
+      + '<td class="ssl-ab-remain" data-ab-exp="' + esc(expVal) + '" data-tip="' + esc(remainTip) + '">' + esc(remain) + '</td>'
       + '<td><span class="ssl-ab-acts">'
       +   '<button type="button" class="qlist-act-btn" data-ab-act="promote" data-host="' + esc(host) + '" data-ab-dev="' + esc(devId) + '">' + esc(QI18N.t('ssl.btn_promote')) + '</button>'
       +   '<button type="button" class="qlist-act-btn danger" data-ab-act="remove" data-host="' + esc(host) + '" data-ab-dev="' + esc(devId) + '">' + esc(QI18N.t('ssl.btn_remove')) + '</button>'
@@ -890,6 +1086,8 @@ function sslAutoBypassRender(){
       + '</tr>';
   }).join('');
   if(window.QLIST && QLIST.syncRows) QLIST.syncRows('sslAutoBypassRows');
+  sslAutoBypassState.lastSig = sslAbDataSig();
+  sslAutoBypassSyncTimers();
 }
 
 async function sslAutoBypassToggle(next){
@@ -1126,6 +1324,7 @@ async function initSSLAutoBypassWindow(){
   try{ await sslLoad(); }
   catch(e){ toast(QI18N.t('ssl.load_fail', { msg: e.message || e })); }
   sslAutoBypassBind();
+  sslAutoBypassBindVis();
   sslAutoBypassRender();
   requestAnimationFrame(function(){
     if(window.QLIST && QLIST.syncRows) QLIST.syncRows('sslAutoBypassRows');

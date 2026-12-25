@@ -1334,7 +1334,7 @@ var QLIST = (function(){
     ATTR: 'data-qdrag',
     IGNORE: 'data-qdrag-ignore',
     SELECTOR: '[data-qdrag][draggable="true"]',
-    IGNORE_SELECTOR: '[data-qdrag-ignore], button, input, select, textarea, label.sw'
+    IGNORE_SELECTOR: '[data-qdrag-ignore], button, input, select, textarea, .switch, .sw'
   });
   window.QDRAG = QDRAG;
   const INTERNAL_MIME = 'application/x-qing-internal';

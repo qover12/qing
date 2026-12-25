@@ -116,16 +116,29 @@ android {
         release {
             val releaseSign = signingConfigs.findByName("release")
             val isCI = System.getenv("CI")?.equals("true", ignoreCase = true) == true
-            val allowDebugFallback = !isCI &&
-                project.findProperty("require-release-signing")?.toString()?.toBoolean() != true
+            val requireReleaseSigning =
+                System.getenv("QING_REQUIRE_RELEASE_SIGNING")?.equals("true", ignoreCase = true) == true ||
+                    project.findProperty("require-release-signing")?.toString()?.toBoolean() == true
+            val allowDebugFallback = !isCI && !requireReleaseSigning
             if (releaseSign != null) {
                 signingConfig = releaseSign
             } else if (allowDebugFallback) {
                 // 本地非 CI 开发构建允许临时使用 debug 签名方便自测；CI/正式发布禁止静默用公开 debug 密钥签名。
-                println("WARNING: key.properties not found; signing local release APK with debug key.")
+                println(
+                    """
+                    ====================================================================
+                    WARNING: 未检测到 mobile/android/key.properties，当前 release APK
+                    正回退使用公共 androiddebugkey（debug.keystore）签名！
+                    该签名在部分国产 ROM 手机管家中极易触发灰色风险误报，切勿用于对外分发。
+                    真机防误报测试/发布请配置 mobile/android/key.properties，或通过
+                    -Prequire-release-signing=true / QING_REQUIRE_RELEASE_SIGNING=true
+                    禁止静默回退。
+                    ====================================================================
+                    """.trimIndent(),
+                )
                 signingConfig = signingConfigs.getByName("debug")
             } else {
-                // CI 无正式签名密钥时产出明确未签名（unsigned）产物，避免公开发布被已知 debug 密钥签名的 APK。
+                // CI 或显式要求正式签名时产出未签名产物，避免公开发布被已知 debug 密钥签名的 APK。
                 signingConfig = null
             }
             isMinifyEnabled = true

@@ -270,9 +270,6 @@
   "android.main_err_desktop_not_found": {
     "legacy": true
   },
-  "android.main_err_desktop_update_mismatch": {
-    "desc": "用户确认更新桌面端新地址时发现目标条目已变化或不存在的报错"
-  },
   "android.main_err_empty_ctrl_addr": {
     "legacy": true
   },
@@ -524,9 +521,6 @@
   "android.overlay_summary_desktop_stopped": {
     "legacy": true
   },
-  "android.overlay_summary_identity_mismatch": {
-    "desc": "悬浮窗检测到目标身份冲突时的摘要文案"
-  },
   "android.overlay_summary_idle": {
     "legacy": true
   },
@@ -660,12 +654,6 @@
   },
   "android.vpn_alert_forward_err_title": {
     "legacy": true
-  },
-  "android.vpn_alert_identity_mismatch_msg": {
-    "desc": "目标 IP 响应的 desktopId 与当前已保存条目不一致时的告警详情"
-  },
-  "android.vpn_alert_identity_mismatch_title": {
-    "desc": "目标 IP 当前响应的是另一台 desktopId 桌面端时的告警标题"
   },
   "android.vpn_alert_ip_changed_msg": {
     "desc": "协同模式检测到同 desktopId 桌面端新地址但不静默覆盖时的说明文案"

@@ -1,6 +1,6 @@
 {
   "css_dup_selectors": 89,
-  "css_important": 149,
+  "css_important": 147,
   "css_bare_color_lines": 0,
   "css_undef_vars": 0,
   "css_btn_outside_ssot": 0,
@@ -10,7 +10,8 @@
   "js_style_tag_inject": 0,
   "js_raw_clipboard": 0,
   "js_manual_html_escape": 0,
-  "js_manual_escape_key": 29,
+  "js_manual_escape_key": 27,
+  "js_browser_download": 0,
   "js_inline_style": 0,
   "html_inline_style": 9
 }

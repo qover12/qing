@@ -92,10 +92,12 @@ body.reverseproxywin #rpPage,body.shortcutswin #scPage{
 #codecRsaNote{font-size:var(--fs-1);color:var(--yellow)}
 
 /* ---- 开发小工具 ---- */
-.dt-tabs{flex:none;display:flex;gap:2px;border-bottom:1px solid var(--line)}
-.dt-tab{padding:6px 14px;border:0;background:transparent;color:var(--fg3);font:inherit;font-size:var(--fs-2);
-  cursor:default;border-bottom:2px solid transparent}
+/* 标注见 docs/ui/UI-基础控件与动效规范.md：#dtTabs 接入 syncTabIndicator 并固定字重防抖 */
+.dt-tabs{flex:none;display:flex;gap:2px;border-bottom:1px solid var(--line);position:relative}
+.dt-tab{padding:6px 14px;border:0;background:transparent;color:var(--fg3);font:inherit;font-size:var(--fs-2);font-weight:500;
+  cursor:pointer;border-bottom:2px solid transparent;transition:color var(--m-micro) var(--ease-enter)}
 .dt-tab.on{color:var(--fg);border-bottom-color:var(--accent)}
+.dt-tabs.has-ind .dt-tab.on{border-bottom-color:transparent}
 .dt-pane{flex:1;display:flex;flex-direction:column;gap:8px;min-height:0;padding-top:8px}
 .dt-pane[hidden]{display:none}
 .dt-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}

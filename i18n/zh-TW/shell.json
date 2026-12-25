@@ -213,5 +213,7 @@
   "shell.title.ssl_autobypass": "SSL 自動繞行 — qing",
   "shell.title.terminal": "代理終端機 — qing",
   "shell.title.throttle": "網路限制列表 — qing",
-  "shell.title.upstream": "二級代理 — qing"
+  "shell.title.upstream": "二級代理 — qing",
+  "shell.menu.file.export_data": "匯出設定資料…",
+  "shell.menu.file.import_data": "匯入設定資料…"
 }

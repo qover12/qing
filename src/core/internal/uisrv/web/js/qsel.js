@@ -63,7 +63,8 @@ function qsMount(sel){
   }
   if(sel.getAttribute('aria-label')) btn.setAttribute('aria-label', sel.getAttribute('aria-label'));
   if(sel.getAttribute('aria-labelledby')) btn.setAttribute('aria-labelledby', sel.getAttribute('aria-labelledby'));
-  if(sel.title) btn.title = sel.title;
+  var initTip = sel.getAttribute('data-tip') || sel.title;
+  if(initTip) btn.setAttribute('data-tip', initTip);
   var st = { sel: sel, btn: btn, lbl: btn.firstChild };
   _qsReg.set(sel, st);
   qsSync(st);

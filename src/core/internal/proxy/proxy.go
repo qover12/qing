@@ -73,10 +73,10 @@ type Server struct {
 	//
 	// 断点必须「挂起」请求等用户操作，所以除了配置本身，还要一份内存态的运行时状态：
 	// 谁正被挂着（pendings）、它们的结局（resolutions）。
-	bpStore     atomic.Value // *breakpointStore：断点配置只读快照，避免每次请求都加锁
-	pendMu      sync.Mutex
-	pendings    map[string]*PendingBreakpoint
-	pendBodies  map[string]*pendingBodies // 挂起项的原始字节（不进 JSON，见 breakpoint_body.go）
+	bpStore       atomic.Value // *breakpointStore：断点配置只读快照，避免每次请求都加锁
+	pendMu        sync.Mutex
+	pendings      map[string]*PendingBreakpoint
+	pendBodies    map[string]*pendingBodies // 挂起项的原始字节（不进 JSON，见 breakpoint_body.go）
 	pendSeq       uint64
 	resolutions   []*BreakpointResolution // 最近若干条处置记录（供前端提示「已超时放行」）
 	bpPendingHook func(phase string, count int, flowID, ruleName string)
@@ -181,6 +181,8 @@ type Server struct {
 	// 做成字段而不是直接用常量：测试需要把它压到几十毫秒来验「超时」这条路径，
 	// 否则一个超时用例要真等 8 秒。
 	scriptLimit time.Duration
+	// directUpSem 限制「直接响应」后台异步发往真实服务器的并发上限，避免突发流量压垮内存与句柄。
+	directUpSem chan struct{}
 	// autoHLCache 是自动高亮配置的快照（atomic.Value，存 *AutoHLConfig）。
 	// 用原子快照而不是加锁读：publish 是每条流量都要走的路径，匹配规则不能去抢 s.mu。
 	autoHLCache atomic.Value
@@ -447,9 +449,10 @@ func New(addr string, cm *certmgr.Manager) *Server {
 		respBufFirstByte: defaultRespBufFirstByte,
 		respBufTotal:     defaultRespBufTotal,
 		// AI 独立配置 / 设备注册表 / 调试会话
-		devs:       map[string]*Device{},
-		devIP:      map[string]string{},
-		aiSessions: map[string]*AISession{},
+		devs:        map[string]*Device{},
+		devIP:       map[string]string{},
+		aiSessions:  map[string]*AISession{},
+		directUpSem: make(chan struct{}, directUpstreamMaxConc),
 	}
 	// 复用连接池，避免每个请求都新建 TCP/TLS 连接（性能关键）。
 	//

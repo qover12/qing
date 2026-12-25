@@ -595,7 +595,7 @@ function renderRespPane(tab){
 }
 
 function getRespFindState(tab){
-  const fs = restState.respFind[tab.key] || (restState.respFind[tab.key] = { open: false, q: '', cs: false, re: false, idx: 0, hits: [] });
+  const fs = restState.respFind[tab.key] || (restState.respFind[tab.key] = { open: false, q: '', cs: false, re: false, hexMode: false, idx: 0, hits: [] });
   return fs;
 }
 
@@ -604,9 +604,11 @@ function buildRestFindBarHTML(fs){
     <div class="qd-find qfind qfind-dock codefind${fs.open ? ' show' : ''}" id="restRespFindBar">
       <div class="qfind-row">
         <div class="qfind-box" id="restRespFindBox">
+          <span class="qfind-ico" aria-hidden="true">${RESP_VIEW_ICONS.find}</span>
           <input data-qsearch id="restRespFindIn" value="${esc(fs.q)}" placeholder="${esc(QI18N.t('rr.find_ph'))}" spellcheck="false">
           <button type="button" class="qfind-opt cf-btn${fs.cs ? ' on' : ''}" id="restRespFindAa" data-tip="${esc(QI18N.t('rr.find_cs'))}">Aa</button>
           <button type="button" class="qfind-opt cf-btn${fs.re ? ' on' : ''}" id="restRespFindRe" data-tip="${esc(QI18N.t('rr.find_re'))}">.*</button>
+          <button type="button" class="qfind-opt qfind-mode${fs.hexMode ? ' on' : ''}" id="restRespFindHex" hidden data-tip="${esc(QI18N.t('detail.find_hex_tip'))}">Hex</button>
         </div>
         <span class="qfind-count cf-count" id="restRespFindCnt"></span>
         <div class="qfind-nav">
@@ -618,59 +620,95 @@ function buildRestFindBarHTML(fs){
     </div>`;
 }
 
-function bindRestFindController(tab, hostEl, isCodeView){
+function bindRestFindController(tab, hostEl, isFindable){
   const QD = window.QDetail;
   const fs = getRespFindState(tab);
   const bar = q('restRespFindBar');
   const inp = q('restRespFindIn');
-  const box = q('restRespFindBox');
-  const cntEl = q('restRespFindCnt');
   const findBtn = q('restRespFindBtn');
+  const hexBtn = q('restRespFindHex');
+  const aaBtn = q('restRespFindAa');
+  const reBtn = q('restRespFindRe');
 
-  if(!isCodeView){
+  const getHexCtrl = () => {
+    const w = hostEl && hostEl.querySelector ? hostEl.querySelector('.qd-hex-wrap') : null;
+    return (w && w._qdHexFind) ? w._qdHexFind : null;
+  };
+  const syncModeUi = () => {
+    const isHex = !!getHexCtrl();
+    if(hexBtn){ hexBtn.hidden = !isHex; hexBtn.classList.toggle('on', !!fs.hexMode); }
+    const hideTxt = !!(isHex && fs.hexMode);
+    if(aaBtn) aaBtn.hidden = hideTxt;
+    if(reBtn) reBtn.hidden = hideTxt;
+  };
+
+  if(!isFindable){
     if(bar) bar.classList.remove('show');
     if(findBtn){ findBtn.hidden = true; findBtn.classList.remove('on'); }
     return;
   }
+  syncModeUi();
 
   const applyFind = () => {
     if(!hostEl || !QD) return;
+    const hexCtrl = getHexCtrl();
+    syncModeUi();
+    if(hexCtrl){
+      fs.hits = [];
+      if(!fs.q){
+        hexCtrl.clear();
+        QFINDBAR.setStatus(bar, { text: '', bad: false, hasHits: false, boxBad: false });
+        return;
+      }
+      const res = hexCtrl.search(fs.q, { hexMode: !!fs.hexMode, cs: !!fs.cs, re: !!fs.re });
+      if(res.err){
+        const msg = res.err === 'hex' ? QI18N.t('detail.find_hex_invalid') : QI18N.t('rr.bad_regex');
+        QFINDBAR.setStatus(bar, { text: msg, bad: true, hasHits: false, boxBad: true });
+        return;
+      }
+      if(!res.hits){
+        fs.idx = 0;
+        QFINDBAR.setStatus(bar, { text: QI18N.t('rr.no_results'), bad: true, hasHits: false, boxBad: false });
+        return;
+      }
+      fs.idx = res.cur;
+      QFINDBAR.setStatus(bar, { text: `${res.cur + 1}/${res.hits}${res.capped ? '+' : ''}`, bad: false, hasHits: true, boxBad: false });
+      return;
+    }
+
     QD.clearMarksIn(hostEl);
     fs.hits = [];
     if(!fs.q){
-      if(cntEl){ cntEl.textContent = ''; cntEl.classList.remove('bad'); }
-      if(box) box.classList.remove('bad');
+      QFINDBAR.setStatus(bar, { text: '', bad: false, hasHits: false, boxBad: false });
       return;
     }
     const rx = QD.buildSearchRx(fs.q, fs.cs, fs.re);
     if(!rx){
-      if(cntEl){ cntEl.textContent = QI18N.t('rr.bad_regex'); cntEl.classList.add('bad'); }
-      if(box) box.classList.add('bad');
+      QFINDBAR.setStatus(bar, { text: QI18N.t('rr.bad_regex'), bad: true, hasHits: false, boxBad: true });
       return;
     }
-    if(box) box.classList.remove('bad');
     fs.hits = QD.markTextMatches(hostEl, rx) || [];
     if(!fs.hits.length){
       fs.idx = 0;
-      if(cntEl){ cntEl.textContent = QI18N.t('rr.no_results'); cntEl.classList.add('bad'); }
+      QFINDBAR.setStatus(bar, { text: QI18N.t('rr.no_results'), bad: true, hasHits: false, boxBad: false });
       return;
     }
-    if(fs.idx >= fs.hits.length || fs.idx < 0) fs.idx = 0;
-    fs.hits.forEach(h => h.classList.remove('cur'));
-    const cur = fs.hits[fs.idx];
-    cur.classList.add('cur');
-    cur.scrollIntoView({ block: 'nearest' });
-    if(cntEl){ cntEl.textContent = `${fs.idx + 1}/${fs.hits.length}`; cntEl.classList.remove('bad'); }
+    fs.idx = QFINDBAR.setCurrentHit(fs.hits, fs.idx, true);
+    QFINDBAR.setStatus(bar, { text: `${fs.idx + 1}/${fs.hits.length}`, bad: false, hasHits: true, boxBad: false });
   };
 
   const stepFind = (delta) => {
+    const hexCtrl = getHexCtrl();
+    if(hexCtrl){
+      const res = hexCtrl.step(delta);
+      if(!res.hits) return;
+      fs.idx = res.cur;
+      QFINDBAR.setStatus(bar, { text: `${res.cur + 1}/${res.hits}`, bad: false, hasHits: true, boxBad: false });
+      return;
+    }
     if(!fs.hits || !fs.hits.length) return;
-    fs.hits[fs.idx]?.classList.remove('cur');
-    fs.idx = (fs.idx + delta + fs.hits.length) % fs.hits.length;
-    const cur = fs.hits[fs.idx];
-    cur.classList.add('cur');
-    cur.scrollIntoView({ block: 'nearest' });
-    if(cntEl) cntEl.textContent = `${fs.idx + 1}/${fs.hits.length}`;
+    fs.idx = QFINDBAR.setCurrentHit(fs.hits, fs.idx + delta, true);
+    QFINDBAR.setStatus(bar, { text: `${fs.idx + 1}/${fs.hits.length}`, bad: false, hasHits: true, boxBad: false });
   };
 
   const setOpen = (want) => {
@@ -681,14 +719,16 @@ function bindRestFindController(tab, hostEl, isCodeView){
       setTimeout(() => { inp.focus(); inp.select(); }, 0);
       applyFind();
     } else {
+      const hexCtrl = getHexCtrl();
+      if(hexCtrl) hexCtrl.clear();
       if(QD) QD.clearMarksIn(hostEl);
       fs.hits = [];
-      if(cntEl) cntEl.textContent = '';
+      QFINDBAR.setStatus(bar, { text: '', bad: false, hasHits: false, boxBad: false });
     }
   };
 
   if(findBtn){
-    findBtn.style.display = '';
+    findBtn.hidden = false;
     findBtn.classList.toggle('on', fs.open);
     findBtn.onclick = () => setOpen(!fs.open);
   }
@@ -705,15 +745,21 @@ function bindRestFindController(tab, hostEl, isCodeView){
       else if(e.key === 'Escape'){ e.preventDefault(); setOpen(false); }
     };
   }
-  if(q('restRespFindAa')) q('restRespFindAa').onclick = () => {
+  if(aaBtn) aaBtn.onclick = () => {
     fs.cs = !fs.cs;
-    q('restRespFindAa').classList.toggle('on', fs.cs);
+    aaBtn.classList.toggle('on', fs.cs);
     fs.idx = 0;
     applyFind();
   };
-  if(q('restRespFindRe')) q('restRespFindRe').onclick = () => {
+  if(reBtn) reBtn.onclick = () => {
     fs.re = !fs.re;
-    q('restRespFindRe').classList.toggle('on', fs.re);
+    reBtn.classList.toggle('on', fs.re);
+    fs.idx = 0;
+    applyFind();
+  };
+  if(hexBtn) hexBtn.onclick = () => {
+    fs.hexMode = !fs.hexMode;
+    syncModeUi();
     fs.idx = 0;
     applyFind();
   };
@@ -767,6 +813,7 @@ function renderRespSubPane(tab){
     const cat = respViewCategory('body', plan.views);
     const wrap = isTabRespWrapped(tab);
     const isCode = curMode === 'json' || curMode === 'raw' || curMode === 'text' || curMode === 'decoded';
+    const isFindable = isCode || curMode === 'hex';
     const fs = getRespFindState(tab);
 
     body.innerHTML = `
@@ -778,7 +825,7 @@ function renderRespSubPane(tab){
         </div>
         <div class="qd-toolbar-right vb-right">
           <div class="qd-actions det-tools">
-            <button type="button" class="tb" id="restRespFindBtn" data-tip="${esc(QI18N.t('rr.find_tip'))}" data-tip-k="Ctrl+F"${isCode ? '' : ' hidden'}>${RESP_VIEW_ICONS.find}</button>
+            <button type="button" class="tb" id="restRespFindBtn" data-tip="${esc(QI18N.t('rr.find_tip'))}" data-tip-k="Ctrl+F"${isFindable ? '' : ' hidden'}>${RESP_VIEW_ICONS.find}</button>
             <button type="button" class="tb${wrap ? ' on' : ''}" id="restRespWrapBtn" data-tip="${esc(QI18N.t('rr.wrap_tip'))}" aria-pressed="${wrap ? 'true' : 'false'}"${isCode ? '' : ' hidden'}>${RESP_VIEW_ICONS.wrap}</button>
             <button type="button" class="tb" id="restRespCopyBtn" data-tip="${esc(QI18N.t('rr.copy_tip'))}">${RESP_VIEW_ICONS.copy}</button>
             <button type="button" class="tb" id="restRespDownBtn" data-tip="${esc(QI18N.t('fx.export'))}">${RESP_VIEW_ICONS.down}</button>
@@ -878,7 +925,7 @@ function renderRespSubPane(tab){
       } else {
         host.innerHTML = `<div class="rest-resp-view raw-pre${wrap ? '' : ' nowrap'}">${esc(txt)}</div>`;
       }
-      bindRestFindController(tab, host, isCode);
+      bindRestFindController(tab, host, isFindable);
     };
 
     const mayBeHeavy = curMode === 'hex' || curMode === 'tree' || curMode === 'multiparts'
@@ -960,6 +1007,7 @@ function renderRespSubPane(tab){
     const wrap = isTabRespWrapped(tab);
     const fs = getRespFindState(tab);
     const isCode = rawView === 'text';
+    const isFindable = isCode || rawView === 'hex';
 
     body.innerHTML = `
       <div class="qd-toolbar viewbar" id="restRawToolbar">
@@ -969,7 +1017,7 @@ function renderRespSubPane(tab){
         </div>
         <div class="qd-toolbar-right vb-right">
           <div class="qd-actions det-tools">
-            <button type="button" class="tb" id="restRespFindBtn" data-tip="${esc(QI18N.t('rr.find_tip'))}" data-tip-k="Ctrl+F"${isCode ? '' : ' hidden'}>${RESP_VIEW_ICONS.find}</button>
+            <button type="button" class="tb" id="restRespFindBtn" data-tip="${esc(QI18N.t('rr.find_tip'))}" data-tip-k="Ctrl+F"${isFindable ? '' : ' hidden'}>${RESP_VIEW_ICONS.find}</button>
             <button type="button" class="tb${wrap ? ' on' : ''}" id="restRespWrapBtn" data-tip="${esc(QI18N.t('rr.wrap_tip'))}" aria-pressed="${wrap ? 'true' : 'false'}"${isCode ? '' : ' hidden'}>${RESP_VIEW_ICONS.wrap}</button>
             <button type="button" class="tb" id="restRawCopyBtn" data-tip="${esc(QI18N.t('rr.copy_cur_msg'))}">${RESP_VIEW_ICONS.copy}</button>
           </div>
@@ -1017,7 +1065,7 @@ function renderRespSubPane(tab){
       } else {
         host.innerHTML = `<div class="rest-resp-view raw-pre${wrap ? '' : ' nowrap'}">${esc(respFull)}</div>`;
       }
-      bindRestFindController(tab, host, isCode);
+      bindRestFindController(tab, host, isFindable);
     };
     const rawMayBeHeavy = rawView === 'hex' || respFull.length >= 8 * 1024;
     if(rawMayBeHeavy && typeof requestAnimationFrame === 'function'){

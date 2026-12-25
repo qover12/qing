@@ -11,6 +11,12 @@
 | `build-android-core.ps1` | 通过环境变量探测 Go 与 Android NDK，交叉编译 `libqingcore.so`（`arm64-v8a` / `x86_64`） |
 | `build-android-apk.ps1` | 构建 Android APK（支持 `-Release`、`-SkipCore`、`-UseAliyunMirror`） |
 | `build-magisk-zip.py` | 打包内置 Android Root 系统证书模块 `qing-cert-magisk` zip（供桌面端与 Android 端内嵌） |
+| `preflight.py` | 推送与发版前统一预检门禁（版本、Magisk 包、i18n、多平台 `go vet`、Linux 测试交叉编译、前端图标/令牌/类型/lint 检查，支持 `--with-test`） |
+| `check-desktop-crossplatform.py` | 校验 `cmd/desktop` 跨平台桩函数签名与符号一致性 |
+| `check-i18n.py` | 校验全端 5 语种词典齐备性与占位符一致性 |
+| `gen-release-meta.py` | 生成并校验多平台发布元数据 `latest.json` |
+| `release-notes.py` | 组装 Release Notes 并支持 `--check` 校验多端版本号与 `CHANGELOG.md` 一致性 |
+| `sync-cnb-release.py` | 同步发布产物至 CNB Release 国内直链 |
 | `gen-third-party-notices.py` | 扫描并生成/校验根目录 `THIRD_PARTY_NOTICES.md` 第三方开源许可声明 |
 | `gradle-aliyun-mirror.gradle` | 可选的 Gradle 国内镜像初始化脚本（按需传 `--init-script` 或 `-UseAliyunMirror`） |
 | `make_icns.py` | 由 `src/assets/icon_master_1024.png`（或 `icon.ico`）生成 macOS `src/assets/icon.icns` |

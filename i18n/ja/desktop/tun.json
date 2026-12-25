@@ -12,7 +12,7 @@
   "desktop.tun.outbound_iface": "物理出口 {name}",
   "desktop.tun.recover_none": "有効な残留ルートは見つかりませんでした（スナップショットを削除しました）",
   "desktop.tun.recovered": "残留ルートを削除しネットワークを復元しました",
-  "desktop.tun.stale_routes_warn": "前回の異常終了による残留 TUN スプリットルートが検出されました。通信できない場合は「ネットワークを復元（UAC）」をクリックしてください。",
+  "desktop.tun.stale_routes_warn": "前回の異常終了による残留 TUN スプリットルートが検出されました。通信できない場合は「ネットワークを復元（UAC）」をクリックしてください",
   "desktop.tun.started": "Windows TUN 透過キャプチャを有効にしました",
   "desktop.tun.status_running": "実行中（アクティブ {active} / 累計 {total}）",
   "desktop.tun.status_stopped": "停止中",

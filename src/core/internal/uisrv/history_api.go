@@ -1,7 +1,6 @@
 package uisrv
 
 import (
-	"qing/core/internal/i18n"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"qing/core/internal/history"
+	"qing/core/internal/i18n"
 	"qing/core/internal/proxy"
 	"strconv"
 	"strings"
@@ -446,14 +446,19 @@ func (a *Server) handleHistoryFlow(w http.ResponseWriter, r *http.Request, bid s
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
 		}
+		// ?lite=1 优先复用批次索引（ArchiveSummary）免读大 flow.json，再经 liteFlowDetail 0B 剥离正文。
+		if strings.TrimSpace(r.URL.Query().Get("lite")) == "1" {
+			f, err := a.hist.FlowLite(bid, fid)
+			if err != nil {
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+				return
+			}
+			writeJSON(w, http.StatusOK, liteFlowDetail(f))
+			return
+		}
 		f, err := a.hist.Flow(bid, fid)
 		if err != nil {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
-			return
-		}
-		// ?lite=1 与实时详情同口径：按 64KB 门槛独立剥离两侧大正文，正文走 body/decoded。
-		if strings.TrimSpace(r.URL.Query().Get("lite")) == "1" {
-			writeJSON(w, http.StatusOK, liteFlowDetail(f))
 			return
 		}
 		writeJSON(w, http.StatusOK, f)
@@ -554,7 +559,27 @@ func (a *Server) handleHistoryBodyDecoded(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
 	}
-	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("side")), "req") {
+	side := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("side")))
+	if side == "orig" || side == "draft" {
+		var (
+			snap *proxy.RespSnapshot
+			path string
+		)
+		if side == "orig" {
+			snap = f.RespOrig
+			path, _ = a.hist.OrigBodyPath(bid, fid)
+		} else {
+			snap = f.RespDraft
+			path, _ = a.hist.DraftBodyPath(bid, fid)
+		}
+		if snap == nil && path == "" {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found", "reason": "no_snapshot"})
+			return
+		}
+		serveRespSnapshotDecoded(w, r, snap, path, f.URL, f.Path)
+		return
+	}
+	if side == "req" {
 		if path, ok := a.hist.ReqBodyPath(bid, fid); ok {
 			enc := headerValue(f.ReqHeaders, "Content-Encoding")
 			body, status, msg := decodeSpooledBody(path, enc)

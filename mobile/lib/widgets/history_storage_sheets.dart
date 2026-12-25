@@ -55,44 +55,6 @@ bool isAppOwnedStoragePath(
   return false;
 }
 
-/// 在跳转到系统「所有文件访问权限」设置前展示简洁说明。
-Future<bool> showAllFilesAccessExplainDialog(BuildContext context) async {
-  final ok = await showQingDialog<bool>(
-    context: context,
-    builder: (ctx) {
-      final theme = Theme.of(ctx);
-      return AlertDialog(
-        title: Text(
-          AppLocalizations.of(ctx)!.historyStoragePermAllFilesTitle,
-          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
-        ),
-        content: Text(
-          AppLocalizations.of(ctx)!.historyStoragePermAllFilesBody,
-          style: TextStyle(
-            fontSize: 13.2,
-            height: 1.45,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(AppLocalizations.of(ctx)!.historyStoragePermNotNow),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(
-              AppLocalizations.of(ctx)!.historyStoragePermGoGrant,
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ],
-      );
-    },
-  );
-  return ok == true;
-}
-
 /// 当共享目录权限失效时，确认仅切回默认目录配置而不搬迁或删除原目录数据。
 Future<bool> showResetDefaultWithoutMigrationDialog(
   BuildContext context, {
@@ -436,7 +398,7 @@ Future<bool?> showClearHistoryConfirmDialog(
   );
 }
 
-enum _StorageOptionKind { internal, external, custom }
+enum _StorageOptionKind { internal, external }
 
 /// 弹出统一数据存储目录（storagePath：同步存放 bodies 与 history）配置面板。
 /// 切换前展示待搬运数据量，默认保留旧目录作备份，并提供可选「迁移后删除旧目录」。
@@ -450,11 +412,9 @@ Future<({String storagePath, String effectiveStoragePath})?>
   final results = await Future.wait<dynamic>([
     NativeBridge.getStoragePaths(),
     ctrl.api.fetchStorageStats(),
-    NativeBridge.hasAllFilesAccess(),
   ]);
   final paths = results[0] as Map<String, String>;
   final stats = results[1] as StorageStatsData?;
-  var allFilesGranted = results[2] as bool;
   final internalDir = paths['internalDir'] ?? '';
   final externalDir = paths['externalDir'] ?? '';
   if (!context.mounted) return null;
@@ -466,72 +426,40 @@ Future<({String storagePath, String effectiveStoragePath})?>
   final intNorm = norm(internalDir);
   final extNorm = norm(externalDir);
 
-  _StorageOptionKind selected;
-  if (curNorm.isEmpty || (intNorm.isNotEmpty && effNorm == intNorm)) {
-    selected = _StorageOptionKind.internal;
-  } else if (extNorm.isNotEmpty && effNorm == extNorm) {
-    selected = _StorageOptionKind.external;
-  } else {
-    selected = _StorageOptionKind.custom;
-  }
-
-  var pickedCustomPath =
-      selected == _StorageOptionKind.custom ? currentStoragePath.trim() : '';
-  var pickedCustomRawPath = '';
-  var pickedAppendedQing = false;
-  var pickingFolder = false;
-  var migrating = false;
-  String? errorText;
-
-  bool isPermissionRevoked() =>
-      effNorm.isNotEmpty &&
+  final isLegacyCustom = effNorm.isNotEmpty &&
       !isAppOwnedStoragePath(
         effectiveStoragePath,
         internalDir: internalDir,
         externalDir: externalDir,
-      ) &&
-      !allFilesGranted;
+      );
+
+  _StorageOptionKind selected;
+  if (extNorm.isNotEmpty && effNorm == extNorm) {
+    selected = _StorageOptionKind.external;
+  } else {
+    selected = _StorageOptionKind.internal;
+  }
+
+  var migrating = false;
+  String? errorText;
 
   String resolveTargetPath() => switch (selected) {
         _StorageOptionKind.internal => '',
         _StorageOptionKind.external => externalDir,
-        _StorageOptionKind.custom => pickedCustomPath.trim(),
       };
 
   String resolveDisplayTarget() => switch (selected) {
         _StorageOptionKind.internal =>
           internalDir.isNotEmpty ? internalDir : AppLocalizations.of(context)!.historyStorageDirAppInternalLabel,
         _StorageOptionKind.external => externalDir,
-        _StorageOptionKind.custom => pickedCustomPath.trim(),
       };
 
   bool isSameAsCurrent() {
+    if (isLegacyCustom) return false;
     final target = resolveTargetPath();
-    if (selected == _StorageOptionKind.custom && target.isEmpty) return false;
     final targetNorm = norm(target.isEmpty ? internalDir : target);
     if (selected == _StorageOptionKind.internal && curNorm.isEmpty) return true;
     return targetNorm.isNotEmpty && effNorm.isNotEmpty && targetNorm == effNorm;
-  }
-
-  Future<void> reauthorizeAccess(
-    BuildContext sheetCtx,
-    StateSetter setSheet,
-  ) async {
-    setSheet(() {
-      pickingFolder = true;
-      errorText = null;
-    });
-    final res = await NativeBridge.requestAllFilesAccess();
-    if (!sheetCtx.mounted) return;
-    setSheet(() {
-      pickingFolder = false;
-      allFilesGranted = res.granted;
-      if (!res.granted) {
-        errorText = res.error.isNotEmpty
-            ? res.error
-            : AppLocalizations.of(context)!.historyStorageStillNoAllFiles;
-      }
-    });
   }
 
   Future<void> resetToDefaultNoMigration(
@@ -572,80 +500,16 @@ Future<({String storagePath, String effectiveStoragePath})?>
     }
   }
 
-  Future<void> pickFolderFlow(
-    BuildContext sheetCtx,
-    StateSetter setSheet,
-  ) async {
-    if (migrating || pickingFolder) return;
-    setSheet(() => errorText = null);
-
-    var granted = await NativeBridge.hasAllFilesAccess();
-    if (!sheetCtx.mounted) return;
-    allFilesGranted = granted;
-
-    if (!granted) {
-      final goGrant = await showAllFilesAccessExplainDialog(sheetCtx);
-      if (!goGrant || !sheetCtx.mounted) return;
-      setSheet(() => pickingFolder = true);
-      final permRes = await NativeBridge.requestAllFilesAccess();
-      if (!sheetCtx.mounted) return;
-      granted = permRes.granted;
-      allFilesGranted = granted;
-      if (!granted) {
-        setSheet(() {
-          pickingFolder = false;
-          errorText = permRes.error.isNotEmpty
-              ? permRes.error
-              : AppLocalizations.of(context)!.historyStorageNoAllFilesPick;
-        });
-        return;
-      }
-    }
-
-    setSheet(() => pickingFolder = true);
-    final res = await NativeBridge.pickStorageFolder();
-    if (!sheetCtx.mounted) return;
-    setSheet(() => pickingFolder = false);
-
-    if (res.cancelled) return;
-    if (!res.ok || res.resolvedPath.trim().isEmpty) {
-      setSheet(() {
-        errorText = res.error.isNotEmpty ? res.error : AppLocalizations.of(context)!.historyStorageDirUnusable;
-      });
-      return;
-    }
-
-    final resolved = res.resolvedPath.trim();
-    final resNorm = norm(resolved);
-    setSheet(() {
-      errorText = null;
-      if (intNorm.isNotEmpty && resNorm == intNorm) {
-        selected = _StorageOptionKind.internal;
-      } else if (extNorm.isNotEmpty && resNorm == extNorm) {
-        selected = _StorageOptionKind.external;
-      } else {
-        selected = _StorageOptionKind.custom;
-        pickedCustomPath = resolved;
-        pickedCustomRawPath = res.pickedPath.trim();
-        pickedAppendedQing = res.appendedQing;
-      }
-    });
-  }
-
   Future<void> confirmAndMigrate(
     BuildContext sheetCtx,
     StateSetter setSheet,
   ) async {
     final target = resolveTargetPath();
-    if (selected == _StorageOptionKind.custom && target.isEmpty) {
-      await pickFolderFlow(sheetCtx, setSheet);
-      return;
-    }
     if (isSameAsCurrent()) {
       Navigator.pop(sheetCtx);
       return;
     }
-    if (isPermissionRevoked() && selected != _StorageOptionKind.custom) {
+    if (isLegacyCustom) {
       final label = selected == _StorageOptionKind.external
           ? AppLocalizations.of(context)!.historyStorageDirExternalApp
           : AppLocalizations.of(context)!.historyStorageDirInternalDefault;
@@ -810,27 +674,18 @@ Future<({String storagePath, String effectiveStoragePath})?>
       builder: (ctx, setSheet) {
         final theme = Theme.of(ctx);
         final accent = theme.colorScheme.primary;
-        final busy = migrating || pickingFolder;
-        final revoked = isPermissionRevoked();
-        final needPickFirst = selected == _StorageOptionKind.custom &&
-            pickedCustomPath.trim().isEmpty;
+        final busy = migrating;
         final sameAsCur = isSameAsCurrent();
         final canSubmit = !busy &&
             (selected != _StorageOptionKind.external || externalDir.isNotEmpty);
         final primaryLabel = migrating
             ? AppLocalizations.of(context)!.historyStorageBtnMigrating
-            : pickingFolder
-                ? AppLocalizations.of(context)!.historyStorageBtnOpeningPicker
-                : needPickFirst
-                    ? AppLocalizations.of(context)!.historyStorageBtnPickFolder
-                    : sameAsCur
-                        ? AppLocalizations.of(context)!.historyStorageBtnAlreadyCurrent
-                        : (revoked && selected != _StorageOptionKind.custom)
-                            ? AppLocalizations.of(context)!.historyStorageBtnSwitchNoMigrate
-                            : AppLocalizations.of(context)!.historyStorageBtnMigrateApply;
-        final primaryIcon = needPickFirst
-            ? Icons.folder_open_rounded
-            : Icons.drive_file_move_outlined;
+            : sameAsCur
+                ? AppLocalizations.of(context)!.historyStorageBtnAlreadyCurrent
+                : isLegacyCustom
+                    ? AppLocalizations.of(context)!.historyStorageBtnSwitchNoMigrate
+                    : AppLocalizations.of(context)!.historyStorageBtnMigrateApply;
+        const primaryIcon = Icons.drive_file_move_outlined;
 
         return Padding(
           padding: EdgeInsets.fromLTRB(
@@ -850,7 +705,7 @@ Future<({String storagePath, String effectiveStoragePath})?>
                       ? AppLocalizations.of(context)!.historyStorageStorageSubStats(formatBytesCompact(stats.totalBytes))
                       : AppLocalizations.of(context)!.historyStorageStorageSubDefault,
                 ),
-                if (revoked) ...[
+                if (isLegacyCustom) ...[
                   const SizedBox(height: 10),
                   Container(
                     width: double.infinity,
@@ -899,20 +754,6 @@ Future<({String storagePath, String effectiveStoragePath})?>
                           spacing: 8,
                           runSpacing: 6,
                           children: [
-                            FilledButton.tonal(
-                              style: FilledButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 10),
-                              ),
-                              onPressed: busy
-                                  ? null
-                                  : () => reauthorizeAccess(ctx, setSheet),
-                              child: Text(
-                                AppLocalizations.of(context)!.historyStorageRegrantBtn,
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
                             OutlinedButton(
                               style: OutlinedButton.styleFrom(
                                 visualDensity: VisualDensity.compact,
@@ -973,56 +814,6 @@ Future<({String storagePath, String effectiveStoragePath})?>
                     }),
                   ),
                 ],
-                const SizedBox(height: 7),
-                _StorageOptionTile(
-                  selected: selected == _StorageOptionKind.custom,
-                  enabled: !busy,
-                  accent: accent,
-                  icon: Icons.folder_open_rounded,
-                  title: AppLocalizations.of(context)!.historyStorageCustomTitle,
-                  badge: (curNorm.isNotEmpty &&
-                          effNorm != intNorm &&
-                          effNorm != extNorm)
-                      ? AppLocalizations.of(context)!.historyStorageCurrentBadge
-                      : null,
-                  subtitle: pickedCustomPath.isNotEmpty
-                      ? pickedCustomPath
-                      : AppLocalizations.of(context)!.historyStorageCustomPickerSub,
-                  note: pickedAppendedQing && pickedCustomRawPath.isNotEmpty
-                      ? AppLocalizations.of(context)!.historyStorageCustomAppendedSub(pickedCustomRawPath)
-                      : AppLocalizations.of(context)!.historyStorageCustomNote,
-                  action: (selected == _StorageOptionKind.custom &&
-                          pickedCustomPath.isNotEmpty)
-                      ? TextButton.icon(
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          onPressed:
-                              busy ? null : () => pickFolderFlow(ctx, setSheet),
-                          icon: const Icon(
-                            Icons.swap_horiz_rounded,
-                            size: 15,
-                          ),
-                          label: Text(
-                            AppLocalizations.of(context)!.historyStorageChangeFolder,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        )
-                      : null,
-                  onTap: () => setSheet(() {
-                    selected = _StorageOptionKind.custom;
-                    errorText = null;
-                  }),
-                ),
                 if (errorText != null) ...[
                   const SizedBox(height: 8),
                   Container(
@@ -1096,7 +887,6 @@ class _StorageOptionTile extends StatelessWidget {
   final String? badge;
   final String subtitle;
   final String note;
-  final Widget? action;
   final VoidCallback onTap;
 
   const _StorageOptionTile({
@@ -1108,7 +898,6 @@ class _StorageOptionTile extends StatelessWidget {
     this.badge,
     required this.subtitle,
     required this.note,
-    this.action,
     required this.onTap,
   });
 
@@ -1190,10 +979,6 @@ class _StorageOptionTile extends StatelessWidget {
                             .withValues(alpha: 0.85),
                       ),
                     ),
-                    if (action != null) ...[
-                      const SizedBox(height: 6),
-                      action!,
-                    ],
                   ],
                 ),
               ),

@@ -247,6 +247,7 @@ window.AISIDEBAR = (function(){
     }
     updateTopContext();
     renderSidebar();
+    if(typeof window.aiFocusInput === 'function') window.aiFocusInput();
   }
 
   function applyConvControls(rt){
@@ -557,8 +558,13 @@ window.AISIDEBAR = (function(){
     }
     mountRuntimeToView(rt);
     if(isNarrowViewport() && !opts.keepOpen) toggle(false);
-    const inp = document.getElementById('aiInput');
-    if(inp && !opts.noFocus){ try{ inp.focus(); }catch(_e){} }
+    if(!opts.noFocus){
+      if(typeof window.aiFocusInput === 'function') window.aiFocusInput();
+      else{
+        const inp = document.getElementById('aiInput');
+        if(inp){ try{ inp.focus(); }catch(_e){} }
+      }
+    }
     return rt;
   }
 
@@ -578,6 +584,7 @@ window.AISIDEBAR = (function(){
       if(aiApplyHandoff(h)) aiS.ctxDirty = true;
     }
     snapshotActiveToRuntime();
+    if(typeof window.aiFocusInput === 'function') window.aiFocusInput();
   }
 
   function persistFlowSnaps(){

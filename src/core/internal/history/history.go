@@ -22,6 +22,7 @@ type Batch struct {
 	StartedAt     int64         `json:"startedAt"`
 	EndedAt       int64         `json:"endedAt"`
 	Count         int           `json:"count"`
+	SizeBytes     int64         `json:"sizeBytes,omitempty"`
 	Reason        string        `json:"reason,omitempty"`
 	Star          bool          `json:"star,omitempty"`
 	Name          string        `json:"name,omitempty"`
@@ -145,6 +146,22 @@ func (s *Store) Dir() string {
 		return v
 	}
 	return ""
+}
+
+// ReloadIndex 在外部导入新历史批次后清空索引与缓存，使新批次立即可见。
+func (s *Store) ReloadIndex() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.metaMu.Lock()
+	s.metaCache = nil
+	s.metaMu.Unlock()
+	s.listCacheMu.Lock()
+	s.listCache = nil
+	s.listCacheMu.Unlock()
+	s.activeBatch = nil
+	s.statsAt = time.Time{}
+	// 删除旧总索引文件，下次 ListLite 会按磁盘真实批次目录重新汇总。
+	_ = os.Remove(s.batchesIndexPath())
 }
 
 // readLock 为一次「读已提交快照」取锁，返回配对的释放函数（defer 用）。

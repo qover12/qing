@@ -231,8 +231,7 @@ body.rewritewin #drawer .bpbar #btnCloseDrawer{
   .thdlgmask.show{display:flex}
   .thdlg{width:660px;max-width:calc(100vw - 40px);display:flex;flex-direction:column;max-height:calc(100vh - 60px)}
   .thdlg-h{display:flex;align-items:center;padding:10px 14px;font-size:var(--fs-2);font-weight:600;color:var(--fg);flex:0 0 auto}
-  .thdlg-h .x{margin-left:auto;cursor:pointer;color:var(--fg3);font-size:var(--fs-2)}
-  .thdlg-h .x:hover{color:var(--fg)}
+  /* 标注见 docs/ui/UI-基础控件与动效规范.md：关闭按钮统一使用 .qicon.sm.dlg-x */
   .thdlg-b{padding:14px;display:flex;flex-direction:column;gap:12px;overflow:auto}
   .thlab{display:flex;flex-direction:column;gap:5px;font-size:var(--fs-1);color:var(--fg3)}
   .thinput{
@@ -278,10 +277,12 @@ body.mcpwin #setOverlay,body.mcpwin .bodyrow{display:none !important}
 .mcp-head .mcp-logo svg{width:var(--ico-md);height:var(--ico-md);display:block}
 .mcp-title{font-size:15px;font-weight:700;color:var(--fg)}
 .mcp-clients{font-size:var(--fs-1);color:var(--fg3)}
-.mcp-tabs{display:flex;gap:2px;border-bottom:1px solid var(--line)}
-.mcp-tab{padding:7px 14px;border:0;background:transparent;color:var(--fg2);font:inherit;font-size:var(--fs-2);cursor:pointer;border-bottom:2px solid transparent}
+/* 标注见 docs/ui/UI-基础控件与动效规范.md：#mcpTabs 接入 syncTabIndicator 并固定字重防抖 */
+.mcp-tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);position:relative}
+.mcp-tab{padding:7px 14px;border:0;background:transparent;color:var(--fg2);font:inherit;font-size:var(--fs-2);font-weight:500;cursor:pointer;border-bottom:2px solid transparent;transition:color var(--m-micro) var(--ease-enter)}
 .mcp-tab:hover{color:var(--fg)}
 .mcp-tab.on{color:var(--accent-text);border-bottom-color:var(--accent)}
+.mcp-tabs.has-ind .mcp-tab.on{border-bottom-color:transparent}
 .mcp-pane{display:none;flex-direction:column;gap:10px;padding-top:4px}
 .mcp-pane.on{display:flex}
 .mcp-tip{font-size:12.5px;color:var(--fg2);line-height:1.8;margin:0}
