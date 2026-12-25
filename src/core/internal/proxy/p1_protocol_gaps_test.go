@@ -444,11 +444,20 @@ func TestP1_LegacyTLS10Compat(t *testing.T) {
 	if string(body) != "legacy-tls10-ok" {
 		t.Fatalf("body=%q, want legacy-tls10-ok", body)
 	}
-	flows := s.Flows()
-	if len(flows) == 0 {
-		t.Fatalf("expected MITM capture of TLS 1.0 flow, got 0 flows")
+	// 客户端读完响应后，MITM 代理协程可能尚未完成 flow 落库（Pending 仍为 true），
+	// 轮询等待记录收尾以避免并发调度竞态。
+	var full *Flow
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		flows := s.Flows()
+		if len(flows) > 0 {
+			full = s.FlowByID(flows[0].ID)
+			if full != nil && !full.Pending && full.RespBody == "legacy-tls10-ok" {
+				break
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	full := s.FlowByID(flows[0].ID)
 	if full == nil || full.RespBody != "legacy-tls10-ok" {
 		t.Fatalf("expected MITM capture of TLS 1.0 flow body=legacy-tls10-ok, got %+v", full)
 	}
