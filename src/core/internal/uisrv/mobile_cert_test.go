@@ -115,6 +115,12 @@ func TestHandleMobileCert_InjectsFingerprintAndLinks(t *testing.T) {
 		"__CA_SHA256__",
 		"__I18N_",
 		"__LANG__",
+		"__ACCENT__",
+		"__ACCENT_HOVER_LIGHT__",
+		"__ACCENT_HOVER_DARK__",
+		"__ACCENT_INK__",
+		"__ACCENT_RING_LIGHT__",
+		"__ACCENT_RING_DARK__",
 	} {
 		if strings.Contains(html, leftover) {
 			t.Fatalf("mobile_cert.html has unreplaced placeholder %q", leftover)
@@ -153,6 +159,41 @@ func TestHandleMobileCert_MultiLocale(t *testing.T) {
 		}
 		if strings.Contains(body, "__I18N_") {
 			t.Errorf("%s contains unreplaced __I18N_ placeholder", tc.url)
+		}
+	}
+}
+
+func TestHandleMobileCert_InjectsConfiguredAccent(t *testing.T) {
+	s := newTestServerWithProxy(t)
+	post := httptest.NewRequest(http.MethodPost, "/api/theme", strings.NewReader(`{"accent":"#a855f7"}`))
+	post.RemoteAddr = "127.0.0.1:1234"
+	post.Header.Set("Content-Type", "application/json")
+	postRec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(postRec, post)
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("POST /api/theme status = %d, body = %s", postRec.Code, postRec.Body.String())
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "http://192.168.1.10:9000/cert", nil)
+	s.handleMobileCert(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("handleMobileCert status = %d, want 200", rec.Code)
+	}
+	html := rec.Body.String()
+	for _, want := range []string{
+		"--accent:#a855f7;",
+		"--accent-ink:#ffffff;",
+		"rgba(168,85,247,.18)",
+		"rgba(168,85,247,.22)",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("mobile_cert.html missing %q", want)
+		}
+	}
+	for _, bad := range []string{"#38bdf8", "__ACCENT__"} {
+		if strings.Contains(html, bad) {
+			t.Errorf("mobile_cert.html should not contain %q after accent override", bad)
 		}
 	}
 }

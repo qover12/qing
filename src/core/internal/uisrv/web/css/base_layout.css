@@ -282,7 +282,7 @@ body.zen #histSplitter{display:none}
     background:var(--bg)}
   .resp-overlay[hidden]{display:none}
   .resp-overlay-in{display:flex;flex-direction:column;align-items:center;gap:12px;max-width:78%;text-align:center}
-  .ro-spin{width:26px;height:26px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent);
+  .ro-spin{width:26px;height:26px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--fg2);
     animation:ro-spin .8s linear infinite}
   @keyframes ro-spin{to{transform:rotate(360deg)}}
   .ro-title{font-size:var(--fs-2);color:var(--fg2)}

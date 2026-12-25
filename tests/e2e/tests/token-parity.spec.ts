@@ -14,7 +14,8 @@ import { collectTokenNames, readTokens, readAppearance, tokenValuesEqual, canonT
 
 const THEMES = ['dark', 'light'] as const;
 const ACCENTS = [
-  ['默认', '#fcb334'],
+  ['默认', '#38bdf8'],
+  ['旧默认 #fcb334', '#fcb334'],
   ['自定义 #7cc4ff', '#7cc4ff'],
 ] as const;
 const MOTIONS = ['system', 'full', 'eco', 'reduced'] as const;

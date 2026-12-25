@@ -57,7 +57,7 @@ npm run dev:smoke # dev 代理冒烟：Origin 改写不被 CSRF 拦 + SSE 不缓
 与旧前端同构，跨窗口同步依赖这些落点不变：
 
 - 明暗：`body.light` 类 + `body[data-theme-mode]`；内核 `/api/theme` 是唯一真源，启动先本地（`qing.theme`）后内核校正；
-- 强调色：14 个派生变量写 `document.body.style` 内联（`qing.accent`，默认 `#fcb334`；算法见 `lib/theme.ts`，与旧前端 `applyAccent` 逐值一致，令牌一致性 e2e 逐名对比钉住）；
+- 强调色：14 个派生变量写 `document.body.style` 内联（`qing.accent`，全新默认 `#38bdf8`，老用户锁定 `#fcb334`；算法见 `lib/theme.ts`，与旧前端 `applyAccent` 逐值一致，令牌一致性 e2e 逐名对比钉住）；
 - 动效档位：`body[data-motion]` + `body.motion-eco` / `body.motion-reduced` 类（`qing.motion`：system/full/eco/reduced）；首帧前由入口 HTML 内联脚本预置类（先类后档），启动时 `lib/motion.ts` 归档；
 - 代码配色：`body[data-codetheme="<slug>"]`（`qing.codetheme`，默认 `atom-one`）。
 

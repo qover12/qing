@@ -18,7 +18,22 @@ import { defineSignal, stringCodec } from './xwin';
 
 const THEME_KEY = 'qing.theme';
 const ACCENT_KEY = 'qing.accent';
-const ACCENT_DEFAULT = '#fcb334';
+const ACCENT_DEFAULT = '#38bdf8';
+const ACCENT_LEGACY_DEFAULT = '#fcb334';
+
+function hasLegacyQingLocalStorage(): boolean {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('qing.') && k !== ACCENT_KEY) return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
+const HAD_LEGACY_LS = hasLegacyQingLocalStorage();
 
 // ---------- 代码配色（bootCodeTheme / applyCodeTheme，移植自 caption_theme_edx.js:1025-1075） ----------
 
@@ -241,36 +256,41 @@ export function applyAccent(hex: string, persist: boolean): void {
   const dark = !document.body.classList.contains('light');
   const bg = dark ? '#2b2b2b' : '#ffffff';
   const accText = adaptiveAccentText(c, dark);
-  const st = document.body.style;
-  st.setProperty('--accent', c);
-  st.setProperty('--accent2', dark ? shade(c, 0.08) : shade(c, -0.07));
+  const rootSt = document.documentElement ? document.documentElement.style : null;
+  const st = document.body ? document.body.style : null;
+  const setVar = (k: string, v: string): void => {
+    if (rootSt) rootSt.setProperty(k, v);
+    if (st) st.setProperty(k, v);
+  };
+  setVar('--accent', c);
+  setVar('--accent2', dark ? shade(c, 0.08) : shade(c, -0.07));
   // 强调色当文字色：宽松保原色自适应（避免二次加深发黑，仅救极浅/极暗色）
-  st.setProperty('--accent-text', accText);
-  st.setProperty('--sel', dark ? mixRgb(c, '#2b2b2b', 0.26) : mixRgb(c, '#ffffff', 0.22));
-  st.setProperty('--chipbg', mixRgb(c, bg, 0.16));
-  st.setProperty('--chipbd', mixRgb(c, bg, 0.42));
-  st.setProperty('--chipfg', accText);
-  st.setProperty('--chipfg-deep', accText);
-  st.setProperty('--hitbg', mixRgb(c, bg, 0.4));
-  st.setProperty('--hitfg', dark ? '#dfdfe0' : '#575859');
+  setVar('--accent-text', accText);
+  setVar('--sel', dark ? mixRgb(c, '#2b2b2b', 0.26) : mixRgb(c, '#ffffff', 0.22));
+  setVar('--chipbg', mixRgb(c, bg, 0.16));
+  setVar('--chipbd', mixRgb(c, bg, 0.42));
+  setVar('--chipfg', accText);
+  setVar('--chipfg-deep', accText);
+  setVar('--hitbg', mixRgb(c, bg, 0.4));
+  setVar('--hitfg', dark ? '#dfdfe0' : '#575859');
   // 半透明强调色（焦点光晕这类"只要 alpha 不要叠底"的场景）
-  const rgb = hex2rgb(c) ?? [252, 179, 52];
-  st.setProperty('--accent-a15', 'rgba(' + rgb.join(',') + ',.15)');
-  st.setProperty('--accent-a10', 'rgba(' + rgb.join(',') + ',.10)');
+  const rgb = hex2rgb(c) ?? [56, 189, 248];
+  setVar('--accent-a15', 'rgba(' + rgb.join(',') + ',.15)');
+  setVar('--accent-a10', 'rgba(' + rgb.join(',') + ',.10)');
   const ink = inkTextOn(c);
-  st.setProperty('--accent-ink', ink); // 强调色底上的文字色（菜单悬停用）
-  st.setProperty('--btn-pri-solid', c);
-  st.setProperty('--btn-pri-solid-hover', dark ? shade(c, 0.12) : shade(c, -0.07));
-  st.setProperty('--btn-pri-solid-active', dark ? shade(c, -0.09) : shade(c, -0.14));
-  st.setProperty('--btn-pri-ink', ink);
-  st.setProperty('--list-sel', dark ? mixRgb(c, '#2b2b2b', 0.2) : mixRgb(c, '#ffffff', 0.13));
-  st.setProperty(
+  setVar('--accent-ink', ink); // 强调色底上的文字色（菜单悬停用）
+  setVar('--btn-pri-solid', c);
+  setVar('--btn-pri-solid-hover', dark ? shade(c, 0.12) : shade(c, -0.07));
+  setVar('--btn-pri-solid-active', dark ? shade(c, -0.09) : shade(c, -0.14));
+  setVar('--btn-pri-ink', ink);
+  setVar('--list-sel', dark ? mixRgb(c, '#2b2b2b', 0.2) : mixRgb(c, '#ffffff', 0.13));
+  setVar(
     '--list-sel-press',
     dark ? mixRgb(c, '#2b2b2b', 0.24) : mixRgb(c, '#ffffff', 0.16),
   );
-  st.setProperty('--list-sel-solid-press', shade(c, -0.065));
-  st.setProperty('--list-sel-ink', dark ? '#f0f0f2' : '#24272c');
-  st.setProperty(
+  setVar('--list-sel-solid-press', shade(c, -0.065));
+  setVar('--list-sel-ink', dark ? '#f0f0f2' : '#24272c');
+  setVar(
     '--list-sel-ink-muted',
     dark ? 'rgba(240,240,242,.60)' : 'rgba(36,39,44,.58)',
   );
@@ -283,6 +303,22 @@ export function applyAccent(hex: string, persist: boolean): void {
   }
 }
 
+function readSsrAccentMeta(): { present: boolean; accent: string; explicit: boolean; legacy: boolean } {
+  try {
+    const el = document.querySelector('meta[name="qing-ssr-accent"]');
+    if (!el) return { present: false, accent: '', explicit: false, legacy: false };
+    const raw = String(el.getAttribute('content') || '').trim().toLowerCase();
+    return {
+      present: true,
+      accent: hex2rgb(raw) ? raw : '',
+      explicit: el.getAttribute('data-explicit') === '1',
+      legacy: el.getAttribute('data-legacy') === '1',
+    };
+  } catch {
+    return { present: false, accent: '', explicit: false, legacy: false };
+  }
+}
+
 /** 启动读本地强调色并应用（旧前端 initAccent 去掉设置面板绑定，面板归后续工单） */
 function initAccent(): void {
   let saved: string | null = null;
@@ -291,7 +327,31 @@ function initAccent(): void {
   } catch {
     saved = null;
   }
-  applyAccent(saved ?? ACCENT_DEFAULT, false);
+  const norm = saved && hex2rgb(saved) ? '#' + saved.replace('#', '').toLowerCase() : '';
+  if (norm) {
+    applyAccent(norm, false);
+    return;
+  }
+  const ssr = readSsrAccentMeta();
+  let fallback: string;
+  let persistLocal = false;
+  if (ssr.explicit && ssr.accent) {
+    fallback = ssr.accent;
+    persistLocal = true;
+  } else if (ssr.legacy || HAD_LEGACY_LS) {
+    fallback = ACCENT_LEGACY_DEFAULT;
+    persistLocal = true;
+  } else {
+    fallback = ACCENT_DEFAULT;
+  }
+  applyAccent(fallback, false);
+  if (persistLocal) {
+    try {
+      localStorage.setItem(ACCENT_KEY, fallback);
+    } catch {
+      /* ignore */
+    }
+  }
 }
 
 // ---------- 明暗主题（resolveTheme / applyThemeEffective / applyThemeKernel / applyTheme） ----------
@@ -322,6 +382,7 @@ function applyThemeEffective(effective: EffectiveTheme, mode: ThemeMode, persist
   if (mode !== 'dark' && mode !== 'light' && mode !== 'system') mode = 'dark';
   const light = effective === 'light';
   const mySeq = ++themeSeq;
+  if (document.documentElement) document.documentElement.classList.toggle('light', light);
   document.body.classList.toggle('light', light);
   initAccent();
   // 供 CSS 做「仅跟随系统时才有的差异表现」（如提示条）
@@ -348,15 +409,29 @@ export interface KernelTheme {
   theme?: string;
   /** 用户选择的模式（dark|light|system） */
   mode?: string;
+  /** 主题强调色（#rrggbb） */
+  accent?: string;
+  /** 是否显式配置过强调色 */
+  accentExplicit?: boolean;
+  /** 是否为无 accent 字段的历史配置 */
+  legacyConfig?: boolean;
   ok?: boolean;
 }
 
-/** 用内核返回的 {theme, mode} 校准配色（子窗口启动 / 跨窗同步 / 系统外观变化） */
+/** 用内核返回的 {theme, mode, accent} 校准配色（子窗口启动 / 跨窗同步 / 系统外观变化） */
 export function applyThemeKernel(tj: KernelTheme): boolean {
   if (!tj) return false;
   const eff: EffectiveTheme = tj.theme === 'light' ? 'light' : 'dark';
   const mode: ThemeMode =
     tj.mode === 'light' || tj.mode === 'dark' || tj.mode === 'system' ? tj.mode : eff;
+  if (tj.accentExplicit && tj.accent && hex2rgb(tj.accent)) {
+    const acc = '#' + String(tj.accent).trim().replace('#', '').toLowerCase();
+    try {
+      if (localStorage.getItem(ACCENT_KEY) !== acc) localStorage.setItem(ACCENT_KEY, acc);
+    } catch {
+      /* ignore */
+    }
+  }
   applyThemeEffective(eff, mode, false);
   return true;
 }

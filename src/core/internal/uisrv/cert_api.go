@@ -277,6 +277,45 @@ func (a *Server) handleCertSystem(w http.ResponseWriter, r *http.Request) {
 	w.Write(a.certMgr.CAPEMBytes())
 }
 
+func clampRGBByte(v float64) int {
+	n := int(v + 0.5)
+	if n < 0 {
+		return 0
+	}
+	if n > 255 {
+		return 255
+	}
+	return n
+}
+
+func mobileCertAccentTokens(accentHex string) (accent, hoverLight, hoverDark, ink, ringLight, ringDark string) {
+	norm, ok := NormalizeAccentHex(accentHex)
+	if !ok {
+		norm = DefaultAccentHex
+	}
+	rv, _ := strconv.ParseUint(norm[1:3], 16, 8)
+	gv, _ := strconv.ParseUint(norm[3:5], 16, 8)
+	bv, _ := strconv.ParseUint(norm[5:7], 16, 8)
+	r, g, b := int(rv), int(gv), int(bv)
+	hoverLight = fmt.Sprintf("#%02x%02x%02x",
+		clampRGBByte(float64(r)*0.93),
+		clampRGBByte(float64(g)*0.93),
+		clampRGBByte(float64(b)*0.93))
+	hoverDark = fmt.Sprintf("#%02x%02x%02x",
+		clampRGBByte(float64(r)+float64(255-r)*0.08),
+		clampRGBByte(float64(g)+float64(255-g)*0.08),
+		clampRGBByte(float64(b)+float64(255-b)*0.08))
+	lum := 0.299*float64(r) + 0.587*float64(g) + 0.114*float64(b)
+	if lum > 150 {
+		ink = "#1c1c1c"
+	} else {
+		ink = "#ffffff"
+	}
+	ringLight = fmt.Sprintf("rgba(%d,%d,%d,.18)", r, g, b)
+	ringDark = fmt.Sprintf("rgba(%d,%d,%d,.22)", r, g, b)
+	return norm, hoverLight, hoverDark, ink, ringLight, ringDark
+}
+
 // handleMobileCert 返回手机扫码后打开的证书安装引导页（自包含 HTML，无外部资源）。
 // 页面内 JS 自动识别安卓 / iOS 并推荐方案；代理主机/端口一律注入当前「抓包监听」配置
 // （手机连代理必须与电脑监听网卡一致），而不再取访问 Host。
@@ -319,24 +358,31 @@ func (a *Server) handleMobileCert(w http.ResponseWriter, r *http.Request) {
 		sha256Full = i18n.T(loc, i18n.KeyCoreCertPageUnavailable)
 	}
 	jsDict := map[string]string{
-		"ios_title":        i18n.T(loc, i18n.KeyCoreCertPageIosTitle),
-		"ios_step1":        i18n.T(loc, i18n.KeyCoreCertPageIosStep1),
+		"ios_title":         i18n.T(loc, i18n.KeyCoreCertPageIosTitle),
+		"ios_step1":         i18n.T(loc, i18n.KeyCoreCertPageIosStep1),
 		"ios_step2_default": i18n.T(loc, i18n.KeyCoreCertPageIosStep2Default),
-		"ios_step3_trust":  i18n.T(loc, i18n.KeyCoreCertPageIosStep3Trust),
-		"js_ios_device":    i18n.T(loc, i18n.KeyCoreCertPageJsIosDevice),
-		"js_ios_old_step1": i18n.T(loc, i18n.KeyCoreCertPageJsIosOldStep1),
-		"js_ios_old_step2": i18n.T(loc, i18n.KeyCoreCertPageJsIosOldStep2),
-		"js_ios_14_step2":  i18n.T(loc, i18n.KeyCoreCertPageJsIos14Step2),
-		"js_ios_15_step2":  i18n.T(loc, i18n.KeyCoreCertPageJsIos15Step2),
-		"js_ipad_name":     i18n.T(loc, i18n.KeyCoreCertPageJsIpadName),
+		"ios_step3_trust":   i18n.T(loc, i18n.KeyCoreCertPageIosStep3Trust),
+		"js_ios_device":     i18n.T(loc, i18n.KeyCoreCertPageJsIosDevice),
+		"js_ios_old_step1":  i18n.T(loc, i18n.KeyCoreCertPageJsIosOldStep1),
+		"js_ios_old_step2":  i18n.T(loc, i18n.KeyCoreCertPageJsIosOldStep2),
+		"js_ios_14_step2":   i18n.T(loc, i18n.KeyCoreCertPageJsIos14Step2),
+		"js_ios_15_step2":   i18n.T(loc, i18n.KeyCoreCertPageJsIos15Step2),
+		"js_ipad_name":      i18n.T(loc, i18n.KeyCoreCertPageJsIpadName),
 		"js_android_device": i18n.T(loc, i18n.KeyCoreCertPageJsAndroidDevice),
 		"js_desktop_device": i18n.T(loc, i18n.KeyCoreCertPageJsDesktopDevice),
-		"js_copied":        i18n.T(loc, i18n.KeyCoreCertPageJsCopied),
-		"js_copy_fail":     i18n.T(loc, i18n.KeyCoreCertPageJsCopyFail),
+		"js_copied":         i18n.T(loc, i18n.KeyCoreCertPageJsCopied),
+		"js_copy_fail":      i18n.T(loc, i18n.KeyCoreCertPageJsCopyFail),
 	}
 	jsJSON, _ := json.Marshal(jsDict)
+	accent, hoverLight, hoverDark, accentInk, ringLight, ringDark := mobileCertAccentTokens(a.EffectiveAccentOrDefault())
 	html := strings.NewReplacer(
 		"__LANG__", loc,
+		"__ACCENT__", accent,
+		"__ACCENT_HOVER_LIGHT__", hoverLight,
+		"__ACCENT_HOVER_DARK__", hoverDark,
+		"__ACCENT_INK__", accentInk,
+		"__ACCENT_RING_LIGHT__", ringLight,
+		"__ACCENT_RING_DARK__", ringDark,
 		"__PROXY_HOST__", host,
 		"__PROXY_PORT__", strconv.Itoa(port),
 		"__PROXY_TYPE__", pType,

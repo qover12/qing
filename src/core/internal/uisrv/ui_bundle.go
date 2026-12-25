@@ -328,11 +328,14 @@ type bundleEntry struct {
 }
 
 type htmlCacheKey struct {
-	route       string
-	theme       string
-	locale      string
-	childLibsOn bool
-	bundleOn    bool
+	route          string
+	theme          string
+	accent         string
+	accentExplicit bool
+	accentLegacy   bool
+	locale         string
+	childLibsOn    bool
+	bundleOn       bool
 }
 
 type htmlCacheEntry struct {
@@ -622,12 +625,16 @@ func (a *Server) renderIndexHTMLForLocale(origPath, effectiveTheme, effectiveLoc
 	}
 	childLibsOn := childLibsEnabled()
 	bundleOn := uiBundleEnabled()
+	ssrAccent, accentExplicit, accentLegacy := a.accentSSRState()
 	key := htmlCacheKey{
-		route:       origPath,
-		theme:       effectiveTheme,
-		locale:      loc,
-		childLibsOn: childLibsOn,
-		bundleOn:    bundleOn,
+		route:          origPath,
+		theme:          effectiveTheme,
+		accent:         ssrAccent,
+		accentExplicit: accentExplicit,
+		accentLegacy:   accentLegacy,
+		locale:         loc,
+		childLibsOn:    childLibsOn,
+		bundleOn:       bundleOn,
 	}
 
 	now := time.Now()
@@ -688,6 +695,7 @@ func (a *Server) renderIndexHTMLForLocale(origPath, effectiveTheme, effectiveLoc
 		}
 	}
 	data := injectInitialTheme(raw, effectiveTheme)
+	data = injectInitialAccent(data, ssrAccent, accentExplicit, accentLegacy)
 	data = injectInitialLocale(data, loc, origPath, bootText, i18nHash, defI18nHash)
 	if childLibsOn && origPath != "/" && origPath != "/index.html" {
 		if trimmed, ok := trimIndexForChildRoute(data, origPath); ok {

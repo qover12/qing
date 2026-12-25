@@ -435,8 +435,12 @@ func installBootScreen(hwnd uintptr, effectiveTheme string) {
 	}
 	bg := hexToRGB(webViewBgHex(effectiveTheme))
 	track := blendRGB(bg, [3]byte{0x80, 0x80, 0x80}, 0.22)
-	accent := [3]byte{0xfc, 0xb3, 0x34} // --accent
-	text := [3]byte{0x99, 0x99, 0x99}   // --fg3
+	// 转圈弧跟随浅/深外观取中性前景色（对齐 tokens.css 的 --fg2），避免深色主题色叠深色底不可见。
+	accent := [3]byte{0xb3, 0xb3, 0xb5}
+	if effectiveTheme == "light" {
+		accent = [3]byte{0x55, 0x57, 0x5a}
+	}
+	text := [3]byte{0x99, 0x99, 0x99} // --fg3
 
 	bootMu.Lock()
 	if bootHwnd != 0 && bootHwnd != hwnd {
@@ -737,7 +741,7 @@ func startNow() uint64 {
 	return uint64(v)
 }
 
-// drawSpinnerRing 在 BGRA（自底向上）缓冲上画抗锯齿圆环：整圈轨道 + 橙色旋转弧。
+// drawSpinnerRing 在 BGRA（自底向上）缓冲上画抗锯齿圆环：整圈轨道 + 高亮旋转弧。
 func drawSpinnerRing(buf []byte, w, h int, cx, cy, inner, outer, startRad, sweep float64, track, accent [3]byte) {
 	const twoPi = 2 * math.Pi
 	r := outer + 1

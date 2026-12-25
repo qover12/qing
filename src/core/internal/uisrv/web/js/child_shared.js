@@ -710,6 +710,10 @@ function applyThemeKernel(tj){
   try{ document.documentElement.dataset.ssrTheme = eff; }catch(e){}
   try{ localStorage.setItem(THEME_EFF_KEY, eff); }catch(e){}
   try{ if(localStorage.getItem(THEME_KEY) !== mode) localStorage.setItem(THEME_KEY, mode); }catch(e){}
+  if(_accentWritePending === 0 && tj.accentExplicit && _hex2rgb(tj.accent)){
+    const acc = '#' + String(tj.accent).trim().replace('#','').toLowerCase();
+    try{ if(localStorage.getItem(ACCENT_KEY) !== acc) localStorage.setItem(ACCENT_KEY, acc); }catch(e){}
+  }
   applyThemeEffective(eff, mode, false, { syncEff: true });
   return true;
 }
@@ -778,7 +782,7 @@ function bindKernelThemeSync(){
       }
       return;
     }
-    if(e.key === ACCENT_KEY){ if(typeof initAccent === 'function') initAccent(); return; }
+    if(e.key === ACCENT_KEY){ if(typeof initAccent === 'function') initAccent(true); return; }
     if(e.key === SURFACE_KEY){ applySurface(e.newValue || 'glass', false); return; }
     if(e.key === GLASS_ALPHA_KEY){
       const raw = e.newValue;
@@ -801,8 +805,60 @@ const ACCENT_KEY = 'qing.accent';
 const SURFACE_KEY = 'qing.surface';
 const GLASS_ALPHA_KEY = 'qing.glass.alpha';
 const GLASS_ALPHA_DEFAULT = 55;
-const ACCENT_DEFAULT = '#fcb334';
+const ACCENT_DEFAULT = '#38bdf8';
+const ACCENT_LEGACY_DEFAULT = '#fcb334';
 let accentNow = ACCENT_DEFAULT;
+let _lastSyncedAccent = '';
+let _accentWritePending = 0;
+
+// 在任何异步 /api/theme 回调写入 qing.theme.effective 之前定格「是否已有历史本地状态」，
+// 避免全新安装被自身首次回写误判成老用户。
+function _detectLegacyQingLocalStorage(){
+  try{
+    for(let i = 0; i < localStorage.length; i++){
+      const k = localStorage.key(i);
+      if(k && k.startsWith('qing.') && k !== ACCENT_KEY) return true;
+    }
+  }catch(e){}
+  return false;
+}
+if(typeof window.__qingHadLegacyLS !== 'boolean'){
+  window.__qingHadLegacyLS = _detectLegacyQingLocalStorage();
+}
+
+function _readSsrAccentMeta(){
+  try{
+    const el = document.querySelector('meta[name="qing-ssr-accent"]');
+    if(!el) return { present: false, accent: '', explicit: false, legacy: false };
+    const raw = String(el.getAttribute('content') || '').trim().toLowerCase();
+    return {
+      present: true,
+      accent: _hex2rgb(raw) ? raw : '',
+      explicit: el.getAttribute('data-explicit') === '1',
+      legacy: el.getAttribute('data-legacy') === '1',
+    };
+  }catch(e){
+    return { present: false, accent: '', explicit: false, legacy: false };
+  }
+}
+
+function _persistAccentToKernel(hex){
+  const c = _hex2rgb(hex) ? ('#' + String(hex).replace('#','').toLowerCase()) : '';
+  if(!c || _lastSyncedAccent === c) return;
+  _lastSyncedAccent = c;
+  _accentWritePending++;
+  try{
+    fetch(CORE + '/api/theme', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ accent: c })
+    }).catch(() => { if(_lastSyncedAccent === c) _lastSyncedAccent = ''; }).finally(() => {
+      _accentWritePending = Math.max(0, _accentWritePending - 1);
+    });
+  }catch(e){
+    _accentWritePending = Math.max(0, _accentWritePending - 1);
+    if(_lastSyncedAccent === c) _lastSyncedAccent = '';
+  }
+}
 
 function _hex2rgb(hex){
   hex = String(hex || '').trim().replace('#','');
@@ -881,34 +937,42 @@ function applyAccent(hex, persist){
   const dark = !document.body.classList.contains('light');
   const bg = dark ? '#2b2b2b' : '#ffffff';
   const accText = _adaptiveAccentText(c, dark);
-  const st = document.body.style;
-  st.setProperty('--accent', c);
-  st.setProperty('--accent2', dark ? _shade(c, 0.08) : _shade(c, -0.07));
-  st.setProperty('--accent-text', accText);
-  st.setProperty('--sel', dark ? _mixRgb(c, '#2b2b2b', 0.26) : _mixRgb(c, '#ffffff', 0.22));
-  st.setProperty('--chipbg', _mixRgb(c, bg, 0.16));
-  st.setProperty('--chipbd', _mixRgb(c, bg, 0.42));
-  st.setProperty('--chipfg', accText);
-  st.setProperty('--chipfg-deep', accText);
-  st.setProperty('--hitbg', _mixRgb(c, bg, 0.40));
-  st.setProperty('--hitfg', dark ? '#dfdfe0' : '#575859');
-  const _rgb = _hex2rgb(c) || [252, 179, 52];
-  st.setProperty('--accent-a15', 'rgba(' + _rgb.join(',') + ',.15)');
-  st.setProperty('--accent-a10', 'rgba(' + _rgb.join(',') + ',.10)');
+  const rootSt = document.documentElement ? document.documentElement.style : null;
+  const st = document.body ? document.body.style : null;
+  const setVar = (k, v) => {
+    if(rootSt) rootSt.setProperty(k, v);
+    if(st) st.setProperty(k, v);
+  };
+  setVar('--accent', c);
+  setVar('--accent2', dark ? _shade(c, 0.08) : _shade(c, -0.07));
+  setVar('--accent-text', accText);
+  setVar('--sel', dark ? _mixRgb(c, '#2b2b2b', 0.26) : _mixRgb(c, '#ffffff', 0.22));
+  setVar('--chipbg', _mixRgb(c, bg, 0.16));
+  setVar('--chipbd', _mixRgb(c, bg, 0.42));
+  setVar('--chipfg', accText);
+  setVar('--chipfg-deep', accText);
+  setVar('--hitbg', _mixRgb(c, bg, 0.40));
+  setVar('--hitfg', dark ? '#dfdfe0' : '#575859');
+  const _rgb = _hex2rgb(c) || [56, 189, 248];
+  setVar('--accent-a15', 'rgba(' + _rgb.join(',') + ',.15)');
+  setVar('--accent-a10', 'rgba(' + _rgb.join(',') + ',.10)');
   const _ink = _inkTextOn(c);
-  st.setProperty('--accent-ink', _ink);
+  setVar('--accent-ink', _ink);
   // 主按钮实底与高亮控件直接沿用原主题高亮色并配自动反色字，避免浅色主题强压暗产生色偏。
-  st.setProperty('--btn-pri-solid', c);
-  st.setProperty('--btn-pri-solid-hover', dark ? _shade(c, 0.12) : _shade(c, -0.07));
-  st.setProperty('--btn-pri-solid-active', dark ? _shade(c, -0.09) : _shade(c, -0.14));
-  st.setProperty('--btn-pri-ink', _ink);
-  st.setProperty('--list-sel', dark ? _mixRgb(c, '#2b2b2b', 0.20) : _mixRgb(c, '#ffffff', 0.13));
-  st.setProperty('--list-sel-press', dark ? _mixRgb(c, '#2b2b2b', 0.24) : _mixRgb(c, '#ffffff', 0.16));
-  st.setProperty('--list-sel-solid-press', _shade(c, -0.065));
-  st.setProperty('--list-sel-ink', dark ? '#f0f0f2' : '#24272c');
-  st.setProperty('--list-sel-ink-muted', dark ? 'rgba(240,240,242,.60)' : 'rgba(36,39,44,.58)');
+  setVar('--btn-pri-solid', c);
+  setVar('--btn-pri-solid-hover', dark ? _shade(c, 0.12) : _shade(c, -0.07));
+  setVar('--btn-pri-solid-active', dark ? _shade(c, -0.09) : _shade(c, -0.14));
+  setVar('--btn-pri-ink', _ink);
+  setVar('--list-sel', dark ? _mixRgb(c, '#2b2b2b', 0.20) : _mixRgb(c, '#ffffff', 0.13));
+  setVar('--list-sel-press', dark ? _mixRgb(c, '#2b2b2b', 0.24) : _mixRgb(c, '#ffffff', 0.16));
+  setVar('--list-sel-solid-press', _shade(c, -0.065));
+  setVar('--list-sel-ink', dark ? '#f0f0f2' : '#24272c');
+  setVar('--list-sel-ink-muted', dark ? 'rgba(240,240,242,.60)' : 'rgba(36,39,44,.58)');
   accentNow = c;
-  if(persist){ try{ localStorage.setItem(ACCENT_KEY, c); }catch(e){} }
+  if(persist){
+    try{ localStorage.setItem(ACCENT_KEY, c); }catch(e){}
+    _persistAccentToKernel(c);
+  }
   syncAccentRow();
 }
 
@@ -931,10 +995,31 @@ function syncAccentRow(){
   }
 }
 
-function initAccent(){
+function initAccent(fromStorage){
   let saved = null;
   try{ saved = localStorage.getItem(ACCENT_KEY); }catch(e){}
-  applyAccent(saved || ACCENT_DEFAULT, false);
+  const ssr = _readSsrAccentMeta();
+  const savedNorm = (saved && _hex2rgb(saved)) ? ('#' + String(saved).replace('#','').toLowerCase()) : '';
+  let resolved = savedNorm;
+  let persistLocal = false;
+  let syncServer = false;
+  if(resolved){
+    if(!fromStorage && ssr.present && (!ssr.explicit || ssr.accent !== resolved)) syncServer = true;
+  }else if(ssr.explicit && ssr.accent){
+    resolved = ssr.accent;
+    persistLocal = true;
+  }else if(ssr.legacy || window.__qingHadLegacyLS){
+    resolved = ACCENT_LEGACY_DEFAULT;
+    persistLocal = true;
+    syncServer = ssr.present;
+  }else{
+    resolved = ACCENT_DEFAULT;
+    persistLocal = ssr.present;
+    syncServer = ssr.present;
+  }
+  applyAccent(resolved, false);
+  if(persistLocal){ try{ localStorage.setItem(ACCENT_KEY, resolved); }catch(e){} }
+  if(syncServer) _persistAccentToKernel(resolved);
   const row = document.getElementById('accRow');
   if(row && !row.dataset.bound){
     row.dataset.bound = '1';

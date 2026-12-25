@@ -43,6 +43,7 @@ type Config struct {
 	AutoDecrypt    bool   `json:"autoDecrypt"`              // 是否自动解密 HTTPS
 	Theme          string `json:"theme"`                    // dark | light | system（用户选择的模式）
 	EffectiveTheme string `json:"effectiveTheme,omitempty"` // 实际生效明暗（system 时由系统决定）
+	Accent         string `json:"accent,omitempty"`         // 主题强调色 #rrggbb（空=未显式设置；已有老配置锁死 #fcb334）
 	Locale         string `json:"locale,omitempty"`         // system | zh-CN | zh-TW | en | ja | ko
 	Capturing      bool   `json:"capturing"`                // 抓包开关：false=停止监听（彻底释放端口）
 
@@ -686,11 +687,15 @@ func (a *Server) loadConfig() {
 	if err != nil {
 		return
 	}
+	a.cfgMu.Lock()
+	a.configExisted = true
+	a.cfgMu.Unlock()
 	// 先探测 capturing 字段是否存在于配置里（老版本没有，不能当作 false）
 	var probe map[string]json.RawMessage
 	if json.Unmarshal(data, &probe) == nil {
 		_, a.capturingExplicit = probe["capturing"]
 		_, a.autoDebugExplicit = probe["autoDebug"]
+		_, a.accentExplicit = probe["accent"]
 		// ：incognito 是本轮新增的 bool 字段，
 		// 必须和 capturing / autoDebug 一样走「显式出现过才覆盖」——
 		// 否则缺省配置会被零值 false 冲掉，而显式的 false 又无法与缺省区分。
@@ -735,6 +740,13 @@ func (a *Server) loadConfig() {
 	}
 	if saved.Theme != "" {
 		a.cfg.Theme = saved.Theme
+	}
+	if a.accentExplicit {
+		if norm, ok := NormalizeAccentHex(saved.Accent); ok {
+			a.cfg.Accent = norm
+		} else {
+			a.accentExplicit = false
+		}
 	}
 	if saved.Locale != "" {
 		a.cfg.Locale = saved.Locale

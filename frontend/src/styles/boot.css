@@ -17,7 +17,7 @@
 body.booting *:not(#bootMask):not(#bootMask *){transition:none !important;animation:none !important}
 .boot-spin{
   width:28px;height:28px;border-radius:50%;
-  border:2px solid rgba(128,128,128,.22);border-top-color:var(--accent,#4c8dff);
+  border:2px solid rgba(128,128,128,.22);border-top-color:var(--fg2,#b3b3b5);
   animation:bootspin .85s linear infinite;
 }
 @keyframes bootspin{to{transform:rotate(360deg)}}

@@ -328,6 +328,59 @@ func (a *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 	w.Write(data)
 }
 
+const (
+	// DefaultAccentHex 是全新安装的默认主题强调色（清透天空蓝）。
+	DefaultAccentHex = "#38bdf8"
+	// LegacyAccentHex 是历史版本默认强调色（琥珀黄），用于老用户无感保留。
+	LegacyAccentHex = "#fcb334"
+)
+
+// NormalizeAccentHex 把 #rgb / #rrggbb（允许省略 #）规范化为小写 #rrggbb。
+func NormalizeAccentHex(raw string) (string, bool) {
+	s := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(raw), "#"))
+	if len(s) == 3 {
+		s = string([]byte{s[0], s[0], s[1], s[1], s[2], s[2]})
+	}
+	if len(s) != 6 {
+		return "", false
+	}
+	for i := 0; i < 6; i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return "", false
+		}
+	}
+	return "#" + s, true
+}
+
+// EffectiveAccentOrDefault 返回当前应生效的强调色：
+// 已显式配置 → 配置值；老配置文件未含 accent → #fcb334；全新安装 → #38bdf8。
+func (a *Server) EffectiveAccentOrDefault() string {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	if norm, ok := NormalizeAccentHex(a.cfg.Accent); ok {
+		return norm
+	}
+	if a.configExisted {
+		return LegacyAccentHex
+	}
+	return DefaultAccentHex
+}
+
+func (a *Server) accentSSRState() (accent string, explicit, legacy bool) {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	explicit = a.accentExplicit
+	legacy = a.configExisted
+	if norm, ok := NormalizeAccentHex(a.cfg.Accent); ok {
+		return norm, explicit, legacy
+	}
+	if legacy {
+		return LegacyAccentHex, false, true
+	}
+	return DefaultAccentHex, false, false
+}
+
 var (
 	ssrHTMLTag        = []byte(`<html lang="zh-CN" class="stale-hover">`)
 	ssrHTMLLightTag   = []byte(`<html lang="zh-CN" class="stale-hover light" data-ssr-theme="light">`)
@@ -337,6 +390,7 @@ var (
 	ssrHTMLLangPrefix = []byte(`<html lang="zh-CN"`)
 	ssrBootTextTag    = []byte(`<div class="boot-text" id="bootText" data-i18n="boot.starting">Starting…</div>`)
 	ssrNewUIBootTag   = []byte(`<div class="boot-text" id="bootText"></div>`)
+	ssrSpriteMetaTag  = []byte(`<meta name="qing-icon-sprite" content="/web/icons/sprite.svg">`)
 )
 
 // injectInitialTheme 在服务端返回 index.html 时直出当前有效明暗标记，消除首帧黑闪。
@@ -346,6 +400,30 @@ func injectInitialTheme(data []byte, effectiveTheme string) []byte {
 		return bytes.Replace(out, ssrBodyTag, ssrBodyLightTag, 1)
 	}
 	return bytes.Replace(data, ssrHTMLTag, ssrHTMLDarkTag, 1)
+}
+
+// injectInitialAccent 在服务端直出强调色元信息，避免老用户初始化时闪回默认强调色。
+// 启动转圈改为跟随浅/深外观，不再注入强调色变量。
+func injectInitialAccent(data []byte, effectiveAccent string, explicit, legacy bool) []byte {
+	norm, ok := NormalizeAccentHex(effectiveAccent)
+	if !ok {
+		if legacy {
+			norm = LegacyAccentHex
+		} else {
+			norm = DefaultAccentHex
+		}
+	}
+	expAttr := "0"
+	if explicit {
+		expAttr = "1"
+	}
+	legAttr := "0"
+	if legacy {
+		legAttr = "1"
+	}
+	meta := []byte(`<meta name="qing-icon-sprite" content="/web/icons/sprite.svg">` +
+		`<meta name="qing-ssr-accent" content="` + norm + `" data-explicit="` + expAttr + `" data-legacy="` + legAttr + `">`)
+	return bytes.Replace(data, ssrSpriteMetaTag, meta, 1)
 }
 
 func bootKeyForRoute(route string) string {
@@ -549,39 +627,92 @@ func (a *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 		if mode == "system" || effective == "" {
 			effective = ResolveThemeMode(mode)
 		}
+		accent, explicit, legacy := a.accentSSRState()
 		// 兼容老前端：theme 始终是实际生效的明暗值
-		writeJSON(w, 200, map[string]any{"theme": effective, "mode": mode})
+		writeJSON(w, 200, map[string]any{
+			"theme":          effective,
+			"mode":           mode,
+			"accent":         accent,
+			"accentExplicit": explicit,
+			"legacyConfig":   legacy,
+		})
 	case http.MethodPost:
 		var in struct {
-			Theme string `json:"theme"` // 实际生效值（dark|light）
-			Mode  string `json:"mode"`  // 用户模式（dark|light|system），可选
+			Theme  *string `json:"theme"`  // 实际生效值（dark|light），可选
+			Mode   *string `json:"mode"`   // 用户模式（dark|light|system），可选
+			Accent *string `json:"accent"` // 强调色 #rgb/#rrggbb，可选（局部更新）
 		}
-		json.NewDecoder(r.Body).Decode(&in)
-		mode := in.Mode
-		if mode != "light" && mode != "dark" && mode != "system" {
-			// 未给 mode：按实际明暗值推断（兼容旧版前端）
-			mode = in.Theme
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			writeJSON(w, http.StatusBadRequest, i18n.ErrorPayload(a.RequestLocale(r), "INVALID_JSON", i18n.KeyErrInvalidJson))
+			return
 		}
-		if mode != "light" && mode != "dark" && mode != "system" {
-			mode = "dark"
+		hasThemeUpdate := in.Mode != nil || in.Theme != nil
+		hasAccentUpdate := in.Accent != nil
+		var nextAccent string
+		if hasAccentUpdate {
+			norm, ok := NormalizeAccentHex(*in.Accent)
+			if !ok {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "code": "INVALID_ACCENT", "error": "invalid accent color"})
+				return
+			}
+			nextAccent = norm
 		}
-		// 实际生效值：dark/light 一律以 mode 为准（避免陈旧 in.Theme 覆盖）；system 一律先清缓存再现算系统外观
-		// （前端只知道自己的 prefers-color-scheme，那是 WebView2 的判断，不等于 Windows 的应用模式）。
-		var effective string
-		if mode == "light" || mode == "dark" {
-			effective = mode
-		} else {
-			InvalidateSystemTheme()
-			effective = ResolveThemeMode(mode)
+		var effective, mode string
+		if hasThemeUpdate {
+			if in.Mode != nil {
+				mode = *in.Mode
+			}
+			if mode != "light" && mode != "dark" && mode != "system" && in.Theme != nil {
+				// 未给 mode：按实际明暗值推断（兼容旧版前端）
+				mode = *in.Theme
+			}
+			if mode != "light" && mode != "dark" && mode != "system" {
+				mode = "dark"
+			}
+			// 实际生效值：dark/light 一律以 mode 为准（避免陈旧 in.Theme 覆盖）；system 一律先清缓存再现算系统外观
+			// （前端只知道自己的 prefers-color-scheme，那是 WebView2 的判断，不等于 Windows 的应用模式）。
+			if mode == "light" || mode == "dark" {
+				effective = mode
+			} else {
+				InvalidateSystemTheme()
+				effective = ResolveThemeMode(mode)
+			}
 		}
 		a.cfgMu.Lock()
-		a.cfg.Theme = mode
-		a.cfg.EffectiveTheme = effective
+		if hasThemeUpdate {
+			a.cfg.Theme = mode
+			a.cfg.EffectiveTheme = effective
+		} else {
+			mode = a.cfg.Theme
+			if mode == "" {
+				mode = "dark"
+			}
+			effective = a.cfg.EffectiveTheme
+			if mode == "system" || effective == "" {
+				effective = ResolveThemeMode(mode)
+			}
+		}
+		if hasAccentUpdate {
+			a.cfg.Accent = nextAccent
+			a.accentExplicit = true
+		}
 		a.cfgMu.Unlock()
-		a.saveConfig()
-		// 通知桌面端立即同步窗口边框（替代轮询）
-		a.notifyTheme(effective)
-		writeJSON(w, 200, map[string]any{"ok": true, "theme": effective, "mode": mode})
+		if hasThemeUpdate || hasAccentUpdate {
+			a.saveConfig()
+		}
+		if hasThemeUpdate {
+			// 通知桌面端立即同步窗口边框（替代轮询）
+			a.notifyTheme(effective)
+		}
+		accent, explicit, legacy := a.accentSSRState()
+		writeJSON(w, 200, map[string]any{
+			"ok":             true,
+			"theme":          effective,
+			"mode":           mode,
+			"accent":         accent,
+			"accentExplicit": explicit,
+			"legacyConfig":   legacy,
+		})
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}

@@ -44,7 +44,7 @@
     --btn-glass-sh:inset 0 1px 0 rgba(255,255,255,.14), 0 1px 2px rgba(0,0,0,.22);
     --btn-glass-sh-hover:inset 0 1px 0 rgba(255,255,255,.20), 0 2px 6px rgba(0,0,0,.28);
     --btn-glass-sh-active:inset 0 1px 2px rgba(0,0,0,.32);
-    --btn-pri-solid:#fcb334; --btn-pri-solid-hover:#fcbf54; --btn-pri-solid-active:#e5a32f; --btn-pri-ink:#1c1c1c;
+    --btn-pri-solid:#38bdf8; --btn-pri-solid-hover:#50c5f9; --btn-pri-solid-active:#33ace2; --btn-pri-ink:#1c1c1c;
     --btn-pri-bg:var(--btn-pri-solid);
     --btn-pri-bg-hover:var(--btn-pri-solid-hover);
     --btn-pri-bg-active:var(--btn-pri-solid-active);
@@ -111,7 +111,7 @@
     --err-bg:rgba(248,81,73,.14); --err-bd:rgba(248,81,73,.42);
     --info-bg:rgba(90,160,255,.16);
     --badge-on-accent-fg:#ffffff;
-    --hit-match:rgba(227,144,47,.28);
+    --hit-match:var(--hitbg);
     --pin-rshadow:-6px 0 10px -6px rgba(0,0,0,.28);
     --checker-bg:repeating-conic-gradient(rgba(128,128,128,.16) 0% 25%, transparent 0% 50%) 50% / 16px 16px;
     --swatch-ring:inset 0 0 0 1px rgba(0,0,0,.10);
@@ -137,9 +137,9 @@
     --img-border:#6b7280;
   /* 见 SPEC/ref §10 */
   --kv-max-h:120px;
-    --line:#37393f; --spine:#333333; --del-red:#f44336; --del-red2:#ff6b60; --accent:#fcb334; --accent2:#fcbd4a; --accent-ink:#1c1c1c;
+    --line:#37393f; --spine:#333333; --del-red:#f44336; --del-red2:#ff6b60; --accent:#38bdf8; --accent2:#48c2f9; --accent-ink:#1c1c1c;
     /* 深色下强调色本身已达标，文字直接沿用（启动后由 applyAccent 重算） */
-    --accent-text:#fcb334;
+    --accent-text:#38bdf8;
     --green:#3fb950; --green-icon:#3fb950; --red:#f85149; --orange:#e3902f; --purple:#a371f7;
     --cyan:#39c5cf; --yellow:#d29922; --blue:#58a6ff;
     /* 窗口关闭按钮与状态点语义令牌（语义令牌收口） */
@@ -159,8 +159,8 @@
     --codefg:#d4d4d4;
     --hover:#3a3a3a; --hb:#4a4a4a; --tabsel:#3c3c3c;
     --btn-press:#454545; --bar-hover:rgba(255,255,255,.08); --bar-active:rgba(255,255,255,.15);
-    --sel:#614e2d;
-    --list-sel:#55462d; --list-sel-press:#5d4c2d; --list-sel-solid-press:#eca731; --list-sel-ink:#f0f0f2; --list-sel-ink-muted:rgba(240,240,242,.60);
+    --sel:#2e5160;
+    --list-sel:#2e4854; --list-sel-press:#2e4e5c; --list-sel-solid-press:#34b1e8; --list-sel-ink:#f0f0f2; --list-sel-ink-muted:rgba(240,240,242,.60);
     --list-sel-dim:#424245; --list-sel-line:rgba(255,255,255,.07);
     /* 全站可选数据表格四态语义令牌（默认对应聚焦选中，tbody.sel-dimmed 切失焦淡化） */
     --tbl-sel-bg:var(--accent); --tbl-sel-press:var(--list-sel-solid-press);
@@ -174,10 +174,10 @@
     --fg-dis:#7e8186; --bg-dis:#252525;
     /* 见 SPEC/ref §10 */
     --rowsel:#303030;
-    --chipbg:#4a3f2c; --chipbd:#6b552e; --chipfg:#fcb334;
-    --hitbg:#7f612f; --hitfg:var(--fg);   /* 查找命中底 = 强调色@40% 叠底色 */
-    --accent-a15:rgba(252,179,52,.15);   /* 焦点光晕等"半透明强调色"场景 */
-    --accent-a10:rgba(252,179,52,.10);
+    --chipbg:#2d424c; --chipbd:#306881; --chipfg:#38bdf8;
+    --hitbg:#30657d; --hitfg:var(--fg);   /* 查找命中底 = 强调色@40% 叠底色 */
+    --accent-a15:rgba(56,189,248,.15);   /* 焦点光晕等"半透明强调色"场景 */
+    --accent-a10:rgba(56,189,248,.10);
     --mget:#0d3251; --mgetf:#67b8ff;
     --mpost:#0d3a1e; --mpostf:#5fdd82;
     --mput:#3d2f0a; --mputf:#e8c151;
@@ -242,7 +242,7 @@
     --btn-glass-sh:inset 0 1px 0 rgba(255,255,255,.88), 0 1px 2px rgba(15,23,42,.07);
     --btn-glass-sh-hover:inset 0 1px 0 #ffffff, 0 2px 5px rgba(15,23,42,.10);
     --btn-glass-sh-active:inset 0 1px 2px rgba(15,23,42,.12);
-    --btn-pri-solid:#fcb334; --btn-pri-solid-hover:#eaa630; --btn-pri-solid-active:#d99a2d; --btn-pri-ink:#1c1c1c;
+    --btn-pri-solid:#38bdf8; --btn-pri-solid-hover:#34b0e7; --btn-pri-solid-active:#30a3d5; --btn-pri-ink:#1c1c1c;
     --btn-pri-bg:var(--btn-pri-solid);
     --btn-pri-bg-hover:var(--btn-pri-solid-hover);
     --btn-pri-bg-active:var(--btn-pri-solid-active);
@@ -262,16 +262,16 @@
     --qseg-subtle-thumb-bg:linear-gradient(180deg, #ffffff 0%, color-mix(in srgb, var(--accent) 10%, #ffffff) 100%);
     --qseg-subtle-thumb-bd:color-mix(in srgb, var(--accent) 62%, rgba(15,23,42,.12));
     --qseg-subtle-thumb-sh:inset 0 1px 0 #ffffff, 0 2px 6px rgba(15,23,42,.14), 0 1px 2px rgba(15,23,42,.08);
-    --chipfg-deep:#e29000;   /* 浅底强调字保色相轻调（可读性） */
+    --chipfg-deep:#00acf8;   /* 浅底强调字保色相轻调（可读性） */
     color-scheme:light;
     /* 亮色实测：内容 #FFFFFF / 次级 #F5F5F5 / 外框 #F9FAF9（比内容**略深**）*/
     --bg:#ffffff; --bg2:#f2f3f5; --bg3:#e9ebed; --panel:#f9faf9;
     --fg:#3d3f42; --fg2:#55575a; --fg3:#6b6d70;
     --fg-row:#3b4148; --th-line:var(--line); --th-hover:#f2f3f5; --m-neutral:#eef0f2;
     --img-border:#9aa0a6;
-    --line:#e5e7eb; --spine:#f2f2f2; --del-red:#f44336; --del-red2:#d32f2f; --accent:#fcb334; --accent2:#eca324; --accent-ink:#1c1c1c;
+    --line:#e5e7eb; --spine:#f2f2f2; --del-red:#f44336; --del-red2:#d32f2f; --accent:#38bdf8; --accent2:#34b0e7; --accent-ink:#1c1c1c;
     /* 强调色当文字色：宽松保原色自适应（>=2.55:1 原色直出，过浅才做保色相轻调，启动后由 applyAccent 重算） */
-    --accent-text:#e29000;
+    --accent-text:#00acf8;
     --green:#15803d; --green-icon:#3fb950; --red:#cf222e; --orange:#bc4c00; --purple:#8250df;
     --cyan:#0d7d8a; --yellow:#9a6700; --blue:#2563eb;
     /* 浅色白底高对比列表行高亮 6 色（避免亮黄等色值在白底近乎隐形） */
@@ -285,22 +285,22 @@
     --hover:#f3f3f3; --hb:#dcdcdc; --tabsel:#f0f1f2;
     --btn-press:#e4e6e9; --bar-hover:rgba(0,0,0,.06); --bar-active:rgba(0,0,0,.11);
     --fg-dis:#8a8f96; --bg-dis:#f7f8f8;
-    --sel:#feeed2;
-    --list-sel:#fff5e5; --list-sel-press:#fff3df; --list-sel-solid-press:#eca731; --list-sel-ink:#24272c; --list-sel-ink-muted:rgba(36,39,44,.58);
+    --sel:#d3f0fd;
+    --list-sel:#e5f6fe; --list-sel-press:#dff4fe; --list-sel-solid-press:#34b1e8; --list-sel-ink:#24272c; --list-sel-ink-muted:rgba(36,39,44,.58);
     --list-sel-dim:#e3e5e8; --list-sel-line:rgba(15,23,42,.06);
     /* 见 SPEC/ref §10 */
     --rowsel:#f7f8f8;
-    --chipbg:#fdf0d9; --chipbd:#f3ce8b; --chipfg:#e29000;
-    --hitbg:#fee1ae; --hitfg:var(--fg);
-    --accent-a15:rgba(252,179,52,.15);
-    --accent-a10:rgba(252,179,52,.10);
+    --chipbg:#dff4fe; --chipbd:#abe3fc; --chipfg:#00acf8;
+    --hitbg:#afe5fc; --hitfg:var(--fg);
+    --accent-a15:rgba(56,189,248,.15);
+    --accent-a10:rgba(56,189,248,.10);
     --sw-knob-sh:0 1px 2px rgba(0,0,0,.18);
     --danger-hover-bg:rgba(207,34,46,.10);
     --warn-bg:rgba(188,76,0,.08); --warn-bg-strong:rgba(188,76,0,.13); --warn-bd:rgba(188,76,0,.28);
     --ok-bg:rgba(63,185,80,.10); --ok-bg-strong:rgba(63,185,80,.24); --ok-bd:rgba(63,185,80,.38);
     --err-bg:rgba(207,34,46,.10); --err-bd:rgba(207,34,46,.35);
     --info-bg:rgba(59,130,246,.12);
-    --hit-match:rgba(245,158,11,.26);
+    --hit-match:var(--hitbg);
     --ws-bubble-down-bg:#f7f7f7; --ws-bubble-up-bg:#f3f3f3;
     --ws-bubble-bd:rgba(15,23,42,.08); --ws-bubble-bd-hover:rgba(15,23,42,.18);
     --mget:#dbeafe; --mgetf:#1d4ed8;

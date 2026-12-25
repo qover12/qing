@@ -1080,7 +1080,7 @@ var QCOLOR = (function(){
       '<div class="qcolor-hue"><div class="qcolor-hdot"></div></div>' +
       '<div class="qcolor-foot">' +
         '<span class="qcolor-sw"></span>' +
-        '<input class="finput qcolor-hex" type="text" maxlength="7" spellcheck="false" placeholder="#FCB334" aria-label="' + t('qsel.hex_color') + '">' +
+        '<input class="finput qcolor-hex" type="text" maxlength="7" spellcheck="false" placeholder="#38BDF8" aria-label="' + t('qsel.hex_color') + '">' +
       '</div>';
     document.body.appendChild(d);
     var sv = d.querySelector('.qcolor-sv');

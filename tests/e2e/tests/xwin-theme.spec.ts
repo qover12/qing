@@ -82,7 +82,7 @@ test.describe('主题 / 强调色跨窗口同步', () => {
     await expectTokensFollow(names, settings, qr);
 
     // 收尾归位：默认强调色（内核主题已是深色）
-    await settledClick(zone.locator('#accRow .acc-sw[data-acc="#fcb334"]'));
+    await settledClick(zone.locator('#accRow .acc-sw[data-acc="#38bdf8"]'));
     // qing-e2e-class-allow-end
     await context.close();
   });
