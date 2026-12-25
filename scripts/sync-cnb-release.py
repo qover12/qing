@@ -114,6 +114,9 @@ def upload_asset(repo: str, release_id: str, file_path: Path, token: str) -> Non
         body={"asset_name": name, "size": size},
     )
     if code not in (200, 201):
+        if code == 409:
+            print(f"CNB 资产已存在，跳过重复上传：{name}")
+            return
         raise RuntimeError(
             f"get CNB upload url failed for {name} (HTTP {code}): {raw.decode('utf-8', 'replace')[:300]}"
         )
