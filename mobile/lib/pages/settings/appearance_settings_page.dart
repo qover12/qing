@@ -84,7 +84,7 @@ class _AppearanceSettingsPageState extends State<AppearanceSettingsPage> {
                     style: const TextStyle(fontFamily: 'monospace'),
                     decoration: InputDecoration(
                       labelText: l10n.appearanceCustomAccentLabel,
-                      hintText: '#fcb334',
+                      hintText: '#38bdf8',
                       errorText: errMsg,
                       isDense: true,
                     ),

@@ -2,14 +2,47 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qing_mobile/core/kernel_api.dart';
 import 'package:qing_mobile/theme/qing_theme.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  test('默认主题强调色与桌面端一致为琥珀黄 #fcb334，且包含 16 色板', () {
-    expect(kQingAccents.length, 16);
-    expect(kQingAccents.first.hex, '#fcb334');
-    expect(kDefaultAccentColor, const Color(0xFFFCB334));
+  test('默认主题强调色与桌面端一致为天空蓝 #38bdf8，且保留琥珀黄 #fcb334（17 色板）', () {
+    expect(kQingAccents.length, 17);
+    expect(kQingAccents.first.hex, '#38bdf8');
+    expect(kDefaultAccentColor, const Color(0xFF38BDF8));
+    expect(kQingAccents.any((e) => e.hex == '#fcb334'), true);
     expect(inkOnAccent(kDefaultAccentColor), const Color(0xFF1A1610));
+    expect(inkOnAccent(const Color(0xFFFCB334)), const Color(0xFF1A1610));
     expect(inkOnAccent(const Color(0xFF057AFF)), Colors.white);
+  });
+
+  test('ThemeController 区分全新安装与老用户：老用户锁定 #fcb334', () async {
+    SharedPreferences.setMockInitialValues({});
+    final fresh = ThemeController();
+    await fresh.load();
+    expect(fresh.accentHex, '#38bdf8');
+    expect(fresh.accent, const Color(0xFF38BDF8));
+
+    SharedPreferences.setMockInitialValues({'qing.theme_mode': 'dark'});
+    final legacy = ThemeController();
+    await legacy.load();
+    expect(legacy.accentHex, '#fcb334');
+    expect(legacy.accent, const Color(0xFFFCB334));
+
+    SharedPreferences.setMockInitialValues({
+      'qing.theme_mode': 'dark',
+      'qing.accent_hex': '#057aff',
+    });
+    final custom = ThemeController();
+    await custom.load();
+    expect(custom.accentHex, '#057aff');
+  });
+
+  test('加载指示器配色跟随深浅外观而非主题强调色', () {
+    const darkAccent = Color(0xFF101214);
+    final darkTheme = buildQingTheme(darkAccent, Brightness.dark);
+    final lightTheme = buildQingTheme(darkAccent, Brightness.light);
+    expect(darkTheme.progressIndicatorTheme.color, const Color(0xFFB3B3B5));
+    expect(lightTheme.progressIndicatorTheme.color, const Color(0xFF55575A));
   });
 
   test('FlowItem JSON 解析与 cURL 导出正确', () {

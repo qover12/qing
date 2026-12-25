@@ -45,7 +45,7 @@ class QingOverlayService : Service() {
 
         val isRunning = AtomicBoolean(false)
         @Volatile
-        private var currentAccentColor: Int = Color.parseColor("#FCB334")
+        private var currentAccentColor: Int = Color.parseColor("#38BDF8")
         @Volatile
         private var latestBpCount: Int = 0
         @Volatile

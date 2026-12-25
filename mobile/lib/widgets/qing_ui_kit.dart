@@ -848,6 +848,7 @@ class _QingCodeViewerState extends State<QingCodeViewer> {
     );
 
     if (hits.isNotEmpty) {
+      final accent = theme.colorScheme.primary;
       final children = <TextSpan>[];
       var cursor = 0;
       for (var i = 0; i < hits.length; i++) {
@@ -859,10 +860,8 @@ class _QingCodeViewerState extends State<QingCodeViewer> {
         children.add(TextSpan(
           text: content.substring(s, e),
           style: TextStyle(
-            backgroundColor: isCur
-                ? const Color(0xFFFCB334)
-                : const Color(0xFFFCB334).withValues(alpha: 0.32),
-            color: isCur ? const Color(0xFF1A1610) : null,
+            backgroundColor: isCur ? accent : accent.withValues(alpha: 0.32),
+            color: isCur ? inkOnAccent(accent) : null,
             fontWeight: isCur ? FontWeight.w700 : null,
           ),
         ));

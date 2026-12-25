@@ -77,12 +77,11 @@ class EndpointChip extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (probing)
-                SizedBox(
+                const SizedBox(
                   width: 11,
                   height: 11,
                   child: CircularProgressIndicator(
                     strokeWidth: 1.8,
-                    color: accent,
                   ),
                 )
               else
@@ -614,12 +613,11 @@ class _EndpointManageSheetBodyState extends State<_EndpointManageSheetBody> {
                         contentPadding:
                             const EdgeInsets.symmetric(horizontal: 8),
                         leading: isBusy
-                            ? SizedBox(
+                            ? const SizedBox(
                                 width: 18,
                                 height: 18,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: accent,
                                 ),
                               )
                             : Icon(

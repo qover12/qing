@@ -12,9 +12,10 @@ class AccentSwatch {
   const AccentSwatch(this.name, this.hex, this.color);
 }
 
-/// 与桌面端 qing（src/core/internal/uisrv/index.html）100% 同步的 16 色强调色表，默认琥珀黄 #FCB334。
+/// 与桌面端 qing（src/core/internal/uisrv/index.html）100% 同步的 17 色强调色表，默认天空蓝 #38BDF8，保留历史琥珀黄 #FCB334。
 const List<AccentSwatch> kQingAccents = [
-  AccentSwatch('默认黄', '#fcb334', Color(0xFFFCB334)), // i18n-ignore: swatch id
+  AccentSwatch('默认天空蓝', '#38bdf8', Color(0xFF38BDF8)), // i18n-ignore: swatch id
+  AccentSwatch('琥珀黄', '#fcb334', Color(0xFFFCB334)), // i18n-ignore: swatch id
   AccentSwatch('黄色', '#ffc726', Color(0xFFFFC726)), // i18n-ignore: swatch id
   AccentSwatch('橙色', '#f7811c', Color(0xFFF7811C)), // i18n-ignore: swatch id
   AccentSwatch('珊瑚色', '#ff7f50', Color(0xFFFF7F50)), // i18n-ignore: swatch id
@@ -32,7 +33,10 @@ const List<AccentSwatch> kQingAccents = [
   AccentSwatch('石墨灰', '#989898', Color(0xFF989898)), // i18n-ignore: swatch id
 ];
 
-const Color kDefaultAccentColor = Color(0xFFFCB334);
+const Color kDefaultAccentColor = Color(0xFF38BDF8);
+const Color kLegacyDefaultAccentColor = Color(0xFFFCB334);
+const String kDefaultAccentHex = '#38bdf8';
+const String kLegacyDefaultAccentHex = '#fcb334';
 
 /// 禁用 RawChip 选中底色 195ms 淡出残影与勾选抽屉 150ms 宽度缩放，防止 Wrap 换行重排时选中态错位闪烁。
 final ChipAnimationStyle kQingChipNoJumpAnimation = ChipAnimationStyle(
@@ -119,6 +123,8 @@ String localizedAccentName(
   String? fallback,
 }) {
   switch (hex.trim().toLowerCase()) {
+    case '#38bdf8':
+      return l10n.accentDefaultSky;
     case '#fcb334':
       return l10n.accentDefaultYellow;
     case '#ffc726':
@@ -190,7 +196,7 @@ class ThemeController extends ChangeNotifier {
 
   ThemeMode _themeMode = ThemeMode.system;
   Color _accent = kDefaultAccentColor;
-  String _accentHex = '#fcb334';
+  String _accentHex = kDefaultAccentHex;
   NavGlassStyle _navGlassStyle = defaultNavGlassStyle;
 
   ThemeMode get themeMode => _themeMode;
@@ -206,7 +212,16 @@ class ThemeController extends ChangeNotifier {
       'dark' => ThemeMode.dark,
       _ => ThemeMode.system,
     };
-    final savedHex = (sp.getString(_keyAccentHex) ?? '#fcb334').toLowerCase();
+    final rawAccentHex = sp.getString(_keyAccentHex)?.trim().toLowerCase();
+    String savedHex;
+    if (rawAccentHex != null && rawAccentHex.isNotEmpty) {
+      savedHex = rawAccentHex;
+    } else {
+      // 老用户未主动切换颜色时旧版本不会写 _keyAccentHex；若已存在任意历史偏好键则锁定琥珀黄。
+      final hasLegacyState = sp.getKeys().any((k) => k != _keyAccentHex);
+      savedHex = hasLegacyState ? kLegacyDefaultAccentHex : kDefaultAccentHex;
+      await sp.setString(_keyAccentHex, savedHex);
+    }
     final matched = kQingAccents.where((e) => e.hex == savedHex).firstOrNull;
     if (matched != null) {
       _accent = matched.color;
@@ -296,7 +311,7 @@ Color? parseHexColor(String raw) {
   return Color(0xFF000000 | val);
 }
 
-/// 根据强调色亮度自动选择高对比前景文字色（琥珀黄配深墨色，深蓝/红配纯白）。
+/// 根据强调色亮度自动选择高对比前景文字色（天空蓝/琥珀黄配深墨色，深蓝/红配纯白）。
 Color inkOnAccent(Color accent) {
   return accent.computeLuminance() > 0.42
       ? const Color(0xFF1A1610)
@@ -382,6 +397,12 @@ ThemeData buildQingTheme(Color accent, Brightness brightness) {
       backgroundColor: surface,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      // 加载指示器跟随浅/深外观而非强调色，避免深色主题色叠深色底不可见。
+      color: isDark ? const Color(0xFFB3B3B5) : const Color(0xFF55575A),
+      linearTrackColor:
+          isDark ? const Color(0xFF282D38) : const Color(0xFFE4E7EE),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,

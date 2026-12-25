@@ -179,7 +179,7 @@ void main() {
         'settings': 'Settings',
         'appearance': 'Appearance & Theme',
         'about': 'About',
-        'accent': 'Amber',
+        'accent': 'Sky Blue',
         'red': 'Red',
         'strike': 'Strikethrough',
       },
@@ -187,7 +187,7 @@ void main() {
         'settings': '設定',
         'appearance': '外観とテーマ',
         'about': 'このアプリについて',
-        'accent': 'アンバー',
+        'accent': 'スカイブルー',
         'red': '赤',
         'strike': '取消線',
       },
@@ -195,7 +195,7 @@ void main() {
         'settings': '설정',
         'appearance': '모양 및 테마',
         'about': '정보',
-        'accent': '앰버',
+        'accent': '스카이 블루',
         'red': '빨강',
         'strike': '취소선',
       },
@@ -203,7 +203,7 @@ void main() {
         'settings': '設定',
         'appearance': '外觀與主題',
         'about': '關於',
-        'accent': '預設黃',
+        'accent': '預設天空藍',
         'red': '紅色',
         'strike': '劃線',
       },
@@ -231,7 +231,7 @@ void main() {
         await tester.pump();
         expect(find.text(expected['settings']!), findsWidgets);
         expect(find.textContaining(expected['accent']!), findsOneWidget);
-        expect(find.textContaining('默认黄'), findsNothing);
+        expect(find.textContaining('默认天空蓝'), findsNothing);
         expect(tester.takeException(), isNull);
 
         await tester.pumpWidget(wrap(
