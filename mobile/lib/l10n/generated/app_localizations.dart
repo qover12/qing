@@ -1255,10 +1255,16 @@ abstract class AppLocalizations {
   /// **'珊瑚色'**
   String get accentCoral;
 
+  /// 移动端默认强调色天空蓝 #38BDF8 的色块名称
+  ///
+  /// In zh, this message translates to:
+  /// **'默认天空蓝'**
+  String get accentDefaultSky;
+
   /// No description provided for @accentDefaultYellow.
   ///
   /// In zh, this message translates to:
-  /// **'默认黄'**
+  /// **'琥珀黄'**
   String get accentDefaultYellow;
 
   /// No description provided for @accentForestGreen.
@@ -1438,7 +1444,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceAccentHint.
   ///
   /// In zh, this message translates to:
-  /// **'默认与桌面端一致为琥珀黄 #FCB334，切换后同步更新悬浮窗配色。'**
+  /// **'默认与桌面端一致为天空蓝 #38BDF8，切换后同步更新悬浮窗配色。'**
   String get appearanceAccentHint;
 
   /// No description provided for @appearanceAccentTitle.

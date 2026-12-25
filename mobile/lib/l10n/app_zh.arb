@@ -566,7 +566,11 @@
   "accentBrown": "棕色",
   "accentChocolate": "巧克力",
   "accentCoral": "珊瑚色",
-  "accentDefaultYellow": "默认黄",
+  "accentDefaultSky": "默认天空蓝",
+  "@accentDefaultSky": {
+    "description": "移动端默认强调色天空蓝 #38BDF8 的色块名称"
+  },
+  "accentDefaultYellow": "琥珀黄",
   "accentForestGreen": "森绿色",
   "accentGraphite": "石墨灰",
   "accentGreen": "绿色",
@@ -617,7 +621,7 @@
   "appFilterTitle": "分应用抓包过滤",
   "appearanceAccentButton": "强调色按钮效果",
   "appearanceAccentCustom": "自定义",
-  "appearanceAccentHint": "默认与桌面端一致为琥珀黄 #FCB334，切换后同步更新悬浮窗配色。",
+  "appearanceAccentHint": "默认与桌面端一致为天空蓝 #38BDF8，切换后同步更新悬浮窗配色。",
   "appearanceAccentTitle": "主题强调色",
   "appearanceCustomAccentError": "请输入合法 HEX（如 #1e88e5）",
   "appearanceCustomAccentLabel": "十六进制颜色",

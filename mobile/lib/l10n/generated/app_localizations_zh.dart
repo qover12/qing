@@ -664,7 +664,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get accentCoral => '珊瑚色';
 
   @override
-  String get accentDefaultYellow => '默认黄';
+  String get accentDefaultSky => '默认天空蓝';
+
+  @override
+  String get accentDefaultYellow => '琥珀黄';
 
   @override
   String get accentForestGreen => '森绿色';
@@ -761,7 +764,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appearanceAccentCustom => '自定义';
 
   @override
-  String get appearanceAccentHint => '默认与桌面端一致为琥珀黄 #FCB334，切换后同步更新悬浮窗配色。';
+  String get appearanceAccentHint => '默认与桌面端一致为天空蓝 #38BDF8，切换后同步更新悬浮窗配色。';
 
   @override
   String get appearanceAccentTitle => '主题强调色';
@@ -9029,7 +9032,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get accentCoral => '珊瑚色';
 
   @override
-  String get accentDefaultYellow => '預設黃';
+  String get accentDefaultSky => '預設天空藍';
+
+  @override
+  String get accentDefaultYellow => '琥珀黃';
 
   @override
   String get accentForestGreen => '森綠色';
@@ -9126,7 +9132,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get appearanceAccentCustom => '自訂';
 
   @override
-  String get appearanceAccentHint => '預設與桌面端一致為琥珀黃 #FCB334，切換後同步更新懸浮視窗配色。';
+  String get appearanceAccentHint => '預設與桌面端一致為天空藍 #38BDF8，切換後同步更新懸浮視窗配色。';
 
   @override
   String get appearanceAccentTitle => '主題強調色';

@@ -15,6 +15,9 @@
     "legacy": true,
     "ref": "mobile/lib/pages/settings/appearance_settings_page.dart:37"
   },
+  "mobile.accent.default_sky": {
+    "desc": "移动端默认强调色天空蓝 #38BDF8 的色块名称"
+  },
   "mobile.accent.default_yellow": {
     "legacy": true,
     "ref": "mobile/lib/pages/settings/appearance_settings_page.dart:31"

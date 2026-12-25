@@ -1,4 +1,16 @@
 {
+  "desktop.be.abort_all_confirm": {
+    "desc": "断点执行器全部中止确认框文案，{n} 为条数，{side} 为请求/响应",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.abort_tip_short": {
+    "desc": "断点执行器单条中止按钮提示",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.be.aborted": {
     "desc": "Group 3B: 已中止该请求",
     "platforms": [
@@ -11,6 +23,12 @@
       "web"
     ]
   },
+  "desktop.be.apply_release": {
+    "desc": "断点执行器主按钮（已修改草稿时）",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.be.auto_forwarded": {
     "desc": "Group 3B: 这条已经自动放行了",
     "platforms": [
@@ -19,6 +37,42 @@
   },
   "desktop.be.auto_forwarded_60": {
     "desc": "Group 3B: 这条已经自动放行了（超过 60 秒未处理）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.batch_abort_tip": {
+    "desc": "断点执行器全部中止按钮提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.batch_apply": {
+    "desc": "断点执行器批量应用并放行按钮",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.batch_apply_tip": {
+    "desc": "断点执行器全部应用按钮提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.batch_lbl": {
+    "desc": "断点执行器底栏左侧批量组标签，{n} 为待处理条数",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.batch_orig": {
+    "desc": "断点执行器批量原样放行按钮",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.batch_orig_tip": {
+    "desc": "断点执行器全部原样按钮提示",
     "platforms": [
       "web"
     ]
@@ -59,8 +113,32 @@
       "web"
     ]
   },
+  "desktop.be.copied_url": {
+    "desc": "断点执行器复制 URL 成功提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.copy_url": {
+    "desc": "断点执行器复制 URL 按钮提示",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.be.countdown": {
     "desc": "Group 3B: {n}s 后自动放行",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.current_lbl": {
+    "desc": "断点执行器底栏右侧当前条组标签（多条待处理时显示）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.dirty_short": {
+    "desc": "断点执行器已修改徽章短文案",
     "platforms": [
       "web"
     ]
@@ -107,8 +185,26 @@
       "web"
     ]
   },
+  "desktop.be.expired_action_tip": {
+    "desc": "断点执行器已超时状态下操作按钮禁用提示",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.be.extend_capped": {
     "desc": "Group 3B: 已达单条延长上限（5 分钟）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.extend_capped_tip": {
+    "desc": "断点执行器延长按钮禁用提示（达 5 分钟上限）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.extend_expired_tip": {
+    "desc": "断点执行器延长按钮禁用提示（已超时）",
     "platforms": [
       "web"
     ]
@@ -121,6 +217,12 @@
   },
   "desktop.be.extend_msg": {
     "desc": "Group 3B: 延长失败：{msg}",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.extend_short": {
+    "desc": "断点执行器倒计时旁的延长按钮短文案",
     "platforms": [
       "web"
     ]
@@ -317,6 +419,42 @@
       "web"
     ]
   },
+  "desktop.be.release": {
+    "desc": "断点执行器主按钮（未修改草稿时）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.release_clean_tip": {
+    "desc": "断点执行器主按钮提示（未修改态）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.release_dirty_tip": {
+    "desc": "断点执行器主按钮提示（已修改态）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.release_orig": {
+    "desc": "断点执行器次按钮（忽略草稿修改，原样放行当前条）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.release_orig_clean_tip": {
+    "desc": "断点执行器原样放行按钮禁用提示（未修改态）",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.release_orig_tip": {
+    "desc": "断点执行器原样放行按钮提示（已修改态）",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.be.replace_http": {
     "desc": "Group 3B: 替换失败：HTTP {status}",
     "platforms": [
@@ -342,7 +480,7 @@
     ]
   },
   "desktop.be.replaced_pending_hint": {
-    "desc": "Group 3B: 已替换，点「执行」后生效",
+    "desc": "断点执行器正文替换后提示（与主按钮文案同步）",
     "platforms": [
       "web"
     ]
@@ -385,6 +523,18 @@
   },
   "desktop.be.syntax_err": {
     "desc": "Group 3B: 语法错误：{msg}",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.timeout_banner": {
+    "desc": "断点执行器顶栏超时自动放行提示",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.be.timeout_short": {
+    "desc": "断点执行器超时徽章短文案",
     "platforms": [
       "web"
     ]

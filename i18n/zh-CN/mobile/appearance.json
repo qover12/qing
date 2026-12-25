@@ -1,7 +1,7 @@
 {
   "mobile.appearance.accent_button": "强调色按钮效果",
   "mobile.appearance.accent_custom": "自定义",
-  "mobile.appearance.accent_hint": "默认与桌面端一致为琥珀黄 #FCB334，切换后同步更新悬浮窗配色。",
+  "mobile.appearance.accent_hint": "默认与桌面端一致为天空蓝 #38BDF8，切换后同步更新悬浮窗配色。",
   "mobile.appearance.accent_title": "主题强调色",
   "mobile.appearance.custom_accent_error": "请输入合法 HEX（如 #1e88e5）",
   "mobile.appearance.custom_accent_label": "十六进制颜色",

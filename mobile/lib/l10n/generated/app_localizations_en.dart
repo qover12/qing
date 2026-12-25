@@ -672,6 +672,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accentCoral => 'Coral';
 
   @override
+  String get accentDefaultSky => 'Sky Blue';
+
+  @override
   String get accentDefaultYellow => 'Amber';
 
   @override
@@ -773,7 +776,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceAccentHint =>
-      'Matches desktop default amber #FCB334. Changes sync with the floating overlay.';
+      'Matches desktop default sky blue #38BDF8. Changes sync with the floating overlay.';
 
   @override
   String get appearanceAccentTitle => 'Accent Color';

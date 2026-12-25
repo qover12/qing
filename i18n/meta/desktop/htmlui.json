@@ -41,6 +41,9 @@
   "desktop.htmlui.about_third_party": {
     "desc": "index.html static UI: Third-Party Open Source Licenses"
   },
+  "desktop.htmlui.acc_amber": {
+    "desc": "强调色板中保留的历史默认琥珀黄 #FCB334 预设名称"
+  },
   "desktop.htmlui.acc_brown": {
     "desc": "index.html static UI: Brown"
   },

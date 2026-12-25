@@ -1,7 +1,7 @@
 {
   "mobile.appearance.accent_button": "強調色按鈕效果",
   "mobile.appearance.accent_custom": "自訂",
-  "mobile.appearance.accent_hint": "預設與桌面端一致為琥珀黃 #FCB334，切換後同步更新懸浮視窗配色。",
+  "mobile.appearance.accent_hint": "預設與桌面端一致為天空藍 #38BDF8，切換後同步更新懸浮視窗配色。",
   "mobile.appearance.accent_title": "主題強調色",
   "mobile.appearance.custom_accent_error": "請輸入合法 HEX（如 #1e88e5）",
   "mobile.appearance.custom_accent_label": "十六進位色彩",

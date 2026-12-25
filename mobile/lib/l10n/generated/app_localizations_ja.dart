@@ -663,6 +663,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get accentCoral => 'コーラル';
 
   @override
+  String get accentDefaultSky => 'スカイブルー';
+
+  @override
   String get accentDefaultYellow => 'アンバー';
 
   @override
@@ -761,7 +764,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get appearanceAccentHint =>
-      'デスクトップ版と同じアンバー #FCB334 が既定です。フローティング表示にも反映されます。';
+      'デスクトップ版と同じスカイブルー #38BDF8 が既定です。フローティング表示にも反映されます。';
 
   @override
   String get appearanceAccentTitle => 'アクセントカラー';

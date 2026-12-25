@@ -100,7 +100,9 @@ export interface I18nParams {
   'ait.task_del_fail': { msg: string | number };
   'ait.task_run_fail': { msg: string | number };
   'ait.tool_calls_n': { n: string | number };
+  'be.abort_all_confirm': { n: string | number; side: string | number };
   'be.aborted_n': { fail: string | number; ok: string | number };
+  'be.batch_lbl': { n: string | number };
   'be.countdown': { n: string | number };
   'be.dl_http': { status: string | number };
   'be.dl_msg': { msg: string | number };

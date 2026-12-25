@@ -1,7 +1,7 @@
 {
   "mobile.appearance.accent_button": "アクセントボタン例",
   "mobile.appearance.accent_custom": "カスタム",
-  "mobile.appearance.accent_hint": "デスクトップ版と同じアンバー #FCB334 が既定です。フローティング表示にも反映されます。",
+  "mobile.appearance.accent_hint": "デスクトップ版と同じスカイブルー #38BDF8 が既定です。フローティング表示にも反映されます。",
   "mobile.appearance.accent_title": "アクセントカラー",
   "mobile.appearance.custom_accent_error": "有効な HEX を入力してください（例 #1e88e5）",
   "mobile.appearance.custom_accent_label": "16 進カラーコード",

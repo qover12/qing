@@ -664,6 +664,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get accentCoral => '코랄';
 
   @override
+  String get accentDefaultSky => '스카이 블루';
+
+  @override
   String get accentDefaultYellow => '앰버';
 
   @override
@@ -763,7 +766,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get appearanceAccentHint =>
-      '데스크톱 기본값인 앰버 #FCB334와 동일하며 플로팅 창 색상에도 즉시 반영됩니다.';
+      '데스크톱 기본값인 스카이 블루 #38BDF8와 동일하며 플로팅 창 색상에도 즉시 반영됩니다.';
 
   @override
   String get appearanceAccentTitle => '강조 색상';
