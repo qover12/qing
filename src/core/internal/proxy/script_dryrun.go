@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	nethttp "net/http"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -93,10 +92,7 @@ func (s *Server) DryRunScript(req ScriptDryRunRequest) ScriptDryRunResult {
 		}
 	}
 
-	scriptPath := strings.TrimSpace(req.ScriptPath)
-	if scriptPath != "" && !filepath.IsAbs(scriptPath) {
-		scriptPath = filepath.Join(filepath.Dir(s.extFilePath()), scriptPath)
-	}
+	scriptPath := s.resolveScriptPath(req.ScriptPath)
 	if req.Code == "" && scriptPath == "" {
 		return ScriptDryRunResult{
 			Action: "error",

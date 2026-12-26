@@ -329,6 +329,9 @@ func New(httpSrv *proxy.Server, cm *certmgr.Manager, initial Config) *Server {
 		bootT = time.Now()
 	}
 	a.configPath = chooseConfigPath(cm)
+	if a.srv != nil && a.configPath != "" {
+		a.srv.SetScriptBaseDir(filepath.Dir(a.configPath))
+	}
 	bootMark("configPath")
 	a.initAppIconCache()
 	bootMark("initAppIconCache")

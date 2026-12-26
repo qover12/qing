@@ -609,13 +609,46 @@ func scriptCommand(runtime, _ string, env ScriptEnv) (string, []string, error) {
 	}
 }
 
+// SetScriptBaseDir configures the base directory used to resolve relative managed script paths
+// (for example, "scripts/foo.py" under the application config directory).
+func (s *Server) SetScriptBaseDir(dir string) {
+	if s == nil {
+		return
+	}
+	s.scriptBaseDir.Store(strings.TrimSpace(dir))
+}
+
+func (s *Server) loadScriptBaseDir() string {
+	if s == nil {
+		return ""
+	}
+	if v, ok := s.scriptBaseDir.Load().(string); ok {
+		return v
+	}
+	return ""
+}
+
 func (s *Server) resolveScriptPath(raw string) string {
 	p := strings.TrimSpace(raw)
 	if p == "" {
 		return ""
 	}
 	if !filepath.IsAbs(p) {
-		p = filepath.Join(filepath.Dir(s.extFilePath()), p)
+		if base := s.loadScriptBaseDir(); base != "" {
+			cand := filepath.Join(base, p)
+			if _, err := os.Stat(cand); err == nil {
+				p = cand
+			} else {
+				legacy := filepath.Join(filepath.Dir(s.extFilePath()), p)
+				if _, lerr := os.Stat(legacy); lerr == nil {
+					p = legacy
+				} else {
+					p = cand
+				}
+			}
+		} else {
+			p = filepath.Join(filepath.Dir(s.extFilePath()), p)
+		}
 	}
 	if abs, err := filepath.Abs(p); err == nil {
 		return abs

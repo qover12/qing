@@ -181,6 +181,7 @@ type Server struct {
 	// 做成字段而不是直接用常量：测试需要把它压到几十毫秒来验「超时」这条路径，
 	// 否则一个超时用例要真等 8 秒。
 	scriptLimit    time.Duration
+	scriptBaseDir  atomic.Value // string（受管脚本基准目录，通常为配置目录）
 	extFileMu      sync.Mutex
 	scriptPoolOnce sync.Once
 	scriptPool     atomic.Pointer[scriptWorkerPool]
