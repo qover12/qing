@@ -276,7 +276,18 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	// 顺序不能反 —— 镜像的语义是「真的发出去的那一份的副本」。
 	// bodyComplete=false 表示正文走了流式（长度未知或超捕获上限）：
 	// 此时脚本仍可改头/改 URL，但对正文的修改无法生效，ApplyScriptRequest 会给出提示。
-	reqBody = s.ApplyScriptRequest(f, r, reqBody, rb.cap == nil)
+	reqRes := s.ApplyScriptRequest(f, r, reqBody, rb.cap == nil)
+	reqBody = reqRes.Body
+	if reqRes.Killed {
+		f.Error = "脚本中止"
+		s.publish(f)
+		panic(http.ErrAbortHandler)
+	}
+	if reqRes.MockResp != nil {
+		rb.drain()
+		s.respondScriptMockWriter(f, w, r, reqRes, start)
+		return
+	}
 	// 镜像：改向。命中会改写 f.URL，下面的 http.NewRequest 自然接住。
 	mirrorT := s.ApplyMirror(f, reqBody)
 
@@ -528,7 +539,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 		if isBinProto {
 			all = raw
 		} else {
-			all = []byte(f.RespBody)
+			all = decodedBodyBytes(raw, enc)
 		}
 		f.RespTruncated = trunc || f.RespTruncated
 	} else if unknownLen {
@@ -541,7 +552,7 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 			if isBinProto {
 				all = rr.Body
 			} else {
-				all = []byte(f.RespBody)
+				all = decodedBodyBytes(rr.Body, enc)
 			}
 		} else {
 			respPre, respRest = rr.Pre, rr.Rest
@@ -564,7 +575,13 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 		// 扩展拦截器：响应阶段脚本。
 		// 放在断点**之后** —— 与重写/断点的既有顺序一致：
 		// 用户（以及后续的镜像/脚本）看到的应当是前序处理过的最终内容。
-		bodyBytes = s.ApplyScriptResponse(f, resp, bodyBytes)
+		respRes := s.ApplyScriptResponse(f, resp, bodyBytes, true)
+		if respRes.Killed {
+			f.Error = "脚本中止"
+			s.publish(f)
+			panic(http.ErrAbortHandler)
+		}
+		bodyBytes = respRes.Body
 		all = bodyBytes
 		unchangedBin := isBinProto && bytes.Equal(all, origRaw)
 		if !unchangedBin {
@@ -610,6 +627,14 @@ func (s *Server) handleH2RequestWithScheme(w http.ResponseWriter, r *http.Reques
 	// 未整读响应体：只改状态码 / 响应头的规则仍要应用，且必须在写响应头之前
 	if hasResponseRule(respRules, f) {
 		s.applyResponseRules(f, resp, nil)
+	}
+	if s.HasScriptRule(f, phaseResponse) {
+		respRes := s.ApplyScriptResponse(f, resp, nil, false)
+		if respRes.Killed {
+			f.Error = "脚本中止"
+			s.publish(f)
+			panic(http.ErrAbortHandler)
+		}
 	}
 
 	// 回给客户端前剥掉逐跳头（h2 不允许 Connection / Transfer-Encoding 等）

@@ -155,7 +155,16 @@ func (s *Server) handleH2WebSocket(w http.ResponseWriter, r *http.Request, connH
 		panic(http.ErrAbortHandler)
 	}
 	// 脚本可改 method / URL / 头；镜像会在 f.URL 上改向。
-	s.ApplyScriptRequest(f, r, empty, true)
+	reqRes := s.ApplyScriptRequest(f, r, empty, true)
+	if reqRes.Killed {
+		f.Error = "脚本中止"
+		s.publish(f)
+		panic(http.ErrAbortHandler)
+	}
+	if reqRes.MockResp != nil {
+		s.respondScriptMockWriter(f, w, r, reqRes, start)
+		return
+	}
 	mirrorT := s.ApplyMirror(f, empty)
 
 	// 目标以「重写之后的 URL」为准（规则/脚本可能把它改到别的域名）。

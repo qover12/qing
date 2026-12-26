@@ -1,36 +1,16 @@
 package proxy
 
-// 扩展拦截器（镜像 / 脚本）的单测 。
-//
-// 为什么要这组测试：
-// 「拦截器」这个搜索字段里，镜像与脚本此前**根本没有数据底座**（把它们从
-// 下拉里摘掉了，避免变成「配了永远搜不出结果」的死条件）。本轮把两者补齐，
-// 于是必须钉住三层：
-// ① **总开关语义** —— 默认必须关（升级后行为不变），关掉时规则一律不命中；
-// ② **匹配语义** —— 过滤表达式 + 阶段（镜像只有请求阶段；脚本分请求/响应）；
-// ③ **真的做了事** —— 脚本真的按协议改动了请求。
-// 第 ③ 层最重要：前三层再对，功能没落地也等于零。
-//
-// ：镜像的语义从「异步复制一份」改成「域名映射 / 整体重定向」，
-// 因此它的 ③ 层测试**整体搬到 mirror_test.go**（那里按改向语义重写，并覆盖三组策略）。
-// 本文件继续只管「总开关 / 匹配 / 脚本」。
-
 import (
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
-// extTestServer 建一个「配置/规则都落在临时目录」的 Server。
-//
-// 必须换目录：ExtRules/ExtConfig 的落盘路径在不给 certMgr 时退化成 CWD 下的
-// interceptors.json —— 直接在包目录里跑测试会污染工作区（而且测试之间互相干扰）。
 func extTestServer(t *testing.T) *Server {
 	t.Helper()
 	dir := t.TempDir()
@@ -42,10 +22,11 @@ func extTestServer(t *testing.T) *Server {
 		t.Fatalf("切到临时目录失败: %v", err)
 	}
 	t.Cleanup(func() { _ = os.Chdir(old) })
-	return New("127.0.0.1:0", nil)
+	s := New("127.0.0.1:0", nil)
+	t.Cleanup(s.CloseScriptWorkers)
+	return s
 }
 
-// makeFlow 造一条用于匹配的会话。
 func makeFlow(id, method, url string) *Flow {
 	f := &Flow{ID: id, Method: method, URL: url}
 	if i := strings.Index(url, "://"); i > 0 {
@@ -64,8 +45,6 @@ func makeFlow(id, method, url string) *Flow {
 // ① 总开关
 // ---------------------------------------------------------------------------
 
-// 两个总开关**默认都必须是关**：它们是全新功能，历史机器上没有配置文件。
-// 默认开会让用户一升级就把流量复制到某个地址 / 去执行脚本 —— 严重且不可预期。
 func TestExtConfig_DefaultsOff(t *testing.T) {
 	s := extTestServer(t)
 	c := s.ExtConfig()
@@ -77,7 +56,6 @@ func TestExtConfig_DefaultsOff(t *testing.T) {
 	}
 }
 
-// 配置文件不存在时 LoadExtConfig 不能报错、也不能把默认值改成开。
 func TestLoadExtConfig_MissingFileKeepsOff(t *testing.T) {
 	s := extTestServer(t)
 	c := s.LoadExtConfig()
@@ -86,7 +64,6 @@ func TestLoadExtConfig_MissingFileKeepsOff(t *testing.T) {
 	}
 }
 
-// 总开关关掉后，即使规则自身 enabled=true 也不能命中（rebuildExtCache 是唯一收敛点）。
 func TestRebuildExtCache_HonorsMasterSwitch(t *testing.T) {
 	s := extTestServer(t)
 	s.SetExtRules([]*ExtRule{{
@@ -95,7 +72,6 @@ func TestRebuildExtCache_HonorsMasterSwitch(t *testing.T) {
 	}})
 	f := makeFlow("f", "GET", "http://a.com/api/x")
 
-	// 总开关默认关 → 不命中
 	if s.HasMirrorRule(f, phaseRequest) {
 		t.Fatal("总开关关闭时不该命中")
 	}
@@ -109,7 +85,6 @@ func TestRebuildExtCache_HonorsMasterSwitch(t *testing.T) {
 	}
 }
 
-// 规则自身的启用位同样要生效。
 func TestRebuildExtCache_HonorsRuleEnabled(t *testing.T) {
 	s := extTestServer(t)
 	s.SetExtConfig(&ExtConfig{MirrorEnabled: true})
@@ -127,7 +102,6 @@ func TestRebuildExtCache_HonorsRuleEnabled(t *testing.T) {
 // ② 匹配：过滤表达式 + 阶段
 // ---------------------------------------------------------------------------
 
-// 镜像只在**请求阶段**成立（副本就是一份请求）；脚本按 Phase 分阶段。
 func TestExtRule_PhaseSemantics(t *testing.T) {
 	s := extTestServer(t)
 	s.SetExtConfig(&ExtConfig{MirrorEnabled: true, ScriptEnabled: true})
@@ -139,7 +113,6 @@ func TestExtRule_PhaseSemantics(t *testing.T) {
 	})
 	f := makeFlow("f", "GET", "http://a.com/api/x")
 
-	// 镜像即使把 Phase 写成 response，也只在请求阶段命中（阶段由类型决定）。
 	if !s.HasMirrorRule(f, phaseRequest) {
 		t.Error("镜像应在请求阶段命中")
 	}
@@ -153,7 +126,6 @@ func TestExtRule_PhaseSemantics(t *testing.T) {
 		t.Error("脚本 s2(response)/s3(both) 应在响应阶段命中")
 	}
 
-	// 只留一个 response 脚本：请求阶段就不该命中。
 	s.SetExtRules([]*ExtRule{{ID: "s2", Kind: ExtKindScript, Enabled: true, Filter: "~u /api/", Script: "b.py", Phase: "response"}})
 	if s.HasScriptRule(f, phaseRequest) {
 		t.Error("仅 response 的脚本不该在请求阶段命中")
@@ -163,7 +135,6 @@ func TestExtRule_PhaseSemantics(t *testing.T) {
 	}
 }
 
-// 过滤表达式要真的参与判定：方法与主机条件都要能把不匹配的流量挡掉。
 func TestExtRule_FilterRespected(t *testing.T) {
 	s := extTestServer(t)
 	s.SetExtConfig(&ExtConfig{MirrorEnabled: true})
@@ -182,7 +153,6 @@ func TestExtRule_FilterRespected(t *testing.T) {
 	}
 }
 
-// 非法表达式必须 fail closed（不命中），而不是把整条链路带崩。
 func TestExtRule_InvalidFilterFailsClosed(t *testing.T) {
 	s := extTestServer(t)
 	s.SetExtConfig(&ExtConfig{MirrorEnabled: true})
@@ -196,14 +166,14 @@ func TestExtRule_InvalidFilterFailsClosed(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// ③ 脚本真的按协议改动了请求
+// ③ 脚本（纯 mitmproxy Python 语法）
 // ---------------------------------------------------------------------------
 
-// 写一个临时 Python 脚本并返回路径；没有 python 就跳过（不在测试里强依赖外部运行时）。
 func writePy(t *testing.T, body string) string {
 	t.Helper()
-	if _, err := exec.LookPath("python"); err != nil {
-		t.Skip("环境里没有 python，跳过脚本执行类用例")
+	resolved, _, errText := ResolvePython("")
+	if resolved == "" || errText != "" {
+		t.Skip("环境里没有可用 python，跳过脚本执行类用例: " + errText)
 	}
 	p := filepath.Join(t.TempDir(), "hook.py")
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
@@ -212,21 +182,18 @@ func writePy(t *testing.T, body string) string {
 	return p
 }
 
-// 脚本返回的修改必须真的落到请求上（头 / 方法 / 正文）。
 func TestApplyScriptRequest_AppliesPatch(t *testing.T) {
 	script := writePy(t, `
-import sys, json, base64
-line = sys.stdin.readline()
-w = json.loads(line)
-assert w["type"] == "request"
-assert w["encoding"] == "base64"
-assert base64.b64decode(w["body"]) == b"orig"
-out = {
-  "method": "PUT",
-  "headers": [["X-Injected", "yes"], ["Content-Type", "text/plain"]],
-  "body": base64.b64encode(b"patched").decode(),
-}
-print(json.dumps(out))
+from mitmproxy import http
+
+def request(flow: http.HTTPFlow):
+    assert flow.request.content == b"orig"
+    flow.request.method = "PUT"
+    flow.request.headers.set_all("X-Injected", ["yes"])
+    if "X-Orig" in flow.request.headers:
+        del flow.request.headers["X-Orig"]
+    flow.request.headers["Content-Type"] = "text/plain"
+    flow.request.content = b"patched"
 `)
 	s := extTestServer(t)
 	s.SetExtConfig(&ExtConfig{ScriptEnabled: true})
@@ -239,7 +206,7 @@ print(json.dumps(out))
 	req, _ := http.NewRequest("GET", "http://a.com/api/x", nil)
 	req.Header.Set("X-Orig", "1")
 
-	body := s.ApplyScriptRequest(f, req, []byte("orig"), true)
+	res := s.ApplyScriptRequest(f, req, []byte("orig"), true)
 
 	if req.Method != "PUT" {
 		t.Errorf("方法 = %q，期望 PUT", req.Method)
@@ -248,19 +215,21 @@ print(json.dumps(out))
 		t.Errorf("注入头缺失，实际 %v", req.Header)
 	}
 	if req.Header.Get("X-Orig") != "" {
-		t.Error("脚本给的 headers 是**整体替换**，原头应已被换掉")
+		t.Error("del 后原头应已被删除")
 	}
-	if string(body) != "patched" {
-		t.Errorf("正文 = %q，期望 patched", string(body))
+	if string(res.Body) != "patched" {
+		t.Errorf("正文 = %q，期望 patched", string(res.Body))
 	}
 	if !hasStr(f.Interceptors, ExtKindScript) {
 		t.Errorf("应打上 script 标记，实际 %v", f.Interceptors)
 	}
 }
 
-// 脚本**不输出**任何东西 = 不修改（合法且常见：只想观察）。
 func TestApplyScriptRequest_NoOutputNoChange(t *testing.T) {
-	script := writePy(t, "import sys\nsys.stdin.readline()\n")
+	script := writePy(t, `
+def request(flow):
+    _ = flow.request.url
+`)
 	s := extTestServer(t)
 	s.SetExtConfig(&ExtConfig{ScriptEnabled: true})
 	s.SetExtRules([]*ExtRule{{
@@ -269,24 +238,22 @@ func TestApplyScriptRequest_NoOutputNoChange(t *testing.T) {
 	}})
 	f := makeFlow("f", "GET", "http://a.com/api/x")
 	req, _ := http.NewRequest("GET", "http://a.com/api/x", nil)
-	body := s.ApplyScriptRequest(f, req, []byte("orig"), true)
-	if req.Method != "GET" || string(body) != "orig" {
-		t.Fatalf("空输出不该改动任何东西：method=%q body=%q", req.Method, body)
+	res := s.ApplyScriptRequest(f, req, []byte("orig"), true)
+	if req.Method != "GET" || string(res.Body) != "orig" {
+		t.Fatalf("无修改不该改动任何东西：method=%q body=%q", req.Method, res.Body)
 	}
 	if hasStr(f.Interceptors, ExtKindScript) {
 		t.Error("没有实际改动时不该打 script 标记")
 	}
 	if len(f.Notes) != 0 {
-		t.Errorf("空输出是正常情况，不该产生提示：%v", f.Notes)
+		t.Errorf("无修改是正常情况，不该产生提示：%v", f.Notes)
 	}
 }
 
-// 脚本想改正文但正文是流式转发（无法整读）时：**必须给出提示**而不是静默忽略。
 func TestApplyScriptRequest_StreamBodyChangeReported(t *testing.T) {
 	script := writePy(t, `
-import sys, json, base64
-json.loads(sys.stdin.readline())
-print(json.dumps({"body": base64.b64encode(b"nope").decode()}))
+def request(flow):
+    flow.request.content = b"nope"
 `)
 	s := extTestServer(t)
 	s.SetExtConfig(&ExtConfig{ScriptEnabled: true})
@@ -296,9 +263,9 @@ print(json.dumps({"body": base64.b64encode(b"nope").decode()}))
 	}})
 	f := makeFlow("f", "POST", "http://a.com/api/x")
 	req, _ := http.NewRequest("POST", "http://a.com/api/x", nil)
-	body := s.ApplyScriptRequest(f, req, nil, false) // bodyComplete=false
-	if len(body) != 0 {
-		t.Fatalf("流式正文不该被替换，实际 %q", string(body))
+	res := s.ApplyScriptRequest(f, req, nil, false)
+	if len(res.Body) != 0 {
+		t.Fatalf("流式正文不该被替换，实际 %q", string(res.Body))
 	}
 	found := false
 	for _, n := range f.Notes {
@@ -311,9 +278,12 @@ print(json.dumps({"body": base64.b64encode(b"nope").decode()}))
 	}
 }
 
-// 脚本执行失败（超时）→ 记 Notes，但不能把请求搞坏。
 func TestApplyScriptRequest_TimeoutReported(t *testing.T) {
-	script := writePy(t, "import sys, time\nsys.stdin.readline()\ntime.sleep(3)\n")
+	script := writePy(t, `
+import time
+def request(flow):
+    time.sleep(3)
+`)
 	s := extTestServer(t)
 	s.scriptLimit = 300 * time.Millisecond
 	s.SetExtConfig(&ExtConfig{ScriptEnabled: true})
@@ -323,9 +293,9 @@ func TestApplyScriptRequest_TimeoutReported(t *testing.T) {
 	}})
 	f := makeFlow("f", "GET", "http://a.com/api/x")
 	req, _ := http.NewRequest("GET", "http://a.com/api/x", nil)
-	body := s.ApplyScriptRequest(f, req, []byte("orig"), true)
-	if string(body) != "orig" {
-		t.Fatalf("超时后正文应保持原样，实际 %q", string(body))
+	res := s.ApplyScriptRequest(f, req, []byte("orig"), true)
+	if string(res.Body) != "orig" {
+		t.Fatalf("超时后正文应保持原样，实际 %q", string(res.Body))
 	}
 	hit := false
 	for _, n := range f.Notes {
@@ -339,7 +309,11 @@ func TestApplyScriptRequest_TimeoutReported(t *testing.T) {
 }
 
 func TestApplyScriptResponse_TimeoutReported(t *testing.T) {
-	script := writePy(t, "import sys, time\nsys.stdin.readline()\ntime.sleep(3)\n")
+	script := writePy(t, `
+import time
+def response(flow):
+    time.sleep(3)
+`)
 	s := extTestServer(t)
 	s.scriptLimit = 300 * time.Millisecond
 	s.SetExtConfig(&ExtConfig{ScriptEnabled: true})
@@ -349,9 +323,9 @@ func TestApplyScriptResponse_TimeoutReported(t *testing.T) {
 	}})
 	f := makeFlow("f", "GET", "http://a.com/api/x")
 	resp := &http.Response{StatusCode: 200, Status: "200 OK", Header: http.Header{}}
-	body := s.ApplyScriptResponse(f, resp, []byte("orig"))
-	if string(body) != "orig" {
-		t.Fatalf("超时后正文应保持原样，实际 %q", string(body))
+	res := s.ApplyScriptResponse(f, resp, []byte("orig"), true)
+	if string(res.Body) != "orig" {
+		t.Fatalf("超时后正文应保持原样，实际 %q", string(res.Body))
 	}
 	hit := false
 	for _, n := range f.Notes {
@@ -364,17 +338,14 @@ func TestApplyScriptResponse_TimeoutReported(t *testing.T) {
 	}
 }
 
-// 响应阶段脚本：状态码 / 头 / 正文都要能改。
 func TestApplyScriptResponse_AppliesPatch(t *testing.T) {
 	script := writePy(t, `
-import sys, json, base64
-w = json.loads(sys.stdin.readline())
-out = {
-  "statusCode": 418,
-  "headers": [["Content-Type", "application/json"]],
-  "body": base64.b64encode(b'{"ok":false}').decode(),
-}
-print(json.dumps(out))
+def response(flow):
+    flow.response.status_code = 418
+    if "X-Orig" in flow.response.headers:
+        del flow.response.headers["X-Orig"]
+    flow.response.headers["Content-Type"] = "application/json"
+    flow.response.text = '{"ok":false}'
 `)
 	s := extTestServer(t)
 	s.SetExtConfig(&ExtConfig{ScriptEnabled: true})
@@ -385,18 +356,21 @@ print(json.dumps(out))
 	f := makeFlow("f", "GET", "http://a.com/api/x")
 	resp := &http.Response{StatusCode: 200, Status: "200 OK", Header: http.Header{}}
 	resp.Header.Set("X-Orig", "1")
-	body := s.ApplyScriptResponse(f, resp, []byte("orig"))
+	res := s.ApplyScriptResponse(f, resp, []byte("orig"), true)
 	if resp.StatusCode != 418 {
 		t.Errorf("状态码 = %d，期望 418", resp.StatusCode)
 	}
 	if f.StatusCode != 418 {
 		t.Errorf("Flow.StatusCode 应同步为 418，实际 %d", f.StatusCode)
 	}
-	if string(body) != `{"ok":false}` {
-		t.Errorf("正文 = %q", string(body))
+	if string(res.Body) != `{"ok":false}` {
+		t.Errorf("正文 = %q", string(res.Body))
+	}
+	if f.RespBody != `{"ok":false}` {
+		t.Errorf("Flow.RespBody 应同步为改后正文，实际 %q", f.RespBody)
 	}
 	if resp.Header.Get("X-Orig") != "" {
-		t.Error("脚本给的 headers 应整体替换掉原头")
+		t.Error("原头应被删除")
 	}
 }
 
@@ -404,52 +378,28 @@ print(json.dumps(out))
 // 纯函数
 // ---------------------------------------------------------------------------
 
-func TestScriptCommand_AutoByExtension(t *testing.T) {
-	cases := []struct {
-		runtime, path, want string
-	}{
-		{"", "a.py", "python"},
-		{"auto", "a.py", "python"},
-		{"auto", "a.js", "node"},
-		{"auto", "a.mjs", "node"},
-		{"auto", "noext", "python"}, // 无扩展名按 Python
-		{"python", "a.txt", "python"},
-		{"node", "a.txt", "node"},
+func TestScriptCommand_PythonOnly(t *testing.T) {
+	resolved, _, errText := ResolvePython("")
+	if resolved == "" || errText != "" {
+		t.Skip("环境里没有可用 python，跳过 scriptCommand 校验")
 	}
-	for _, c := range cases {
-		got, _, err := scriptCommand(c.runtime, c.path, ScriptEnv{})
+	for _, rt := range []string{"", "auto", "python", "python3", "py"} {
+		got, _, err := scriptCommand(rt, "a.py", ScriptEnv{})
 		if err != nil {
-			t.Errorf("scriptCommand(%q, %q) 报错: %v", c.runtime, c.path, err)
+			t.Errorf("scriptCommand(%q) 报错: %v", rt, err)
 			continue
 		}
-		if got != c.want {
-			t.Errorf("scriptCommand(%q, %q) = %q，期望 %q", c.runtime, c.path, got, c.want)
+		if got == "" {
+			t.Errorf("scriptCommand(%q) 返回空路径", rt)
 		}
 	}
-	if _, _, err := scriptCommand("ruby", "a.rb", ScriptEnv{}); err == nil {
-		t.Error("不支持的解释器应当报错")
+	for _, bad := range []string{"node", "nodejs", "ruby", "bash"} {
+		if _, _, err := scriptCommand(bad, "a.js", ScriptEnv{}); err == nil {
+			t.Errorf("不支持的解释器 %q 应当报错", bad)
+		}
 	}
 }
 
-// 输出解析：取第一行合法 JSON；前面的调试 print 不该干扰它。
-func TestFirstJSONLine(t *testing.T) {
-	got := firstJSONLine([]byte("debug line\n{\"statusCode\":201}\ntrailing\n"))
-	if got == nil || got.StatusCode != 201 {
-		t.Fatalf("应取到第一行合法 JSON，实际 %+v", got)
-	}
-	if firstJSONLine([]byte("")) != nil {
-		t.Error("空输出应返回 nil")
-	}
-	if firstJSONLine([]byte("not json at all\n")) != nil {
-		t.Error("没有 JSON 行应返回 nil")
-	}
-	if firstJSONLine([]byte("{bad json}\n")) != nil {
-		t.Error("非法 JSON 应返回 nil")
-	}
-}
-
-// 头摊平必须稳定排序 —— 否则同一请求每次给脚本的头顺序不同，
-// 按顺序做判断的脚本会时灵时不灵（这类问题极难排查）。
 func TestCloneHeaderPairs_StableOrder(t *testing.T) {
 	h := http.Header{}
 	h.Add("B", "2")
@@ -469,7 +419,6 @@ func TestCloneHeaderPairs_StableOrder(t *testing.T) {
 	}
 }
 
-// 头整体替换：不能留下任何旧头（否则「删掉一个头」这种脚本意图根本表达不出来）。
 func TestSetHeaderPairs_ReplacesAll(t *testing.T) {
 	h := http.Header{}
 	h.Set("Keep", "old")

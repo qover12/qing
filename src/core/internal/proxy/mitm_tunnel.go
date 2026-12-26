@@ -163,7 +163,20 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 	// 顺序不能反 —— 镜像的语义是「真的发出去的那一份的副本」。
 	// bodyComplete=false 表示正文走了流式（长度未知或超捕获上限）：
 	// 此时脚本仍可改头/改 URL，但对正文的修改无法生效，ApplyScriptRequest 会给出提示。
-	reqBody = s.ApplyScriptRequest(f, req, reqBody, rb.cap == nil)
+	reqRes := s.ApplyScriptRequest(f, req, reqBody, rb.cap == nil)
+	reqBody = reqRes.Body
+	if reqRes.Killed {
+		f.Error = "脚本中止"
+		s.publish(f)
+		_ = clientConn.Close()
+		rb.drain()
+		return
+	}
+	if reqRes.MockResp != nil {
+		rb.drain()
+		s.respondScriptMockConn(f, clientConn, req, reqRes, start)
+		return
+	}
 	// 镜像：改向。命中会改写 f.URL，下面的 targetURL = f.URL 自然接住。
 	mirrorT := s.ApplyMirror(f, reqBody)
 	// 用户可能在执行器里改过目标 URL：本函数的 targetURL 是开头算好的局部变量，
@@ -356,6 +369,165 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 		return
 	}
 
+	// 响应阶段脚本（匹配时整读响应体；无法整读时仍对头/状态/kill 执行脚本）。
+	f.StatusCode = resp.StatusCode
+	var (
+		scriptRespPre  []byte
+		scriptRespRest io.ReadCloser
+	)
+	if s.HasScriptRule(f, phaseResponse) {
+		respLimit := s.respCaptureLimit(f)
+		respCT := resp.Header.Get("Content-Type")
+		isBinProto := isBinaryProtoContentType(respCT)
+		unknownLen := resp.ContentLength < 0 && respAllowsBody(resp) &&
+			!isNoBufferRespContentType(respCT)
+		needRespBody := resp.ContentLength >= 0 && resp.ContentLength <= respLimit
+		var (
+			full    []byte
+			origRaw []byte
+		)
+		if needRespBody {
+			raw, trunc := readBodyCapped(resp.Body, respLimit)
+			enc := contentEncodingOf(resp.Header)
+			f.RespBody = decodeContent(raw, enc)
+			f.captureImageBody(respCT, enc, raw)
+			f.RespBodyKept = int64(len(raw))
+			origRaw = raw
+			if isBinProto {
+				full = raw
+			} else {
+				full = decodedBodyBytes(raw, enc)
+			}
+			f.RespTruncated = trunc || f.RespTruncated
+		} else if unknownLen {
+			rr := s.bufferUnknownRespBody(resp)
+			if rr.Complete {
+				enc := contentEncodingOf(resp.Header)
+				f.RespBody = decodeContent(rr.Body, enc)
+				f.captureImageBody(respCT, enc, rr.Body)
+				f.RespBodyKept = int64(len(rr.Body))
+				origRaw = rr.Body
+				if isBinProto {
+					full = rr.Body
+				} else {
+					full = decodedBodyBytes(rr.Body, enc)
+				}
+			} else {
+				scriptRespPre, scriptRespRest = rr.Pre, rr.Rest
+				defer scriptRespRest.Close()
+				if rr.Trunc {
+					f.RespTruncated = true
+				}
+				f.noteRespBodyBuffered(rr.GaveUp)
+			}
+		} else {
+			f.noteRespBodyRulesSkipped(resp.ContentLength, respLimit)
+		}
+
+		if full != nil {
+			respRes := s.ApplyScriptResponse(f, resp, full, true)
+			if respRes.Killed {
+				f.Error = "脚本中止"
+				s.publish(f)
+				_ = clientConn.Close()
+				return
+			}
+			bodyBytes := respRes.Body
+			stripResponseHopByHop(resp.Header)
+			s.stripAltSvcIfEnabled(resp.Header)
+			unchangedBin := isBinProto && bytes.Equal(bodyBytes, origRaw)
+			if !unchangedBin {
+				resp.Header.Del("Content-Encoding")
+			}
+			resp.Header.Del("Transfer-Encoding")
+			resp.Header.Del("Content-Length")
+			noBodyScript := resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotModified ||
+				(resp.StatusCode >= 100 && resp.StatusCode < 200)
+			if noBodyScript {
+				bodyBytes = nil
+			}
+			hasTrailers := len(trailerNames(resp.Trailer)) > 0
+			useChunkedScript := !noBodyScript && hasTrailers
+			if useChunkedScript {
+				resp.Header.Set("Transfer-Encoding", "chunked")
+				resp.Header.Set("Trailer", strings.Join(trailerNames(resp.Trailer), ", "))
+			} else if !noBodyScript {
+				resp.Header.Set("Content-Length", strconv.Itoa(len(bodyBytes)))
+				resp.ContentLength = int64(len(bodyBytes))
+			}
+			if resp.Close {
+				resp.Header.Set("Connection", "close")
+			}
+			s.throttleBeforeResponse(req.Context(), f, host)
+			s.throttleBeforeResponseDeadline(req.Context(), f, host, start)
+			var head bytes.Buffer
+			fmt.Fprintf(&head, "%s %s\r\n", resp.Proto, resp.Status)
+			for k, vs := range resp.Header {
+				for _, v := range vs {
+					fmt.Fprintf(&head, "%s: %s\r\n", k, v)
+				}
+			}
+			head.WriteString("\r\n")
+			if _, werr := clientConn.Write(head.Bytes()); werr != nil {
+				f.Error = werr.Error()
+				s.publish(f)
+				_ = clientConn.Close()
+				return
+			}
+			f.RespStartMs = time.Now().UnixMilli()
+			var written int64
+			var werr error
+			if useChunkedScript {
+				cw := newChunkedWriter(clientConn)
+				if len(bodyBytes) > 0 {
+					var wn int
+					wn, werr = cw.Write(bodyBytes)
+					written = int64(wn)
+				}
+				if cerr := cw.CloseWithTrailers(resp.Trailer); cerr != nil && werr == nil {
+					werr = cerr
+				}
+			} else if len(bodyBytes) > 0 {
+				var wn int
+				wn, werr = clientConn.Write(bodyBytes)
+				written = int64(wn)
+			}
+			if werr != nil {
+				f.Error = werr.Error()
+			}
+			f.RespTrailers = headersToSlice(realTrailers(resp.Trailer))
+			f.RespContentType = resp.Header.Get("Content-Type")
+			f.RespHeaders = headersToSliceOrdered(resp.Header, headerOrderFromSlice(f.RespHeaders))
+			f.RespSize = int(written)
+			f.RespBodySize = int(written)
+			if !f.RespTruncated {
+				f.RespBodyKept = written
+			}
+			f.StatusCode = resp.StatusCode
+			f.StatusText = cleanStatusText(resp.StatusCode, resp.Status)
+			f.ReqHeadersSize = headersByteSize(f.ReqHeaders, req.Method+" "+req.URL.RequestURI()+" "+req.Proto)
+			f.RespHeadersSize = headersByteSize(f.RespHeaders, resp.Proto+" "+resp.Status)
+			f.ReqSize = f.ReqHeadersSize + f.ReqBodySize
+			f.TotalSize = f.ReqHeadersSize + f.ReqBodySize + f.RespHeadersSize + f.RespBodySize
+			f.RespEndMs = time.Now().UnixMilli()
+			f.DurationMs = time.Since(start).Milliseconds()
+			s.publish(f)
+			if werr != nil {
+				_ = clientConn.Close()
+			}
+			return
+		}
+
+		// 流式响应：正文无法整读，但仍执行响应脚本以支持头/状态修改与 kill。
+		respRes := s.ApplyScriptResponse(f, resp, nil, false)
+		if respRes.Killed {
+			f.Error = "脚本中止"
+			s.publish(f)
+			_ = clientConn.Close()
+			return
+		}
+	}
+
 	// 普通响应：写回客户端连接（响应行 + 头 + 流式转发 body）
 	//
 	//
@@ -435,10 +607,29 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 			cw = newChunkedWriter(clientConn)
 			dst = cw
 		}
+		var bodySrc io.Reader = resp.Body
+		if scriptRespRest != nil {
+			bodySrc = scriptRespRest
+		}
+		if len(scriptRespPre) > 0 {
+			seen += int64(len(scriptRespPre))
+			if capture && int64(len(captured)) < s.maxBodyCapture {
+				captured = appendCapped(captured, scriptRespPre, s.maxBodyCapture)
+			}
+			if sseLive {
+				sseSess.Feed(scriptRespPre)
+			}
+			spool.Write(scriptRespPre)
+			wn, werr := dst.Write(scriptRespPre)
+			n += int64(wn)
+			if werr != nil {
+				copyErr = werr
+			}
+		}
 		bufPtr := blindTunnelBufPool.Get().(*[]byte)
 		buf := *bufPtr
-		for {
-			rn, rerr := resp.Body.Read(buf)
+		for copyErr == nil {
+			rn, rerr := bodySrc.Read(buf)
 			if rn > 0 {
 				seen += int64(rn)
 				if capture && int64(len(captured)) < s.maxBodyCapture {

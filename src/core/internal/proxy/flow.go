@@ -284,6 +284,9 @@ type Flow struct {
 	rewriteHostOverride string
 	rewriteHostLocked   bool
 
+	// scriptMeta carries mitmproxy flow.metadata from request(flow) to response(flow).
+	scriptMeta map[string]any
+
 	// IsGRPC / GRPCStatus / GRPCMessage 在 Summary 与 ArchiveSummary 中派生，
 	// 供抓包列表筛选、协议列标识与详情页顶栏徽标直接使用。
 	IsGRPC      bool   `json:"isGrpc,omitempty"`
