@@ -2256,63 +2256,30 @@ body.mirrorwin #itcTabs{display:none !important}
     flex:1 1 auto;min-width:0;
     white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;
   }
-  .qclog-txt{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+  .qclog-txt{
+    white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;
+    border-radius:var(--r-xs);cursor:pointer;
+    transition:background-color var(--m-micro) var(--ease-enter);
+  }
+  .qclog-txt:hover{background:var(--hover)}
   .qclog-txt.is-block{display:block}
   .qclog-jt{min-width:0;max-width:100%}
   .qclog-jt.is-block{display:block;margin-top:2px}
   .qclog-jt.is-block:first-child{margin-top:0}
   .qclog-jt.is-inline{display:inline-block;vertical-align:top}
-  .qclog-jt.is-inline.expanded{display:block;margin-top:2px}
   .qclog-jt-head{
-    display:inline-flex;align-items:flex-start;gap:3px;
-    max-width:100%;padding:1px 4px 1px 0;
+    display:inline-flex;align-items:center;gap:4px;
+    max-width:100%;padding:1px 4px;
     border-radius:var(--r-xs);cursor:pointer;outline:none;vertical-align:top;
+    transition:background-color var(--m-micro) var(--ease-enter);
   }
   .qclog-jt-head:hover{background:var(--hover)}
   .qclog-jt-head:focus-visible{box-shadow:var(--ring-sm)}
-  .qclog-jt.is-empty > .qclog-jt-head,
-  .qclog-jt-node.is-empty > .qclog-jt-head{cursor:default}
-  .qclog-jt-toggle{
-    flex:0 0 14px;width:14px;height:1.55em;
-    display:inline-flex;align-items:center;justify-content:center;
-    color:var(--fg3);-webkit-user-select:none;user-select:none;
-  }
-  .qclog-jt-toggle.is-leaf{visibility:hidden;pointer-events:none}
-  .qclog-jt-chev{
-    width:10px;height:10px;display:block;
-    transform:rotate(-90deg);
-    transition:transform var(--m-micro) var(--ease-enter);
-  }
-  .qclog-jt.expanded > .qclog-jt-head > .qclog-jt-toggle .qclog-jt-chev,
-  .qclog-jt-node.expanded > .qclog-jt-head > .qclog-jt-toggle .qclog-jt-chev{
-    transform:rotate(0deg);
-  }
-  body.motion-reduced .qclog-jt-chev{transition:none}
   .qclog-jt-preview{
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
     min-width:0;max-width:100%;
   }
-  .qclog-jt.expanded > .qclog-jt-head > .qclog-jt-preview{opacity:.78}
-  .qclog-jt-summary{white-space:nowrap;color:var(--fg2)}
-  .qclog-jt-node.expanded > .qclog-jt-head > .qclog-jt-summary{opacity:.72}
-  .qclog-jt-children{
-    display:none;
-    padding-left:14px;margin-left:6px;
-    border-left:1px solid var(--divider);
-  }
-  .qclog-jt.expanded > .qclog-jt-children,
-  .qclog-jt-node.expanded > .qclog-jt-children{display:flex;flex-direction:column}
-  .qclog-jt-node{display:flex;flex-direction:column;min-width:0}
-  .qclog-jt-leaf{
-    display:flex;align-items:flex-start;gap:3px;
-    padding:1px 4px 1px 0;border-radius:var(--r-xs);min-width:0;
-  }
-  .qclog-jt-leaf:hover{background:var(--hover)}
-  .qclog-jt-val{
-    min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;
-  }
   .qclog-jk{color:var(--hl-attr,inherit);flex:0 0 auto}
-  .qclog-jk.is-idx{color:var(--hl-number,var(--fg3))}
   .qclog-js{color:var(--hl-string,inherit)}
   .qclog-jn{color:var(--hl-number,inherit)}
   .qclog-jb{color:var(--hl-literal,inherit)}
@@ -2320,39 +2287,35 @@ body.mirrorwin #itcTabs{display:none !important}
   .qclog-jlen,.qclog-jmore{color:var(--fg3)}
   .qclog-jt-copy{
     display:inline-flex;align-items:center;justify-content:center;
-    flex:0 0 auto;width:18px;height:18px;margin-left:6px;padding:0;
+    flex:0 0 auto;width:18px;height:18px;margin-left:2px;padding:0;
     border:none;border-radius:var(--r-xs);background:transparent;color:var(--fg3);
     cursor:pointer;opacity:0;pointer-events:none;
     -webkit-user-select:none;user-select:none;
     transition:opacity var(--m-micro) var(--ease-enter),background-color var(--m-micro) var(--ease-enter),color var(--m-micro) var(--ease-enter);
   }
   .qclog-jt-head:hover > .qclog-jt-copy,
-  .qclog-jt-leaf:hover > .qclog-jt-copy,
   .qclog-jt-copy:focus-visible,
   .qclog-jt-copy.is-copied{opacity:1;pointer-events:auto}
   .qclog-jt-copy:hover{background:var(--bg3);color:var(--fg)}
   .qclog-jt-copy.is-copied{color:var(--green)}
   .qclog-jt-copy-ico{width:12px;height:12px;display:block}
-  .qclog-jt-more{
-    align-self:flex-start;margin:2px 0 2px 17px;padding:1px 7px;
-    border:1px solid var(--line);border-radius:var(--r-xs);
-    background:var(--bg2);color:var(--fg2);
-    font-family:var(--font-ui);font-size:var(--fs-0);line-height:1.5;
-    cursor:pointer;-webkit-user-select:none;user-select:none;
-  }
-  .qclog-jt-more:hover{background:var(--hover);color:var(--fg);border-color:var(--fg3)}
-  .qclog-jt-limit{
-    padding:2px 0 2px 17px;font-size:var(--fs-0);color:var(--fg3);font-style:italic;
+  .qclog-txt[data-qkv-anchor="1"],
+  .qclog-jt-head[data-qkv-anchor="1"]{
+    background:var(--accent-a15);
+    box-shadow:inset 0 0 0 1px var(--accent);
+    border-radius:var(--r-xs);
   }
   .qclog-list.is-compact{font-size:var(--fs-0);line-height:1.48}
   .qclog-list.is-compact .qclog-row{padding:3px 6px;gap:4px}
   .qclog-list.is-compact .qclog-ico{flex:0 0 14px;width:14px;height:1.48em}
   .qclog-list.is-compact .qclog-ico-svg{width:11px;height:11px}
-  .qclog-list.is-compact .qclog-jt-children{padding-left:10px;margin-left:5px}
-  .qclog-list.is-compact .qclog-jt-toggle{flex:0 0 12px;width:12px;height:1.48em}
-  .qclog-list.is-compact .qclog-jt-copy{width:16px;height:16px;margin-left:4px}
-  .qclog-list.is-compact .qclog-jt-more{margin-left:15px}
-  .qclog-list.is-compact .qclog-jt-limit{padding-left:15px}
+  .qclog-list.is-compact .qclog-jt-copy{width:16px;height:16px;margin-left:2px}
+  .qsc-err-pre[data-qkv-anchor="1"],
+  .qal-msg[data-qkv-anchor="1"]{
+    background:var(--accent-a15);
+    box-shadow:inset 0 0 0 1px var(--accent);
+    border-radius:var(--r-xs);
+  }
   .qsc-err-box{
     display:flex;flex-direction:column;
     background:var(--err-bg);
@@ -2374,5 +2337,7 @@ body.mirrorwin #itcTabs{display:none !important}
     font-family:var(--mono);font-size:var(--fs-1);line-height:1.55;
     color:var(--red);
     white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;
-    overflow-x:auto;
+    overflow-x:auto;border-radius:var(--r-xs);cursor:pointer;
+    transition:background-color var(--m-micro) var(--ease-enter);
   }
+  .qsc-err-pre:hover{background:color-mix(in srgb,var(--err-bg) 75%,var(--hover))}

@@ -10,6 +10,7 @@ import (
 
 func TestConsoleLogView_ContractAndStyling(t *testing.T) {
 	tabsJS := string(embedOf(t, "web/js/detail_body_tabs.js"))
+	formsJS := string(embedOf(t, "web/js/detail_forms.js"))
 	scriptsJS := string(embedOf(t, "web/js/rules_scripts.js"))
 	detailCSS := string(embedOf(t, "web/css/detail_rules.css"))
 	scriptsCSS := string(embedOf(t, "web/css/rules_scripts.css"))
@@ -32,16 +33,28 @@ func TestConsoleLogView_ContractAndStyling(t *testing.T) {
 		}
 	}
 
-	// 2. Shared QConsoleLogView module & consumers.
+	// 2. Shared QKVOverlay & QConsoleLogView module & consumers.
+	if !strings.Contains(tabsJS, "window.QKVOverlay = (function(){") {
+		t.Fatalf("detail_body_tabs.js must define window.QKVOverlay so /, /detail, and /scriptedit share it")
+	}
+	if strings.Contains(formsJS, "window.QKVOverlay = (function(){") {
+		t.Fatalf("detail_forms.js must not duplicate window.QKVOverlay definition")
+	}
 	for _, must := range []string{
 		"window.QConsoleLogView",
 		"normalizeLogEntries",
 		"splitLogSegments",
 		"renderLogsHTML",
-		"window.QConsoleLogView.renderLogsHTML(e.logs)",
+		"window.QConsoleLogView.renderLogsHTML(e.logs, { source: ruleName })",
+		"defaultPretty: true",
 	} {
 		if !strings.Contains(tabsJS, must) {
 			t.Fatalf("detail_body_tabs.js missing %q", must)
+		}
+	}
+	for _, forbid := range []string{"qclog-jt-toggle", "qclog-jt-children", "qclog-jt-view"} {
+		if strings.Contains(tabsJS, forbid) {
+			t.Fatalf("detail_body_tabs.js must not contain inline JSON tree marker %q", forbid)
 		}
 	}
 	if strings.Count(scriptsJS, "QConsoleLogView.renderLogsHTML") < 2 {
@@ -54,7 +67,7 @@ func TestConsoleLogView_ContractAndStyling(t *testing.T) {
 	}
 
 	// 3. Ctrl+F skip selectors in both detail_render.js and toast_search_save.js.
-	for _, skip := range []string{".qclog-ico", ".qclog-jt-toggle", ".qclog-jt-copy"} {
+	for _, skip := range []string{".qclog-ico", ".qclog-jt-copy"} {
 		if !strings.Contains(renderJS, skip) {
 			t.Fatalf("detail_render.js missing Ctrl+F skip selector %q", skip)
 		}
@@ -173,12 +186,21 @@ class El {
 
 const listeners = {};
 const copied = [];
+const kvCalls = [];
+let selectionText = '';
 const sandbox = {
   window: {},
   document: {
     addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },
     createElement: (tag) => new El(tag),
     createDocumentFragment: () => ({ _isFrag: true, children: [], appendChild(c){ this.children.push(c); return c; } })
+  },
+  getSelection: () => selectionText,
+  QKVOverlay: {
+    openReadonly: (el, text, opts) => { kvCalls.push({ el, text, opts }); },
+    isOpen: () => false,
+    anchor: () => null,
+    close: () => {}
   },
   qEsc: (s) => String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'),
   qSvg: (id, cls) => '<svg class="' + (cls || '') + '" data-ic="' + id + '"></svg>',
@@ -187,6 +209,7 @@ const sandbox = {
   setTimeout, clearTimeout
 };
 sandbox.window = sandbox;
+sandbox.window.getSelection = sandbox.getSelection;
 sandbox.esc = sandbox.qEsc;
 
 const src = fs.readFileSync(process.argv[1], 'utf8');
@@ -222,31 +245,93 @@ assert.strictEqual(segs[0].type, 'text');
 assert.strictEqual(segs[1].type, 'json');
 eq(segs[1].value, { args: {}, method: 'GET' });
 
-// Collapsed preview + lazy expand + >200 Show More + hover copy
-const bigObj = {};
-for (let i = 0; i < 205; i++) bigObj['k' + i] = i;
-bigObj.sub = { s: 'val' };
-const html = Q.renderLogsHTML(['[INFO] ' + JSON.stringify(bigObj)]);
+// Single-line syntax-highlighted JSON preview (no inline tree) + copy + direct QKVOverlay open
+const sampleObj = { headers: { 'User-Agent': 'curl/8.7.1' }, items: [{ name: 'alpha' }], ok: true };
+const html = Q.renderLogsHTML(['[INFO] ' + JSON.stringify(sampleObj)], { source: 'Any' });
 assert(!html.includes('[INFO]'));
+assert(!html.includes('qclog-jt-toggle'));
+assert(!html.includes('qclog-jt-view'));
+assert(!html.includes('qclog-jt-children'));
+assert(html.includes('qclog-jt-preview'));
+assert(html.includes('qclog-jt-copy'));
 const id = html.match(/data-qclog-jt="(\d+)"/)[1];
-const rootEl = new El('div');
+
+const listEl = new El('div');
+listEl.className = 'qclog-list';
+listEl.setAttribute('data-qclog-src', 'Any');
+const rowEl = new El('div', listEl);
+rowEl.className = 'qclog-row lvl-info';
+rowEl.setAttribute('data-qclog-lvl', 'info');
+listEl.appendChild(rowEl);
+const rootEl = new El('div', rowEl);
 rootEl.className = 'qclog-jt is-block';
 rootEl.setAttribute('data-qclog-jt', id);
+rowEl.appendChild(rootEl);
 const headEl = new El('div', rootEl);
 headEl.className = 'qclog-jt-head';
 rootEl.appendChild(headEl);
-
-listeners.click[0]({ target: headEl, preventDefault(){}, stopPropagation(){} });
-const ch = rootEl.children.find(c => c.classList.contains('qclog-jt-children'));
-assert.strictEqual(ch.children.length, 201);
-listeners.click[0]({ target: ch.children[200], preventDefault(){}, stopPropagation(){} });
-assert.strictEqual(ch.children.length, 206);
-
 const cpBtn = new El('button', headEl);
 cpBtn.className = 'qclog-jt-copy';
 headEl.appendChild(cpBtn);
+
+// 1) Copy button copies pretty JSON WITHOUT opening QKVOverlay
+kvCalls.length = 0;
+copied.length = 0;
 listeners.click[0]({ target: cpBtn, preventDefault(){}, stopPropagation(){} });
-assert.strictEqual(JSON.parse(copied[0]).sub.s, 'val');
+eq(JSON.parse(copied[0]), sampleObj);
+assert.strictEqual(kvCalls.length, 0);
+
+// 2) Clicking JSON preview head opens QKVOverlay directly with defaultPretty: true and appends NO children
+kvCalls.length = 0;
+listeners.click[0]({ target: headEl, preventDefault(){}, stopPropagation(){} });
+assert.strictEqual(rootEl.children.length, 1);
+assert.strictEqual(kvCalls.length, 1);
+assert.strictEqual(kvCalls[0].opts.title, 'Any · JSON');
+assert.strictEqual(kvCalls[0].opts.defaultPretty, true);
+eq(JSON.parse(kvCalls[0].text), sampleObj);
+
+// 3) Keyboard Enter and Space on .qclog-jt-head open QKVOverlay
+kvCalls.length = 0;
+listeners.keydown[0]({ key: 'Enter', target: headEl, preventDefault(){}, stopPropagation(){} });
+listeners.keydown[0]({ key: ' ', target: headEl, preventDefault(){}, stopPropagation(){} });
+assert.strictEqual(kvCalls.length, 2);
+assert.strictEqual(kvCalls[0].opts.defaultPretty, true);
+assert.strictEqual(kvCalls[1].opts.title, 'Any · JSON');
+
+// 4) Selection guard prevents opening on both .qclog-jt-head and .qclog-txt
+kvCalls.length = 0;
+selectionText = 'headers';
+listeners.click[0]({ target: headEl, preventDefault(){}, stopPropagation(){} });
+assert.strictEqual(kvCalls.length, 0);
+
+const txtEl = new El('span', rowEl);
+txtEl.className = 'qclog-txt';
+txtEl.textContent = 'patched response ok';
+rowEl.appendChild(txtEl);
+selectionText = 'patched';
+listeners.click[0]({ target: txtEl, preventDefault(){}, stopPropagation(){} });
+assert.strictEqual(kvCalls.length, 0);
+selectionText = '';
+listeners.click[0]({ target: txtEl, preventDefault(){}, stopPropagation(){} });
+assert.strictEqual(kvCalls.length, 1);
+assert.strictEqual(kvCalls[0].text, 'patched response ok');
+assert.strictEqual(kvCalls[0].opts.title, 'Any · INFO');
+
+// 5) Error stack & alert message
+const errEl = new El('pre');
+errEl.className = 'qsc-err-pre';
+errEl.textContent = 'Traceback: boom';
+errEl.setAttribute('data-qkv-title', 'Any · Error');
+const alertEl = new El('div');
+alertEl.className = 'qal-msg';
+alertEl.textContent = 'TLS handshake failed';
+alertEl.setAttribute('data-qkv-title', 'TLS · Error');
+kvCalls.length = 0;
+listeners.click[0]({ target: errEl, preventDefault(){}, stopPropagation(){} });
+listeners.click[0]({ target: alertEl, preventDefault(){}, stopPropagation(){} });
+assert.strictEqual(kvCalls.length, 2);
+assert.strictEqual(kvCalls[0].opts.title, 'Any · Error');
+assert.strictEqual(kvCalls[1].opts.title, 'TLS · Error');
 `
 
 	cmd := exec.Command(nodeBin, "-e", script, jsPath)
