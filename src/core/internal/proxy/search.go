@@ -860,14 +860,27 @@ func interceptorValues(interceptors []string) []string {
 	return out
 }
 
-// consoleValues 与前端一致：Notes 各项 + Error；都空则给 [""]。
+// consoleValues 与前端一致：Notes 各项 + Error + ScriptLogs 的规则名/输出行/错误；都空则给 [""]。
 func consoleValues(f *Flow, lower bool) []string {
-	out := make([]string, 0, len(f.Notes)+1)
+	out := make([]string, 0, len(f.Notes)+len(f.ScriptLogs)*2+1)
 	for _, n := range f.Notes {
 		out = append(out, caseFold(n, lower))
 	}
 	if f.Error != "" {
 		out = append(out, caseFold(f.Error, lower))
+	}
+	for _, sl := range f.ScriptLogs {
+		if sl.RuleName != "" {
+			out = append(out, caseFold(sl.RuleName, lower))
+		}
+		for _, line := range sl.Logs {
+			if line != "" {
+				out = append(out, caseFold(line, lower))
+			}
+		}
+		if sl.Error != "" {
+			out = append(out, caseFold(sl.Error, lower))
+		}
 	}
 	if len(out) == 0 {
 		return []string{""}

@@ -694,3 +694,152 @@ func TestScriptBaseDir_Resolution(t *testing.T) {
 		t.Fatalf("canonical precedence: got %q, want %q", got, canonFile)
 	}
 }
+
+func TestScriptEngine_FlowScriptLogs(t *testing.T) {
+	noopPrintScript := writePy(t, `
+from mitmproxy import ctx
+
+def request(flow):
+    print("req stdout hello")
+    ctx.log.info("req ctx info %s", flow.request.path)
+
+def response(flow):
+    print("resp stdout line")
+    ctx.log.warn("resp warn msg")
+`)
+	silentScript := writePy(t, `
+def request(flow):
+    flow.request.headers["X-Silent"] = "1"
+
+def response(flow):
+    pass
+`)
+	failScript := writePy(t, `
+import sys
+from mitmproxy import ctx
+
+def request(flow):
+    print("before crash")
+    ctx.log.error("about to fail")
+    raise RuntimeError("boom-traceback-marker")
+
+def response(flow):
+    print("resp before crash")
+    raise ValueError("resp-boom-marker")
+`)
+
+	s := extTestServer(t)
+	s.SetExtConfig(&ExtConfig{ScriptEnabled: true})
+
+	// (a) noop script with print / ctx.log attaches Flow.ScriptLogs and does NOT pollute InterceptorHits.
+	s.SetExtRules([]*ExtRule{{
+		ID: "noop-log", Kind: ExtKindScript, Enabled: true, Name: "noop-logger",
+		URL: "http://log.test/*", Script: noopPrintScript, Phase: "both",
+	}})
+	fNoop := makeFlow("fl-noop", "GET", "http://log.test/ping")
+	reqNoop, _ := http.NewRequest("GET", fNoop.URL, nil)
+	s.ApplyScriptRequest(fNoop, reqNoop, nil, true)
+	respNoop := &http.Response{StatusCode: 200, Status: "200 OK", Header: http.Header{}}
+	s.ApplyScriptResponse(fNoop, respNoop, []byte("ok"), true)
+
+	if len(fNoop.InterceptorHits) != 0 || len(fNoop.Interceptors) != 0 {
+		t.Fatalf("noop script must not pollute InterceptorHits/Interceptors: hits=%+v itc=%+v", fNoop.InterceptorHits, fNoop.Interceptors)
+	}
+	if len(fNoop.ScriptLogs) != 2 {
+		t.Fatalf("expected 2 Flow.ScriptLogs entries (request+response), got %d: %+v", len(fNoop.ScriptLogs), fNoop.ScriptLogs)
+	}
+	if fNoop.ScriptLogs[0].RuleID != "noop-log" || fNoop.ScriptLogs[0].RuleName != "noop-logger" ||
+		fNoop.ScriptLogs[0].Phase != phaseRequest || fNoop.ScriptLogs[0].Action != "noop" || fNoop.ScriptLogs[0].TimeMs == 0 {
+		t.Fatalf("unexpected request ScriptLog entry: %+v", fNoop.ScriptLogs[0])
+	}
+	reqJoined := strings.Join(fNoop.ScriptLogs[0].Logs, "\n")
+	if !strings.Contains(reqJoined, "req stdout hello") || !strings.Contains(reqJoined, "[INFO] req ctx info /ping") {
+		t.Fatalf("missing request logs: %+v", fNoop.ScriptLogs[0].Logs)
+	}
+	if fNoop.ScriptLogs[1].Phase != phaseResponse || fNoop.ScriptLogs[1].Action != "noop" {
+		t.Fatalf("unexpected response ScriptLog entry: %+v", fNoop.ScriptLogs[1])
+	}
+	respJoined := strings.Join(fNoop.ScriptLogs[1].Logs, "\n")
+	if !strings.Contains(respJoined, "resp stdout line") || !strings.Contains(respJoined, "[WARN] resp warn msg") {
+		t.Fatalf("missing response logs: %+v", fNoop.ScriptLogs[1].Logs)
+	}
+
+	// Summary() strips ScriptLogs; FlowByID() deep-copies and preserves ScriptLogs.
+	s.publish(fNoop)
+	if sum := fNoop.Summary(); len(sum.ScriptLogs) != 0 {
+		t.Fatalf("Summary() must strip ScriptLogs, got %+v", sum.ScriptLogs)
+	}
+	gotByID := s.FlowByID(fNoop.ID)
+	if gotByID == nil || len(gotByID.ScriptLogs) != 2 {
+		t.Fatalf("FlowByID must preserve ScriptLogs: %+v", gotByID)
+	}
+	gotByID.ScriptLogs[0].Logs[0] = "mutated"
+	if fNoop.ScriptLogs[0].Logs[0] == "mutated" {
+		t.Fatal("cloneFlow did not deep-copy Flow.ScriptLogs[i].Logs")
+	}
+
+	// (b) silent script (0 logs, no error) does NOT attach Flow.ScriptLogs.
+	s.SetExtRules([]*ExtRule{{
+		ID: "silent", Kind: ExtKindScript, Enabled: true, Name: "silent-rule",
+		URL: "http://silent.test/*", Script: silentScript, Phase: "both",
+	}})
+	fSilent := makeFlow("fl-silent", "GET", "http://silent.test/ok")
+	reqSilent, _ := http.NewRequest("GET", fSilent.URL, nil)
+	s.ApplyScriptRequest(fSilent, reqSilent, nil, true)
+	respSilent := &http.Response{StatusCode: 200, Status: "200 OK", Header: http.Header{}}
+	s.ApplyScriptResponse(fSilent, respSilent, []byte("ok"), true)
+
+	if len(fSilent.ScriptLogs) != 0 {
+		t.Fatalf("silent script must not attach Flow.ScriptLogs, got %+v", fSilent.ScriptLogs)
+	}
+	if reqSilent.Header.Get("X-Silent") != "1" {
+		t.Fatalf("silent script did not run")
+	}
+
+	// (c) failing script attaches full Logs + Error to Flow.ScriptLogs and keeps Flow.Notes.
+	s.SetExtRules([]*ExtRule{{
+		ID: "fail", Kind: ExtKindScript, Enabled: true, Name: "crash-rule",
+		URL: "http://fail.test/*", Script: failScript, Phase: "both",
+	}})
+	fFail := makeFlow("fl-fail", "GET", "http://fail.test/boom")
+	reqFail, _ := http.NewRequest("GET", fFail.URL, nil)
+	s.ApplyScriptRequest(fFail, reqFail, nil, true)
+	respFail := &http.Response{StatusCode: 200, Status: "200 OK", Header: http.Header{}}
+	s.ApplyScriptResponse(fFail, respFail, []byte("ok"), true)
+
+	if len(fFail.ScriptLogs) != 2 {
+		t.Fatalf("expected 2 failing Flow.ScriptLogs entries, got %d: %+v", len(fFail.ScriptLogs), fFail.ScriptLogs)
+	}
+	if fFail.ScriptLogs[0].Action != "error" || fFail.ScriptLogs[0].Phase != phaseRequest ||
+		!strings.Contains(fFail.ScriptLogs[0].Error, "boom-traceback-marker") {
+		t.Fatalf("unexpected failing request ScriptLog: %+v", fFail.ScriptLogs[0])
+	}
+	if !strings.Contains(strings.Join(fFail.ScriptLogs[0].Logs, "\n"), "before crash") {
+		t.Fatalf("failing request ScriptLog missing logs: %+v", fFail.ScriptLogs[0].Logs)
+	}
+	if fFail.ScriptLogs[1].Action != "error" || fFail.ScriptLogs[1].Phase != phaseResponse ||
+		!strings.Contains(fFail.ScriptLogs[1].Error, "resp-boom-marker") {
+		t.Fatalf("unexpected failing response ScriptLog: %+v", fFail.ScriptLogs[1])
+	}
+	if !strings.Contains(strings.Join(fFail.ScriptLogs[1].Logs, "\n"), "resp before crash") {
+		t.Fatalf("failing response ScriptLog missing logs: %+v", fFail.ScriptLogs[1].Logs)
+	}
+	if len(fFail.Notes) < 2 {
+		t.Fatalf("expected Flow.Notes preserved for failing scripts, got %+v", fFail.Notes)
+	}
+
+	// (d) addScriptLog respects per-flow entry cap and clones Logs.
+	fCap := makeFlow("fl-cap", "GET", "http://cap.test/")
+	srcLogs := []string{"line-1"}
+	fCap.addScriptLog(FlowScriptLog{Phase: phaseRequest, Action: "noop", Logs: srcLogs})
+	srcLogs[0] = "changed"
+	if fCap.ScriptLogs[0].Logs[0] != "line-1" {
+		t.Fatal("addScriptLog did not clone entry.Logs")
+	}
+	for i := 0; i < maxFlowScriptLogs+10; i++ {
+		fCap.addScriptLog(FlowScriptLog{Phase: phaseRequest, Action: "noop", Logs: []string{"x"}})
+	}
+	if len(fCap.ScriptLogs) != maxFlowScriptLogs {
+		t.Fatalf("expected ScriptLogs capped at %d, got %d", maxFlowScriptLogs, len(fCap.ScriptLogs))
+	}
+}

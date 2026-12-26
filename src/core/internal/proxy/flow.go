@@ -127,6 +127,10 @@ type Flow struct {
 	// （B6：ws 解析降级；B8：大 body 下改写规则未生效）。
 	Notes []string `json:"notes,omitempty"`
 
+	// ScriptLogs 记录作用在当前会话上的脚本输出与错误（仅当存在日志输出或错误时记录）。
+	// 随详情与归档保留，列表摘要（Summary / stripFlowForList / liteFlows / stripStreamFlow）会剥离以防膨胀。
+	ScriptLogs []FlowScriptLog `json:"scriptLogs,omitempty"`
+
 	// Incognito 标记该会话捕获于无痕时段；历史归档入口必须跳过带此标记的会话。
 	Incognito bool `json:"incognito,omitempty"`
 
@@ -294,6 +298,86 @@ type Flow struct {
 	GRPCMessage string `json:"grpcMessage,omitempty"`
 }
 
+const (
+	maxFlowScriptLogs     = 64
+	maxFlowScriptLogBytes = 256 * 1024
+)
+
+// FlowScriptLog records one script execution's console output or error attached to a Flow.
+type FlowScriptLog struct {
+	RuleID     string   `json:"ruleId,omitempty"`
+	RuleName   string   `json:"ruleName,omitempty"`
+	Phase      string   `json:"phase"`  // "request" | "response"
+	Action     string   `json:"action"` // "modified" | "mock" | "killed" | "noop" | "error"
+	DurationMs int64    `json:"durationMs,omitempty"`
+	TimeMs     int64    `json:"timeMs,omitempty"`
+	Logs       []string `json:"logs,omitempty"`
+	Error      string   `json:"error,omitempty"`
+}
+
+func flowScriptLogBytes(e FlowScriptLog) int {
+	n := len(e.RuleID) + len(e.RuleName) + len(e.Phase) + len(e.Action) + len(e.Error)
+	for _, line := range e.Logs {
+		n += len(line)
+	}
+	return n
+}
+
+func cloneFlowScriptLogs(src []FlowScriptLog) []FlowScriptLog {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]FlowScriptLog, len(src))
+	for i, e := range src {
+		if len(e.Logs) > 0 {
+			e.Logs = append([]string(nil), e.Logs...)
+		}
+		out[i] = e
+	}
+	return out
+}
+
+// addScriptLog attaches a script execution's console output or error to the flow.
+// Silent executions (0 logs and no error) are not recorded.
+func (f *Flow) addScriptLog(entry FlowScriptLog) {
+	if f == nil || (len(entry.Logs) == 0 && entry.Error == "") {
+		return
+	}
+	if len(f.ScriptLogs) >= maxFlowScriptLogs {
+		return
+	}
+	used := 0
+	for _, existing := range f.ScriptLogs {
+		used += flowScriptLogBytes(existing)
+	}
+	if used >= maxFlowScriptLogBytes {
+		return
+	}
+	if entry.TimeMs == 0 {
+		entry.TimeMs = time.Now().UnixMilli()
+	}
+	remain := maxFlowScriptLogBytes - used - len(entry.RuleID) - len(entry.RuleName) - len(entry.Phase) - len(entry.Action) - len(entry.Error)
+	if len(entry.Logs) > 0 {
+		if remain <= 0 {
+			entry.Logs = nil
+		} else {
+			cloned := make([]string, 0, len(entry.Logs))
+			for _, line := range entry.Logs {
+				if len(line) > remain {
+					break
+				}
+				cloned = append(cloned, line)
+				remain -= len(line)
+			}
+			entry.Logs = cloned
+		}
+	}
+	if len(entry.Logs) == 0 && entry.Error == "" {
+		return
+	}
+	f.ScriptLogs = append(f.ScriptLogs, entry)
+}
+
 // RespSnapshot 保存断点场景下的次要响应快照（原始上游响应或超时未生效草稿）。
 // 主视图始终以 Flow 顶层响应字段（客户端实际收到）为准。
 type RespSnapshot struct {
@@ -421,6 +505,7 @@ func (f *Flow) Summary() *Flow {
 	c.RespBodyBase64 = "" // 同上；SSE 帧体积的主要来源
 	c.RespOrig = nil      // 次要快照仅随详情与历史返回，不进列表摘要
 	c.RespDraft = nil
+	c.ScriptLogs = nil // 脚本输出仅随详情(/api/flow/{id})与搜索(/api/flows/search)返回，不进列表摘要
 	return &c
 }
 

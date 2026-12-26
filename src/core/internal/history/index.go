@@ -395,6 +395,7 @@ func stripFlowForList(f *proxy.Flow) *proxy.Flow {
 	cp.ReqBodyBase64 = ""
 	cp.RespBody = ""
 	cp.RespBodyBase64 = ""
+	cp.ScriptLogs = nil
 	return &cp
 }
 
@@ -1242,6 +1243,16 @@ func (s *Store) FlowLite(batchID, flowID string) (*proxy.Flow, error) {
 				cp.RespTrailers = append([][2]string(nil), sum.RespTrailers...)
 				cp.Interceptors = append([]string(nil), sum.Interceptors...)
 				cp.Notes = append([]string(nil), sum.Notes...)
+				if len(sum.ScriptLogs) > 0 {
+					sl := make([]proxy.FlowScriptLog, len(sum.ScriptLogs))
+					for i, e := range sum.ScriptLogs {
+						if len(e.Logs) > 0 {
+							e.Logs = append([]string(nil), e.Logs...)
+						}
+						sl[i] = e
+					}
+					cp.ScriptLogs = sl
+				}
 				fdir := s.flowDir(batchID, flowID)
 				if st, serr := os.Stat(filepath.Join(fdir, "resp.bin")); serr == nil {
 					cp.RespBodyFile = filepath.Join(fdir, "resp.bin")
