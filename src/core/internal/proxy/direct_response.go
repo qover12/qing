@@ -205,7 +205,12 @@ func (s *Server) buildDirectResponse(f *Flow, trigger *Rule) (*http.Response, []
 	if !s.awaitResponseBreakpoint(f, resp, &bodyBytes) {
 		return nil, nil, false
 	}
-	bodyBytes = s.ApplyScriptResponse(f, resp, bodyBytes)
+	respRes := s.ApplyScriptResponse(f, resp, bodyBytes, true)
+	if respRes.Killed {
+		f.Error = "脚本中止"
+		return nil, nil, false
+	}
+	bodyBytes = respRes.Body
 
 	stripResponseHopByHop(resp.Header)
 	resp.Header.Del("Content-Encoding")

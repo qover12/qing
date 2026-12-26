@@ -191,7 +191,18 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	// 顺序不能反 —— 镜像的语义是「真的发出去的那一份的副本」。
 	// bodyComplete=false 表示正文走了流式（长度未知或超捕获上限）：
 	// 此时脚本仍可改头/改 URL，但对正文的修改无法生效，ApplyScriptRequest 会给出提示。
-	reqBody = s.ApplyScriptRequest(f, r, reqBody, rb.cap == nil)
+	reqRes := s.ApplyScriptRequest(f, r, reqBody, rb.cap == nil)
+	reqBody = reqRes.Body
+	if reqRes.Killed {
+		f.Error = "脚本中止"
+		s.publish(f)
+		panic(http.ErrAbortHandler)
+	}
+	if reqRes.MockResp != nil {
+		rb.drain()
+		s.respondScriptMockWriter(f, w, r, reqRes, start)
+		return
+	}
 	// 镜像：从「异步复制」改成「改向」。返回 nil = 没命中，
 	// 此时下面的 http.NewRequest 仍用 f.URL；命中时 f.URL 已被改写成镜像目标。
 	// 必须在构造 outReq 之**前**调用 —— outReq 的 URL 是从 f.URL 读的。
@@ -447,7 +458,7 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 		if isBinProto {
 			all = raw
 		} else {
-			all = []byte(f.RespBody)
+			all = decodedBodyBytes(raw, enc)
 		}
 		f.RespTruncated = trunc || f.RespTruncated
 	} else if unknownLen {
@@ -461,7 +472,7 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 			if isBinProto {
 				all = rr.Body
 			} else {
-				all = []byte(f.RespBody)
+				all = decodedBodyBytes(rr.Body, enc)
 			}
 		} else {
 			respPre, respRest = rr.Pre, rr.Rest
@@ -487,7 +498,13 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 		// 扩展拦截器：响应阶段脚本。
 		// 放在断点**之后** —— 与重写/断点的既有顺序一致：
 		// 用户（以及后续的镜像/脚本）看到的应当是前序处理过的最终内容。
-		bodyBytes = s.ApplyScriptResponse(f, resp, bodyBytes)
+		respRes := s.ApplyScriptResponse(f, resp, bodyBytes, true)
+		if respRes.Killed {
+			f.Error = "脚本中止"
+			s.publish(f)
+			panic(http.ErrAbortHandler)
+		}
+		bodyBytes = respRes.Body
 		all = bodyBytes
 		unchangedBin := isBinProto && bytes.Equal(all, origRaw)
 		if !unchangedBin {
@@ -550,6 +567,14 @@ func (s *Server) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 	// （原实现把 applyResponseRules 只写在整读分支里，导致这类规则完全不生效。）
 	if hasResponseRule(respRules, f) {
 		s.applyResponseRules(f, resp, nil)
+	}
+	if s.HasScriptRule(f, phaseResponse) {
+		respRes := s.ApplyScriptResponse(f, resp, nil, false)
+		if respRes.Killed {
+			f.Error = "脚本中止"
+			s.publish(f)
+			panic(http.ErrAbortHandler)
+		}
 	}
 
 	// 响应头透传（剥掉逐跳头；Transfer-Encoding/Content-Length 由 http.Server 按实际写出量管理）
