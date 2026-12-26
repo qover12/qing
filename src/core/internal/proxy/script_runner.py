@@ -10,6 +10,7 @@ Protocol:
 
 from __future__ import annotations
 
+import ast
 import base64
 import hashlib
 import http as _http
@@ -672,6 +673,556 @@ def _install_mitmproxy_shim() -> None:
 _install_mitmproxy_shim()
 
 
+# ---------- Read-only AST diagnostics (never compile/exec/eval/import user code) ----------
+
+_SUPPORTED_MITMPROXY_ROOT = frozenset({"http", "ctx"})
+_SUPPORTED_MITMPROXY_SUBMODS = {
+    "mitmproxy.http": frozenset({"HTTPFlow", "Request", "Response", "Headers"}),
+    "mitmproxy.ctx": frozenset({"log"}),
+}
+_SUPPORTED_FLOW_ATTRS = frozenset({"id", "request", "response", "metadata", "killed", "kill"})
+_SUPPORTED_HOOK_NAMES = frozenset({"request", "response"})
+
+_UNSUPPORTED_MITMPROXY_HOOKS = frozenset({
+    "websocket_message",
+    "websocket_start",
+    "websocket_end",
+    "http_connect",
+    "http_connect_upstream",
+    "requestheaders",
+    "responseheaders",
+    "tcp_start",
+    "tcp_message",
+    "tcp_end",
+    "running",
+    "load",
+    "configure",
+    "done",
+    "error",
+    "tls_clienthello",
+    "tls_start_client",
+    "tls_start_server",
+    "tls_established_client",
+    "tls_established_server",
+    "tls_failed_client",
+    "tls_failed_server",
+    "clientconnect",
+    "clientdisconnect",
+    "serverconnect",
+    "serverdisconnect",
+    "next_layer",
+    "udp_start",
+    "udp_message",
+    "udp_end",
+    "quic_start_client",
+    "quic_start_server",
+    "dns_request",
+    "dns_response",
+    "dns_error",
+    "update",
+})
+
+
+def _make_diag(
+    code: str,
+    severity: str,
+    line: int,
+    col: int,
+    end_line: Optional[int],
+    end_col: Optional[int],
+    message: str,
+    params: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    l = max(1, int(line or 1))
+    c = max(1, int(col or 1))
+    el = int(end_line) if end_line is not None else l
+    if el < l:
+        el = l
+    ec = int(end_col) if end_col is not None else c
+    if el == l and ec < c:
+        ec = c
+    diag: Dict[str, Any] = {
+        "code": code,
+        "severity": severity,
+        "line": l,
+        "col": c,
+        "endLine": el,
+        "endCol": ec,
+        "message": str(message),
+    }
+    if params:
+        diag["params"] = {str(k): str(v) for k, v in params.items()}
+    return diag
+
+
+def _node_range(node: ast.AST) -> Tuple[int, int, int, int]:
+    lineno = max(1, int(getattr(node, "lineno", 1) or 1))
+    col = max(1, int((getattr(node, "col_offset", 0) or 0) + 1))
+    end_lineno = getattr(node, "end_lineno", None)
+    end_col_off = getattr(node, "end_col_offset", None)
+    if end_lineno is None:
+        end_lineno = lineno
+    if end_col_off is None:
+        end_col = col
+    else:
+        end_col = int(end_col_off) + 1
+    end_lineno = max(lineno, int(end_lineno))
+    if end_lineno == lineno and end_col < col:
+        end_col = col
+    return lineno, col, end_lineno, end_col
+
+
+def _def_header_range(node: ast.AST) -> Tuple[int, int, int, int]:
+    lineno = max(1, int(getattr(node, "lineno", 1) or 1))
+    col = max(1, int((getattr(node, "col_offset", 0) or 0) + 1))
+    name = getattr(node, "name", "") or ""
+    prefix_len = 10 if isinstance(node, ast.AsyncFunctionDef) else 4
+    return lineno, col, lineno, max(col, col + prefix_len + len(name))
+
+
+def _alias_range(parent: ast.AST, alias: ast.alias) -> Tuple[int, int, int, int]:
+    if getattr(alias, "lineno", None) is not None:
+        return _node_range(alias)
+    return _node_range(parent)
+
+
+def _method_decorator_kind(fn: ast.AST) -> str:
+    for dec in getattr(fn, "decorator_list", ()) or ():
+        if isinstance(dec, ast.Name):
+            if dec.id == "staticmethod":
+                return "staticmethod"
+            if dec.id == "classmethod":
+                return "classmethod"
+    return "method"
+
+
+def _fn_pos_args(fn: ast.AST) -> List[ast.arg]:
+    args = fn.args  # type: ignore[attr-defined]
+    posonly = list(getattr(args, "posonlyargs", ()) or ())
+    return posonly + list(args.args or ())
+
+
+def _fn_all_arg_names(args: ast.arguments) -> set:
+    names = set()
+    for a in getattr(args, "posonlyargs", ()) or ():
+        names.add(a.arg)
+    for a in args.args or ():
+        names.add(a.arg)
+    for a in args.kwonlyargs or ():
+        names.add(a.arg)
+    if args.vararg is not None:
+        names.add(args.vararg.arg)
+    if args.kwarg is not None:
+        names.add(args.kwarg.arg)
+    return names
+
+
+def _hook_arity_ok(fn: ast.AST, expected: int) -> bool:
+    args = fn.args  # type: ignore[attr-defined]
+    all_pos = _fn_pos_args(fn)
+    total_pos = len(all_pos)
+    num_defaults = len(args.defaults or ())
+    min_pos = total_pos - num_defaults
+    if min_pos > expected:
+        return False
+    if args.vararg is None and total_pos < expected:
+        return False
+    for kd in args.kw_defaults or ():
+        if kd is None:
+            return False
+    return True
+
+
+def _check_flow_attrs(fn: ast.AST, flow_param: str, diags: List[Dict[str, Any]]) -> None:
+    def walk(node: ast.AST) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for dec in node.decorator_list:
+                walk(dec)
+            for d in node.args.defaults:
+                walk(d)
+            for d in node.args.kw_defaults:
+                if d is not None:
+                    walk(d)
+            if flow_param in _fn_all_arg_names(node.args):
+                return
+            for stmt in node.body:
+                walk(stmt)
+            return
+        if isinstance(node, ast.Lambda):
+            for d in node.args.defaults:
+                walk(d)
+            for d in node.args.kw_defaults:
+                if d is not None:
+                    walk(d)
+            if flow_param in _fn_all_arg_names(node.args):
+                return
+            walk(node.body)
+            return
+        if isinstance(node, ast.Attribute):
+            if isinstance(node.value, ast.Name) and node.value.id == flow_param:
+                attr = node.attr
+                if attr not in _SUPPORTED_FLOW_ATTRS and not (
+                    attr.startswith("__") and attr.endswith("__")
+                ):
+                    l, c, el, ec = _node_range(node)
+                    diags.append(
+                        _make_diag(
+                            "unsupported_mitmproxy",
+                            "warning",
+                            l,
+                            c,
+                            el,
+                            ec,
+                            "unsupported flow attribute '%s'" % attr,
+                            {"name": "flow.%s" % attr},
+                        )
+                    )
+        for child in ast.iter_child_nodes(node):
+            walk(child)
+
+    for stmt in getattr(fn, "body", ()) or ():
+        walk(stmt)
+
+
+def _extract_addon_class_names(expr: ast.AST, var_to_class: Dict[str, str], class_defs: Dict[str, ast.ClassDef]) -> List[str]:
+    names: List[str] = []
+    if isinstance(expr, (ast.List, ast.Tuple, ast.Set)):
+        for elt in expr.elts:
+            names.extend(_extract_addon_class_names(elt, var_to_class, class_defs))
+    elif isinstance(expr, ast.Call):
+        if isinstance(expr.func, ast.Name) and expr.func.id in class_defs:
+            names.append(expr.func.id)
+    elif isinstance(expr, ast.Name):
+        if expr.id in class_defs:
+            names.append(expr.id)
+        elif expr.id in var_to_class:
+            names.append(var_to_class[expr.id])
+    return names
+
+
+def _check_script(code: str, phase: str) -> List[Dict[str, Any]]:
+    norm_phase = (phase or "").strip().lower()
+    if norm_phase not in ("request", "response", "both"):
+        norm_phase = ""
+
+    if not code or not code.strip():
+        return []
+
+    try:
+        tree = ast.parse(code, filename="<script>")
+    except SyntaxError as exc:
+        line = getattr(exc, "lineno", None) or 1
+        col = getattr(exc, "offset", None) or 1
+        end_line = getattr(exc, "end_lineno", None) or line
+        end_col = getattr(exc, "end_offset", None)
+        if end_col is None:
+            end_col = col
+        msg = exc.msg or str(exc)
+        return [_make_diag("syntax_error", "error", line, col, end_line, end_col, msg)]
+    except ValueError as exc:
+        return [_make_diag("syntax_error", "error", 1, 1, 1, 1, str(exc))]
+
+    diags: List[Dict[str, Any]] = []
+
+    # 1. Unsupported mitmproxy imports anywhere in the module.
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                name = alias.name
+                if name == "mitmproxy" or name in _SUPPORTED_MITMPROXY_SUBMODS:
+                    continue
+                if name.startswith("mitmproxy."):
+                    l, c, el, ec = _alias_range(node, alias)
+                    diags.append(
+                        _make_diag(
+                            "unsupported_mitmproxy",
+                            "warning",
+                            l,
+                            c,
+                            el,
+                            ec,
+                            "unsupported mitmproxy import '%s'" % name,
+                            {"name": name},
+                        )
+                    )
+        elif isinstance(node, ast.ImportFrom):
+            if node.level and node.level > 0:
+                continue
+            mod = node.module or ""
+            if mod == "mitmproxy":
+                for alias in node.names:
+                    if alias.name == "*":
+                        l, c, el, ec = _alias_range(node, alias)
+                        diags.append(
+                            _make_diag(
+                                "unsupported_mitmproxy",
+                                "warning",
+                                l,
+                                c,
+                                el,
+                                ec,
+                                "unsupported mitmproxy import 'mitmproxy.*'",
+                                {"name": "mitmproxy.*"},
+                            )
+                        )
+                    elif alias.name not in _SUPPORTED_MITMPROXY_ROOT:
+                        full = "mitmproxy.%s" % alias.name
+                        l, c, el, ec = _alias_range(node, alias)
+                        diags.append(
+                            _make_diag(
+                                "unsupported_mitmproxy",
+                                "warning",
+                                l,
+                                c,
+                                el,
+                                ec,
+                                "unsupported mitmproxy import '%s'" % full,
+                                {"name": full},
+                            )
+                        )
+            elif mod in _SUPPORTED_MITMPROXY_SUBMODS:
+                allowed = _SUPPORTED_MITMPROXY_SUBMODS[mod]
+                for alias in node.names:
+                    if alias.name == "*":
+                        full = "%s.*" % mod
+                        l, c, el, ec = _alias_range(node, alias)
+                        diags.append(
+                            _make_diag(
+                                "unsupported_mitmproxy",
+                                "warning",
+                                l,
+                                c,
+                                el,
+                                ec,
+                                "unsupported mitmproxy import '%s'" % full,
+                                {"name": full},
+                            )
+                        )
+                    elif alias.name not in allowed:
+                        full = "%s.%s" % (mod, alias.name)
+                        l, c, el, ec = _alias_range(node, alias)
+                        diags.append(
+                            _make_diag(
+                                "unsupported_mitmproxy",
+                                "warning",
+                                l,
+                                c,
+                                el,
+                                ec,
+                                "unsupported mitmproxy import '%s'" % full,
+                                {"name": full},
+                            )
+                        )
+            elif mod.startswith("mitmproxy."):
+                l, c, el, ec = _node_range(node)
+                diags.append(
+                    _make_diag(
+                        "unsupported_mitmproxy",
+                        "warning",
+                        l,
+                        c,
+                        el,
+                        ec,
+                        "unsupported mitmproxy import '%s'" % mod,
+                        {"name": mod},
+                    )
+                )
+
+    # 2. Collect top-level functions, classes, and addons references.
+    top_funcs: Dict[str, ast.AST] = {}
+    class_defs: Dict[str, ast.ClassDef] = {}
+    var_to_class: Dict[str, str] = {}
+    addon_exprs: List[ast.AST] = []
+
+    for stmt in tree.body:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if stmt.name in _SUPPORTED_HOOK_NAMES:
+                top_funcs[stmt.name] = stmt
+            elif stmt.name in _UNSUPPORTED_MITMPROXY_HOOKS:
+                l, c, el, ec = _def_header_range(stmt)
+                diags.append(
+                    _make_diag(
+                        "unsupported_mitmproxy",
+                        "warning",
+                        l,
+                        c,
+                        el,
+                        ec,
+                        "unsupported mitmproxy hook '%s'" % stmt.name,
+                        {"name": stmt.name},
+                    )
+                )
+        elif isinstance(stmt, ast.ClassDef):
+            class_defs[stmt.name] = stmt
+        elif isinstance(stmt, ast.Assign):
+            for target in stmt.targets:
+                if isinstance(target, ast.Name):
+                    if target.id == "addons":
+                        addon_exprs.append(stmt.value)
+                    elif isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Name):
+                        var_to_class[target.id] = stmt.value.func.id
+                    elif isinstance(stmt.value, ast.Name):
+                        var_to_class[target.id] = stmt.value.id
+        elif isinstance(stmt, ast.AnnAssign):
+            if isinstance(stmt.target, ast.Name) and stmt.value is not None:
+                if stmt.target.id == "addons":
+                    addon_exprs.append(stmt.value)
+                elif isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Name):
+                    var_to_class[stmt.target.id] = stmt.value.func.id
+                elif isinstance(stmt.value, ast.Name):
+                    var_to_class[stmt.target.id] = stmt.value.id
+        elif isinstance(stmt, ast.AugAssign):
+            if isinstance(stmt.target, ast.Name) and stmt.target.id == "addons":
+                addon_exprs.append(stmt.value)
+        elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            call = stmt.value
+            if (
+                isinstance(call.func, ast.Attribute)
+                and isinstance(call.func.value, ast.Name)
+                and call.func.value.id == "addons"
+                and call.func.attr in ("append", "extend")
+                and call.args
+            ):
+                addon_exprs.append(call.args[0])
+
+    # Resolve transitive simple aliases (e.g. a = Cls(); b = a; addons = [b]).
+    def resolve_class(name: str) -> Optional[str]:
+        seen = set()
+        cur = name
+        while cur not in class_defs and cur in var_to_class and cur not in seen:
+            seen.add(cur)
+            cur = var_to_class[cur]
+        return cur if cur in class_defs else None
+
+    resolved_var_to_class: Dict[str, str] = {}
+    for var_name, target_name in var_to_class.items():
+        cls = resolve_class(target_name)
+        if cls is not None:
+            resolved_var_to_class[var_name] = cls
+
+    req_defs: List[ast.AST] = []
+    resp_defs: List[ast.AST] = []
+
+    def check_hook_def(fn: ast.AST, expected_arity: int, is_method: bool) -> None:
+        if fn.name == "request":  # type: ignore[attr-defined]
+            req_defs.append(fn)
+        else:
+            resp_defs.append(fn)
+        if not _hook_arity_ok(fn, expected_arity):
+            all_pos = _fn_pos_args(fn)
+            l, c, el, ec = _def_header_range(fn)
+            if is_method and expected_arity == 2:
+                msg = "addon method '%s' must accept 2 positional arguments (self, flow), got %d" % (
+                    fn.name,  # type: ignore[attr-defined]
+                    len(all_pos),
+                )
+            else:
+                msg = "hook '%s' must accept 1 positional argument (flow), got %d" % (
+                    fn.name,  # type: ignore[attr-defined]
+                    len(all_pos),
+                )
+            diags.append(
+                _make_diag(
+                    "bad_hook_arity",
+                    "warning",
+                    l,
+                    c,
+                    el,
+                    ec,
+                    msg,
+                    {
+                        "name": fn.name,  # type: ignore[attr-defined]
+                        "expected": str(expected_arity),
+                        "found": str(len(all_pos)),
+                    },
+                )
+            )
+        all_pos = _fn_pos_args(fn)
+        flow_idx = expected_arity - 1
+        if len(all_pos) > flow_idx:
+            _check_flow_attrs(fn, all_pos[flow_idx].arg, diags)
+
+    for hook_name in ("request", "response"):
+        if hook_name in top_funcs:
+            check_hook_def(top_funcs[hook_name], 1, False)
+
+    seen_addon_classes = set()
+    for expr in addon_exprs:
+        for cls_name in _extract_addon_class_names(expr, resolved_var_to_class, class_defs):
+            if cls_name in seen_addon_classes:
+                continue
+            seen_addon_classes.add(cls_name)
+            cls_node = class_defs[cls_name]
+            for stmt in cls_node.body:
+                if not isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                if stmt.name in _SUPPORTED_HOOK_NAMES:
+                    kind = _method_decorator_kind(stmt)
+                    expected = 1 if kind == "staticmethod" else 2
+                    check_hook_def(stmt, expected, kind != "staticmethod")
+                elif stmt.name in _UNSUPPORTED_MITMPROXY_HOOKS:
+                    l, c, el, ec = _def_header_range(stmt)
+                    diags.append(
+                        _make_diag(
+                            "unsupported_mitmproxy",
+                            "warning",
+                            l,
+                            c,
+                            el,
+                            ec,
+                            "unsupported mitmproxy hook '%s'" % stmt.name,
+                            {"name": stmt.name},
+                        )
+                    )
+
+    has_req = bool(req_defs)
+    has_resp = bool(resp_defs)
+
+    if not has_req and not has_resp:
+        diags.append(
+            _make_diag(
+                "no_hook",
+                "warning",
+                1,
+                1,
+                1,
+                1,
+                "no request(flow) or response(flow) hook found",
+            )
+        )
+    elif norm_phase == "request" and not has_req and has_resp:
+        l, c, el, ec = _def_header_range(resp_defs[0])
+        diags.append(
+            _make_diag(
+                "phase_mismatch",
+                "warning",
+                l,
+                c,
+                el,
+                ec,
+                "rule phase is 'request' but script only defines 'response'",
+                {"expected": "request", "found": "response"},
+            )
+        )
+    elif norm_phase == "response" and not has_resp and has_req:
+        l, c, el, ec = _def_header_range(req_defs[0])
+        diags.append(
+            _make_diag(
+                "phase_mismatch",
+                "warning",
+                l,
+                c,
+                el,
+                ec,
+                "rule phase is 'response' but script only defines 'request'",
+                {"expected": "response", "found": "request"},
+            )
+        )
+
+    diags.sort(key=lambda d: (d["line"], d["col"], d["code"]))
+    return diags
+
+
 _script_cache: Dict[str, Dict[str, Any]] = {}
 _mod_seq = 0
 
@@ -813,6 +1364,24 @@ def _handle_one(msg: Dict[str, Any]) -> Dict[str, Any]:
     inline_code = msg.get("code") or ""
     flow_id = msg.get("flowId") or ""
     phase = msg.get("phase") or op
+
+    if op == "check":
+        check_phase = msg.get("phase") or ""
+        try:
+            diagnostics = _check_script(inline_code, check_phase)
+            return {
+                "ok": True,
+                "error": "",
+                "logs": [],
+                "diagnostics": diagnostics,
+            }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "error": str(exc),
+                "logs": [],
+                "diagnostics": [],
+            }
 
     out_buf = io.StringIO()
     err_buf = io.StringIO()

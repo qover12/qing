@@ -21,6 +21,7 @@
     logStream:CORE + '/api/script/logs/stream',
     recent:   CORE + '/api/script/recent',
     dryrun:   CORE + '/api/script/dryrun',
+    check:    CORE + '/api/script/check',
     pickfile: CORE + '/api/pickfile',
     fltVal:   CORE + '/api/filter/validate'
   };
@@ -37,6 +38,44 @@
   function qid(){ return 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
   function qtoast(msg){ try{ if(typeof toast === 'function') return toast(msg); }catch(e){} }
   function bump(){ try{ localStorage.setItem(BUMP_KEY, String(Date.now())); }catch(e){} }
+  function intelTr(key, fallback, params){
+    try{
+      if(window.QI18N && typeof window.QI18N.t === 'function'){
+        var res = window.QI18N.t(key, params);
+        if(res && res !== key) return res;
+      }
+    }catch(e){}
+    var out = String(fallback == null ? key : fallback);
+    if(params && typeof params === 'object'){
+      out = out.replace(/\{(\w+)\}/g, function(_, k){
+        return (Object.prototype.hasOwnProperty.call(params, k) && params[k] != null)
+          ? String(params[k]) : ('{' + k + '}');
+      });
+    }
+    return out;
+  }
+  function updateDiagBadge(el, stats){
+    if(!el) return;
+    var s = stats || { errors: 0, warnings: 0, total: 0 };
+    var errors = s.errors || 0;
+    var warnings = s.warnings || 0;
+    el.classList.remove('ok', 'warn', 'err');
+    if(errors > 0 && warnings > 0){
+      el.classList.add('err');
+      el.textContent = intelTr('sc.intel_badge_both', '{errors} error(s), {warnings} warning(s)', { errors: errors, warnings: warnings });
+    } else if(errors > 0){
+      el.classList.add('err');
+      el.textContent = intelTr('sc.intel_badge_errors', '{n} error(s)', { n: errors });
+    } else if(warnings > 0){
+      el.classList.add('warn');
+      el.textContent = intelTr('sc.intel_badge_warnings', '{n} warning(s)', { n: warnings });
+    } else {
+      el.classList.add('ok');
+      el.textContent = intelTr('sc.intel_badge_ok', 'OK');
+    }
+    el.setAttribute('data-tip', intelTr('sc.intel_badge_tip', 'Click to jump to next diagnostic'));
+    el.hidden = false;
+  }
 
   function reqJSON(url, opt){
     var o = opt ? Object.assign({}, opt) : {};
@@ -2269,7 +2308,9 @@
         '</div>' +
         (E.console ? renderConsoleHTML() : '') +
       '</div>' +
-      '<div class="qs-edfoot"><span class="qs-sp"></span><span id="qsPos">' + qesc(QI18N.t('ex.cursor_pos', { line: 1, col: 1 })) + '</span>' +
+      '<div class="qs-edfoot"><span class="qs-sp"></span>' +
+        '<button type="button" class="qs-diag-badge" id="qsDiagBadge" hidden></button>' +
+        '<span id="qsPos">' + qesc(QI18N.t('ex.cursor_pos', { line: 1, col: 1 })) + '</span>' +
         '<button type="button" class="qs-tool" id="qsConsoleBtn" data-tip="' + (E.console ? QI18N.t('sc.hide_console') : QI18N.t('sc.show_console')) + '">' +
           qSvg('ic_bar_console', 'qs-ico') +
         '</button></div>';
@@ -2277,8 +2318,18 @@
     var ta = document.getElementById('qsCode');
     ta.value = E.code;
     ta.readOnly = !!E.external;
+    var diagBadge = document.getElementById('qsDiagBadge');
+    if(diagBadge){
+      diagBadge.onclick = function(){
+        if(window.EDX && typeof EDX.nextDiagnostic === 'function') EDX.nextDiagnostic(ta);
+      };
+    }
     if(typeof EDX === 'object' && EDX && typeof EDX.autoQs === 'function'){
-      EDX.autoQs();
+      EDX.autoQs({
+        getPhase: function(){ return (E.rule && E.rule.phase) || 'both'; },
+        checkUrl: API.check,
+        onDiagnostics: function(stats){ updateDiagBadge(document.getElementById('qsDiagBadge'), stats); }
+      });
       if(typeof EDX.setReadOnly === 'function') EDX.setReadOnly(ta, !!E.external);
     }
     paintCode();
@@ -2332,6 +2383,7 @@
       var drPh = document.getElementById('qsDrPhase');
       if(drPh){ drPh.value = E.dryRunPhase; syncDryRunUI(); }
       scheduleRuleSave();
+      if(window.EDX && typeof EDX.triggerLint === 'function') EDX.triggerLint(document.getElementById('qsCode'));
     };
     document.querySelectorAll('#qsMatchSeg button[data-mm]').forEach(function(b){
       b.onclick = function(){
@@ -2932,6 +2984,7 @@
               '<textarea id="qsTplEdit" class="qs-tpl-editor" spellcheck="false" hidden></textarea>' +
             '</div>' +
           '</div>' +
+          '<div class="qs-edfoot"><span class="qs-sp"></span><button type="button" class="qs-diag-badge" id="qsTplDiagBadge" hidden></button></div>' +
         '</div>' +
       '</div>';
     document.body.appendChild(root);
@@ -2992,6 +3045,12 @@
     var isMineEditable = T.tab === 'mine' && !!cur;
     var code = cur ? (cur.code || '') : '';
     var pre = document.getElementById('qsTplCode');
+    var tplDiagBadge = document.getElementById('qsTplDiagBadge');
+    if(tplDiagBadge){
+      tplDiagBadge.onclick = function(){
+        if(window.EDX && typeof EDX.nextDiagnostic === 'function') EDX.nextDiagnostic(document.getElementById('qsTplEdit'));
+      };
+    }
     var ed = document.getElementById('qsTplEdit');
     var gutter = document.getElementById('qsTplGutter');
     var cmWrap = ed && ed._edx && ed._edx.h ? ed._edx.h.wrap : null;
@@ -3003,7 +3062,14 @@
           if(!ed.dataset.edx){
             ed.hidden = false;
             ed.value = code;
-            EDX.attach(ed, { gutter: true, wrap: false, type: function(){ return 'python'; } });
+            EDX.attach(ed, {
+              gutter: true,
+              wrap: false,
+              type: function(){ return 'python'; },
+              getPhase: function(){ return ''; },
+              checkUrl: API.check,
+              onDiagnostics: function(stats){ updateDiagBadge(document.getElementById('qsTplDiagBadge'), stats); }
+            });
             cmWrap = ed._edx && ed._edx.h ? ed._edx.h.wrap : null;
             if(cmWrap){
               cmWrap.style.position = 'absolute';
@@ -3026,6 +3092,8 @@
       if(cmWrap) cmWrap.style.display = 'none';
       if(gutter) gutter.style.display = '';
       if(ed) ed.hidden = true;
+      var tplBadge = document.getElementById('qsTplDiagBadge');
+      if(tplBadge) tplBadge.hidden = true;
       if(pre){ pre.style.display = ''; pre.innerHTML = highlight(code, 'python'); }
     }
     if(!(isMineEditable && cmWrap && cmWrap.style.display !== 'none')) paintTplGutter(code);
@@ -3055,6 +3123,12 @@
     if(T.tab !== 'mine') return Promise.resolve();
     var cur = tplCurrent();
     if(!cur) return Promise.resolve();
+    var tplDiagBadge = document.getElementById('qsTplDiagBadge');
+    if(tplDiagBadge){
+      tplDiagBadge.onclick = function(){
+        if(window.EDX && typeof EDX.nextDiagnostic === 'function') EDX.nextDiagnostic(document.getElementById('qsTplEdit'));
+      };
+    }
     var ed = document.getElementById('qsTplEdit');
     if(ed && window.EDX && typeof EDX.flush === 'function') EDX.flush(ed);
     cur.code = ed ? ((window.EDX && typeof EDX.getValue === 'function') ? String(EDX.getValue(ed) || '') : ed.value) : T.draft;
@@ -3076,6 +3150,12 @@
       var bi = e.target.closest('[data-b]');
       if(bi){ T.builtinSel = bi.getAttribute('data-b'); T.dirty = false; paintTpl(); }
     };
+    var tplDiagBadge = document.getElementById('qsTplDiagBadge');
+    if(tplDiagBadge){
+      tplDiagBadge.onclick = function(){
+        if(window.EDX && typeof EDX.nextDiagnostic === 'function') EDX.nextDiagnostic(document.getElementById('qsTplEdit'));
+      };
+    }
     var ed = document.getElementById('qsTplEdit');
     if(ed){
       ed.addEventListener('input', function(){

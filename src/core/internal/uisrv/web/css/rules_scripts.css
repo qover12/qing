@@ -275,6 +275,49 @@ body.motion-reduced #qsRoot tr.qs-row,body.motion-reduced #qsRoot tr.qs-row td.q
 .qs-env-timeout{width:110px!important}
 .qs-env-hint{color:var(--fg3);font-size:11px;margin-left:8px}
 
+/* Python IntelliSense (autocomplete, hover docs, signature help, lint diagnostics) */
+#qsRoot .qs-diag-badge{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 7px;border:1px solid var(--line);
+  border-radius:var(--r-pill);background:var(--bg);color:var(--fg2);font:inherit;font-size:10.5px;line-height:1;
+  cursor:pointer;white-space:nowrap;transition:background-color var(--m-micro) var(--ease-enter),border-color var(--m-micro) var(--ease-enter)}
+#qsRoot .qs-diag-badge[hidden]{display:none}
+#qsRoot .qs-diag-badge:hover{background:var(--bg3);color:var(--fg)}
+#qsRoot .qs-diag-badge.ok{color:var(--green);border-color:color-mix(in srgb,var(--green) 35%,transparent);background:color-mix(in srgb,var(--green) 10%,transparent)}
+#qsRoot .qs-diag-badge.warn{color:var(--orange);border-color:color-mix(in srgb,var(--orange) 40%,transparent);background:color-mix(in srgb,var(--orange) 12%,transparent)}
+#qsRoot .qs-diag-badge.err{color:var(--red);border-color:color-mix(in srgb,var(--red) 40%,transparent);background:color-mix(in srgb,var(--red) 12%,transparent)}
+
+.cm-tooltip{border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);color:var(--fg);
+  box-shadow:var(--sh-2);z-index:calc(var(--z-popover) + 10);font-family:var(--font-ui)}
+.cm-tooltip.cm-tooltip-autocomplete{min-width:240px;max-width:440px;overflow:hidden}
+.cm-tooltip.cm-tooltip-autocomplete > ul{font-family:var(--font-mono);font-size:12px;max-height:240px;margin:0;padding:3px}
+.cm-tooltip.cm-tooltip-autocomplete > ul > li{padding:3px 8px;border-radius:var(--r-xs);display:flex;align-items:center;gap:6px;line-height:1.45}
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]{background:var(--accent-a15);color:var(--accent-text)}
+.cm-completionLabel{color:inherit}
+.cm-completionDetail{margin-left:auto;color:var(--fg3);font-size:11px;font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:210px}
+.cm-completionMatchedText{text-decoration:none;color:var(--accent-text);font-weight:600}
+.cm-tooltip.cm-completionInfo{border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);color:var(--fg2);
+  box-shadow:var(--sh-2);padding:6px 9px;max-width:340px;font-size:11.5px;line-height:1.45}
+
+.qpy-hover{padding:7px 10px;max-width:420px;font-size:12px;line-height:1.45}
+.qpy-hover-hd{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.qpy-hover-sig{font-family:var(--font-mono);font-size:11.5px;color:var(--fg);font-weight:500;word-break:break-word}
+.qpy-hover-kind{font-size:10px;padding:0 5px;border-radius:var(--r-xs);border:1px solid var(--line);
+  background:var(--bg2);color:var(--fg3);text-transform:lowercase}
+.qpy-hover-doc{margin-top:4px;color:var(--fg2);font-size:11.5px}
+
+.qpy-sighelp{padding:5px 9px;max-width:460px;font-size:11.5px;line-height:1.45}
+.qpy-sighelp-sig{font-family:var(--font-mono);color:var(--fg2);word-break:break-word}
+.qpy-sig-active{color:var(--accent-text);background:var(--accent-a15);border-radius:var(--r-xs);padding:0 3px;font-weight:600}
+.qpy-sighelp-doc{margin-top:3px;color:var(--fg3);font-size:11px}
+
+.cm-lintRange-error{background-image:none;text-decoration:underline wavy var(--red);text-decoration-skip-ink:none;text-underline-offset:2px}
+.cm-lintRange-warning{background-image:none;text-decoration:underline wavy var(--orange);text-decoration-skip-ink:none;text-underline-offset:2px}
+.cm-lintRange-info{background-image:none;text-decoration:underline wavy var(--cyan);text-decoration-skip-ink:none;text-underline-offset:2px}
+.cm-tooltip-lint{max-width:420px;padding:4px 0}
+.cm-diagnostic{padding:4px 10px;font-size:11.5px;line-height:1.4;border-left:3px solid transparent;color:var(--fg)}
+.cm-diagnostic-error{border-left-color:var(--red)}
+.cm-diagnostic-warning{border-left-color:var(--orange)}
+.cm-diagnostic-info{border-left-color:var(--cyan)}
+
 @media (max-width: 720px){
   #qsRoot .qs-console{width:240px}
   #qsRoot .qs-tplleft{width:190px}

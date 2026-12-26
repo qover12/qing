@@ -17,7 +17,7 @@
 - **Copyright**: Copyright (C) 2018-2025 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 - **License**: MIT License
 - **Source**: https://codemirror.net/
-- **Rebuild Notes**: Bundled via `esbuild --bundle --minify --format=iife` from official `@codemirror/{state,view,commands,language,search,autocomplete,lint,lang-json,lang-xml,lang-html,lang-css,lang-javascript,lang-python}` and `@lezer/highlight` packages, exposing the minimal editor API on `window.QCM`.
+- **Rebuild Notes**: Bundled via `esbuild --bundle --minify --format=iife` (`cd tools/editor-bundle/ && npm ci && npm run build`) from official `@codemirror/{state,view,commands,language,search,autocomplete,lint,lang-json,lang-xml,lang-python}` and `@lezer/highlight` packages, exposing the editor API on `window.QCM`.
 
 ```text
 MIT License

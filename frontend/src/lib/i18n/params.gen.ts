@@ -693,6 +693,14 @@ export interface I18nParams {
   'sc.external_ro': { path: string | number };
   'sc.group_cnt': { n: string | number };
   'sc.hl_switched': { mod: string | number; warn: string | number };
+  'sc.intel_badge_both': { errors: string | number; warnings: string | number };
+  'sc.intel_badge_errors': { n: string | number };
+  'sc.intel_badge_warnings': { n: string | number };
+  'sc.intel_diag_bad_hook_arity': { expected: string | number; found: string | number; name: string | number };
+  'sc.intel_diag_lezer_fallback': { token: string | number };
+  'sc.intel_diag_phase_mismatch': { expected: string | number; found: string | number };
+  'sc.intel_diag_syntax_error': { msg: string | number };
+  'sc.intel_diag_unsupported_mitmproxy': { name: string | number };
   'sc.n_scripts': { n: string | number };
   'sc.new_fail': { msg: string | number };
   'sc.press_new_toast': { label: string | number };
