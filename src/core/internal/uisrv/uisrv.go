@@ -679,6 +679,7 @@ func (a *Server) routes() {
 	a.mux.HandleFunc("/api/script/logs", a.handleScriptLogs)
 	a.mux.HandleFunc("/api/script/logs/stream", a.handleScriptLogsStream)
 	a.mux.HandleFunc("/api/script/dryrun", a.handleScriptDryRun)
+	a.mux.HandleFunc("/api/script/check", a.handleScriptCheck)
 	a.mux.HandleFunc("/api/script/recent", a.handleScriptRecent)
 	a.mux.HandleFunc("/api/script/tpl", a.handleScriptTpl)
 	// A9 过滤表达式校验（只读，POST 携带较长的表达式文本，见 filter.go）

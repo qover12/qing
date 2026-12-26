@@ -15,6 +15,7 @@ package uisrv
 // DELETE /api/script/logs         清空脚本执行日志
 // GET    /api/script/logs/stream  SSE 实时推送脚本执行日志
 // POST   /api/script/dryrun       无网络干跑脚本（支持 synthetic sample 或已抓 flowId）
+// POST   /api/script/check        只读静态检查脚本语法与 Qing 语义诊断
 // GET    /api/script/recent       最近抓包列表（供干跑选择器使用）
 // GET    /api/script/tpl          读「我的模板」
 // PUT    /api/script/tpl          保存「我的模板」{items:[{id,name,code,updated}]}
@@ -644,6 +645,30 @@ func (a *Server) handleScriptDryRun(w http.ResponseWriter, r *http.Request) {
 		Phase:      in.Phase,
 		Sample:     sample,
 	})
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *Server) handleScriptCheck(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	const maxBody = scriptFileMaxBytes + 64<<10
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+	if err != nil {
+		http.Error(w, "read body: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if len(raw) > maxBody {
+		http.Error(w, "request body too large", http.StatusBadRequest)
+		return
+	}
+	var in proxy.ScriptCheckRequest
+	if err := json.Unmarshal(raw, &in); err != nil {
+		http.Error(w, "invalid json: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	res := a.srv.CheckScript(in)
 	writeJSON(w, http.StatusOK, res)
 }
 

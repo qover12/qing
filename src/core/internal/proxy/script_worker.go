@@ -47,7 +47,7 @@ type scriptWireResp struct {
 }
 
 type scriptWorkerReq struct {
-	Op         string          `json:"op"` // "request" | "response" | "dryrun"
+	Op         string          `json:"op"` // "request" | "response" | "dryrun" | "check"
 	Phase      string          `json:"phase,omitempty"`
 	ScriptPath string          `json:"scriptPath,omitempty"`
 	Code       string          `json:"code,omitempty"`
@@ -87,6 +87,7 @@ type scriptWorkerResp struct {
 	Response        *scriptWireRespOut `json:"response,omitempty"`
 	Metadata        map[string]any     `json:"metadata,omitempty"`
 	MetadataChanged bool               `json:"metadataChanged"`
+	Diagnostics     []ScriptDiagnostic `json:"diagnostics,omitempty"`
 }
 
 type scriptHookInfo struct {

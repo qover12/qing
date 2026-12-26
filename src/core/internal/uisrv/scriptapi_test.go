@@ -671,3 +671,84 @@ func TestScriptBaseDir_ProductionLayout(t *testing.T) {
 		t.Fatalf("ApplyScriptRequest X-Managed-Script = %q, want %q (notes=%v)", got, "hit", flow.Notes)
 	}
 }
+
+func TestScriptCheckAPI(t *testing.T) {
+	srv, _ := newScriptTestServer(t)
+
+	// 1) Non-POST -> 405
+	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+		rec := jsonReqCT(t, srv, method, "/api/script/check", "", "application/json")
+		if rec.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("%s /api/script/check = %d, want 405", method, rec.Code)
+		}
+	}
+
+	// 2) Invalid JSON -> 400
+	rec := jsonReqCT(t, srv, http.MethodPost, "/api/script/check", "{not valid json", "application/json")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid json = %d, want 400", rec.Code)
+	}
+
+	// 3) Oversized body (> scriptFileMaxBytes + 64<<10) -> 400
+	oversized := `{"code":"` + strings.Repeat("a", scriptFileMaxBytes+(64<<10)+16) + `","phase":""}`
+	rec = jsonReqCT(t, srv, http.MethodPost, "/api/script/check", oversized, "application/json")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("oversized body = %d, want 400", rec.Code)
+	}
+
+	// 4) Missing Python -> HTTP 200 with ok=true, pythonAvailable=false, diagnostics=[]
+	srv.srv.SetExtConfig(&proxy.ExtConfig{
+		ScriptEnv: proxy.ScriptEnv{
+			Python: filepath.Join(t.TempDir(), "nonexistent-python3"),
+		},
+	})
+	rec = jsonReqCT(t, srv, http.MethodPost, "/api/script/check", `{"code":"def request(flow):\n    pass\n","phase":"request"}`, "application/json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("missing python = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"diagnostics":[]`) {
+		t.Fatalf("expected non-null empty diagnostics array, got: %s", rec.Body.String())
+	}
+	var out proxy.ScriptCheckResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode check response: %v", err)
+	}
+	if !out.OK || out.PythonAvailable || len(out.Diagnostics) != 0 {
+		t.Fatalf("unexpected missing python response: %+v", out)
+	}
+
+	// Reset to PATH Python for live diagnostic checks.
+	if r, _, e := proxy.ResolvePython(""); r == "" || e != "" {
+		t.Skip("no python available: " + e)
+	}
+	srv.srv.SetExtConfig(&proxy.ExtConfig{})
+
+	// 5) Valid script -> 200, ok=true, pythonAvailable=true, diagnostics=[]
+	rec = jsonReqCT(t, srv, http.MethodPost, "/api/script/check", `{"code":"def request(flow):\n    flow.request.headers['X-OK'] = '1'\n","phase":"request"}`, "application/json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid check = %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"diagnostics":[]`) {
+		t.Fatalf("expected empty diagnostics array, got: %s", rec.Body.String())
+	}
+	out = proxy.ScriptCheckResult{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode valid check: %v", err)
+	}
+	if !out.OK || !out.PythonAvailable || len(out.Diagnostics) != 0 {
+		t.Fatalf("unexpected valid check response: %+v", out)
+	}
+
+	// 6) Syntax error -> 200 with syntax_error diagnostic
+	rec = jsonReqCT(t, srv, http.MethodPost, "/api/script/check", `{"code":"def request(flow)\n    pass\n","phase":"request"}`, "application/json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("syntax error check = %d: %s", rec.Code, rec.Body.String())
+	}
+	out = proxy.ScriptCheckResult{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode syntax error check: %v", err)
+	}
+	if !out.OK || !out.PythonAvailable || len(out.Diagnostics) != 1 || out.Diagnostics[0].Code != "syntax_error" || out.Diagnostics[0].Line != 1 {
+		t.Fatalf("unexpected syntax error response: %+v", out)
+	}
+}
