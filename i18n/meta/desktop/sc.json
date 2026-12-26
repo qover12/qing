@@ -614,6 +614,444 @@
       "web"
     ]
   },
+  "desktop.sc.intel_badge_both": {
+    "desc": "Script editor diagnostic badge showing both errors and warnings",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_badge_errors": {
+    "desc": "Script editor diagnostic badge showing error count",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_badge_ok": {
+    "desc": "Script editor diagnostic badge when no issues are found",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_badge_tip": {
+    "desc": "Tooltip on script editor diagnostic badge",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_badge_warnings": {
+    "desc": "Script editor diagnostic badge showing warning count",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_cls_headers": {
+    "desc": "Docstring for mitmproxy.http.Headers class",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_cls_httpflow": {
+    "desc": "Docstring for mitmproxy.http.HTTPFlow class",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_cls_logger": {
+    "desc": "Docstring for _CtxLogger class",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_cls_query": {
+    "desc": "Docstring for _QueryProxy class",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_cls_request": {
+    "desc": "Docstring for mitmproxy.http.Request class",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_cls_response": {
+    "desc": "Docstring for mitmproxy.http.Response class",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_diag_bad_hook_arity": {
+    "desc": "Diagnostic when a hook function has the wrong number of positional arguments",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_diag_lezer_fallback": {
+    "desc": "Fallback client-side Lezer syntax error diagnostic",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_diag_no_hook": {
+    "desc": "Diagnostic when no request(flow) or response(flow) hook is found",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_diag_phase_mismatch": {
+    "desc": "Diagnostic when rule phase does not match the defined hook",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_diag_syntax_error": {
+    "desc": "Diagnostic for Python syntax errors",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_diag_unsupported_mitmproxy": {
+    "desc": "Diagnostic warning for unsupported mitmproxy imports, hooks, or flow attributes",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_flow_kill": {
+    "desc": "Docstring for HTTPFlow.kill()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_get_text": {
+    "desc": "Docstring for Request.get_text() and Response.get_text()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_headers_copy": {
+    "desc": "Docstring for Headers.copy()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_headers_to_pairs": {
+    "desc": "Docstring for Headers.to_pairs()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_json": {
+    "desc": "Docstring for Request.json() and Response.json()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_log_debug": {
+    "desc": "Docstring for ctx.log.debug()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_log_error": {
+    "desc": "Docstring for ctx.log.error()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_log_info": {
+    "desc": "Docstring for ctx.log.info()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_log_warn": {
+    "desc": "Docstring for ctx.log.warn() and ctx.log.warning()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_map_add": {
+    "desc": "Docstring for Headers.add() and _QueryProxy.add()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_map_clear": {
+    "desc": "Docstring for _QueryProxy.clear()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_map_get": {
+    "desc": "Docstring for Headers.get() and _QueryProxy.get()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_map_get_all": {
+    "desc": "Docstring for Headers.get_all() and _QueryProxy.get_all()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_map_items": {
+    "desc": "Docstring for Headers.items() and _QueryProxy.items()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_map_keys": {
+    "desc": "Docstring for Headers.keys() and _QueryProxy.keys()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_map_pop": {
+    "desc": "Docstring for Headers.pop() and _QueryProxy.pop()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_map_set_all": {
+    "desc": "Docstring for Headers.set_all() and _QueryProxy.set_all()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_map_update": {
+    "desc": "Docstring for Headers.update() and _QueryProxy.update()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_map_values": {
+    "desc": "Docstring for Headers.values() and _QueryProxy.values()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_query_to_dict": {
+    "desc": "Docstring for _QueryProxy.to_dict()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_resp_make": {
+    "desc": "Docstring for Response.make()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_fn_set_text": {
+    "desc": "Docstring for Request.set_text() and Response.set_text()",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_mod_ctx": {
+    "desc": "Docstring for mitmproxy.ctx module",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_mod_http": {
+    "desc": "Docstring for mitmproxy.http module",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_mod_mitmproxy": {
+    "desc": "Docstring for mitmproxy shim package",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_ctx_log": {
+    "desc": "Docstring for mitmproxy.ctx.log",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_flow_id": {
+    "desc": "Docstring for HTTPFlow.id",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_flow_killed": {
+    "desc": "Docstring for HTTPFlow.killed",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_flow_metadata": {
+    "desc": "Docstring for HTTPFlow.metadata",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_flow_request": {
+    "desc": "Docstring for HTTPFlow.request",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_flow_response": {
+    "desc": "Docstring for HTTPFlow.response",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_headers_fields": {
+    "desc": "Docstring for Headers.fields",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_req_content": {
+    "desc": "Docstring for Request.content",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_req_headers": {
+    "desc": "Docstring for Request.headers",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_req_host": {
+    "desc": "Docstring for Request.host",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_req_method": {
+    "desc": "Docstring for Request.method",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_req_path": {
+    "desc": "Docstring for Request.path",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_req_port": {
+    "desc": "Docstring for Request.port",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_req_pretty_host": {
+    "desc": "Docstring for Request.pretty_host",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_req_pretty_url": {
+    "desc": "Docstring for Request.pretty_url",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_req_query": {
+    "desc": "Docstring for Request.query",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_req_raw_content": {
+    "desc": "Docstring for Request.raw_content",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_req_scheme": {
+    "desc": "Docstring for Request.scheme",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_req_text": {
+    "desc": "Docstring for Request.text",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_req_url": {
+    "desc": "Docstring for Request.url",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_resp_content": {
+    "desc": "Docstring for Response.content",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_resp_headers": {
+    "desc": "Docstring for Response.headers",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_resp_raw_content": {
+    "desc": "Docstring for Response.raw_content",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_resp_reason": {
+    "desc": "Docstring for Response.reason",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_resp_status_code": {
+    "desc": "Docstring for Response.status_code",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_prop_resp_text": {
+    "desc": "Docstring for Response.text",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_snip_addon": {
+    "desc": "Autocomplete snippet label for mitmproxy addon class",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_snip_defreq": {
+    "desc": "Autocomplete snippet label for request(flow) hook",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_snip_defresp": {
+    "desc": "Autocomplete snippet label for response(flow) hook",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_snip_mockjson": {
+    "desc": "Autocomplete snippet label for mocking a JSON response",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.intel_snip_patchjson": {
+    "desc": "Autocomplete snippet label for modifying a JSON response body",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.sc.list_cleared": {
     "desc": "已清空抓包列表"
   },

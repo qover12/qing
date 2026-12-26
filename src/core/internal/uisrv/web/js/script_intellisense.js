@@ -106,8 +106,8 @@
           port:        { type: 'int',         docKey: 'sc.intel_prop_req_port',        docFallback: 'Target TCP port.' },
           path:        { type: 'str',         docKey: 'sc.intel_prop_req_path',        docFallback: 'Request path including query string.' },
           url:         { type: 'str',         docKey: 'sc.intel_prop_req_url',         docFallback: 'Full request URL.' },
-          pretty_url:  { type: 'str',         docKey: 'sc.intel_prop_req_pretty_url',  docFallback: 'Full request URL using the Host header when available.' },
-          pretty_host: { type: 'str',         docKey: 'sc.intel_prop_req_pretty_host', docFallback: 'Host header value, falling back to request.host.' },
+          pretty_url:  { type: 'str',         docKey: 'sc.intel_prop_req_pretty_url',  docFallback: 'Full request URL (returns request.url in this shim).' },
+          pretty_host: { type: 'str',         docKey: 'sc.intel_prop_req_pretty_host', docFallback: 'Target host name (returns request.host in this shim).' },
           headers:     { type: 'Headers',     docKey: 'sc.intel_prop_req_headers',     docFallback: 'Mutable HTTP request headers.' },
           query:       { type: '_QueryProxy', docKey: 'sc.intel_prop_req_query',       docFallback: 'Mutable URL query parameters.' },
           content:     { type: 'bytes',       docKey: 'sc.intel_prop_req_content',     docFallback: 'Decoded request body bytes.' },
@@ -115,7 +115,7 @@
           text:        { type: 'str',         docKey: 'sc.intel_prop_req_text',        docFallback: 'Request body decoded as text.' }
         },
         methods: {
-          get_text: { sig: 'get_text(strict=True, default=None) -> str', returns: 'str',  docKey: 'sc.intel_fn_get_text', docFallback: 'Decode body bytes as text; returns default on failure when strict is False.' },
+          get_text: { sig: 'get_text(strict=True, default=None) -> str | None', returns: 'str',  docKey: 'sc.intel_fn_get_text', docFallback: 'Decode body bytes as UTF-8 text; returns default when empty (strict=False replaces invalid bytes).' },
           json:     { sig: 'json() -> Any',                              returns: 'dict', docKey: 'sc.intel_fn_json',     docFallback: 'Parse the body text as JSON.' },
           set_text: { sig: 'set_text(text) -> None',                     returns: 'None', docKey: 'sc.intel_fn_set_text', docFallback: 'Replace the body bytes by UTF-8 encoding text.' }
         }
@@ -133,7 +133,7 @@
         },
         methods: {
           make:     { sig: 'make(status_code=200, content=b"", headers=None) -> Response', classmethod: true, returns: 'Response', docKey: 'sc.intel_fn_resp_make', docFallback: 'Create a synthetic HTTP Response object.' },
-          get_text: { sig: 'get_text(strict=True, default=None) -> str', returns: 'str',  docKey: 'sc.intel_fn_get_text', docFallback: 'Decode body bytes as text; returns default on failure when strict is False.' },
+          get_text: { sig: 'get_text(strict=True, default=None) -> str | None', returns: 'str',  docKey: 'sc.intel_fn_get_text', docFallback: 'Decode body bytes as UTF-8 text; returns default when empty (strict=False replaces invalid bytes).' },
           json:     { sig: 'json() -> Any',                              returns: 'dict', docKey: 'sc.intel_fn_json',     docFallback: 'Parse the body text as JSON.' },
           set_text: { sig: 'set_text(text) -> None',                     returns: 'None', docKey: 'sc.intel_fn_set_text', docFallback: 'Replace the body bytes by UTF-8 encoding text.' }
         }
@@ -142,7 +142,7 @@
         docKey: 'sc.intel_cls_headers',
         docFallback: 'Case-insensitive HTTP header mapping.',
         properties: {
-          fields: { type: 'list', docKey: 'sc.intel_prop_headers_fields', docFallback: 'Raw list of (bytes, bytes) header pairs.' }
+          fields: { type: 'list', docKey: 'sc.intel_prop_headers_fields', docFallback: 'List of (str, str) header pairs.' }
         },
         methods: {
           get:      { sig: 'get(key, default=None) -> str | None',       returns: 'str',     docKey: 'sc.intel_fn_map_get',         docFallback: 'Return the first value for key, or default if absent.' },
@@ -155,7 +155,7 @@
           items:    { sig: 'items(multi=False) -> list[tuple[str, str]]',returns: 'list',    docKey: 'sc.intel_fn_map_items',       docFallback: 'Return (key, value) pairs (include duplicates when multi=True).' },
           update:   { sig: 'update(other) -> None',                      returns: 'None',    docKey: 'sc.intel_fn_map_update',      docFallback: 'Merge entries from a mapping or iterable of pairs.' },
           copy:     { sig: 'copy() -> Headers',                          returns: 'Headers', docKey: 'sc.intel_fn_headers_copy',    docFallback: 'Return a shallow copy of this Headers object.' },
-          to_pairs: { sig: 'to_pairs() -> list[tuple[str, str]]',        returns: 'list',    docKey: 'sc.intel_fn_headers_to_pairs',docFallback: 'Return all headers as a list of (str, str) tuples.' }
+          to_pairs: { sig: 'to_pairs() -> list[list[str]]',              returns: 'list',    docKey: 'sc.intel_fn_headers_to_pairs',docFallback: 'Return all headers as a list of [str, str] pairs.' }
         }
       },
       _QueryProxy: {
@@ -1391,10 +1391,10 @@
       return tr('sc.intel_diag_no_hook', fallback || 'No request(flow) or response(flow) hook found.', params);
     }
     if(code === 'phase_mismatch'){
-      return tr('sc.intel_diag_phase_mismatch', fallback || "Hook mismatch for phase '{phase}': expected {expected}.", params);
+      return tr('sc.intel_diag_phase_mismatch', fallback || "Phase expects '{expected}' hook, found '{found}'.", params);
     }
     if(code === 'bad_hook_arity'){
-      return tr('sc.intel_diag_bad_hook_arity', fallback || "Hook '{hook}' should accept {expected} argument(s), got {got}.", params);
+      return tr('sc.intel_diag_bad_hook_arity', fallback || "Hook '{name}' should accept {expected} argument(s), got {found}.", params);
     }
     if(code === 'unsupported_mitmproxy'){
       return tr('sc.intel_diag_unsupported_mitmproxy', fallback || "Unsupported mitmproxy symbol: '{name}'.", params);
