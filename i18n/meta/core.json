@@ -987,7 +987,7 @@
     ]
   },
   "core.err.script_bad_name_ext": {
-    "desc": "非法文件名（只允许单层的 .py/.js/.mjs/.cjs/.txt）",
+    "desc": "非法文件名（只允许单层的 .py / .txt）",
     "platforms": [
       "go"
     ]
