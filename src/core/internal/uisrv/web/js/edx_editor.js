@@ -207,7 +207,7 @@ var EDX = (function(){
       // token → CSS 变量按 hljs 同名 scope 映射，保证编辑区与详情区同色。
       { tag: Qc.tags.propertyName, color: 'var(--hl-attr, inherit)' },
       { tag: Qc.tags.attributeName, color: 'var(--hl-attr, inherit)' },
-      { tag: [Qc.tags.string, Qc.tags.attributeValue, Qc.tags.docString], color: 'var(--hl-string, inherit)' },
+      { tag: [Qc.tags.string, Qc.tags.attributeValue, Qc.tags.docString, Qc.tags.special(Qc.tags.string)], color: 'var(--hl-string, inherit)' },
       { tag: [Qc.tags.number, Qc.tags.integer, Qc.tags.float], color: 'var(--hl-number, inherit)' },
       { tag: [Qc.tags.bool, Qc.tags.null, Qc.tags.atom, Qc.tags.literal], color: 'var(--hl-literal, inherit)' },
       { tag: [Qc.tags.punctuation, Qc.tags.separator, Qc.tags.bracket, Qc.tags.squareBracket, Qc.tags.paren, Qc.tags.brace], color: 'var(--hl-punctuation, inherit)' },
@@ -220,7 +220,7 @@ var EDX = (function(){
       { tag: Qc.tags.variableName, color: 'var(--hl-variable, inherit)' },
       { tag: Qc.tags.typeName, color: 'var(--hl-type, inherit)' },
       { tag: Qc.tags.className, color: 'var(--hl-title-class, var(--hl-class, var(--hl-type, inherit)))' },
-      { tag: [Qc.tags.function(Qc.tags.variableName), Qc.tags.definition(Qc.tags.variableName)], color: 'var(--hl-title-function, var(--hl-title, var(--hl-attr, inherit)))' },
+      { tag: [Qc.tags.function(Qc.tags.variableName), Qc.tags.function(Qc.tags.propertyName), Qc.tags.definition(Qc.tags.variableName), Qc.tags.definition(Qc.tags.propertyName)], color: 'var(--hl-title-function, var(--hl-title, var(--hl-attr, inherit)))' },
       { tag: Qc.tags.standard(Qc.tags.variableName), color: 'var(--hl-built-in, var(--hl-type, inherit))' },
       { tag: Qc.tags.regexp, color: 'var(--hl-regexp, var(--hl-string, inherit))' },
       { tag: Qc.tags.escape, color: 'var(--hl-char-escape, var(--hl-regexp, var(--hl-literal, inherit)))' },
@@ -832,7 +832,10 @@ var EDX = (function(){
     try{ t = (typeof opts.type === 'function') ? String(opts.type() || '') : ''; }catch(e){}
     t = String(t || '').toLowerCase();
     if(t === 'python' || t === 'py'){
-      try{ return getPythonLang(Q); }catch(e){ return []; }
+      try{
+        if(Q && typeof Q.python === 'function') return Q.python();
+        return getPythonLang(Q);
+      }catch(e){ return []; }
     }
     // ：未声明 / 声明 text 时按内容嗅探（与 detectType 同口径）。
     // 以前只认声明 ⇒「类型=文本」的重写正文、断点执行器正文、WS 消息、重发正文全无色，
@@ -930,24 +933,70 @@ var EDX = (function(){
       if(qg) qg.style.display = 'none';
     }catch(e){}
 
-    var langC = new Qc.Compartment(), roC = new Qc.Compartment(), wrC = new Qc.Compartment(), themeC = new Qc.Compartment();
+    var langC = new Qc.Compartment(), roC = new Qc.Compartment(), wrC = new Qc.Compartment(), themeC = new Qc.Compartment(), intelC = new Qc.Compartment();
     var roExt = function(on){ return on ? [Qc.EditorState.readOnly.of(true), Qc.EditorView.editable.of(false)] : []; };
+    var isPy = false;
+    try{
+      var _declared = (typeof st.opts.type === 'function') ? String(st.opts.type() || '').toLowerCase() : '';
+      isPy = (_declared === 'python' || _declared === 'py');
+    }catch(e){}
+    var intelCtx = null;
+    var buildIntelExt = function(){
+      if(!isPy || !window.QPY_INTEL || typeof window.QPY_INTEL.extensions !== 'function') return [];
+      return window.QPY_INTEL.extensions({
+        readOnly: !!st.readOnly,
+        getPhase: st.opts.getPhase,
+        onDiagnostics: st.opts.onDiagnostics,
+        checkUrl: st.opts.checkUrl,
+        _onCtx: function(c){ intelCtx = c; }
+      });
+    };
+    var pyHighKeymap = [];
+    var pyExtraExt = [];
+    if(isPy){
+      if(Qc.indentUnit && typeof Qc.indentUnit.of === 'function') pyExtraExt.push(Qc.indentUnit.of('    '));
+      if(typeof Qc.closeBrackets === 'function') pyExtraExt.push(Qc.closeBrackets());
+      var pyAcKeys = [];
+      if(typeof Qc.completionStatus === 'function' && typeof Qc.acceptCompletion === 'function'){
+        pyAcKeys.push({ key: 'Enter', run: function(v){ return Qc.completionStatus(v.state) === 'active' ? Qc.acceptCompletion(v) : false; } });
+        pyAcKeys.push({ key: 'Tab', run: function(v){ return Qc.completionStatus(v.state) === 'active' ? Qc.acceptCompletion(v) : false; } });
+      }
+      if(typeof Qc.completionStatus === 'function' && typeof Qc.closeCompletion === 'function'){
+        pyAcKeys.push({ key: 'Escape', run: function(v){ return Qc.completionStatus(v.state) ? Qc.closeCompletion(v) : false; } });
+      }
+      if(typeof Qc.startCompletion === 'function'){
+        pyAcKeys.push({ key: 'Ctrl-Space', run: Qc.startCompletion });
+      }
+      if(pyAcKeys.length){
+        pyHighKeymap = (Qc.Prec && typeof Qc.Prec.highest === 'function')
+          ? Qc.Prec.highest(Qc.keymap.of(pyAcKeys))
+          : Qc.keymap.of(pyAcKeys);
+      }
+    }
 
     var view = new Qc.EditorView({
       state: Qc.EditorState.create({
         doc: t.value,
         extensions: [
           Qc.history(),
-          Qc.keymap.of([].concat(Qc.defaultKeymap, Qc.historyKeymap, [
-            Qc.indentWithTab,
-            { key: 'Mod-f', run: function(v){ var s = v._edxSt; if(s){ open(s, false); return true; } return false; } },
-            { key: 'Mod-h', run: function(v){ var s = v._edxSt; if(s){ open(s, true); return true; } return false; } },
-            { key: 'F3', run: function(v){ var s = v._edxSt; if(s && s.open){ step(s, 1); return true; } return false; } },
-            { key: 'Shift-F3', run: function(v){ var s = v._edxSt; if(s && s.open){ step(s, -1); return true; } return false; } },
-            { key: 'Escape', run: function(v){ var s = v._edxSt; if(s && s.open){ close(s); return true; } return false; } },
-            { key: 'Ctrl-Alt-Enter', run: function(v){ var s = v._edxSt; if(s && s.open){ replaceAll(s); return true; } return false; } },
-            { key: 'Mod-Alt-Enter', run: function(v){ var s = v._edxSt; if(s && s.open){ replaceAll(s); return true; } return false; } }
-          ])),
+          pyHighKeymap,
+          Qc.keymap.of([].concat(
+            (isPy && Array.isArray(Qc.closeBracketsKeymap)) ? Qc.closeBracketsKeymap : [],
+            (isPy && Array.isArray(Qc.completionKeymap)) ? Qc.completionKeymap : [],
+            Qc.defaultKeymap,
+            Qc.historyKeymap,
+            [
+              Qc.indentWithTab,
+              { key: 'Mod-f', run: function(v){ var s = v._edxSt; if(s){ open(s, false); return true; } return false; } },
+              { key: 'Mod-h', run: function(v){ var s = v._edxSt; if(s){ open(s, true); return true; } return false; } },
+              { key: 'F3', run: function(v){ var s = v._edxSt; if(s && s.open){ step(s, 1); return true; } return false; } },
+              { key: 'Shift-F3', run: function(v){ var s = v._edxSt; if(s && s.open){ step(s, -1); return true; } return false; } },
+              { key: 'Escape', run: function(v){ var s = v._edxSt; if(s && s.open){ close(s); return true; } return false; } },
+              { key: 'Ctrl-Alt-Enter', run: function(v){ var s = v._edxSt; if(s && s.open){ replaceAll(s); return true; } return false; } },
+              { key: 'Mod-Alt-Enter', run: function(v){ var s = v._edxSt; if(s && s.open){ replaceAll(s); return true; } return false; } }
+            ]
+          )),
+          pyExtraExt,
           st.gutter ? Qc.lineNumbers() : [],
           Qc.drawSelection(),
           Qc.highlightSelectionMatches(),
@@ -955,6 +1004,7 @@ var EDX = (function(){
           wrC.of(st.wrap === false ? [] : Qc.EditorView.lineWrapping),
           roC.of(roExt(st.readOnly)),
           langC.of(pickLangExt(st.opts, t.value)),
+          intelC.of(buildIntelExt()),
           Qc.EditorView.updateListener.of(function(u){
             if(u.docChanged){
               mirrorOut();
@@ -978,6 +1028,9 @@ var EDX = (function(){
       }),
       parent: wrap
     });
+    if(intelCtx && window.QPY_INTEL && typeof window.QPY_INTEL.bindView === 'function'){
+      window.QPY_INTEL.bindView(view, intelCtx);
+    }
     _cmThemeEntries.push({ view: view, el: t, comp: themeC });
     ensureCmThemeObserver();
 
@@ -1062,7 +1115,13 @@ var EDX = (function(){
       },
       focus: function(){ try{ view.focus(); }catch(e){} },
       setWrap: function(on){ view.dispatch({ effects: wrC.reconfigure(on ? Qc.EditorView.lineWrapping : []) }); },
-      setReadOnly: function(on){ st.readOnly = !!on; view.dispatch({ effects: roC.reconfigure(roExt(on)) }); },
+      setReadOnly: function(on){
+        st.readOnly = !!on;
+        view.dispatch({ effects: roC.reconfigure(roExt(on)) });
+        if(isPy && window.QPY_INTEL && typeof window.QPY_INTEL.setReadOnly === 'function'){
+          window.QPY_INTEL.setReadOnly(view, st.readOnly);
+        }
+      },
       setLang: function(){
         try{ curLang = langKeyOf(); }catch(e){}
         var head = '';
@@ -1152,6 +1211,17 @@ var EDX = (function(){
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }
   function focus(el){ if(el && el._edx && el._edx.h) el._edx.h.focus(); }
+  function nextDiagnostic(el){
+    if(el && el._edx && el._edx.h && el._edx.h.view && window.QPY_INTEL && typeof window.QPY_INTEL.nextDiagnostic === 'function'){
+      return window.QPY_INTEL.nextDiagnostic(el._edx.h.view);
+    }
+    return false;
+  }
+  function triggerLint(el){
+    if(el && el._edx && el._edx.h && el._edx.h.view && window.QPY_INTEL && typeof window.QPY_INTEL.triggerLint === 'function'){
+      window.QPY_INTEL.triggerLint(el._edx.h.view);
+    }
+  }
 
   // ---- 各编辑区接线（渲染后调用；同一元素重复调用无副作用）----
   function autoRpd(){
@@ -1186,10 +1256,18 @@ var EDX = (function(){
     var t = document.getElementById('wsEText');
     if(t) attach(t, { acts: '#wsEdActs', wrap: false });
   }
-  function autoQs(){
+  function autoQs(extra){
     alive();
     var t = document.getElementById('qsCode');
-    if(t) attach(t, { gutter: true, wrap: false, type: function(){ return 'python'; },
+    if(!t) return;
+    var o = extra || {};
+    attach(t, {
+      gutter: true,
+      wrap: false,
+      type: function(){ return 'python'; },
+      getPhase: o.getPhase,
+      onDiagnostics: o.onDiagnostics,
+      checkUrl: o.checkUrl,
       onSel: function(from, _to, view){
         try{
           var p = document.getElementById('qsPos');
@@ -1229,6 +1307,7 @@ var EDX = (function(){
 
   return { attach: attach, refresh: refresh, sync: sync, flush: flush, flushAll: flushAll, openForElement: openForElement,
            setWrap: setWrap, setReadOnly: setReadOnly, setLang: setLang,
+           nextDiagnostic: nextDiagnostic, triggerLint: triggerLint,
            getValue: getValue, setValue: setValue, getSelection: getSelection, insertAtCursor: insertAtCursor, focus: focus,
            autoRpd: autoRpd, autoRe: autoRe, autoBp: autoBp, autoWs: autoWs, autoQs: autoQs };
 })();

@@ -135,6 +135,7 @@ var mainDeferredScripts = []struct {
 	{"editor.bundle.js", childLibTagEditor},
 	{"web/js/rules_mirror.js", childLibTagMirror},
 	{"hljs.bundle.js", childLibTagHLJS},
+	{"web/js/script_intellisense.js", childLibTagScriptIntellisense},
 	{"web/js/rules_scripts.js", childLibTagScripts},
 	{"detail.js", childLibTagDetailJS},
 	{"web/js/detail_viewers.js", childLibTagDetailViewers},

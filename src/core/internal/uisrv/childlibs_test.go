@@ -43,6 +43,7 @@ func TestServeIndexWithChildLibsTrimDetailAndRoutes(t *testing.T) {
 		`/web/js/ai_cards_tasks.js`,
 		`/web/js/ai_input_skills.js`,
 		`/web/css/rules_scripts.css`,
+		`/web/js/script_intellisense.js`,
 		`/web/js/rules_scripts.js`,
 		`/web/js/rules_mirror.js`,
 		`/web/js/rules_throttle_mcp.js`,
@@ -67,7 +68,10 @@ func TestServeIndexWithChildLibsTrimDetailAndRoutes(t *testing.T) {
 		{"/settings", "/web/js/ai_input_skills.js"},
 		{"/settings", "/web/js/rules_throttle_mcp.js"},
 		{"/script", "/web/css/rules_scripts.css"},
+		{"/script", "/web/js/script_intellisense.js"},
 		{"/script", "/web/js/rules_scripts.js"},
+		{"/scriptedit", "/web/js/script_intellisense.js"},
+		{"/scripttpl", "/web/js/script_intellisense.js"},
 		{"/mirror", "/web/js/rules_mirror.js"},
 		{"/throttlewin", "/web/js/rules_throttle_mcp.js"},
 		{"/hostswin", "/web/js/rules_throttle_mcp.js"},
@@ -121,9 +125,20 @@ func TestServeIndexWithChildLibsTrimDetailAndRoutes(t *testing.T) {
 	if !strings.Contains(rwBody, `/web/js/rules_rewrite_editor.js`) {
 		t.Fatalf("/rewrite 应保留 rules_rewrite_editor.js")
 	}
-	for _, heavy := range []string{`/editor.bundle.js`, `/hljs.bundle.js`} {
+	for _, heavy := range []string{`/editor.bundle.js`, `/hljs.bundle.js`, `/web/js/script_intellisense.js`} {
 		if strings.Contains(rwBody, heavy) {
 			t.Fatalf("/rewrite 列表窗不应加载重库: %s", heavy)
+		}
+	}
+
+	// Non-script child routes must strip script_intellisense.js
+	for _, route := range []string{"/settings", "/breakpoint", "/diff", "/grpc", "/protobuf"} {
+		rNon := httptest.NewRecorder()
+		if !serveIndexWithChildLibs(rNon, indexHTML, route) {
+			t.Fatalf("route %s should match child route trim", route)
+		}
+		if strings.Contains(rNon.Body.String(), `/web/js/script_intellisense.js`) {
+			t.Errorf("non-script route %s should strip script_intellisense.js", route)
 		}
 	}
 
