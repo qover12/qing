@@ -1,4 +1,52 @@
 {
+  "desktop.sc.act_error": {
+    "desc": "Script action badge error",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.act_killed": {
+    "desc": "Script action badge killed",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.act_mock": {
+    "desc": "Script action badge mock",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.act_modified": {
+    "desc": "Script action badge modified",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.act_noop": {
+    "desc": "Script action badge noop",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.bind_dialog_title": {
+    "desc": "Native file picker dialog title for binding Python script",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.bind_local": {
+    "desc": "Button to bind an external local Python file",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.bound_local": {
+    "desc": "Toast when binding local script succeeds",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.sc.builtin_tpl": {
     "desc": "Group 3C-1: 内置模板",
     "platforms": [
@@ -13,6 +61,54 @@
   },
   "desktop.sc.clear_live_only": {
     "desc": "清空仅作用于调试会话"
+  },
+  "desktop.sc.con_all": {
+    "desc": "Console filter pill All",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.con_clear": {
+    "desc": "Console clear logs button",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.con_cleared": {
+    "desc": "Toast after clearing script logs",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.con_connected": {
+    "desc": "Tooltip when SSE log stream is connected",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.con_disconnected": {
+    "desc": "Tooltip when SSE log stream is disconnected",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.con_dryrun": {
+    "desc": "Console filter pill Dry-Run",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.con_errors": {
+    "desc": "Console filter pill Errors",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.con_no_match": {
+    "desc": "Empty state when console filter matches nothing",
+    "platforms": [
+      "web"
+    ]
   },
   "desktop.sc.conflict": {
     "desc": "快捷键冲突徽章"
@@ -31,6 +127,24 @@
   },
   "desktop.sc.console_title": {
     "desc": "Group 3C-1: 脚本控制台",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.convert_fail": {
+    "desc": "Toast when converting external script fails",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.convert_managed": {
+    "desc": "Button to copy external script into managed scripts dir",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.converted_managed": {
+    "desc": "Toast after converting external script to managed copy",
     "platforms": [
       "web"
     ]
@@ -119,11 +233,167 @@
       "web"
     ]
   },
+  "desktop.sc.dr_after": {
+    "desc": "Diff after label",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_before": {
+    "desc": "Diff before label",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_body_label": {
+    "desc": "Diff body label",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_diff_meta": {
+    "desc": "Dry-run metadata section title",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_diff_req": {
+    "desc": "Dry-run request diff section title",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_diff_resp": {
+    "desc": "Dry-run response diff section title",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_error": {
+    "desc": "Dry-run error section title",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_fail": {
+    "desc": "Dry-run failure toast",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_headers_label": {
+    "desc": "Diff headers label",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_logs": {
+    "desc": "Dry-run logs section title",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_no_changes": {
+    "desc": "Diff card text when request and response unchanged",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_pick_flow": {
+    "desc": "Toast when running dry-run in recent mode without selection",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_recent_empty": {
+    "desc": "Empty option when no recent flows exist",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_recent_pick": {
+    "desc": "Placeholder option for recent flow picker",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_req_body": {
+    "desc": "Dry-run sample request body label",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_resp_body": {
+    "desc": "Dry-run sample response body label",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_run": {
+    "desc": "Dry-run execute button",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_running": {
+    "desc": "Dry-run running state label",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_src_recent": {
+    "desc": "Dry-run source option recent captured flow",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_src_sample": {
+    "desc": "Dry-run source option sample request",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_status": {
+    "desc": "Dry-run sample response status code label",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_title": {
+    "desc": "Dry-run panel title",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dr_truncated": {
+    "desc": "Diff body truncated notice",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.draft_saved": {
+    "desc": "Status when saving a disabled draft without match",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.dryrun_btn": {
+    "desc": "Editor toolbar button to toggle dry-run bar",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.sc.edit": {
     "desc": "快捷键修改按钮"
   },
   "desktop.sc.empty_scripts": {
     "desc": "Group 3C-1: 暂无脚本",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.enable_rule": {
+    "desc": "Enable rule checkbox label",
     "platforms": [
       "web"
     ]
@@ -140,6 +410,12 @@
       "web"
     ]
   },
+  "desktop.sc.env_browse": {
+    "desc": "Browse button in env dialog",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.sc.env_node": {
     "desc": "Group 3C-1: Node 解释器",
     "platforms": [
@@ -152,8 +428,20 @@
       "web"
     ]
   },
+  "desktop.sc.env_note_py": {
+    "desc": "Python-only script env note",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.sc.env_ph": {
     "desc": "Group 3C-1: 留空 = 走 PATH",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.env_pick_py_title": {
+    "desc": "Native file picker title for Python interpreter",
     "platforms": [
       "web"
     ]
@@ -170,8 +458,32 @@
       "web"
     ]
   },
+  "desktop.sc.env_resolved_path": {
+    "desc": "Resolved interpreter path label",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.sc.env_saved": {
     "desc": "Group 3C-1: 脚本环境已保存",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.env_timeout": {
+    "desc": "Script execution timeout label",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.env_timeout_bad": {
+    "desc": "Validation error for invalid timeout value",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.env_timeout_hint": {
+    "desc": "Script execution timeout range hint",
     "platforms": [
       "web"
     ]
@@ -182,8 +494,44 @@
       "web"
     ]
   },
+  "desktop.sc.export_fail": {
+    "desc": "Export scripts failed message",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.ext_missing": {
+    "desc": "Banner when bound external script does not exist",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.ext_reloaded": {
+    "desc": "Toast after reloading external script",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.external_badge": {
+    "desc": "Badge for externally bound read-only script",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.sc.external_ro": {
     "desc": "Group 3C-1: 该脚本指向外部文件（{path}），编辑器只读。新建脚本会自动放到配置目录 scripts/ 下。",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.fill_match_enable": {
+    "desc": "Toast when attempting to enable rule without match condition",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.fill_match_save": {
+    "desc": "Validation error when enabled rule has no URL or filter",
     "platforms": [
       "web"
     ]
@@ -202,6 +550,30 @@
   },
   "desktop.sc.fill_url_save": {
     "desc": "Group 3C-1: 请先填写匹配 URL 后再保存",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.filter_badge": {
+    "desc": "Badge shown next to filter expression in list",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.filter_invalid": {
+    "desc": "Invalid filter expression message",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.filter_ph": {
+    "desc": "Filter expression placeholder",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.filter_required_hint": {
+    "desc": "Hint when filter expression is required",
     "platforms": [
       "web"
     ]
@@ -253,6 +625,18 @@
   },
   "desktop.sc.match_cond": {
     "desc": "Group 3C-1: 匹配条件",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.match_mode_filter": {
+    "desc": "Match mode toggle Filter expression",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.match_mode_url": {
+    "desc": "Match mode toggle URL",
     "platforms": [
       "web"
     ]
@@ -356,6 +740,60 @@
       "web"
     ]
   },
+  "desktop.sc.phase_both": {
+    "desc": "Script runs on both request and response",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.phase_both_short": {
+    "desc": "Short badge for both phase",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.phase_dryrun": {
+    "desc": "Badge for dry-run phase",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.phase_label": {
+    "desc": "Script execution phase label",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.phase_req": {
+    "desc": "Script runs on request only",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.phase_req_short": {
+    "desc": "Short badge for request phase",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.phase_resp": {
+    "desc": "Script runs on response only",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.phase_resp_short": {
+    "desc": "Short badge for response phase",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.pickfile_unsupported": {
+    "desc": "Toast when native file dialog returns 501",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.sc.press_key": {
     "desc": "录制快捷键提示"
   },
@@ -376,6 +814,12 @@
   },
   "desktop.sc.read_tpl_fail": {
     "desc": "Group 3C-1: 读取模板失败：{msg}",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.reload_ext": {
+    "desc": "Button to reload bound external script",
     "platforms": [
       "web"
     ]
@@ -413,8 +857,20 @@
       "web"
     ]
   },
+  "desktop.sc.save_as_tpl": {
+    "desc": "Editor toolbar button to save current script as template",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.sc.save_ctrl_s": {
     "desc": "Group 3C-1: 保存 Ctrl+S",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.saved_as_tpl": {
+    "desc": "Toast after saving current script as template",
     "platforms": [
       "web"
     ]
@@ -470,6 +926,42 @@
   "desktop.sc.system_fixed": {
     "desc": "系统固定快捷键徽章"
   },
+  "desktop.sc.tpl_b1_name": {
+    "desc": "Built-in template 1 name",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.tpl_b2_name": {
+    "desc": "Built-in template 2 name",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.tpl_b3_name": {
+    "desc": "Built-in template 3 name",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.tpl_b4_name": {
+    "desc": "Built-in template 4 name",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.tpl_b5_name": {
+    "desc": "Built-in template 5 name",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.tpl_b6_name": {
+    "desc": "Built-in template 6 name",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.sc.tpl_btn_tip": {
     "desc": "Group 3C-1: 模板 - 管理模板",
     "platforms": [
@@ -482,6 +974,24 @@
       "web"
     ]
   },
+  "desktop.sc.tpl_del_confirm": {
+    "desc": "Template delete confirmation message",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.tpl_delete": {
+    "desc": "Template delete button",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.tpl_deleted": {
+    "desc": "Template deleted toast",
+    "platforms": [
+      "web"
+    ]
+  },
   "desktop.sc.tpl_empty": {
     "desc": "Group 3C-1: 这里空空如也",
     "platforms": [
@@ -490,6 +1000,36 @@
   },
   "desktop.sc.tpl_inserted": {
     "desc": "Group 3C-1: 模板已插入",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.tpl_rename": {
+    "desc": "Template rename button",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.tpl_renamed": {
+    "desc": "Template renamed toast",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.tpl_save": {
+    "desc": "Template save button",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.tpl_saved": {
+    "desc": "Template saved toast",
+    "platforms": [
+      "web"
+    ]
+  },
+  "desktop.sc.tpl_unsaved": {
+    "desc": "Template unsaved indicator",
     "platforms": [
       "web"
     ]
