@@ -123,7 +123,7 @@ func TestInterceptors_ValidationRejects(t *testing.T) {
 		{
 			name:    "脚本运行方式非法",
 			payload: `{"rules":[{"id":"1","kind":"script","enabled":true,"filter":"~u /a","script":"a.rb","runtime":"ruby"}]}`,
-			mustHas: "auto / python",
+			mustHas: "auto / python / python3 / py",
 		},
 		{
 			name:    "脚本运行方式拒绝node",

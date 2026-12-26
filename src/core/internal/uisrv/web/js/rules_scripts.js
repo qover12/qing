@@ -62,7 +62,7 @@
       body: JSON.stringify({ name: name, content: content }) });
   }
   function deleteFile(name){
-    return reqJSON(API.file + '?name=' + encodeURIComponent(name), { method:'DELETE' });
+    return reqJSON(API.file + '?name=' + encodeURIComponent(name), { method:'DELETE', headers:{'Content-Type':'application/json'} });
   }
   function copyFile(from, to){
     return reqJSON(API.fileCopy, { method:'POST', headers:{'Content-Type':'application/json'},
@@ -82,7 +82,7 @@
     return reqJSON(API.logs + '?ruleId=' + encodeURIComponent(ruleId) + '&limit=' + (limit || 200));
   }
   function clearLogs(ruleId){
-    return reqJSON(API.logs + '?ruleId=' + encodeURIComponent(ruleId), { method:'DELETE' });
+    return reqJSON(API.logs + '?ruleId=' + encodeURIComponent(ruleId), { method:'DELETE', headers:{'Content-Type':'application/json'} });
   }
   function getRecentFlows(){ return reqJSON(API.recent); }
   function postDryRun(payload){
