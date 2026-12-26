@@ -259,6 +259,28 @@ func (s *Server) SetExtRules(rs []*ExtRule) {
 	s.rebuildExtCache()
 }
 
+// SetExtRulesByKind 仅替换指定 kind 的扩展规则，保留其他 kind 的规则不变。
+func (s *Server) SetExtRulesByKind(kind string, rs []*ExtRule) {
+	s.extFileMu.Lock()
+	s.mu.Lock()
+	merged := make([]*ExtRule, 0, len(s.extRules)+len(rs))
+	for _, r := range s.extRules {
+		if r != nil && r.Kind != kind {
+			merged = append(merged, r)
+		}
+	}
+	for _, r := range rs {
+		if r != nil {
+			merged = append(merged, r)
+		}
+	}
+	s.extRules = merged
+	s.mu.Unlock()
+	s.persistExtEnvelope(s.ExtConfig(), merged)
+	s.extFileMu.Unlock()
+	s.rebuildExtCache()
+}
+
 // LoadExtRules 启动时载入扩展规则（兼容新 envelope 与旧顶层数组格式）。
 func (s *Server) LoadExtRules() []*ExtRule {
 	path := s.extFilePath()

@@ -42,6 +42,164 @@ var EDX = (function(){
   var FIND_DEBOUNCE_DOC_MIN = 32 * 1024;
   var FIND_DEBOUNCE_MS = 80;
   var _cmHighlightExt = null;
+  var _cmPythonLang = null;
+
+  var PY_KEYWORDS = {
+    and: 1, as: 1, assert: 1, async: 1, await: 1, break: 1, case: 1, class: 1,
+    continue: 1, def: 1, del: 1, elif: 1, else: 1, except: 1, finally: 1, for: 1,
+    from: 1, global: 1, if: 1, import: 1, in: 1, is: 1, lambda: 1, match: 1,
+    nonlocal: 1, not: 1, or: 1, pass: 1, raise: 1, return: 1, try: 1, while: 1,
+    with: 1, yield: 1
+  };
+  var PY_BUILTINS = {
+    abs: 1, all: 1, any: 1, bool: 1, bytearray: 1, bytes: 1, callable: 1, chr: 1,
+    classmethod: 1, dict: 1, dir: 1, enumerate: 1, eval: 1, exec: 1, filter: 1,
+    float: 1, format: 1, frozenset: 1, getattr: 1, hasattr: 1, hash: 1, hex: 1,
+    id: 1, input: 1, int: 1, isinstance: 1, issubclass: 1, iter: 1, len: 1,
+    list: 1, map: 1, max: 1, min: 1, next: 1, object: 1, open: 1, ord: 1, pow: 1,
+    print: 1, property: 1, range: 1, repr: 1, reversed: 1, round: 1, set: 1,
+    setattr: 1, slice: 1, sorted: 1, staticmethod: 1, str: 1, sum: 1, super: 1,
+    tuple: 1, type: 1, vars: 1, zip: 1, Exception: 1, ValueError: 1, TypeError: 1,
+    KeyError: 1, RuntimeError: 1, IndexError: 1, AttributeError: 1
+  };
+
+  function pyConsumeString(stream, state){
+    var q = state.strQuote;
+    var triple = q.length === 3;
+    var ch = q[0];
+    while(!stream.eol()){
+      var next = stream.next();
+      if(next === '\\'){
+        if(!stream.eol()) stream.next();
+        continue;
+      }
+      if(triple){
+        if(next === ch && stream.match(ch + ch, true)){
+          state.strQuote = null;
+          return 'string';
+        }
+      } else if(next === ch){
+        state.strQuote = null;
+        return 'string';
+      }
+    }
+    if(!triple) state.strQuote = null;
+    return 'string';
+  }
+
+  function getPythonLang(Qc){
+    if(_cmPythonLang) return _cmPythonLang;
+    if(!Qc || !Qc.StreamLanguage || !Qc.tags) return [];
+    _cmPythonLang = Qc.StreamLanguage.define({
+      name: 'python',
+      languageData: { commentTokens: { line: '#' } },
+      tokenTable: {
+        comment: Qc.tags.lineComment,
+        keyword: Qc.tags.keyword,
+        self: Qc.tags.self,
+        atom: Qc.tags.atom,
+        bool: Qc.tags.bool,
+        null: Qc.tags.null,
+        string: Qc.tags.string,
+        number: Qc.tags.number,
+        meta: Qc.tags.meta,
+        operator: Qc.tags.operator,
+        punctuation: Qc.tags.punctuation,
+        bracket: Qc.tags.bracket,
+        property: Qc.tags.propertyName,
+        typeName: Qc.tags.typeName,
+        className: Qc.tags.className,
+        defName: Qc.tags.definition(Qc.tags.variableName),
+        func: Qc.tags.function(Qc.tags.variableName),
+        builtin: Qc.tags.standard(Qc.tags.variableName),
+        variable: Qc.tags.variableName
+      },
+      startState: function(){
+        return { strQuote: null, afterDef: null, afterDot: false };
+      },
+      copyState: function(st){
+        return { strQuote: st.strQuote, afterDef: st.afterDef, afterDot: st.afterDot };
+      },
+      token: function(stream, state){
+        if(state.strQuote) return pyConsumeString(stream, state);
+        if(stream.eatSpace()) return null;
+        var ch = stream.peek();
+        if(ch === '#'){
+          state.afterDef = null;
+          state.afterDot = false;
+          stream.skipToEnd();
+          return 'comment';
+        }
+        if(ch === '@' && stream.match(/^@[A-Za-z_][A-Za-z0-9_.]*/)){
+          state.afterDef = null;
+          state.afterDot = false;
+          return 'meta';
+        }
+        if(stream.match(/^(?:[rRuUbBfF]|[fF][rR]|[rR][fF]|[bB][rR]|[rR][bB])?(?:"""|'''|"|')/)){
+          var m = stream.current();
+          state.afterDef = null;
+          state.afterDot = false;
+          state.strQuote = m.slice(-3) === '"""' ? '"""' : (m.slice(-3) === "'''" ? "'''" : m.slice(-1));
+          return pyConsumeString(stream, state);
+        }
+        if(stream.match(/^0[xX][0-9a-fA-F_]+/) || stream.match(/^0[bB][01_]+/) || stream.match(/^0[oO][0-7_]+/) ||
+           stream.match(/^(?:\d[\d_]*\.[\d_]*|\.\d[\d_]*|\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?[jJ]?/)){
+          state.afterDef = null;
+          state.afterDot = false;
+          return 'number';
+        }
+        if(stream.match(/^[A-Za-z_][A-Za-z0-9_]*/)){
+          var word = stream.current();
+          if(state.afterDef === 'def'){
+            state.afterDef = null;
+            state.afterDot = false;
+            return 'defName';
+          }
+          if(state.afterDef === 'class'){
+            state.afterDef = null;
+            state.afterDot = false;
+            return 'className';
+          }
+          if(state.afterDot){
+            state.afterDot = false;
+            return stream.peek() === '(' ? 'func' : 'property';
+          }
+          if(PY_KEYWORDS[word]){
+            state.afterDef = (word === 'def' || word === 'class') ? word : null;
+            return 'keyword';
+          }
+          if(word === 'True' || word === 'False') return 'bool';
+          if(word === 'None') return 'null';
+          if(word === 'self' || word === 'cls') return 'self';
+          if(PY_BUILTINS[word]) return 'builtin';
+          if(stream.peek() === '(') return 'func';
+          return 'variable';
+        }
+        if(ch === '.'){
+          stream.next();
+          state.afterDot = true;
+          state.afterDef = null;
+          return 'punctuation';
+        }
+        state.afterDot = false;
+        state.afterDef = null;
+        if(ch === '(' || ch === ')' || ch === '[' || ch === ']' || ch === '{' || ch === '}'){
+          stream.next();
+          return 'bracket';
+        }
+        if(ch === ',' || ch === ';' || ch === ':'){
+          stream.next();
+          return 'punctuation';
+        }
+        if(stream.match(/^(?:->|:=|\*\*|\/\/|==|!=|<=|>=|<<|>>)/) || stream.match(/^[+\-*/%&|^~<>=!]/)){
+          return 'operator';
+        }
+        stream.next();
+        return null;
+      }
+    });
+    return _cmPythonLang;
+  }
 
   function getHighlightExt(Qc){
     if(_cmHighlightExt) return _cmHighlightExt;
@@ -62,6 +220,8 @@ var EDX = (function(){
       { tag: Qc.tags.variableName, color: 'var(--hl-variable, inherit)' },
       { tag: Qc.tags.typeName, color: 'var(--hl-type, inherit)' },
       { tag: Qc.tags.className, color: 'var(--hl-title-class, var(--hl-class, var(--hl-type, inherit)))' },
+      { tag: [Qc.tags.function(Qc.tags.variableName), Qc.tags.definition(Qc.tags.variableName)], color: 'var(--hl-title-function, var(--hl-title, var(--hl-attr, inherit)))' },
+      { tag: Qc.tags.standard(Qc.tags.variableName), color: 'var(--hl-built-in, var(--hl-type, inherit))' },
       { tag: Qc.tags.regexp, color: 'var(--hl-regexp, var(--hl-string, inherit))' },
       { tag: Qc.tags.escape, color: 'var(--hl-char-escape, var(--hl-regexp, var(--hl-literal, inherit)))' },
       { tag: [Qc.tags.link, Qc.tags.url], color: 'var(--hl-link, var(--hl-string, inherit))' },
@@ -395,6 +555,7 @@ var EDX = (function(){
   function detectType(st){
     var declared = '';
     try{ if(typeof st.opts.type === 'function') declared = String(st.opts.type() || '').toLowerCase(); }catch(e){}
+    if(declared === 'python' || declared === 'py') return 'python';
     if(declared === 'json' || declared === 'xml' || declared === 'html') return declared;
     // 只取前 256 字符做嗅探：CM6 的 doc.toString 是整篇复制（2.5MB 正文 × 每次 attach 太多）
     var head = '';
@@ -670,6 +831,9 @@ var EDX = (function(){
     var t = '';
     try{ t = (typeof opts.type === 'function') ? String(opts.type() || '') : ''; }catch(e){}
     t = String(t || '').toLowerCase();
+    if(t === 'python' || t === 'py'){
+      try{ return getPythonLang(Q); }catch(e){ return []; }
+    }
     // ：未声明 / 声明 text 时按内容嗅探（与 detectType 同口径）。
     // 以前只认声明 ⇒「类型=文本」的重写正文、断点执行器正文、WS 消息、重发正文全无色，
     // 而同一份 JSON 在详情视图有色 —— 旧的上色兜底（codeHL / paintReBodyHL）已被 CM6 短路。
@@ -823,6 +987,7 @@ var EDX = (function(){
       var t = '';
       try{ t = (typeof st.opts.type === 'function') ? String(st.opts.type() || '') : ''; }catch(e){}
       t = String(t || '').toLowerCase();
+      if(t === 'python' || t === 'py') return 'python';
       if(t === 'json' || t === 'xml' || t === 'html') return (t === 'html') ? 'xml' : t;
       try{
         var sn = sniff(view.state.doc.sliceString(0, 256));
@@ -1024,7 +1189,7 @@ var EDX = (function(){
   function autoQs(){
     alive();
     var t = document.getElementById('qsCode');
-    if(t) attach(t, { acts: '#qsActs', gutter: true, wrap: false, type: function(){ return 'text'; },
+    if(t) attach(t, { gutter: true, wrap: false, type: function(){ return 'python'; },
       onSel: function(from, _to, view){
         try{
           var p = document.getElementById('qsPos');

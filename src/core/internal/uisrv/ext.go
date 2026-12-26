@@ -30,13 +30,15 @@ import (
 
 // interceptorsPayload 是 /api/interceptors 的请求与响应体。
 type interceptorsPayload struct {
-	Config *proxy.ExtConfig `json:"config,omitempty"`
-	Rules  []*proxy.ExtRule `json:"rules,omitempty"`
+	Config    *proxy.ExtConfig `json:"config,omitempty"`
+	Rules     []*proxy.ExtRule `json:"rules,omitempty"`
+	RulesKind string           `json:"rulesKind,omitempty"`
 }
 
 func (a *Server) handleInterceptors(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
+		w.Header().Set("Cache-Control", "no-store")
 		cfg := a.srv.ExtConfig()
 		if cfg == nil {
 			cfg = &proxy.ExtConfig{}
@@ -48,6 +50,7 @@ func (a *Server) handleInterceptors(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, interceptorsPayload{Config: cfg, Rules: rules})
 
 	case http.MethodPut, http.MethodPost:
+		w.Header().Set("Cache-Control", "no-store")
 		raw, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
 		if err != nil {
 			http.Error(w, "read body: "+err.Error(), http.StatusBadRequest)
@@ -114,13 +117,41 @@ func (a *Server) handleInterceptors(w http.ResponseWriter, r *http.Request) {
 			if rules == nil {
 				rules = []*proxy.ExtRule{}
 			}
-			if err := validateExtRules(rules); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
+			if strings.TrimSpace(in.RulesKind) != "" {
+				kind := strings.ToLower(strings.TrimSpace(in.RulesKind))
+				if kind != proxy.ExtKindMirror && kind != proxy.ExtKindScript {
+					http.Error(w, i18n.TActive(i18n.KeyCoreExtBadKind, "n", 0, "kind", in.RulesKind), http.StatusBadRequest)
+					return
+				}
+				for i, rule := range rules {
+					if rule == nil {
+						http.Error(w, i18n.TActive(i18n.KeyCoreExtRuleEmpty, "n", i+1), http.StatusBadRequest)
+						return
+					}
+					if rule.Kind != kind {
+						http.Error(w, i18n.TActive(i18n.KeyCoreExtBadKind, "n", i+1, "kind", rule.Kind), http.StatusBadRequest)
+						return
+					}
+				}
+				if err := validateExtRules(rules); err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				a.srv.SetExtRulesByKind(kind, rules)
+				if kind == proxy.ExtKindMirror {
+					broadcastMirror = true
+				} else {
+					broadcastScript = true
+				}
+			} else {
+				if err := validateExtRules(rules); err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				a.srv.SetExtRules(rules)
+				broadcastMirror = true
+				broadcastScript = true
 			}
-			a.srv.SetExtRules(rules)
-			broadcastMirror = true
-			broadcastScript = true
 		}
 		if broadcastMirror {
 			a.broadcastConfigChanged("mirror")

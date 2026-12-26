@@ -39,7 +39,11 @@
   function bump(){ try{ localStorage.setItem(BUMP_KEY, String(Date.now())); }catch(e){} }
 
   function reqJSON(url, opt){
-    return fetch(url, opt).then(function(r){
+    var o = opt ? Object.assign({}, opt) : {};
+    if(!o.method || String(o.method).toUpperCase() === 'GET'){
+      if(!o.cache) o.cache = 'no-store';
+    }
+    return fetch(url, o).then(function(r){
       if(!r.ok){
         return r.text().then(function(t){
           var err = new Error(t || ('HTTP ' + r.status));
@@ -192,7 +196,8 @@
     searchOpen: false,
     renaming: null,
     open: {},
-    menuBg: false
+    menuBg: false,
+    loadSeq: 0
   };
 
   function scriptRules(){ return L.rules.filter(function(r){ return r.kind === 'script'; }); }
@@ -360,13 +365,16 @@
     return table;
   }
   function reloadList(){
+    var seq = ++L.loadSeq;
     return getInter().then(function(j){
+      if(seq !== L.loadSeq) return;
       L.cfg = j.config || {};
       if(!Array.isArray(L.cfg.scriptFolders)) L.cfg.scriptFolders = [];
       L.rules = j.rules || [];
       L.loaded = true;
       renderList();
     }).catch(function(e){
+      if(seq !== L.loadSeq) return;
       var b = document.getElementById('qsBody');
       if(b){
         ensureScriptTable(b);
@@ -480,8 +488,15 @@
     persistRules(QI18N.t('sc.renamed'));
   }
 
+  function putScriptRules(extraCfg){
+    var payload = { rulesKind: 'script', rules: scriptRules() };
+    if(extraCfg) payload.config = extraCfg;
+    ++L.loadSeq;
+    return putInter(payload);
+  }
+
   function persistRules(msg){
-    return putInter({ rules: L.rules }).then(function(j){
+    return putScriptRules().then(function(j){
       if(j && j.rules) L.rules = j.rules;
       renderList(); bump();
       if(msg) qtoast(msg);
@@ -544,20 +559,32 @@
       method: 'ANY', url: '', filter: '', script: 'scripts/' + base + '.py',
       runtime: 'python', phase: 'both', folder: folder || ''
     };
-    L.rules.unshift(r);
-    L.sel = new Set([id]); L.selF.clear(); L.focus = id;
     var code = defaultCode('python');
-    // 先落盘脚本文件，再存规则，最后打开编辑器 —— 顺序反了的话编辑器会读到空文件。
+    var seq = 0;
+    // 先落盘脚本文件，再拉取最新脚本规则并按 rulesKind=script 写入，最后打开编辑器 ——
+    // 防止 saveFile 期间并发的 reloadList() 或镜像窗修改覆盖彼此的规则。
     saveFile(base + '.py', code)
-      .then(function(){ return putInter({ rules: L.rules }); })
+      .then(function(){ return getInter(); })
+      .then(function(cur){
+        var freshScripts = (cur && Array.isArray(cur.rules))
+          ? cur.rules.filter(function(x){ return x && x.kind === 'script' && x.id !== id; })
+          : [];
+        seq = ++L.loadSeq;
+        return putInter({ rulesKind: 'script', rules: [r].concat(freshScripts) });
+      })
       .then(function(j){
-        if(j && j.rules) L.rules = j.rules;
-        renderList(); bump(); openEditor(id);
+        L.sel = new Set([id]); L.selF.clear(); L.focus = id;
+        if(seq === L.loadSeq && j && j.rules){
+          L.rules = j.rules;
+          renderList();
+        } else {
+          L.rules = [r].concat(L.rules.filter(function(x){ return x && x.id !== id; }));
+          renderList();
+        }
+        bump(); openEditor(id);
       })
       .catch(function(e){
-        // 失败就把本地草稿撤掉，避免列表里留一条「假装存在」的规则
-        L.rules = L.rules.filter(function(x){ return x.id !== id; });
-        renderList(); reloadList();
+        reloadList();
         qtoast(QI18N.t('sc.new_fail', { msg: e.message }));
       });
   }
@@ -614,7 +641,7 @@
         var keptIds = new Set(L.rules.map(function(r){ return r.id; }));
         var deletedScripts = prevScripts.filter(function(r){ return !keptIds.has(r.id); });
         L.cfg.scriptFolders = nextFs;
-        putInter({ config: { scriptFolders: nextFs }, rules: L.rules }).then(function(j){
+        putScriptRules({ scriptFolders: nextFs }).then(function(j){
           if(j && j.config) L.cfg = j.config;
           if(j && j.rules) L.rules = j.rules;
           cleanupDeletedManagedFiles(deletedScripts, L.rules);
@@ -640,7 +667,7 @@
         var deletedScripts = prevScripts.filter(function(r){ return !keptIds.has(r.id); });
         selFolders.forEach(function(f){ L.selF.delete(f); Object.keys(L.open).forEach(function(k){ if(window.QRFOLDER && QRFOLDER.isSameOrDescendant(k, f)) delete L.open[k]; }); });
         selIds.forEach(function(id){ L.sel.delete(id); });
-        putInter({ config: { scriptFolders: res.folders }, rules: L.rules }).then(function(j){
+        putScriptRules({ scriptFolders: res.folders }).then(function(j){
           if(j && j.config) L.cfg = j.config;
           if(j && j.rules) L.rules = j.rules;
           cleanupDeletedManagedFiles(deletedScripts, L.rules);
@@ -723,7 +750,7 @@
     L.open = {};
     openS.forEach(function(k){ L.open[k] = true; });
     L.cfg.scriptFolders = res.folders;
-    putInter({ config: { scriptFolders: res.folders }, rules: L.rules }).then(function(j2){
+    putScriptRules({ scriptFolders: res.folders }).then(function(j2){
       if(j2 && j2.config) L.cfg = j2.config;
       if(j2 && j2.rules) L.rules = j2.rules;
       renderList(); bump();
@@ -745,7 +772,7 @@
         if(res.newPath === oldName) return;
         L.open = {};
         openS.forEach(function(k){ L.open[k] = true; });
-        putInter({ config: { scriptFolders: res.folders }, rules: L.rules }).then(function(j){
+        putScriptRules({ scriptFolders: res.folders }).then(function(j){
           if(j && j.config) L.cfg = j.config;
           if(j && j.rules) L.rules = j.rules;
           renderList(); bump(); qtoast(QI18N.t('rl.renamed_to', { name: res.newPath }));
@@ -792,7 +819,10 @@
   }
 
   function openEditor(id){
-    try{ localStorage.setItem(EDIT_KEY, id); }catch(e){}
+    try{
+      localStorage.setItem(EDIT_KEY, id);
+      localStorage.setItem(EDIT_KEY + '.ts', String(Date.now()));
+    }catch(e){}
     if(window.openScriptEditWindow) { if(window.openScriptEditWindow()) return; }
     qtoast(QI18N.t('sc.desktop_only_ed'));
   }
@@ -1201,7 +1231,7 @@
           if(window.QRFOLDER) fs = QRFOLDER.ensureAncestors(fs);
           Promise.all(uploads).then(function(){
             L.rules = L.rules.concat(added);
-            return putInter({ config: { scriptFolders: fs }, rules: L.rules });
+            return putScriptRules({ scriptFolders: fs });
           }).then(function(res){
             if(res && res.config) L.cfg = res.config;
             if(res && res.rules) L.rules = res.rules;
@@ -1417,6 +1447,11 @@
     extPath: '',
     code: '',
     dirty: false,
+    codeDirty: false,
+    ruleDirty: false,
+    loadSeq: 0,
+    editTs: '',
+    lastLoadedId: '',
     timer: 0,
     console: true,
     lang: 'python',
@@ -1577,6 +1612,100 @@
     return id;
   }
 
+  function readEditTs(){
+    try{ return localStorage.getItem(EDIT_KEY + '.ts') || ''; }catch(e){ return ''; }
+  }
+
+  function clearEditorTimers(){
+    clearTimeout(E.timer); E.timer = 0;
+    clearTimeout(ruleTimer); ruleTimer = 0;
+    clearTimeout(E.filterTimer); E.filterTimer = 0;
+  }
+
+  function flushPendingBeforeSwitch(){
+    var oldRule = E.rule;
+    var oldFile = E.file;
+    var oldExt = E.external;
+    var oldCodeDirty = E.codeDirty;
+    var oldRuleDirty = E.ruleDirty;
+    var oldCode = E.code;
+    var oldMatchMode = E.matchMode;
+    var oldUrlDraft = E.urlDraft;
+    var oldFilterDraft = E.filterDraft;
+    var ta = document.getElementById('qsCode');
+    if(!oldExt && ta && window.EDX){
+      try{ if(typeof EDX.flush === 'function') EDX.flush(ta); }catch(e){}
+      try{ if(typeof EDX.getValue === 'function') oldCode = String(EDX.getValue(ta) || ''); }catch(e){}
+    }
+    clearEditorTimers();
+    if(!oldExt && oldFile && oldCodeDirty && oldRule){
+      saveFile(oldFile, oldCode).catch(function(){});
+    }
+    if(oldRule && oldRuleDirty){
+      var oldMatch = oldMatchMode === 'filter' ? String(oldFilterDraft || '').trim() : String(oldUrlDraft || '').trim();
+      if(!(oldRule.enabled !== false && !oldMatch)){
+        var oldPatch = {
+          name: oldRule.name,
+          method: oldRule.method,
+          url: oldMatchMode === 'url' ? oldUrlDraft : '',
+          filter: oldMatchMode === 'filter' ? oldFilterDraft : '',
+          phase: oldRule.phase || 'both',
+          runtime: 'python',
+          enabled: oldRule.enabled,
+          folder: oldRule.folder,
+          script: oldRule.script
+        };
+        persistRulePatchById(oldRule.id, oldPatch).catch(function(){});
+      }
+    }
+  }
+
+  function ruleMetaDiffers(a, b){
+    if(!a || !b) return true;
+    return (a.name || '') !== (b.name || '')
+      || (a.enabled !== false) !== (b.enabled !== false)
+      || String(a.url || '') !== String(b.url || '')
+      || String(a.filter || '') !== String(b.filter || '')
+      || String(a.method || 'ANY').toUpperCase() !== String(b.method || 'ANY').toUpperCase()
+      || String(a.phase || 'both') !== String(b.phase || 'both')
+      || String(a.script || '') !== String(b.script || '')
+      || String(a.folder || '') !== String(b.folder || '');
+  }
+
+  function syncEditorTarget(forceVerify){
+    var targetId = pickEditedRule();
+    var ts = readEditTs();
+    var curId = E.rule ? E.rule.id : E.lastLoadedId;
+    if(targetId !== curId || (!E.rule && targetId)){
+      flushPendingBeforeSwitch();
+      loadEditor();
+      return;
+    }
+    if(forceVerify || (ts && ts !== E.editTs)){
+      E.editTs = ts;
+      if(!E.rule){
+        loadEditor();
+        return;
+      }
+      if(!E.sse) loadAndStreamLogs(E.rule.id);
+      var checkSeq = E.loadSeq;
+      var checkId = E.rule.id;
+      getInter().then(function(j){
+        if(checkSeq !== E.loadSeq) return;
+        var srvRule = (j && Array.isArray(j.rules) ? j.rules : []).filter(function(r){
+          return r && r.kind === 'script' && r.id === checkId;
+        })[0] || null;
+        if(!srvRule){
+          loadEditor();
+          return;
+        }
+        if(!E.dirty && ruleMetaDiffers(E.rule, srvRule)){
+          loadEditor();
+        }
+      }).catch(function(){});
+    }
+  }
+
   function mountEditor(){
     document.body.classList.add('scripteditwin');
     document.title = QI18N.t('sc.win_editor');
@@ -1587,6 +1716,19 @@
     document.body.appendChild(root);
     loadEditor();
     window.addEventListener('beforeunload', closeLogStream);
+    window.addEventListener('storage', function(ev){
+      if(ev && (ev.key === EDIT_KEY || ev.key === EDIT_KEY + '.ts')){
+        syncEditorTarget(true);
+      }
+    });
+    window.addEventListener('qing:win-vis', function(ev){
+      if(ev && ev.detail && ev.detail.visible === false){
+        if(E.codeDirty || E.ruleDirty) flushPendingBeforeSwitch();
+        closeLogStream();
+      } else {
+        syncEditorTarget(true);
+      }
+    });
     window.addEventListener('focus', function(){
       var ins = '';
       try{ ins = localStorage.getItem(TPL_KEY) || ''; }catch(e){}
@@ -1601,7 +1743,7 @@
           if(window.EDX && typeof EDX.setValue === 'function') EDX.setValue(ta, ins);
           else ta.value = ins;
           E.code = ins;
-          E.dirty = true;
+          E.codeDirty = true;
           setSavedState();
           paintCode();
           updatePos(ta);
@@ -1609,17 +1751,27 @@
           E.timer = setTimeout(flushCode, 400);
           qtoast(QI18N.t('sc.tpl_inserted'));
         }
+        return;
       }
+      syncEditorTarget(false);
     });
     try{ if(typeof hideBootMask === 'function') hideBootMask(); }catch(e){}
   }
 
   function loadEditor(){
+    clearEditorTimers();
+    var seq = ++E.loadSeq;
     var id = pickEditedRule();
+    E.editTs = readEditTs();
+    E.lastLoadedId = id;
     return getInter().then(function(j){
+      if(seq !== E.loadSeq) return;
       E.cfg = j.config || {};
       E.rule = (j.rules || []).filter(function(r){ return r.id === id && r.kind === 'script'; })[0] || null;
       if(!E.rule){
+        E.codeDirty = false;
+        E.ruleDirty = false;
+        E.dirty = false;
         closeLogStream();
         document.getElementById('qsEd').innerHTML =
           '<div class="qs-msg">' + qesc(QI18N.t('sc.no_edit_target')) + '</div>';
@@ -1635,11 +1787,14 @@
       E.file = managedName(E.rule.script);
       E.external = !E.file;
       E.extPath = E.external ? String(E.rule.script || '') : '';
+      E.codeDirty = false;
+      E.ruleDirty = false;
       E.dirty = false;
       E.filterValid = true;
       E.filterErr = '';
       if(E.external){
         return getFileByRule(E.rule.id).then(function(f){
+          if(seq !== E.loadSeq) return;
           E.code = (f && f.content) || '';
           E.extPath = (f && f.path) || E.rule.script || '';
           var banner = (f && f.exists === false)
@@ -1648,12 +1803,14 @@
           renderEditor(banner, !(f && f.exists !== false));
           loadAndStreamLogs(E.rule.id);
         }).catch(function(e){
+          if(seq !== E.loadSeq) return;
           E.code = '';
           renderEditor(QI18N.t('sc.read_file_fail', { msg: e.message }), true);
           loadAndStreamLogs(E.rule.id);
         });
       }
       return getFile(E.file).then(function(f){
+        if(seq !== E.loadSeq) return;
         E.code = (f && f.content) || '';
         if((!f || !f.exists) && !E.code){
           E.code = defaultCode();
@@ -1662,11 +1819,13 @@
         renderEditor('');
         loadAndStreamLogs(E.rule.id);
       }).catch(function(e){
+        if(seq !== E.loadSeq) return;
         E.code = '';
         renderEditor(QI18N.t('sc.read_file_fail', { msg: e.message }), true);
         loadAndStreamLogs(E.rule.id);
       });
     }).catch(function(e){
+      if(seq !== E.loadSeq) return;
       closeLogStream();
       document.getElementById('qsEd').innerHTML =
         '<div class="qs-msg">' + qesc(QI18N.t('sc.read_cfg_fail', { msg: e.message })) + '</div>';
@@ -2147,7 +2306,7 @@
         var mask = document.getElementById('qsMask');
         if(mask && mask.classList.contains('on')) return false;
         return !!(root && document.body.classList.contains('scripteditwin'));
-      }, function(){ flushCode(); flushRule(); });
+      }, function(){ saveEditorAll(); });
     }
     syncUrlGuard();
     if(E.console) bindConsoleEvents();
@@ -2217,7 +2376,7 @@
       runFilterValidation(E.filterDraft).then(function(){ syncUrlGuard(); });
     };
     document.getElementById('qsMethod').onchange = function(e){ E.rule.method = e.target.value; scheduleRuleSave(); };
-    document.getElementById('qsSaveBtn').onclick = function(){ flushCode(); flushRule(); };
+    document.getElementById('qsSaveBtn').onclick = function(){ saveEditorAll(); };
     document.getElementById('qsCopyBtn').onclick = function(){
       qCopyText(E.code, { okMsg: QI18N.t('sc.copied_code'), errMsg: QI18N.t('common.copy_failed'), toastFn: qtoast });
     };
@@ -2391,7 +2550,7 @@
 
   function onCodeInput(ta){
     E.code = ta.value;
-    E.dirty = true;
+    E.codeDirty = true;
     setSavedState();
     paintCode();
     updatePos(ta);
@@ -2407,6 +2566,7 @@
   }
 
   function setSavedState(){
+    E.dirty = !!(E.codeDirty || E.ruleDirty);
     var dot = document.getElementById('qsDot');
     var txt = document.getElementById('qsSaved');
     if(dot) dot.classList.toggle('dirty', E.dirty);
@@ -2415,15 +2575,29 @@
 
   function flushCode(){
     if(E.external || !E.file || !E.rule) return Promise.resolve();
+    var seq = E.loadSeq;
+    var file = E.file;
     if(typeof EDX === 'object' && EDX && typeof EDX.flush === 'function') EDX.flush(document.getElementById('qsCode'));
     var ta = document.getElementById('qsCode');
     if(ta && window.EDX && typeof EDX.getValue === 'function') E.code = String(EDX.getValue(ta) || '');
     clearTimeout(E.timer);
-    return saveFile(E.file, E.code).then(function(){
-      E.dirty = false;
+    return saveFile(file, E.code).then(function(){
+      if(seq !== E.loadSeq) return;
+      E.codeDirty = false;
       setSavedState();
       bump();
-    }).catch(function(e){ qtoast(QI18N.t('common.save_failed', { msg: e.message })); E.dirty = true; setSavedState(); });
+    }).catch(function(e){
+      if(seq !== E.loadSeq) return;
+      qtoast(QI18N.t('common.save_failed', { msg: e.message }));
+      E.codeDirty = true;
+      setSavedState();
+    });
+  }
+
+  function saveEditorAll(){
+    return flushRule().then(function(ok){
+      if(ok) return flushCode();
+    });
   }
 
   function syncUrlGuard(){
@@ -2458,43 +2632,52 @@
   function scheduleRuleSave(){
     clearTimeout(ruleTimer);
     if(!E.rule){ setSavedState(); return; }
+    E.ruleDirty = true;
+    setSavedState();
     var enabled = E.rule.enabled !== false;
-    if(enabled && !activeMatchText()){ setSavedState(); return; }
-    if(E.matchMode === 'filter' && E.filterDraft.trim() && !E.filterValid){ setSavedState(); return; }
+    if(enabled && !activeMatchText()) return;
+    if(E.matchMode === 'filter' && E.filterDraft.trim() && !E.filterValid) return;
     ruleTimer = setTimeout(flushRule, 600);
   }
 
-  function persistCurrentRulePatch(patch){
+  function persistRulePatchById(targetId, patch){
     return getInter().then(function(j){
-      var rules = j.rules || [];
+      var all = (j && Array.isArray(j.rules)) ? j.rules : [];
       var hit = false;
-      rules = rules.map(function(r){
-        if(r.id !== E.rule.id) return r;
+      var scriptList = all.filter(function(r){ return r && r.kind === 'script'; }).map(function(r){
+        if(r.id !== targetId) return r;
         hit = true;
         return Object.assign({}, r, patch);
       });
       if(!hit) throw new Error(QI18N.t('sc.rule_deleted'));
-      return putInter({ rules: rules });
+      return putInter({ rulesKind: 'script', rules: scriptList });
     }).then(function(){ bump(); });
   }
 
+  function persistCurrentRulePatch(patch){
+    var targetId = E.rule ? E.rule.id : '';
+    return persistRulePatchById(targetId, patch);
+  }
+
   function flushRule(){
-    if(!E.rule) return Promise.resolve();
+    if(!E.rule) return Promise.resolve(false);
+    var seq = E.loadSeq;
     clearTimeout(ruleTimer);
     var enabled = E.rule.enabled !== false;
     var matchStr = activeMatchText();
     if(enabled && !matchStr){
       qtoast(QI18N.t('sc.fill_match_save'));
-      E.dirty = true; setSavedState(); syncUrlGuard();
-      return Promise.resolve();
+      E.ruleDirty = true; setSavedState(); syncUrlGuard();
+      return Promise.resolve(false);
     }
     var saveWithFilterCheck = E.matchMode === 'filter' && matchStr
       ? runFilterValidation(E.filterDraft)
       : Promise.resolve(true);
     return saveWithFilterCheck.then(function(valid){
+      if(seq !== E.loadSeq) return false;
       if(!valid){
-        E.dirty = true; setSavedState(); syncUrlGuard();
-        return;
+        E.ruleDirty = true; setSavedState(); syncUrlGuard();
+        return false;
       }
       var patch = {
         name: E.rule.name,
@@ -2508,11 +2691,20 @@
         script: E.rule.script
       };
       return persistCurrentRulePatch(patch).then(function(){
-        E.dirty = false;
+        if(seq !== E.loadSeq) return false;
+        E.ruleDirty = false;
         setSavedState();
         syncUrlGuard();
+        return true;
       });
-    }).catch(function(e){ qtoast(QI18N.t('common.save_failed', { msg: e.message })); });
+    }).catch(function(e){
+      if(seq === E.loadSeq){
+        E.ruleDirty = true;
+        setSavedState();
+        qtoast(QI18N.t('common.save_failed', { msg: e.message }));
+      }
+      return false;
+    });
   }
 
   function openTplWindow(){
@@ -2801,15 +2993,42 @@
     var code = cur ? (cur.code || '') : '';
     var pre = document.getElementById('qsTplCode');
     var ed = document.getElementById('qsTplEdit');
+    var gutter = document.getElementById('qsTplGutter');
+    var cmWrap = ed && ed._edx && ed._edx.h ? ed._edx.h.wrap : null;
     if(isMineEditable){
       T.draft = code;
       if(pre) pre.style.display = 'none';
-      if(ed){ ed.hidden = false; ed.value = code; }
+      if(ed){
+        if(window.EDX && typeof EDX.attach === 'function'){
+          if(!ed.dataset.edx){
+            ed.hidden = false;
+            ed.value = code;
+            EDX.attach(ed, { gutter: true, wrap: false, type: function(){ return 'python'; } });
+            cmWrap = ed._edx && ed._edx.h ? ed._edx.h.wrap : null;
+            if(cmWrap){
+              cmWrap.style.position = 'absolute';
+              cmWrap.style.inset = '0';
+              cmWrap.style.height = '100%';
+            }
+          }
+          if(cmWrap) cmWrap.style.display = '';
+          if(gutter) gutter.style.display = 'none';
+          ed.hidden = true;
+          T.syncing = true;
+          try{ EDX.setValue(ed, code); } finally { T.syncing = false; }
+        } else {
+          if(gutter) gutter.style.display = '';
+          ed.hidden = false;
+          ed.value = code;
+        }
+      }
     } else {
+      if(cmWrap) cmWrap.style.display = 'none';
+      if(gutter) gutter.style.display = '';
       if(ed) ed.hidden = true;
       if(pre){ pre.style.display = ''; pre.innerHTML = highlight(code, 'python'); }
     }
-    paintTplGutter(code);
+    if(!(isMineEditable && cmWrap && cmWrap.style.display !== 'none')) paintTplGutter(code);
     var hint = document.getElementById('qsTplHint');
     if(hint){
       if(isMineEditable && T.dirty){
@@ -2837,7 +3056,8 @@
     var cur = tplCurrent();
     if(!cur) return Promise.resolve();
     var ed = document.getElementById('qsTplEdit');
-    cur.code = ed ? ed.value : T.draft;
+    if(ed && window.EDX && typeof EDX.flush === 'function') EDX.flush(ed);
+    cur.code = ed ? ((window.EDX && typeof EDX.getValue === 'function') ? String(EDX.getValue(ed) || '') : ed.value) : T.draft;
     cur.updated = nowStamp();
     return saveTpl(T.items).then(function(){
       T.dirty = false;
@@ -2859,9 +3079,10 @@
     var ed = document.getElementById('qsTplEdit');
     if(ed){
       ed.addEventListener('input', function(){
+        if(T.syncing) return;
         T.draft = ed.value;
         T.dirty = true;
-        paintTplGutter(ed.value);
+        if(!(ed._edx && ed._edx.h)) paintTplGutter(ed.value);
         var hint = document.getElementById('qsTplHint');
         if(hint) hint.innerHTML = '<span class="qs-tpl-dirty"></span>' + qesc(QI18N.t('sc.tpl_unsaved'));
       });
@@ -3018,17 +3239,27 @@
       }
 
       function toggleSingle(id, rowEl){
-        var r = allRules.find(function(x){ return x && x.kind === 'script' && x.id === id; });
-        if(!r) return Promise.resolve(null);
-        r.enabled = !(r.enabled !== false);
-        if(rowEl){
-          var ck = rowEl.querySelector('.ctxchk');
+        var ck = rowEl ? rowEl.querySelector('.ctxchk') : null;
+        var prevText = ck ? ck.textContent : '';
+        return getInter().then(function(j){
+          var freshScripts = (j && Array.isArray(j.rules) ? j.rules : []).filter(function(x){
+            return x && x.kind === 'script';
+          });
+          var r = freshScripts.find(function(x){ return x.id === id; });
+          if(!r) throw new Error(QI18N.t('sc.rule_deleted'));
+          r.enabled = !(r.enabled !== false);
           if(ck) ck.textContent = r.enabled ? '✓' : '';
-        }
-        return putInter({ config: cfgData, rules: allRules }).then(function(){
-          if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
-          qtoast(QI18N.t(r.enabled ? 'rl.rule_enabled_name' : 'rl.rule_disabled_name', { name: r.name || QI18N.t('rl.unnamed') }));
-          return r.enabled;
+          return putInter({ rulesKind: 'script', rules: freshScripts }).then(function(res){
+            if(res && Array.isArray(res.rules)) allRules = res.rules;
+            else allRules = freshScripts;
+            if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+            qtoast(QI18N.t(r.enabled ? 'rl.rule_enabled_name' : 'rl.rule_disabled_name', { name: r.name || QI18N.t('rl.unnamed') }));
+            return r.enabled;
+          });
+        }).catch(function(err){
+          if(ck) ck.textContent = prevText;
+          qtoast(QI18N.t('common.save_failed', { msg: err.message }));
+          return null;
         });
       }
 

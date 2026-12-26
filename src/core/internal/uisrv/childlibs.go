@@ -87,7 +87,7 @@ var childLibNeedsByRoute = map[string]childLibNeeds{
 	"/bpresp":      {editor: true, hljs: true, detailDecode: true},
 	"/rewriteedit": {editor: true, hljs: true, rewriteEditor: true},
 	"/scriptedit":  {editor: true, hljs: true, scripts: true},
-	"/scripttpl":   {hljs: true, scripts: true},
+	"/scripttpl":   {editor: true, hljs: true, scripts: true},
 	"/ai":          {hljs: true, ai: true, throttleMcp: true},
 }
 

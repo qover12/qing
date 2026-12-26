@@ -210,7 +210,7 @@ function itcRenderTabs(){
 // ---------- 读写 ----------
 async function itcLoad(){
   try{
-    const r = await fetch(CORE + '/api/interceptors');
+    const r = await fetch(CORE + '/api/interceptors', { cache: 'no-store' });
     if(!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     itcS.cfg = j.config || { mirrorEnabled:false, scriptEnabled:false, mirrorFolders:[], scriptFolders:[] };
@@ -225,10 +225,17 @@ async function itcLoad(){
 // itcSave：只提交这次真正变动的那部分（config / rules），走局部更新契约。
 async function itcSave(patch, okMsg){
   try{
+    let bodyPatch = patch;
+    if(patch && Array.isArray(patch.rules) && !patch.rulesKind && (itcS.kind === 'mirror' || itcS.kind === 'script')){
+      bodyPatch = Object.assign({}, patch, {
+        rulesKind: itcS.kind,
+        rules: patch.rules.filter(r => r && r.kind === itcS.kind),
+      });
+    }
     const r = await fetch(CORE + '/api/interceptors', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
+      body: JSON.stringify(bodyPatch),
     });
     if(!r.ok){
       const t = await r.text();
@@ -1189,6 +1196,12 @@ async function initInterceptWindow(){
     if(hit){ if(!itcFocusRule(hit.kind, hit.id)) toast(QI18N.t('mr.rule_missing')); }
     else if(typeof MIRROR_WIN !== 'undefined' && MIRROR_WIN && takeMirrorAddIntent()) itcDlgOpen(null);
   });
+  window.addEventListener('qing:win-vis', async (e) => {
+    if(!e || !e.detail || e.detail.visible !== false){
+      await itcLoad();
+      itcRender();
+    }
+  });
 
   if(typeof window.subscribeConfigChanges === 'function'){
     const domains = (typeof MIRROR_WIN !== 'undefined' && MIRROR_WIN) ? ['mirror']
@@ -1388,26 +1401,38 @@ function openInterceptWin(kind){
       m.innerHTML = h;
     };
 
-    const saveRulesNow = async () => {
-      await fetch(CORE + '/api/interceptors', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ config: cfgData, rules: allRules }),
-      });
-      if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
-    };
-
     const toggleSingle = async (id, rowEl) => {
-      const r = allRules.find(x => x && x.kind === kind && x.id === id);
-      if(!r) return null;
-      r.enabled = !(r.enabled !== false);
-      if(rowEl){
-        const ck = rowEl.querySelector('.ctxchk');
+      const ck = rowEl ? rowEl.querySelector('.ctxchk') : null;
+      const prevText = ck ? ck.textContent : '';
+      try{
+        const gr = await fetch(CORE + '/api/interceptors', { cache: 'no-store' });
+        if(!gr.ok) throw new Error('HTTP ' + gr.status);
+        const gj = await gr.json();
+        const freshKindRules = (Array.isArray(gj.rules) ? gj.rules : []).filter(x => x && x.kind === kind);
+        const r = freshKindRules.find(x => x && x.id === id);
+        if(!r) return null;
+        r.enabled = !(r.enabled !== false);
         if(ck) ck.textContent = r.enabled ? '✓' : '';
+        const pr = await fetch(CORE + '/api/interceptors', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rulesKind: kind, rules: freshKindRules }),
+        });
+        if(!pr.ok){
+          const txt = await pr.text();
+          throw new Error(txt || ('HTTP ' + pr.status));
+        }
+        const pj = await pr.json();
+        if(pj && Array.isArray(pj.rules)) allRules = pj.rules;
+        else allRules = freshKindRules;
+        if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+        toast(QI18N.t(r.enabled ? 'rl.rule_enabled_name' : 'rl.rule_disabled_name', { name: r.name || QI18N.t('rl.unnamed') }));
+        return r.enabled;
+      }catch(e){
+        if(ck) ck.textContent = prevText;
+        toast(QI18N.t('common.save_failed', { msg: e.message || e }));
+        return null;
       }
-      await saveRulesNow();
-      toast(QI18N.t(r.enabled ? 'rl.rule_enabled_name' : 'rl.rule_disabled_name', { name: r.name || QI18N.t('rl.unnamed') }));
-      return r.enabled;
     };
 
     const openFolderCascade = (el, fp) => {
