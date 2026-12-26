@@ -57,3 +57,45 @@ func TestWriteSSEBatchAndStripTLS(t *testing.T) {
 		t.Fatalf("解析批量帧失败: got=%+v err=%v", got, err)
 	}
 }
+
+func TestScriptLogsStrippingAndDetailPreservation(t *testing.T) {
+	f := &proxy.Flow{
+		ID:         "201",
+		Method:     "GET",
+		URL:        "https://a.test/script",
+		Host:       "a.test",
+		Path:       "/script",
+		StatusCode: 200,
+		RespBody:   `{"ok":true}`,
+		ScriptLogs: []proxy.FlowScriptLog{
+			{RuleID: "r1", RuleName: "logger", Phase: "request", Action: "noop", Logs: []string{"hi"}},
+		},
+	}
+
+	// 1. stripStreamFlow strips ScriptLogs without mutating original Flow.
+	streamed := stripStreamFlow(f)
+	if len(streamed.ScriptLogs) != 0 {
+		t.Fatalf("stripStreamFlow must strip ScriptLogs, got %+v", streamed.ScriptLogs)
+	}
+	if len(f.ScriptLogs) != 1 {
+		t.Fatalf("stripStreamFlow mutated original Flow.ScriptLogs")
+	}
+
+	// 2. liteFlows (import tab list) strips ScriptLogs without mutating original Flow.
+	listed := liteFlows([]*proxy.Flow{f})
+	if len(listed) != 1 || len(listed[0].ScriptLogs) != 0 {
+		t.Fatalf("liteFlows must strip ScriptLogs, got %+v", listed)
+	}
+	if len(f.ScriptLogs) != 1 {
+		t.Fatalf("liteFlows mutated original Flow.ScriptLogs")
+	}
+
+	// 3. liteFlowDetail (GET /api/flow/{id}?lite=1) preserves ScriptLogs while stripping bodies.
+	detail := liteFlowDetail(f)
+	if detail.RespBody != "" || !detail.RespBodyLite {
+		t.Fatalf("liteFlowDetail must strip RespBody, got %+v", detail)
+	}
+	if len(detail.ScriptLogs) != 1 || detail.ScriptLogs[0].RuleName != "logger" || detail.ScriptLogs[0].Logs[0] != "hi" {
+		t.Fatalf("liteFlowDetail must preserve ScriptLogs, got %+v", detail.ScriptLogs)
+	}
+}

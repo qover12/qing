@@ -13,7 +13,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import http as _http
-import io
 import json
 import os
 import sys
@@ -622,16 +621,31 @@ class HTTPFlow:
         self.killed = True
 
 
+def _format_log_arg(val: Any) -> str:
+    if isinstance(val, (dict, list)):
+        try:
+            return json.dumps(val, ensure_ascii=False)
+        except (TypeError, ValueError, RecursionError):
+            return _to_str(val)
+    return _to_str(val)
+
+
 class _CtxLogger:
     def _emit(self, level: str, msg: Any, args: tuple) -> None:
-        text = _to_str(msg)
-        if args:
-            try:
-                text = text % args
-            except Exception:
-                text = text + " " + " ".join(_to_str(a) for a in args)
-        for line in text.splitlines() or [""]:
-            _append_log("[%s] %s" % (level, line))
+        if not args:
+            text = _format_log_arg(msg)
+        else:
+            formatted: Optional[str] = None
+            if isinstance(msg, str):
+                try:
+                    formatted = msg % args
+                except Exception:
+                    formatted = None
+            if formatted is not None:
+                text = formatted
+            else:
+                text = " ".join(_format_log_arg(x) for x in (msg, *args))
+        _append_log("[%s] %s" % (level, text))
 
     def debug(self, msg: Any, *args: Any) -> None:
         self._emit("DEBUG", msg, args)
@@ -796,12 +810,61 @@ def _run_hook(entry: Dict[str, Any], flow: HTTPFlow, phase: str) -> None:
             fn(flow)
 
 
-def _flush_captured(buf: io.StringIO, prefix: str = "") -> None:
-    text = buf.getvalue()
-    if not text:
-        return
-    for line in text.splitlines():
-        _append_log(prefix + line)
+class _LogStream:
+    """Line-buffered stream replacing sys.stdout/sys.stderr in chronological order."""
+
+    encoding = "utf-8"
+    errors = "replace"
+    closed = False
+
+    def __init__(self, prefix: str = "") -> None:
+        self._prefix = prefix
+        self._buf: List[str] = []
+
+    def _emit_buffer(self) -> None:
+        if not self._buf:
+            return
+        chunk = "".join(self._buf)
+        self._buf.clear()
+        if chunk.endswith("\r\n"):
+            chunk = chunk[:-2]
+        elif chunk.endswith("\n"):
+            chunk = chunk[:-1]
+        if chunk:
+            _append_log(self._prefix + chunk)
+
+    def write(self, s: Any) -> int:
+        if s is None:
+            return 0
+        text = s if isinstance(s, str) else _to_str(s)
+        if not text:
+            return 0
+        self._buf.append(text)
+        if text.endswith("\n"):
+            self._emit_buffer()
+        return len(text)
+
+    def writelines(self, lines: Iterable[Any]) -> None:
+        for line in lines:
+            self.write(line)
+
+    def flush(self) -> None:
+        pass
+
+    def finalize(self) -> None:
+        self._emit_buffer()
+
+    def isatty(self) -> bool:
+        return False
+
+    def writable(self) -> bool:
+        return True
+
+    def readable(self) -> bool:
+        return False
+
+    def seekable(self) -> bool:
+        return False
 
 
 def _handle_one(msg: Dict[str, Any]) -> Dict[str, Any]:
@@ -814,10 +877,10 @@ def _handle_one(msg: Dict[str, Any]) -> Dict[str, Any]:
     flow_id = msg.get("flowId") or ""
     phase = msg.get("phase") or op
 
-    out_buf = io.StringIO()
-    err_buf = io.StringIO()
+    out_stream = _LogStream("")
+    err_stream = _LogStream("[STDERR] ")
     old_stdout, old_stderr = sys.stdout, sys.stderr
-    sys.stdout, sys.stderr = out_buf, err_buf
+    sys.stdout, sys.stderr = out_stream, err_stream
 
     res: Dict[str, Any] = {
         "ok": True,
@@ -975,8 +1038,8 @@ def _handle_one(msg: Dict[str, Any]) -> Dict[str, Any]:
         res["error"] = tb.strip() if tb and tb.strip() != "NoneType: None" else str(exc)
     finally:
         sys.stdout, sys.stderr = old_stdout, old_stderr
-        _flush_captured(out_buf)
-        _flush_captured(err_buf, "[STDERR] ")
+        out_stream.finalize()
+        err_stream.finalize()
         res["logs"] = list(_active_logs)
 
     return res

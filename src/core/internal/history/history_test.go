@@ -545,3 +545,94 @@ func TestBatchMetaJSONOmitsNilFlows(t *testing.T) {
 		t.Fatalf("完整批次 JSON 应包含 flows 键，实际: %s", string(rawFull))
 	}
 }
+
+func TestHistoryScriptLogs_StripListAndRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir)
+
+	orig := &proxy.Flow{
+		ID:          "f-sl-1",
+		Method:      "POST",
+		URL:         "https://example.com/api",
+		Host:        "example.com",
+		Path:        "/api",
+		StatusCode:  200,
+		ReqHeaders:  [][2]string{{"Content-Type", "application/json"}},
+		RespHeaders: [][2]string{{"Content-Type", "application/json"}},
+		ScriptLogs: []proxy.FlowScriptLog{
+			{
+				RuleID:     "rule-1",
+				RuleName:   "debug-logger",
+				Phase:      "request",
+				Action:     "noop",
+				DurationMs: 4,
+				TimeMs:     1735200000000,
+				Logs:       []string{"hello world", "[INFO] trace=42"},
+			},
+			{
+				RuleID:     "rule-2",
+				RuleName:   "resp-err",
+				Phase:      "response",
+				Action:     "error",
+				DurationMs: 7,
+				TimeMs:     1735200000010,
+				Logs:       []string{"before failure"},
+				Error:      "RuntimeError: boom",
+			},
+		},
+	}
+
+	// 1. stripFlowForList must strip ScriptLogs without mutating orig.
+	stripped := stripFlowForList(orig)
+	if len(stripped.ScriptLogs) != 0 {
+		t.Fatalf("stripFlowForList must strip ScriptLogs, got %+v", stripped.ScriptLogs)
+	}
+	if len(orig.ScriptLogs) != 2 {
+		t.Fatalf("stripFlowForList mutated orig.ScriptLogs")
+	}
+
+	// 2. Save full history batch.
+	b, _, err := s.Save(SaveInput{
+		AppRunID:  "run-script-logs",
+		StartedAt: 1000,
+		Flows:     []FlowInput{{Flow: orig}},
+	})
+	if err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	// 3. Full history flow round-trip preserves ScriptLogs.
+	fullFlow, err := s.Flow(b.ID, orig.ID)
+	if err != nil {
+		t.Fatalf("Flow: %v", err)
+	}
+	if len(fullFlow.ScriptLogs) != 2 || fullFlow.ScriptLogs[0].RuleName != "debug-logger" ||
+		len(fullFlow.ScriptLogs[0].Logs) != 2 || fullFlow.ScriptLogs[1].Error != "RuntimeError: boom" {
+		t.Fatalf("full history Flow lost ScriptLogs: %+v", fullFlow.ScriptLogs)
+	}
+
+	// 4. FlowLite (from ArchiveSummary) preserves ScriptLogs.
+	liteFlow, err := s.FlowLite(b.ID, orig.ID)
+	if err != nil {
+		t.Fatalf("FlowLite: %v", err)
+	}
+	if len(liteFlow.ScriptLogs) != 2 || liteFlow.ScriptLogs[0].Logs[0] != "hello world" ||
+		liteFlow.ScriptLogs[1].Error != "RuntimeError: boom" {
+		t.Fatalf("FlowLite lost ScriptLogs: %+v", liteFlow.ScriptLogs)
+	}
+
+	// 5. BatchListPageRaw / list.ndjson must strip ScriptLogs.
+	pageRaw, err := s.BatchListPageRaw(b.ID, 0, 50, false)
+	if err != nil {
+		t.Fatalf("BatchListPageRaw: %v", err)
+	}
+	var page struct {
+		Flows []*proxy.Flow `json:"flows"`
+	}
+	if err := json.Unmarshal(pageRaw, &page); err != nil {
+		t.Fatalf("unmarshal BatchListPageRaw: %v", err)
+	}
+	if len(page.Flows) != 1 || len(page.Flows[0].ScriptLogs) != 0 {
+		t.Fatalf("BatchListPageRaw must strip ScriptLogs, got %+v", page.Flows)
+	}
+}

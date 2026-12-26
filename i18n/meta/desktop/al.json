@@ -1,0 +1,115 @@
+{
+  "desktop.al.act_error": {
+    "desc": "Script output action badge: execution error",
+    "dynamic": true
+  },
+  "desktop.al.act_killed": {
+    "desc": "Script output action badge: flow aborted/killed",
+    "dynamic": true
+  },
+  "desktop.al.act_mock": {
+    "desc": "Script output action badge: mocked response",
+    "dynamic": true
+  },
+  "desktop.al.act_modified": {
+    "desc": "Script output action badge: request or response modified",
+    "dynamic": true
+  },
+  "desktop.al.act_noop": {
+    "desc": "Script output action badge: output only with no mutation",
+    "dynamic": true
+  },
+  "desktop.al.act_scripts": {
+    "desc": "Console alert action button to open script manager",
+    "dynamic": true
+  },
+  "desktop.al.act_tun_bypass": {
+    "desc": "Console alert action button to open TUN bypass settings",
+    "dynamic": true
+  },
+  "desktop.al.act_upstream": {
+    "desc": "Console alert action button to open upstream proxy settings",
+    "dynamic": true
+  },
+  "desktop.al.cat_body": {
+    "desc": "Console alert category badge: body",
+    "dynamic": true
+  },
+  "desktop.al.cat_breakpoint": {
+    "desc": "Console alert category badge: breakpoint",
+    "dynamic": true
+  },
+  "desktop.al.cat_network": {
+    "desc": "Console alert category badge: network",
+    "dynamic": true
+  },
+  "desktop.al.cat_other": {
+    "desc": "Console alert category badge: other notice",
+    "dynamic": true
+  },
+  "desktop.al.cat_proxy": {
+    "desc": "Console alert category badge: proxy",
+    "dynamic": true
+  },
+  "desktop.al.cat_script": {
+    "desc": "Console alert category badge: script",
+    "dynamic": true
+  },
+  "desktop.al.cat_throttle": {
+    "desc": "Console alert category badge: throttle",
+    "dynamic": true
+  },
+  "desktop.al.cat_tls": {
+    "desc": "Console alert category badge: TLS",
+    "dynamic": true
+  },
+  "desktop.al.cat_ws": {
+    "desc": "Console alert category badge: WebSocket",
+    "dynamic": true
+  },
+  "desktop.al.copied_all": {
+    "desc": "Toast shown after copying all console items"
+  },
+  "desktop.al.copy_all": {
+    "desc": "Console header button to copy all visible notices and script outputs"
+  },
+  "desktop.al.error_label": {
+    "desc": "Header label for script traceback error block"
+  },
+  "desktop.al.head_alerts_scripts": {
+    "desc": "Console header summary when both runtime notices and script outputs are present"
+  },
+  "desktop.al.head_scripts": {
+    "desc": "Console header summary when only script outputs are present"
+  },
+  "desktop.al.head_total": {
+    "desc": "Console header summary when only runtime notices are present"
+  },
+  "desktop.al.lvl_err": {
+    "desc": "Console alert severity label: error",
+    "dynamic": true
+  },
+  "desktop.al.lvl_info": {
+    "desc": "Console alert severity label: info",
+    "dynamic": true
+  },
+  "desktop.al.lvl_warn": {
+    "desc": "Console alert severity label: warning",
+    "dynamic": true
+  },
+  "desktop.al.no_win_tip": {
+    "desc": "Toast shown when a console quick-action target window cannot be opened"
+  },
+  "desktop.al.open_script": {
+    "desc": "Action button on a script output block to open the script in the editor"
+  },
+  "desktop.al.script_unnamed": {
+    "desc": "Fallback title when a script execution entry has no ruleName"
+  },
+  "desktop.al.sec_alerts": {
+    "desc": "Console section header for runtime notices"
+  },
+  "desktop.al.sec_script": {
+    "desc": "Console section header for script execution outputs"
+  }
+}

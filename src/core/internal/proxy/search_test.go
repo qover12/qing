@@ -395,3 +395,65 @@ func TestSearchFlows_DeepUnicodeUnescape(t *testing.T) {
 		t.Errorf("深度搜索(Deep=true)应命中 \\uXXXX 解码后的中文，实际 %v", res.IDs)
 	}
 }
+
+func TestSearchFlows_ScriptLogsConsoleAndAll(t *testing.T) {
+	s := New("127.0.0.1:0", nil)
+	pubSearchFlow(s, &Flow{
+		ID:         "slog-1",
+		Method:     "GET",
+		Host:       "script.test",
+		URL:        "https://script.test/v1/run",
+		StatusCode: 200,
+		ScriptLogs: []FlowScriptLog{
+			{
+				RuleID:   "r-1",
+				RuleName: "AuthSignerRule",
+				Phase:    phaseRequest,
+				Action:   "noop",
+				Logs:     []string{"hello script stdout", "[WARN] token expires soon"},
+			},
+			{
+				RuleID:   "r-2",
+				RuleName: "RespChecker",
+				Phase:    phaseResponse,
+				Action:   "error",
+				Logs:     []string{"checking body"},
+				Error:    "KeyError: missing_signature_field",
+			},
+		},
+	})
+	pubSearchFlow(s, &Flow{
+		ID:         "slog-2",
+		Method:     "GET",
+		Host:       "script.test",
+		URL:        "https://script.test/v1/clean",
+		StatusCode: 200,
+	})
+
+	cases := []struct {
+		name string
+		q    SearchQuery
+		want []string
+	}{
+		{"console matches log line", SearchQuery{Q: "hello script stdout", Fields: []string{"console"}}, []string{"slog-1"}},
+		{"console matches warn line case-insensitive", SearchQuery{Q: "TOKEN EXPIRES", Fields: []string{"console"}}, []string{"slog-1"}},
+		{"console matches ruleName", SearchQuery{Q: "authsignerrule", Fields: []string{"console"}}, []string{"slog-1"}},
+		{"console matches error", SearchQuery{Q: "missing_signature_field", Fields: []string{"console"}}, []string{"slog-1"}},
+		{"all matches log line", SearchQuery{Q: "checking body", Fields: []string{"all"}}, []string{"slog-1"}},
+		{"all matches script error", SearchQuery{Q: "KeyError: missing_signature_field", Fields: []string{"all"}, CaseSensitive: true}, []string{"slog-1"}},
+		{"all case-sensitive miss", SearchQuery{Q: "keyerror: missing_signature_field", Fields: []string{"all"}, CaseSensitive: true}, nil},
+		{"console does not match unrelated flow", SearchQuery{Q: "nonexistent-marker", Fields: []string{"console"}}, nil},
+	}
+	for _, tc := range cases {
+		res := s.SearchFlows(tc.q)
+		if len(res.IDs) != len(tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, res.IDs, tc.want)
+			continue
+		}
+		for _, id := range tc.want {
+			if !hasID(res.IDs, id) {
+				t.Errorf("%s: missing %q in %v", tc.name, id, res.IDs)
+			}
+		}
+	}
+}

@@ -794,6 +794,10 @@ func (s *Server) ApplyScriptRequest(f *Flow, req *nethttp.Request, body []byte, 
 		if err != nil {
 			errMsg := err.Error()
 			f.AddNote("请求脚本 " + filepath.Base(r.Script) + " 执行失败：" + errMsg)
+			f.addScriptLog(FlowScriptLog{
+				RuleID: r.ID, RuleName: ruleName, Phase: phaseRequest,
+				Action: "error", DurationMs: durMs, Error: errMsg,
+			})
 			s.recordScriptLog(ScriptLogEntry{
 				RuleID: r.ID, RuleName: ruleName, Script: resolvedPath,
 				FlowID: f.ID, Phase: phaseRequest, Method: reqMethod, URL: reqURL,
@@ -803,6 +807,10 @@ func (s *Server) ApplyScriptRequest(f *Flow, req *nethttp.Request, body []byte, 
 		}
 		if !out.OK {
 			f.AddNote("请求脚本 " + filepath.Base(r.Script) + " 执行失败：" + truncateText(out.Error, 300))
+			f.addScriptLog(FlowScriptLog{
+				RuleID: r.ID, RuleName: ruleName, Phase: phaseRequest,
+				Action: "error", DurationMs: durMs, Logs: out.Logs, Error: out.Error,
+			})
 			s.recordScriptLog(ScriptLogEntry{
 				RuleID: r.ID, RuleName: ruleName, Script: resolvedPath,
 				FlowID: f.ID, Phase: phaseRequest, Method: reqMethod, URL: reqURL,
@@ -818,6 +826,10 @@ func (s *Server) ApplyScriptRequest(f *Flow, req *nethttp.Request, body []byte, 
 		if out.Killed {
 			f.markInterceptor(ExtKindScript, r.ID, ruleName, HitDirRequest)
 			f.AddNote("请求脚本 " + filepath.Base(r.Script) + " 中止了请求")
+			f.addScriptLog(FlowScriptLog{
+				RuleID: r.ID, RuleName: ruleName, Phase: phaseRequest,
+				Action: "killed", DurationMs: durMs, Logs: out.Logs,
+			})
 			s.recordScriptLog(ScriptLogEntry{
 				RuleID: r.ID, RuleName: ruleName, Script: resolvedPath,
 				FlowID: f.ID, Phase: phaseRequest, Method: reqMethod, URL: reqURL,
@@ -894,6 +906,10 @@ func (s *Server) ApplyScriptRequest(f *Flow, req *nethttp.Request, body []byte, 
 				Header:     hdr,
 			}
 			f.markInterceptor(ExtKindScript, r.ID, ruleName, HitDirRequest)
+			f.addScriptLog(FlowScriptLog{
+				RuleID: r.ID, RuleName: ruleName, Phase: phaseRequest,
+				Action: "mock", DurationMs: durMs, Logs: out.Logs,
+			})
 			s.recordScriptLog(ScriptLogEntry{
 				RuleID: r.ID, RuleName: ruleName, Script: resolvedPath,
 				FlowID: f.ID, Phase: phaseRequest, Method: req.Method, URL: f.URL,
@@ -909,6 +925,10 @@ func (s *Server) ApplyScriptRequest(f *Flow, req *nethttp.Request, body []byte, 
 			action = "modified"
 			f.markInterceptor(ExtKindScript, r.ID, ruleName, HitDirRequest)
 		}
+		f.addScriptLog(FlowScriptLog{
+			RuleID: r.ID, RuleName: ruleName, Phase: phaseRequest,
+			Action: action, DurationMs: durMs, Logs: out.Logs,
+		})
 		s.recordScriptLog(ScriptLogEntry{
 			RuleID: r.ID, RuleName: ruleName, Script: resolvedPath,
 			FlowID: f.ID, Phase: phaseRequest, Method: req.Method, URL: f.URL,
@@ -967,6 +987,10 @@ func (s *Server) ApplyScriptResponse(f *Flow, resp *nethttp.Response, body []byt
 		if err != nil {
 			errMsg := err.Error()
 			f.AddNote("响应脚本 " + filepath.Base(r.Script) + " 执行失败：" + errMsg)
+			f.addScriptLog(FlowScriptLog{
+				RuleID: r.ID, RuleName: ruleName, Phase: phaseResponse,
+				Action: "error", DurationMs: durMs, Error: errMsg,
+			})
 			s.recordScriptLog(ScriptLogEntry{
 				RuleID: r.ID, RuleName: ruleName, Script: resolvedPath,
 				FlowID: f.ID, Phase: phaseResponse, Method: f.Method, URL: f.URL,
@@ -976,6 +1000,10 @@ func (s *Server) ApplyScriptResponse(f *Flow, resp *nethttp.Response, body []byt
 		}
 		if !out.OK {
 			f.AddNote("响应脚本 " + filepath.Base(r.Script) + " 执行失败：" + truncateText(out.Error, 300))
+			f.addScriptLog(FlowScriptLog{
+				RuleID: r.ID, RuleName: ruleName, Phase: phaseResponse,
+				Action: "error", DurationMs: durMs, Logs: out.Logs, Error: out.Error,
+			})
 			s.recordScriptLog(ScriptLogEntry{
 				RuleID: r.ID, RuleName: ruleName, Script: resolvedPath,
 				FlowID: f.ID, Phase: phaseResponse, Method: f.Method, URL: f.URL,
@@ -991,6 +1019,10 @@ func (s *Server) ApplyScriptResponse(f *Flow, resp *nethttp.Response, body []byt
 		if out.Killed {
 			f.markInterceptor(ExtKindScript, r.ID, ruleName, HitDirResponse)
 			f.AddNote("响应脚本 " + filepath.Base(r.Script) + " 中止了响应")
+			f.addScriptLog(FlowScriptLog{
+				RuleID: r.ID, RuleName: ruleName, Phase: phaseResponse,
+				Action: "killed", DurationMs: durMs, Logs: out.Logs,
+			})
 			s.recordScriptLog(ScriptLogEntry{
 				RuleID: r.ID, RuleName: ruleName, Script: resolvedPath,
 				FlowID: f.ID, Phase: phaseResponse, Method: f.Method, URL: f.URL,
@@ -1035,6 +1067,10 @@ func (s *Server) ApplyScriptResponse(f *Flow, resp *nethttp.Response, body []byt
 			action = "modified"
 			f.markInterceptor(ExtKindScript, r.ID, ruleName, HitDirResponse)
 		}
+		f.addScriptLog(FlowScriptLog{
+			RuleID: r.ID, RuleName: ruleName, Phase: phaseResponse,
+			Action: action, DurationMs: durMs, Logs: out.Logs,
+		})
 		s.recordScriptLog(ScriptLogEntry{
 			RuleID: r.ID, RuleName: ruleName, Script: resolvedPath,
 			FlowID: f.ID, Phase: phaseResponse, Method: f.Method, URL: f.URL,

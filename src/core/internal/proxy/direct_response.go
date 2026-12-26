@@ -452,6 +452,9 @@ func cloneFlowForUpdate(cur *Flow) *Flow {
 	if len(cur.Notes) > 0 {
 		c.Notes = append([]string(nil), cur.Notes...)
 	}
+	if len(cur.ScriptLogs) > 0 {
+		c.ScriptLogs = cloneFlowScriptLogs(cur.ScriptLogs)
+	}
 	return &c
 }
 

@@ -252,10 +252,3 @@ table.qlist-table tbody tr.qrf-drop-into > td{background:var(--accent-a15);box-s
 .qrf-d4{padding-left:64px}
 .qrf-d5{padding-left:80px}
 .qrf-d6{padding-left:96px}
-/* 脚本列表缩进挂在 td.nm 上，需高于 table.qlist-table td 的基础 12px 内边距 */
-table.qlist-table td.nm.qrf-d1{padding-left:28px}
-table.qlist-table td.nm.qrf-d2{padding-left:44px}
-table.qlist-table td.nm.qrf-d3{padding-left:60px}
-table.qlist-table td.nm.qrf-d4{padding-left:76px}
-table.qlist-table td.nm.qrf-d5{padding-left:92px}
-table.qlist-table td.nm.qrf-d6{padding-left:108px}

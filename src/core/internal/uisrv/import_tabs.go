@@ -462,6 +462,7 @@ func liteFlows(flows []*proxy.Flow) []*proxy.Flow {
 		c.ReqBodyBase64 = ""
 		c.RespBody = ""
 		c.RespBodyBase64 = ""
+		c.ScriptLogs = nil
 		out = append(out, &c)
 	}
 	return out

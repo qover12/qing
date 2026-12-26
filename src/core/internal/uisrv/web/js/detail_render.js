@@ -95,7 +95,7 @@
       acceptNode(n){
         const p = n.parentElement;
         if(!p) return NodeFilter.FILTER_REJECT;
-        if(p.closest('.rawln,.jln,.jfold,.rh-no,.det-note,.qd-row-acts,.qd-jn-acts,.qd-tbl-bar,.qd-jtree-bar,.qd-hex-bar,.qd-hex-inspector')) return NodeFilter.FILTER_REJECT;
+        if(p.closest('.rawln,.jln,.jfold,.rh-no,.det-note,.qd-row-acts,.qd-jn-acts,.qd-tbl-bar,.qd-jtree-bar,.qd-hex-bar,.qd-hex-inspector,.qal-head-tools,.qsc-acts,.qal-copy-btn,.qclog-ico,.qclog-jt-copy')) return NodeFilter.FILTER_REJECT;
         return n.nodeValue && n.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
       }
     });
@@ -266,6 +266,7 @@
     if(bar) bar.classList.toggle('show', next);
     if(btn) btn.classList.toggle('on', next);
     if(next){
+      bindSideFindBar(side);
       const inp = $id(fs.inputId);
       if(inp){
         inp.value = fs.q;
@@ -612,7 +613,11 @@
     if(toolbar) toolbar.hidden = !showBar;
     if(typeof syncDetStatusChipVis === 'function') syncDetStatusChipVis(side);
     if(!showBar){
-      toggleSideFind(side, false);
+      if(tab === 'console'){
+        bindSideFindBar(side);
+      } else {
+        toggleSideFind(side, false);
+      }
       // 整行退场时子视图页签也是隐藏态：经 rAF 同步一次让滑块淡出，避免写后立刻读布局。
       const _syncInd0 = typeof scheduleTabIndicator === 'function' ? scheduleTabIndicator : syncTabIndicator;
       if(typeof _syncInd0 === 'function') _syncInd0(host, { variant: 'pill', activeSel: viewSel, keyAttr: indAttr, animate: false });
@@ -852,6 +857,7 @@
       }
       if(tab === 'console'){
         bodyEl.innerHTML = typeof renderConsoleTab === 'function' ? renderConsoleTab(f, 'req') : '<div class="qd-empty">' + esc(QI18N.t('dr.no_console_yet')) + '</div>';
+        { const fs = findStateOf('req'); if(fs.open && fs.q) applySideFind('req'); }
         return;
       }
       if(tab === 'intercept'){
@@ -1266,6 +1272,7 @@
     }
     if(tab === 'console'){
       bodyEl.innerHTML = typeof renderConsoleTab === 'function' ? renderConsoleTab(f, 'resp') : '<div class="qd-empty">' + esc(QI18N.t('dr.no_console_yet')) + '</div>';
+      { const fs = findStateOf('resp'); if(fs.open && fs.q) applySideFind('resp'); }
       return;
     }
     if(tab === 'raw'){

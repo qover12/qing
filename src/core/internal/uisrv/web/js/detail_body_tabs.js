@@ -380,7 +380,14 @@ function tabHasContentFor(side, key, f){
     if(f._metaLoading && (state.respTab === 'setCookie' || state.respTabPref === 'setCookie')) return true;
     return typeof detFlowTabMeta === 'function' ? detFlowTabMeta(f).nSC > 0 : !!(f && (f.respHeaders || []).some(h => String(h[0] || '').toLowerCase() === 'set-cookie'));
   }
-  if(key === 'console'){ return typeof flowAlertsBySide === 'function' ? flowAlertsBySide(f, side).length > 0 : !!(f && Array.isArray(f.notes) && f.notes.length); }
+  if(key === 'console'){
+    const curTab = side === 'req' ? state.reqTab : state.respTab;
+    const prefTab = side === 'req' ? state.reqTabPref : state.respTabPref;
+    if(f._metaLoading && (curTab === 'console' || prefTab === 'console')) return true;
+    const hasAlerts = typeof flowAlertsBySide === 'function' ? flowAlertsBySide(f, side).length > 0 : !!(f && Array.isArray(f.notes) && f.notes.length);
+    const hasScriptLogs = typeof flowScriptLogsBySide === 'function' ? flowScriptLogsBySide(f, side).length > 0 : !!(f && Array.isArray(f.scriptLogs) && f.scriptLogs.length);
+    return hasAlerts || hasScriptLogs;
+  }
   if(key === 'trailers'){ return side === 'req' ? hasReqTrailers(f) : hasRespTrailers(f); }
   if(key === 'ws'){ return !!(f && f.isWebSocket); }
   if(key === 'sse'){ return !!(f && f.isSSE); }
@@ -449,13 +456,1577 @@ function renderRespSetCookie(f){
   });
   return `<div class="det-scroll">${renderHeaderTable(rows)}</div>`;
 }
-// 提醒页签：按严重度排序渲染紧凑语义卡片列表（单侧过滤，支持单条/全部复制与快捷跳转）
+// 全站共享键值单元格覆盖展开浮层（只读数值查看器与断点可编辑表共用）。
+// 用 fixed 浮层原地覆盖单元格展开，避免改变原行高而挤走下方行。
+window.QKVOverlay = (function(){
+  const PREF_KEY = 'qing_kv_viewer_prefs';
+  const PREF_VERSION = 2;
+  const CODE_PREVIEW_MAX = 256 * 1024;
+  const HEX_PREVIEW_MAX = 64 * 1024;
+  const HEX_BYTE_UP = Array.from({ length: 256 }, (_, b) => b.toString(16).padStart(2, '0').toUpperCase());
+  const HEX_ASCII = Array.from({ length: 256 }, (_, b) => (b >= 0x20 && b <= 0x7e) ? String.fromCharCode(b) : '.');
+
+  let ov = null;
+  let fmtMenu = null;
+  let fmtBtnEl = null;
+  let anchorTd = null;
+  let mode = '';
+  let curInput = null;
+  let curOpts = null;
+  let roState = null;
+  let boundGlobal = false;
+  let boundMenuLayer = false;
+
+  function qkvIcon(name){
+    if(typeof qSvg === 'function') return qSvg(name);
+    return '';
+  }
+
+  function loadPrefs(){
+    const def = { v: PREF_VERSION, wrap: true, pretty: false };
+    try{
+      const raw = localStorage.getItem(PREF_KEY);
+      if(!raw) return def;
+      const parsed = JSON.parse(raw);
+      if(!parsed || parsed.v !== PREF_VERSION){
+        savePrefs(def);
+        return def;
+      }
+      return { v: PREF_VERSION, wrap: parsed.wrap !== false, pretty: parsed.pretty === true };
+    }catch(_e){
+      return def;
+    }
+  }
+
+  function savePrefs(p){
+    try{ localStorage.setItem(PREF_KEY, JSON.stringify({ v: PREF_VERSION, wrap: !!p.wrap, pretty: !!p.pretty })); }catch(_e){}
+  }
+
+  // 仅将合法 JSON 对象 {...} 或数组 [...] 判为 JSON，避免把纯数字或布尔参数误判成 JSON。
+  function parseJsonContainer(raw){
+    const s = String(raw == null ? '' : raw).trim();
+    if(s.length < 2) return null;
+    const c0 = s[0], c1 = s[s.length - 1];
+    if(!((c0 === '{' && c1 === '}') || (c0 === '[' && c1 === ']'))) return null;
+    try{
+      const obj = JSON.parse(s);
+      if(obj && typeof obj === 'object') return obj;
+    }catch(_e){}
+    return null;
+  }
+
+  function looksLikeXmlValue(raw){
+    const s = String(raw == null ? '' : raw).trim();
+    if(s.length < 3 || s[0] !== '<') return false;
+    return /^<\?xml\b/i.test(s) || (/^<[A-Za-z_][\w:.-]*[\s>]/.test(s) && /<\/[A-Za-z_][\w:.-]*>\s*$/.test(s));
+  }
+
+  function detectDefaultFmt(raw){
+    if(parseJsonContainer(raw) !== null) return 'json';
+    if(looksLikeXmlValue(raw)) return 'xml';
+    return 'text';
+  }
+
+  function utf8BytesOf(str){
+    const s = String(str == null ? '' : str);
+    try{ return new TextEncoder().encode(s); }
+    catch(_e){ return Uint8Array.from(Array.from(s).map(c => c.charCodeAt(0) & 0xff)); }
+  }
+
+  function fmtByteSize(n){
+    if(!isFinite(n) || n <= 0) return '0 B';
+    if(n < 1024) return n + ' B';
+    if(n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  // 子窗未加载 detail_body_tabs.js 时提供等价 JSON 词法着色兜底，确保全局统一配色生效。
+  function hlJsonLine(line){
+    if(typeof syntaxLine === 'function') return syntaxLine(line);
+    let out = '', i = 0, n = line.length;
+    while(i < n){
+      const ch = line[i];
+      if(ch === '"'){
+        let j = i + 1, closed = false;
+        while(j < n){
+          if(line[j] === '\\'){ j += 2; continue; }
+          if(line[j] === '"'){ closed = true; break; }
+          j++;
+        }
+        const raw = line.slice(i, closed ? j + 1 : n);
+        let k = closed ? j + 1 : n;
+        while(k < n && line[k] === ' ') k++;
+        out += `<span class="${line[k] === ':' ? 'jk' : 'js'}">${esc(raw)}</span>`;
+        i = closed ? j + 1 : n;
+        continue;
+      }
+      if(/[-\d]/.test(ch)){
+        const m = /^-?\d+(\.\d+)?([eE][+-]?\d+)?/.exec(line.slice(i));
+        if(m){
+          const before = i === 0 ? '' : line[i - 1];
+          if(/[\s:,\[{]/.test(before) || i === 0){
+            out += `<span class="jn">${esc(m[0])}</span>`;
+            i += m[0].length;
+            continue;
+          }
+        }
+      }
+      if(line.startsWith('true', i) || line.startsWith('false', i) || line.startsWith('null', i)){
+        const w = line.startsWith('true', i) ? 'true' : (line.startsWith('false', i) ? 'false' : 'null');
+        out += `<span class="jb">${w}</span>`;
+        i += w.length;
+        continue;
+      }
+      if('{}[],:'.includes(ch)){
+        out += `<span class="jp">${esc(ch)}</span>`;
+        i++;
+        continue;
+      }
+      out += esc(ch);
+      i++;
+    }
+    return out;
+  }
+
+  function renderNumberedLines(src, lineColorFn){
+    const lines = src.split('\n');
+    if(lines.length <= 1) return { html: lineColorFn(src), multi: false };
+    let out = '';
+    for(let i = 0; i < lines.length; i++){
+      // 行号走 CSS 伪元素（attr(data-ln)），避免拖选或 Ctrl+A 时把行号带入剪贴板。
+      out += `<div class="qkv-ln-row"><span class="qkv-ln-no" data-ln="${i + 1}"></span><span class="qkv-ln-txt">${lineColorFn(lines[i]) || ' '}</span></div>`;
+    }
+    return { html: out, multi: true };
+  }
+
+  function renderBinaryView(rawStr){
+    const bytes = utf8BytesOf(rawStr);
+    const total = bytes.length;
+    const clipped = total > HEX_PREVIEW_MAX;
+    const view = clipped ? bytes.subarray(0, HEX_PREVIEW_MAX) : bytes;
+    const rows = [];
+    const plainLines = [];
+    for(let off = 0; off < view.length; off += 16){
+      const end = Math.min(view.length, off + 16);
+      const len = end - off;
+      let hex = '';
+      for(let i = 0; i < 16; i++){
+        hex += (i < len ? HEX_BYTE_UP[view[off + i]] : '  ') + ' ';
+        if(i === 7) hex += ' ';
+      }
+      let ascii = '';
+      for(let i = 0; i < len; i++) ascii += HEX_ASCII[view[off + i]];
+      const offStr = off.toString(16).padStart(8, '0').toUpperCase();
+      rows.push(`<div class="qkv-hx-row"><span class="qkv-hx-off" data-off="${offStr}"></span><span class="qkv-hx-bytes">${hex.trimEnd()}</span><span class="qkv-hx-ascii">|${esc(ascii)}|</span></div>`);
+      plainLines.push(`${offStr}  ${hex.trimEnd()}  |${ascii}|`);
+    }
+    const clipNote = clipped
+      ? `<div class="qkv-clip-note">${esc(QI18N.t('df.kv_large_clip', { shown: (HEX_PREVIEW_MAX / 1024) | 0 }))}</div>`
+      : '';
+    const emptyHtml = !view.length
+      ? `<div class="qkv-empty">${esc(QI18N.t('df.kv_empty'))}</div>`
+      : `<div class="qkv-hex-rows">${rows.join('')}</div>`;
+    const html = clipNote
+      + `<div class="qkv-hex">`
+      + `<div class="qkv-hex-head"><span class="qkv-hx-off-lbl">Offset</span><span class="qkv-hx-bytes-lbl">00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F</span><span>ASCII</span></div>`
+      + emptyHtml
+      + `</div>`;
+    return {
+      html,
+      copyText: plainLines.join('\n'),
+      saveData: bytes,
+      saveMime: 'application/octet-stream',
+      ext: 'bin',
+      isRich: true,
+    };
+  }
+
+  function ensureEl(){
+    if(ov && ov.isConnected) return ov;
+    ov = document.createElement('div');
+    ov.id = 'qkvOverlay';
+    ov.setAttribute('role', 'dialog');
+    ov.setAttribute('data-sel-scope', 'qkv-overlay');
+    document.body.appendChild(ov);
+    return ov;
+  }
+
+  function ensureFmtMenu(){
+    if(fmtMenu && fmtMenu.isConnected) return fmtMenu;
+    fmtMenu = document.createElement('div');
+    fmtMenu.id = 'qkvFmtMenu';
+    fmtMenu.className = 'colmenu qkv-fmt-menu';
+    fmtMenu.setAttribute('role', 'menu');
+    document.body.appendChild(fmtMenu);
+    if(!boundMenuLayer && window.LAYER && typeof LAYER.reg === 'function'){
+      boundMenuLayer = true;
+      LAYER.reg({
+        id: 'qkvFmtMenu',
+        els: [() => fmtMenu],
+        anchors: [() => fmtBtnEl],
+        close: () => closeFmtMenu(false),
+      });
+    }
+    return fmtMenu;
+  }
+
+  function closeFmtMenu(syncLayer){
+    if(fmtMenu) fmtMenu.classList.remove('show');
+    if(fmtBtnEl) fmtBtnEl.classList.remove('open');
+    if(syncLayer && window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
+  }
+
+  function hideTip(){
+    if(window.RCTIP && typeof window.RCTIP.hide === 'function'){
+      try{ window.RCTIP.hide(); }catch(_e){}
+    }
+    const tip = document.getElementById('rcTip');
+    if(tip) tip.classList.remove('show');
+  }
+
+  function bindGlobal(){
+    if(boundGlobal) return;
+    boundGlobal = true;
+    if(window.LAYER && typeof LAYER.reg === 'function'){
+      LAYER.reg({
+        id: 'qkvOverlay',
+        els: [() => ov],
+        soft: true,
+        closeOnBlur: false,
+        close: () => close(true),
+      });
+    }
+    window.addEventListener('resize', () => {
+      if(mode !== 'ro' || !ov || !ov.classList.contains('open') || !roState || !anchorTd || !anchorTd.isConnected) return;
+      const bodyEl = ov.querySelector('.qkv-ro');
+      const metaEl = ov.querySelector('.qkv-meta');
+      positionViewer(anchorTd, bodyEl, roState.fmt, roState.rawStr, metaEl ? 32 : 0, !!roState.expanded);
+    });
+  }
+
+  function positionBox(td, contentEl, extraH){
+    const rect = td.getBoundingClientRect();
+    const w = Math.max(Math.round(rect.width), 80);
+    const left = Math.max(4, Math.min(rect.left, window.innerWidth - w - 4));
+    const top = Math.max(4, rect.top);
+    const avail = Math.max(120, window.innerHeight - top - 8 - (extraH || 0));
+    const maxH = Math.min(260, avail);
+    // 单行单元格覆盖保底不超过 40px：防止同行另一列把 tr 拉高后在底部留下大片空白。
+    const minH = Math.max(28, Math.min(Math.round(rect.height), 40));
+    ov.style.setProperty('left', left + 'px');
+    ov.style.setProperty('top', top + 'px');
+    ov.style.setProperty('width', w + 'px');
+    ov.style.setProperty('min-height', minH + 'px');
+    if(contentEl){
+      contentEl.style.setProperty('max-height', maxH + 'px');
+    }
+    requestAnimationFrame(() => {
+      if(!ov || !ov.classList.contains('open')) return;
+      const r2 = ov.getBoundingClientRect();
+      if(r2.bottom > window.innerHeight - 6){
+        const shift = Math.min(r2.top - 6, r2.bottom - (window.innerHeight - 6));
+        if(shift > 0) ov.style.setProperty('top', Math.max(4, r2.top - shift) + 'px');
+      }
+    });
+  }
+
+  function positionViewer(td, bodyEl, fmt, rawStr, metaH, expanded){
+    const rect = td.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const headH = 28;
+    const extraH = metaH || 0;
+    ov.classList.toggle('qkv-expanded', !!expanded);
+    if(expanded){
+      const targetW = Math.max(360, Math.min(vw - 32, Math.round(vw * 0.86)));
+      const targetH = Math.max(240, Math.min(vh - 32, Math.round(vh * 0.84)));
+      const left = Math.max(16, Math.round((vw - targetW) / 2));
+      const top = Math.max(16, Math.round((vh - targetH) / 2));
+      const bodyH = Math.max(140, targetH - headH - extraH - 2);
+      ov.style.removeProperty('min-width');
+      ov.style.removeProperty('max-width');
+      ov.style.setProperty('left', left + 'px');
+      ov.style.setProperty('top', top + 'px');
+      ov.style.setProperty('width', targetW + 'px');
+      ov.style.setProperty('height', targetH + 'px');
+      ov.style.setProperty('min-height', '0px');
+      if(bodyEl){
+        bodyEl.style.setProperty('max-height', bodyH + 'px');
+      }
+      return;
+    }
+    ov.style.removeProperty('height');
+    const isCode = fmt === 'json' || fmt === 'xml';
+    const vwCap = Math.max(240, vw - 24);
+    const minW = Math.min(Math.max(Math.round(rect.width), 320), vwCap);
+    let targetW = minW;
+    let maxBodyH = 220;
+    if(fmt === 'binary'){
+      targetW = Math.min(Math.max(648, Math.round(vw * 0.56)), vwCap);
+      maxBodyH = Math.min(Math.round(vh * 0.65), 620);
+      ov.style.removeProperty('min-width');
+      ov.style.removeProperty('max-width');
+    } else {
+      let maxW = 520;
+      if(isCode){
+        maxW = Math.min(Math.round(vw * 0.6), 860);
+        maxBodyH = Math.min(Math.round(vh * 0.65), 620);
+      } else if(rawStr.length > 80 || rawStr.includes('\n')){
+        maxW = 560;
+        maxBodyH = Math.min(Math.round(vh * 0.45), 360);
+      }
+      maxW = Math.min(Math.max(minW, maxW), vwCap);
+      // 先按 max-content 实测真实内容宽度，再钳制到 [minW, maxW]，避免短 JSON/XML 也撑满 600–860px。
+      ov.style.setProperty('min-width', minW + 'px');
+      ov.style.setProperty('max-width', maxW + 'px');
+      ov.style.setProperty('width', 'max-content');
+      const measured = Math.ceil(ov.getBoundingClientRect().width) + 2;
+      targetW = Math.min(maxW, Math.max(minW, measured));
+      ov.style.removeProperty('min-width');
+      ov.style.removeProperty('max-width');
+    }
+    const left = Math.max(12, Math.min(Math.round(rect.left), vw - targetW - 12));
+    const maxAvailH = Math.max(140, vh - headH - extraH - 24);
+    const bodyMaxH = Math.min(maxBodyH, maxAvailH);
+    const initTop = Math.max(12, Math.round(rect.top - headH));
+    ov.style.setProperty('left', left + 'px');
+    ov.style.setProperty('top', initTop + 'px');
+    ov.style.setProperty('width', targetW + 'px');
+    ov.style.setProperty('min-height', '0px');
+    if(bodyEl){
+      bodyEl.style.setProperty('max-height', bodyMaxH + 'px');
+    }
+    // 仅当真实渲染高度超出视口底部时才精准上移，避免短内容被预估高度顶飞到屏幕上方。
+    const r2 = ov.getBoundingClientRect();
+    let finalTop = initTop;
+    if(r2.bottom > vh - 12){
+      finalTop = Math.max(12, Math.round(initTop - (r2.bottom - (vh - 12))));
+      ov.style.setProperty('top', finalTop + 'px');
+    }
+    if(bodyEl){
+      const finalAvail = Math.max(140, vh - finalTop - headH - extraH - 12);
+      if(finalAvail < bodyMaxH){
+        bodyEl.style.setProperty('max-height', finalAvail + 'px');
+      }
+    }
+  }
+
+  function close(commit, instant){
+    closeFmtMenu(false);
+    if(mode === 'edit' && commit && curInput && ov){
+      const ta = ov.querySelector('.qkv-ta');
+      if(ta){
+        const cleaned = ta.value.replace(/[\r\n]+/g, ' ');
+        if(curInput.value !== cleaned){
+          curInput.value = cleaned;
+          curInput.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      }
+      if(curOpts && typeof curOpts.onCommit === 'function'){
+        try{ curOpts.onCommit(); }catch(_e){}
+      }
+    }
+    if(ov){
+      const ae = document.activeElement;
+      if(ae && ov.contains(ae) && typeof ae.blur === 'function'){
+        try{ ae.blur(); }catch(_e){}
+      }
+      const sel = window.getSelection && window.getSelection();
+      if(sel && sel.rangeCount && ov.contains(sel.anchorNode)){
+        try{ sel.removeAllRanges(); }catch(_e){}
+      }
+      const wasOpen = ov.classList.contains('open');
+      ov.classList.remove('open');
+      if(wasOpen && !instant && window.QMOTION && typeof QMOTION.leaveStyle === 'function'){
+        const elRef = ov;
+        QMOTION.leaveStyle(elRef, 'menu', () => {
+          if(!elRef.classList.contains('open')){
+            elRef.classList.remove('qkv-viewer', 'qkv-expanded');
+            elRef.style.removeProperty('height');
+            elRef.innerHTML = '';
+          }
+        });
+      }else{
+        if(window.QMOTION && typeof QMOTION.cancelLeave === 'function') QMOTION.cancelLeave(ov);
+        ov.classList.remove('qkv-viewer', 'qkv-expanded');
+        ov.style.removeProperty('height');
+        ov.innerHTML = '';
+      }
+    }
+    if(anchorTd){
+      anchorTd.removeAttribute('data-qkv-anchor');
+      anchorTd.classList.remove('rh-sel', 'rh-edit');
+      anchorTd = null;
+    }
+    mode = '';
+    curInput = null;
+    curOpts = null;
+    roState = null;
+    fmtBtnEl = null;
+  }
+
+  function selectAllInside(el){
+    try{
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      const s = window.getSelection();
+      s.removeAllRanges();
+      s.addRange(r);
+    }catch(_e){}
+  }
+
+  function inferTitleFromTd(td, opts){
+    const o = opts || {};
+    let base = typeof o.title === 'string' ? o.title.trim() : '';
+    if(!base && td){
+      const tr = td.closest('tr');
+      const firstCell = tr ? tr.querySelector('td:first-child') : null;
+      if(firstCell) base = (firstCell.textContent || '').trim();
+    }
+    if(!base) return QI18N.t('df.kv_viewer_aria');
+    if(o.isKey) return QI18N.t('df.kv_key_prefix', { name: base });
+    return base;
+  }
+
+  function computeRoPayload(rawStr, fmt, prefs, opts){
+    const wrap = !!prefs.wrap;
+    const pretty = !!prefs.pretty;
+    if(fmt === 'binary') return renderBinaryView(rawStr);
+
+    if(fmt === 'json'){
+      const parsed = parseJsonContainer(rawStr);
+      const fullText = (parsed !== null && pretty) ? JSON.stringify(parsed, null, 2) : rawStr;
+      const clipped = fullText.length > CODE_PREVIEW_MAX;
+      const shown = clipped ? fullText.slice(0, CODE_PREVIEW_MAX) : fullText;
+      const rendered = renderNumberedLines(shown, hlJsonLine);
+      const clipNote = clipped
+        ? `<div class="qkv-clip-note">${esc(QI18N.t('df.kv_large_clip', { shown: (CODE_PREVIEW_MAX / 1024) | 0 }))}</div>`
+        : '';
+      const cls = `qkv-code${wrap ? ' wrap' : ''}${rendered.multi ? ' has-ln' : ''}`;
+      return {
+        html: clipNote + `<div class="${cls}">${rendered.html}</div>`,
+        copyText: fullText,
+        saveData: fullText,
+        saveMime: 'application/json;charset=utf-8',
+        ext: 'json',
+        isRich: true,
+      };
+    }
+
+    if(fmt === 'xml'){
+      const fullText = (pretty && looksLikeXmlValue(rawStr) && typeof xmlPretty === 'function')
+        ? xmlPretty(rawStr) : rawStr;
+      const clipped = fullText.length > CODE_PREVIEW_MAX;
+      const shown = clipped ? fullText.slice(0, CODE_PREVIEW_MAX) : fullText;
+      const xmlLineFn = typeof syntaxLineXml === 'function' ? syntaxLineXml : esc;
+      const rendered = renderNumberedLines(shown, xmlLineFn);
+      const clipNote = clipped
+        ? `<div class="qkv-clip-note">${esc(QI18N.t('df.kv_large_clip', { shown: (CODE_PREVIEW_MAX / 1024) | 0 }))}</div>`
+        : '';
+      const cls = `qkv-code${wrap ? ' wrap' : ''}${rendered.multi ? ' has-ln' : ''}`;
+      return {
+        html: clipNote + `<div class="${cls}">${rendered.html}</div>`,
+        copyText: fullText,
+        saveData: fullText,
+        saveMime: 'application/xml;charset=utf-8',
+        ext: 'xml',
+        isRich: true,
+      };
+    }
+
+    // Text 模式：URL 保留既有着色；普通长文本超限时截断预览但复制/保存仍取全文。
+    const clipped = rawStr.length > CODE_PREVIEW_MAX;
+    const shown = clipped ? rawStr.slice(0, CODE_PREVIEW_MAX) : rawStr;
+    const urlHtml = (opts && opts.html && !clipped)
+      ? opts.html
+      : (typeof window.isDisplayUrl === 'function' && window.isDisplayUrl(shown) && typeof window.renderHighlightUrlHtml === 'function'
+          ? window.renderHighlightUrlHtml(shown) : '');
+    const clipNote = clipped
+      ? `<div class="qkv-clip-note">${esc(QI18N.t('df.kv_large_clip', { shown: (CODE_PREVIEW_MAX / 1024) | 0 }))}</div>`
+      : '';
+    return {
+      html: urlHtml ? (clipNote + `<div class="qkv-code${wrap ? ' wrap' : ''}">${urlHtml}</div>`) : '',
+      plainText: shown,
+      clipNote,
+      wrap,
+      copyText: rawStr,
+      saveData: rawStr,
+      saveMime: 'text/plain;charset=utf-8',
+      ext: 'txt',
+      isRich: false,
+    };
+  }
+
+  function saveViewerContent(title, payload){
+    const cleanBase = String(title || 'value').replace(/[^\w.\-\u4e00-\u9fa5]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64) || 'value';
+    const fname = `${cleanBase}.${payload.ext}`;
+    const blob = new Blob([payload.saveData], { type: payload.saveMime });
+    if(typeof qingDownload === 'function'){
+      qingDownload(fname, blob);
+      return;
+    }
+    if(typeof toast === 'function') toast(t('io.export_desktop_only'));
+  }
+
+  function copyViewerContent(text){
+    if(typeof qCopyText === 'function'){
+      qCopyText(text, QI18N.t('df.copied_value'));
+    } else if(typeof copyText === 'function'){
+      copyText(text, QI18N.t('df.copied_value'));
+    }
+  }
+
+  function fmtMetaOf(fmt){
+    if(fmt === 'binary') return { label: 'Binary', icon: qkvIcon('ic_editor_binary') };
+    if(fmt === 'json') return { label: 'JSON', icon: qkvIcon('ic_code_json') };
+    if(fmt === 'xml') return { label: 'XML', icon: qkvIcon('ic_editor_xml') };
+    return { label: 'Text', icon: qkvIcon('ic_editor_text') };
+  }
+
+  function effectivePrefs(){
+    const base = loadPrefs();
+    if(roState && typeof roState.prettyOverride === 'boolean'){
+      return { v: base.v, wrap: base.wrap, pretty: roState.prettyOverride };
+    }
+    return base;
+  }
+
+  function openFmtMenu(btn){
+    if(!roState) return;
+    const m = ensureFmtMenu();
+    if(m.classList.contains('show')){
+      closeFmtMenu(true);
+      return;
+    }
+    hideTip();
+    const prefs = effectivePrefs();
+    const curFmt = roState.fmt;
+    const items = ['binary', 'json', 'text', 'xml'].map(k => {
+      const meta = fmtMetaOf(k);
+      const on = curFmt === k;
+      return `<button type="button" class="item${on ? ' is-checked' : ''}" role="menuitemradio" aria-checked="${on ? 'true' : 'false'}" data-qkv-fmt="${k}">`
+        + `<span class="tick">${on ? '✓' : ''}</span>`
+        + `<span class="qkv-m-ico">${meta.icon}</span>`
+        + `<span>${meta.label}</span>`
+        + (k === 'binary' ? '<span class="sc">Hex</span>' : '')
+        + `</button>`;
+    }).join('');
+    m.innerHTML = items
+      + `<div class="sep"></div>`
+      + `<button type="button" class="item${prefs.wrap ? ' is-checked' : ''}" role="menuitemcheckbox" aria-checked="${prefs.wrap ? 'true' : 'false'}" data-qkv-opt="wrap">`
+        + `<span class="tick">${prefs.wrap ? '✓' : ''}</span><span>${esc(QI18N.t('df.kv_auto_wrap'))}</span>`
+      + `</button>`
+      + `<button type="button" class="item${prefs.pretty ? ' is-checked' : ''}" role="menuitemcheckbox" aria-checked="${prefs.pretty ? 'true' : 'false'}" data-qkv-opt="pretty">`
+        + `<span class="tick">${prefs.pretty ? '✓' : ''}</span><span>${esc(QI18N.t('df.kv_auto_fmt'))}</span>`
+      + `</button>`;
+
+    m.querySelectorAll('[data-qkv-fmt]').forEach(it => {
+      it.onclick = (e) => {
+        e.stopPropagation();
+        if(!roState) return;
+        roState.fmt = it.getAttribute('data-qkv-fmt') || 'text';
+        closeFmtMenu(true);
+        renderReadonlyBody(false);
+      };
+    });
+    m.querySelectorAll('[data-qkv-opt]').forEach(it => {
+      it.onclick = (e) => {
+        e.stopPropagation();
+        if(!roState) return;
+        const optKey = it.getAttribute('data-qkv-opt');
+        if(optKey === 'pretty' && typeof roState.prettyOverride === 'boolean'){
+          roState.prettyOverride = !roState.prettyOverride;
+        } else {
+          const nextPrefs = loadPrefs();
+          nextPrefs[optKey] = !nextPrefs[optKey];
+          savePrefs(nextPrefs);
+        }
+        closeFmtMenu(true);
+        renderReadonlyBody(false);
+      };
+    });
+
+    m.classList.add('show');
+    btn.classList.add('open');
+    const r = btn.getBoundingClientRect();
+    const mw = m.offsetWidth || 176;
+    const x = Math.max(8, r.right - mw);
+    const y = r.bottom + 4;
+    if(window.QUI && typeof QUI.placeMenu === 'function'){
+      QUI.placeMenu(m, x, y, 8);
+    } else {
+      m.style.setProperty('left', Math.round(x) + 'px');
+      m.style.setProperty('top', Math.round(y) + 'px');
+    }
+    if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
+  }
+
+  function renderReadonlyBody(autoSelectText){
+    if(!ov || !roState || !anchorTd || !anchorTd.isConnected) return;
+    const { rawStr, title, fmt, opts } = roState;
+    const prefs = effectivePrefs();
+    const meta = fmtMetaOf(fmt);
+    const payload = computeRoPayload(rawStr, fmt, prefs, opts);
+    const sizeText = fmtByteSize(utf8BytesOf(rawStr).length);
+
+    ov.innerHTML = '';
+    ov.setAttribute('aria-label', QI18N.t('df.kv_viewer_aria'));
+    ov.classList.add('qkv-viewer');
+
+    const head = document.createElement('div');
+    head.className = 'qkv-head';
+    const expanded = !!roState.expanded;
+    const canPretty = fmt === 'json' || fmt === 'xml';
+    head.innerHTML =
+      `<div class="qkv-title-wrap">`
+      + `<span class="qkv-title">${esc(title)}</span>`
+      + `<span class="qkv-subtag">${esc(sizeText)}</span>`
+      + `</div>`
+      + `<div class="qkv-acts">`
+      + (canPretty
+        ? `<button type="button" class="qkv-toggle-btn${prefs.pretty ? ' is-on' : ''}" data-qkv-act="pretty" aria-pressed="${prefs.pretty ? 'true' : 'false'}" data-tip="${esc(QI18N.t('df.kv_fmt_toggle'))}">${esc(QI18N.t('df.kv_fmt_toggle'))}</button>`
+        : '')
+      + `<button type="button" class="qkv-fmt-btn" data-qkv-act="fmt" data-tip="${esc(QI18N.t('df.kv_fmt_tip'))}">${meta.icon}<span>${meta.label}</span><span class="qkv-chev">${qkvIcon('ui_chevron_down')}</span></button>`
+      + `<button type="button" class="qkv-ico-btn${expanded ? ' is-on' : ''}" data-qkv-act="expand" data-tip="${esc(QI18N.t(expanded ? 'df.kv_restore' : 'df.kv_expand'))}">${qkvIcon(expanded ? 'ic_windows_normal' : 'ic_windows_maximum')}</button>`
+      + `<button type="button" class="qkv-ico-btn" data-qkv-act="copy" data-tip="${esc(QI18N.t('df.kv_copy_view'))}">${qkvIcon('ic_action_copy')}</button>`
+      + `<button type="button" class="qkv-ico-btn" data-qkv-act="save" data-tip="${esc(QI18N.t('df.kv_save_file', { ext: payload.ext }))}">${qkvIcon('ic_action_download')}</button>`
+      + `</div>`;
+    ov.appendChild(head);
+
+    const prettyBtn = head.querySelector('[data-qkv-act="pretty"]');
+    if(prettyBtn){
+      prettyBtn.onclick = (e) => {
+        e.stopPropagation();
+        if(!roState) return;
+        if(typeof roState.prettyOverride === 'boolean'){
+          roState.prettyOverride = !roState.prettyOverride;
+        } else {
+          const nextPrefs = loadPrefs();
+          nextPrefs.pretty = !nextPrefs.pretty;
+          savePrefs(nextPrefs);
+        }
+        closeFmtMenu(true);
+        renderReadonlyBody(false);
+      };
+    }
+    fmtBtnEl = head.querySelector('[data-qkv-act="fmt"]');
+    if(fmtBtnEl){
+      fmtBtnEl.onclick = (e) => {
+        e.stopPropagation();
+        openFmtMenu(fmtBtnEl);
+      };
+    }
+    const expandBtn = head.querySelector('[data-qkv-act="expand"]');
+    if(expandBtn){
+      expandBtn.onclick = (e) => {
+        e.stopPropagation();
+        if(!roState || !anchorTd || !anchorTd.isConnected) return;
+        roState.expanded = !roState.expanded;
+        const nextExp = !!roState.expanded;
+        expandBtn.classList.toggle('is-on', nextExp);
+        expandBtn.setAttribute('data-tip', QI18N.t(nextExp ? 'df.kv_restore' : 'df.kv_expand'));
+        expandBtn.innerHTML = qkvIcon(nextExp ? 'ic_windows_normal' : 'ic_windows_maximum');
+        const bodyEl = ov.querySelector('.qkv-ro');
+        const metaEl = ov.querySelector('.qkv-meta');
+        positionViewer(anchorTd, bodyEl, roState.fmt, roState.rawStr, metaEl ? 32 : 0, nextExp);
+      };
+    }
+    const copyBtn = head.querySelector('[data-qkv-act="copy"]');
+    if(copyBtn){
+      copyBtn.onclick = (e) => {
+        e.stopPropagation();
+        copyViewerContent(payload.copyText);
+      };
+    }
+    const saveBtn = head.querySelector('[data-qkv-act="save"]');
+    if(saveBtn){
+      saveBtn.onclick = (e) => {
+        e.stopPropagation();
+        saveViewerContent(title, payload);
+      };
+    }
+
+    const ro = document.createElement('div');
+    ro.className = 'qkv-ro' + (fmt === 'binary' ? ' qkv-ro-hex' : (payload.isRich ? ' qkv-ro-code' : ''));
+    ro.setAttribute('tabindex', '0');
+    ro.setAttribute('spellcheck', 'false');
+
+    if(fmt === 'text' && !payload.html){
+      // 纯文本模式保留 contenteditable 只读光标手感，便于单行快选与方向键微调。
+      ro.setAttribute('contenteditable', 'true');
+      if(payload.clipNote){
+        const note = document.createElement('div');
+        note.className = 'qkv-clip-note';
+        note.textContent = QI18N.t('df.kv_large_clip', { shown: (CODE_PREVIEW_MAX / 1024) | 0 });
+        ov.appendChild(note);
+      }
+      ro.classList.toggle('qkv-nowrap', !payload.wrap);
+      ro.textContent = payload.plainText;
+      ro.addEventListener('beforeinput', e => e.preventDefault());
+      ro.addEventListener('paste', e => e.preventDefault());
+      ro.addEventListener('drop', e => e.preventDefault());
+      ro.addEventListener('cut', e => e.preventDefault());
+      ro.addEventListener('click', (e) => {
+        if(e.detail >= 3){
+          e.preventDefault();
+          selectAllInside(ro);
+        }
+      });
+    } else {
+      ro.innerHTML = payload.html;
+      ro.addEventListener('copy', (e) => {
+        try{
+          const sel = window.getSelection();
+          const txt = sel ? sel.toString() : '';
+          if(txt && e.clipboardData){
+            e.preventDefault();
+            e.clipboardData.setData('text/plain', txt);
+          }
+        }catch(_e){}
+      });
+    }
+
+    ro.addEventListener('keydown', (e) => {
+      if((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')){
+        e.preventDefault();
+        const target = ro.querySelector('.qkv-code, .qkv-hex-rows') || ro;
+        selectAllInside(target);
+        return;
+      }
+      if(e.key === 'Enter' && ro.getAttribute('contenteditable') === 'true'){
+        e.preventDefault();
+        return;
+      }
+      if(ro.getAttribute('contenteditable') === 'true' && (e.ctrlKey || e.metaKey) && !['c', 'a', 'insert'].includes(e.key.toLowerCase())){
+        e.preventDefault();
+      }
+    });
+    ov.appendChild(ro);
+
+    let metaH = 0;
+    if(opts && opts.flagsHtml){
+      const metaEl = document.createElement('div');
+      metaEl.className = 'qkv-meta';
+      metaEl.innerHTML = opts.flagsHtml;
+      ov.appendChild(metaEl);
+      metaH = 32;
+    }
+
+    ov.classList.add('open');
+    positionViewer(anchorTd, ro, fmt, rawStr, metaH, !!roState.expanded);
+    if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
+
+    ro.focus({ preventScroll: true });
+    // 仅纯 Text 首次打开默认全选；JSON/XML/Binary 不全选，避免系统选区底色遮住语法高亮。
+    if(autoSelectText && fmt === 'text'){
+      const target = ro.querySelector('.qkv-code') || ro;
+      selectAllInside(target);
+    }
+  }
+
+  function openReadonly(td, text, opts){
+    if(!td || !td.isConnected) return;
+    bindGlobal();
+    try{ if(window.QDetail && typeof QDetail.closePopovers === 'function') QDetail.closePopovers(); }catch(_e){}
+    close(true, true);
+    hideTip();
+    const el = ensureEl();
+    if(window.QMOTION && typeof QMOTION.cancelLeave === 'function') QMOTION.cancelLeave(el);
+    el.style.display = '';
+    anchorTd = td;
+    mode = 'ro';
+    curOpts = opts || null;
+    // 浮层已自带单层强调边框，避免再给底层单元格挂 rh-sel 造成双框叠色。
+    td.setAttribute('data-qkv-anchor', '1');
+
+    const rawStr = String(text == null ? '' : text);
+    const title = inferTitleFromTd(td, opts);
+    roState = {
+      rawStr,
+      title,
+      fmt: detectDefaultFmt(rawStr),
+      expanded: false,
+      prettyOverride: (opts && typeof opts.defaultPretty === 'boolean') ? opts.defaultPretty : null,
+      opts: opts || null,
+    };
+    renderReadonlyBody(true);
+  }
+
+  function openEditable(td, inputEl, opts){
+    if(!td || !td.isConnected || !inputEl) return;
+    bindGlobal();
+    try{ if(window.QDetail && typeof QDetail.closePopovers === 'function') QDetail.closePopovers(); }catch(_e){}
+    close(true, true);
+    hideTip();
+    const el = ensureEl();
+    if(window.QMOTION && typeof QMOTION.cancelLeave === 'function') QMOTION.cancelLeave(el);
+    el.style.display = '';
+    anchorTd = td;
+    mode = 'edit';
+    curInput = inputEl;
+    curOpts = opts || null;
+    td.setAttribute('data-qkv-anchor', '1');
+
+    const ta = document.createElement('textarea');
+    ta.className = 'qkv-ta';
+    ta.setAttribute('spellcheck', 'false');
+    ta.rows = 1;
+    ta.value = inputEl.value || '';
+    el.appendChild(ta);
+
+    let metaH = 0;
+    if(opts && opts.isJson && typeof opts.onOpenJson === 'function'){
+      const meta = document.createElement('div');
+      meta.className = 'qkv-meta';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn sm qkv-json-act';
+      btn.textContent = QI18N.t('df.json_fmt_edit');
+      btn.addEventListener('mousedown', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
+      btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const fn = opts.onOpenJson;
+        close(true, true);
+        fn();
+      });
+      meta.appendChild(btn);
+      el.appendChild(meta);
+      metaH = 32;
+    }
+    el.classList.add('open');
+
+    const rect = td.getBoundingClientRect();
+    const minEditH = Math.max(26, Math.min(Math.round(rect.height) - 2, 38));
+    function autoGrow(){
+      const maxH = Math.min(260, Math.max(120, window.innerHeight - rect.top - 12 - metaH));
+      ta.style.setProperty('height', 'auto');
+      const h = Math.max(minEditH, Math.min(maxH, ta.scrollHeight));
+      ta.style.setProperty('height', h + 'px');
+    }
+    positionBox(td, ta, metaH);
+    autoGrow();
+    if(window.LAYER && typeof LAYER.sync === 'function') LAYER.sync();
+    ta.focus({ preventScroll: true });
+    ta.select();
+
+    ta.addEventListener('input', () => {
+      const cleaned = ta.value.replace(/[\r\n]+/g, ' ');
+      if(cleaned !== ta.value){
+        const pos = ta.selectionStart;
+        ta.value = cleaned;
+        try{ ta.setSelectionRange(pos, pos); }catch(_e){}
+      }
+      autoGrow();
+      if(inputEl.value !== ta.value){
+        inputEl.value = ta.value;
+        inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
+    ta.addEventListener('keydown', (e) => {
+      if(e.key === 'Enter'){
+        e.preventDefault();
+        close(true);
+        return;
+      }
+      if(e.key === 'Escape'){
+        e.preventDefault();
+        e.stopPropagation();
+        close(true);
+        return;
+      }
+      if(e.key === 'Tab'){
+        e.preventDefault();
+        const shift = e.shiftKey;
+        const onTab = curOpts && curOpts.onTab;
+        close(true);
+        if(typeof onTab === 'function') onTab(shift);
+      }
+    });
+  }
+
+  return {
+    openReadonly,
+    openEditable,
+    close,
+    isOpen: () => !!(ov && ov.classList.contains('open')),
+    anchor: () => anchorTd,
+  };
+})();
+
+// ==================== 共享 DevTools 风格脚本控制台视图（主窗 / /detail / /scriptedit 共用） ====================
+// 独立于 detail_viewers.js（/scriptedit 会按 childlibs.go 裁剪 detail_viewers.js），
+// 提供日志规范化、历史逐行 JSON 兼容合并、混合 text+JSON 拆段与懒加载折叠对象树。
+window.QConsoleLogView = (function(){
+  'use strict';
+
+  const MAX_TREES = 1000;
+  const MAX_JSON_SCAN_CHARS = 262144; // 256KB
+  const MAX_LEGACY_LINES = 2000;
+  const MAX_LEGACY_BYTES = 262144;    // 256KB
+  const PREVIEW_MAX_ITEMS = 5;
+  const PREVIEW_MAX_CHARS = 120;
+  const PREVIEW_STR_MAX = 48;
+
+  const _treeStore = new Map();
+  let _treeSeq = 0;
+
+  const LEVEL_LABEL = {
+    info: 'INFO',
+    warn: 'WARN',
+    err: 'ERROR',
+    debug: 'DEBUG',
+    log: 'LOG'
+  };
+
+  function _hasSelection(targetEl){
+    try{
+      const sel = window.getSelection && window.getSelection();
+      if(!sel || !String(sel).length) return false;
+      const ov = (typeof document !== 'undefined' && typeof document.getElementById === 'function')
+        ? document.getElementById('qkvOverlay')
+        : null;
+      if(ov && sel.anchorNode && ov.contains && ov.contains(sel.anchorNode) && (!targetEl || !ov.contains(targetEl))){
+        return false;
+      }
+      return true;
+    }catch(_e){
+      return false;
+    }
+  }
+
+  function _buildContextTitle(el, suffix){
+    const list = el && el.closest ? el.closest('.qclog-list') : null;
+    const src = list ? String(list.getAttribute('data-qclog-src') || '').trim() : '';
+    if(src && suffix) return src + ' · ' + suffix;
+    return src || suffix || '';
+  }
+
+  function _openKV(anchorEl, text, opts){
+    if(!anchorEl || !window.QKVOverlay || typeof window.QKVOverlay.openReadonly !== 'function') return false;
+    if(typeof window.QKVOverlay.isOpen === 'function' && window.QKVOverlay.isOpen() &&
+       typeof window.QKVOverlay.anchor === 'function' && window.QKVOverlay.anchor() === anchorEl){
+      return true;
+    }
+    window.QKVOverlay.openReadonly(anchorEl, text, opts);
+    return true;
+  }
+
+  function _esc(s){
+    if(typeof qEsc === 'function') return qEsc(s);
+    if(typeof esc === 'function') return esc(s);
+    if(window.QCore && typeof window.QCore.esc === 'function') return window.QCore.esc(s);
+    return String(s == null ? '' : s);
+  }
+
+  function _tr(key, fallback, params){
+    try{
+      if(window.QI18N && typeof window.QI18N.t === 'function'){
+        const res = window.QI18N.t(key, params);
+        if(res && res !== key) return res;
+      }
+    }catch(_e){}
+    let out = String(fallback == null ? key : fallback);
+    if(params && typeof params === 'object'){
+      out = out.replace(/\{(\w+)\}/g, function(_, k){
+        return Object.prototype.hasOwnProperty.call(params, k) && params[k] != null ? String(params[k]) : ('{' + k + '}');
+      });
+    }
+    return out;
+  }
+
+  function _svg(id, cls){
+    if(typeof qSvg === 'function') return qSvg(id, cls);
+    return '';
+  }
+
+  function _copy(text, btn){
+    const s = String(text == null ? '' : text);
+    const okMsg = _tr('common.copied', 'Copied');
+    const errMsg = _tr('common.copy_failed', 'Copy failed');
+    const flash = function(ok){
+      if(!ok || !btn || !btn.isConnected) return;
+      btn.classList.add('is-copied');
+      const chk = _svg('ui_check', 'qclog-jt-copy-ico');
+      if(chk) btn.innerHTML = chk;
+      clearTimeout(btn._qclogCopyTimer);
+      btn._qclogCopyTimer = setTimeout(function(){
+        if(!btn.isConnected) return;
+        btn.classList.remove('is-copied');
+        const cp = _svg('ic_action_copy', 'qclog-jt-copy-ico');
+        if(cp) btn.innerHTML = cp;
+      }, 1200);
+    };
+    if(typeof qCopyText === 'function'){
+      return Promise.resolve(qCopyText(s, { okMsg: okMsg, errMsg: errMsg })).then(flash);
+    }
+    if(window.QCore && typeof window.QCore.copyText === 'function'){
+      return Promise.resolve(window.QCore.copyText(s, { okMsg: okMsg, errMsg: errMsg })).then(flash);
+    }
+    return Promise.resolve(false);
+  }
+
+  function _registerTree(val){
+    if(_treeStore.size >= MAX_TREES){
+      const oldest = _treeStore.keys().next().value;
+      if(oldest !== undefined) _treeStore.delete(oldest);
+    }
+    const id = String(++_treeSeq);
+    _treeStore.set(id, val);
+    return id;
+  }
+
+  function parseLogLevel(rawLine){
+    const s = String(rawLine == null ? '' : rawLine);
+    let m;
+    if((m = /^\s*\[(error|stderr)\]\s*/i.exec(s))){
+      return { level: 'err', text: s.slice(m[0].length) };
+    }
+    if((m = /^\s*\[warn(?:ing)?\]\s*/i.exec(s))){
+      return { level: 'warn', text: s.slice(m[0].length) };
+    }
+    if((m = /^\s*\[info\]\s*/i.exec(s))){
+      return { level: 'info', text: s.slice(m[0].length) };
+    }
+    if((m = /^\s*\[debug\]\s*/i.exec(s))){
+      return { level: 'debug', text: s.slice(m[0].length) };
+    }
+    return { level: 'log', text: s };
+  }
+
+  function _isJsonStartChar(ch){
+    return ch === '{' || ch === '[';
+  }
+
+  function _isJsonStartBoundary(text, idx){
+    if(idx <= 0) return true;
+    const prev = text.charCodeAt(idx - 1);
+    return prev === 32 || prev === 9 || prev === 10 || prev === 13 || prev === 58 || prev === 61; // space, \t, \n, \r, :, =
+  }
+
+  function _hasPlausibleJsonFollower(text, openIdx){
+    const openCh = text[openIdx];
+    let k = openIdx + 1;
+    const n = text.length;
+    while(k < n){
+      const c = text.charCodeAt(k);
+      if(c !== 32 && c !== 9 && c !== 10 && c !== 13) break;
+      k++;
+    }
+    if(k >= n) return false;
+    const next = text[k];
+    if(openCh === '{') return next === '"' || next === '}';
+    return next === '"' || next === '{' || next === '[' || next === ']' ||
+      next === '-' || (next >= '0' && next <= '9') ||
+      next === 't' || next === 'f' || next === 'n';
+  }
+
+  // 从 openIdx 处的 '{' 或 '[' 起扫描配对闭合位置（严格跟踪 JSON 字符串转义与括号栈）。
+  function _findBalancedJsonEnd(text, openIdx){
+    const n = text.length;
+    const stack = [];
+    let inStr = false;
+    let escaped = false;
+    for(let i = openIdx; i < n; i++){
+      const ch = text[i];
+      if(inStr){
+        if(escaped){
+          escaped = false;
+        } else if(ch === '\\'){
+          escaped = true;
+        } else if(ch === '"'){
+          inStr = false;
+        }
+        continue;
+      }
+      if(ch === '"'){
+        inStr = true;
+        continue;
+      }
+      if(ch === '{' || ch === '['){
+        if(stack.length >= 512) return -1;
+        stack.push(ch === '{' ? '}' : ']');
+      } else if(ch === '}' || ch === ']'){
+        if(!stack.length || stack[stack.length - 1] !== ch) return -1;
+        stack.pop();
+        if(stack.length === 0) return i;
+      }
+    }
+    return -1;
+  }
+
+  // 供历史逐行日志合并使用的增量 JSON 括号栈推进器。
+  function _advanceJsonScan(state, chunk){
+    for(let i = 0; i < chunk.length; i++){
+      const ch = chunk[i];
+      if(state.inStr){
+        if(state.escaped){
+          state.escaped = false;
+        } else if(ch === '\\'){
+          state.escaped = true;
+        } else if(ch === '"'){
+          state.inStr = false;
+        }
+        continue;
+      }
+      if(ch === '"'){
+        state.inStr = true;
+        continue;
+      }
+      if(ch === '{' || ch === '['){
+        if(state.stack.length >= 512){ state.invalid = true; return; }
+        state.stack.push(ch === '{' ? '}' : ']');
+        state.opened = true;
+      } else if(ch === '}' || ch === ']'){
+        if(!state.stack.length || state.stack[state.stack.length - 1] !== ch){
+          state.invalid = true;
+          return;
+        }
+        state.stack.pop();
+        if(state.opened && state.stack.length === 0){
+          state.doneAt = i;
+          return;
+        }
+      }
+    }
+  }
+
+  function _tryParseJsonContainer(raw){
+    if(!raw || raw.length > MAX_JSON_SCAN_CHARS) return { ok: false, value: null };
+    try{
+      const v = JSON.parse(raw);
+      if(v !== null && typeof v === 'object') return { ok: true, value: v };
+    }catch(_e){}
+    return { ok: false, value: null };
+  }
+
+  // 查找历史逐行 JSON 的起始偏移：
+  // 1) 行首就是 '{' 或 '['（且本行自身不是完整合法 JSON）
+  // 2) 行尾以 '{' 或 '[' 结束且前导为空白 / ':' / '='（如 "payload: {"）
+  function _legacyJsonStartOffset(text){
+    const lead = /^\s*/.exec(text)[0].length;
+    if(lead < text.length && _isJsonStartChar(text[lead])){
+      if(_tryParseJsonContainer(text.slice(lead).trim()).ok) return -1;
+      return lead;
+    }
+    const trimmedRight = text.replace(/[ \t\r]+$/, '');
+    if(trimmedRight.length >= 2){
+      const lastIdx = trimmedRight.length - 1;
+      if(_isJsonStartChar(trimmedRight[lastIdx]) && _isJsonStartBoundary(trimmedRight, lastIdx)){
+        return lastIdx;
+      }
+    }
+    return -1;
+  }
+
+  // 规范化日志数组：剥离 [LEVEL] 前缀，并兼容合并旧历史按行拆开的 [INFO] { ... } JSON 块。
+  function normalizeLogEntries(rawLogs){
+    let arr;
+    if(Array.isArray(rawLogs)){
+      arr = rawLogs;
+    } else if(rawLogs != null && String(rawLogs) !== ''){
+      arr = [String(rawLogs)];
+    } else {
+      return [];
+    }
+
+    const parsed = [];
+    for(let i = 0; i < arr.length; i++){
+      parsed.push(parseLogLevel(arr[i]));
+    }
+
+    const out = [];
+    for(let i = 0; i < parsed.length; i++){
+      const cur = parsed[i];
+      const startOff = _legacyJsonStartOffset(cur.text);
+      if(startOff >= 0 && i + 1 < parsed.length && cur.text.length <= MAX_LEGACY_BYTES){
+        const st = { stack: [], inStr: false, escaped: false, opened: false, invalid: false, doneAt: -1 };
+        const headSlice = cur.text.slice(startOff);
+        _advanceJsonScan(st, headSlice);
+        if(!st.invalid && st.opened && st.stack.length > 0){
+          const chunks = [cur.text];
+          let totalBytes = cur.text.length;
+          let matchedEnd = -1;
+          const limit = Math.min(parsed.length, i + MAX_LEGACY_LINES);
+          for(let j = i + 1; j < limit; j++){
+            if(parsed[j].level !== cur.level) break;
+            const lineTxt = parsed[j].text;
+            totalBytes += lineTxt.length + 1;
+            if(totalBytes > MAX_LEGACY_BYTES) break;
+            chunks.push(lineTxt);
+            _advanceJsonScan(st, '\n' + lineTxt);
+            if(st.invalid) break;
+            if(st.doneAt >= 0 && st.stack.length === 0){
+              const merged = chunks.join('\n');
+              const jsonEnd = merged.length - lineTxt.length + st.doneAt;
+              const jsonCandidate = merged.slice(startOff, jsonEnd).trim();
+              if(_tryParseJsonContainer(jsonCandidate).ok){
+                matchedEnd = j;
+                out.push({ level: cur.level, text: merged });
+              }
+              break;
+            }
+          }
+          if(matchedEnd >= 0){
+            i = matchedEnd;
+            continue;
+          }
+        }
+      }
+      out.push({ level: cur.level, text: cur.text });
+    }
+    return out;
+  }
+
+  // 将单条规范化日志拆分为有序的 text / json 段，支持纯 JSON 与混合 text + JSON。
+  function splitLogSegments(text){
+    const s = String(text == null ? '' : text);
+    if(!s) return [{ type: 'text', text: '' }];
+    if(s.length > MAX_JSON_SCAN_CHARS) return [{ type: 'text', text: s }];
+
+    const segs = [];
+    let textStart = 0;
+    let i = 0;
+    const n = s.length;
+
+    while(i < n){
+      const ch = s[i];
+      if(_isJsonStartChar(ch) && _isJsonStartBoundary(s, i) && _hasPlausibleJsonFollower(s, i)){
+        const end = _findBalancedJsonEnd(s, i);
+        if(end >= i){
+          const raw = s.slice(i, end + 1);
+          const parsed = _tryParseJsonContainer(raw);
+          if(parsed.ok){
+            let before = s.slice(textStart, i);
+            let isBlock = false;
+            if(segs.length === 0 && !before.trim()){
+              isBlock = true;
+              before = '';
+            } else if(before){
+              if(/\r?\n[ \t]*$/.test(before)){
+                before = before.replace(/\r?\n[ \t]*$/, '');
+                isBlock = true;
+              }
+              if(before){
+                segs.push({ type: 'text', text: before });
+              }
+            } else if(segs.length > 0){
+              isBlock = false;
+            }
+            segs.push({ type: 'json', raw: raw, value: parsed.value, block: isBlock });
+            i = end + 1;
+            textStart = i;
+            continue;
+          }
+        }
+      }
+      i++;
+    }
+
+    if(textStart < n){
+      let tail = s.slice(textStart);
+      if(segs.length > 0 && /^\r?\n/.test(tail)){
+        tail = tail.replace(/^\r?\n/, '');
+        if(tail) segs.push({ type: 'text', text: tail, block: true });
+      } else if(tail.trim() || segs.length === 0){
+        segs.push({ type: 'text', text: tail });
+      }
+    }
+    return segs.length ? segs : [{ type: 'text', text: s }];
+  }
+
+  function _escapeSingleLineStr(str){
+    return str
+      .replace(/\\/g, '\\\\')
+      .replace(/"/g, '\\"')
+      .replace(/\n/g, '\\n')
+      .replace(/\r/g, '\\r')
+      .replace(/\t/g, '\\t');
+  }
+
+  function _formatKeyText(k, isArrIdx){
+    if(isArrIdx) return String(k);
+    const s = String(k);
+    if(/^[A-Za-z_$][A-Za-z0-9_$-]*$/.test(s)) return s;
+    return JSON.stringify(s);
+  }
+
+  function _renderCompactVal(v){
+    if(v === null) return { html: '<span class="qclog-jb">null</span>', len: 4 };
+    const tp = typeof v;
+    if(tp === 'boolean'){
+      const txt = v ? 'true' : 'false';
+      return { html: '<span class="qclog-jb">' + txt + '</span>', len: txt.length };
+    }
+    if(tp === 'number'){
+      const txt = String(v);
+      return { html: '<span class="qclog-jn">' + _esc(txt) + '</span>', len: txt.length };
+    }
+    if(tp === 'string'){
+      const clean = _escapeSingleLineStr(v);
+      const clipped = clean.length > PREVIEW_STR_MAX ? (clean.slice(0, PREVIEW_STR_MAX) + '…') : clean;
+      return { html: '<span class="qclog-js">"' + _esc(clipped) + '"</span>', len: clipped.length + 2 };
+    }
+    if(Array.isArray(v)){
+      if(v.length === 0) return { html: '<span class="qclog-jp">[]</span>', len: 2 };
+      return { html: '<span class="qclog-jp">[</span><span class="qclog-jmore">…</span><span class="qclog-jp">]</span>', len: 3 };
+    }
+    const keys = Object.keys(v);
+    if(keys.length === 0) return { html: '<span class="qclog-jp">{}</span>', len: 2 };
+    return { html: '<span class="qclog-jp">{</span><span class="qclog-jmore">…</span><span class="qclog-jp">}</span>', len: 3 };
+  }
+
+  function _renderPreviewHTML(val){
+    if(Array.isArray(val)){
+      const len = val.length;
+      if(len === 0) return '<span class="qclog-jp">[]</span>';
+      const parts = [];
+      let budget = PREVIEW_MAX_CHARS;
+      let shown = 0;
+      const cap = Math.min(len, PREVIEW_MAX_ITEMS);
+      for(let i = 0; i < cap; i++){
+        const item = _renderCompactVal(val[i]);
+        if(shown > 0 && budget - item.len - 2 < 0) break;
+        parts.push(item.html);
+        budget -= (item.len + 2);
+        shown++;
+      }
+      const more = shown < len ? '<span class="qclog-jp">, </span><span class="qclog-jmore">…</span>' : '';
+      return '<span class="qclog-jlen">(' + len + ')</span> ' +
+        '<span class="qclog-jp">[</span>' +
+        parts.join('<span class="qclog-jp">, </span>') +
+        more +
+        '<span class="qclog-jp">]</span>';
+    }
+    const keys = Object.keys(val);
+    const len = keys.length;
+    if(len === 0) return '<span class="qclog-jp">{}</span>';
+    const parts = [];
+    let budget = PREVIEW_MAX_CHARS;
+    let shown = 0;
+    const cap = Math.min(len, PREVIEW_MAX_ITEMS);
+    for(let i = 0; i < cap; i++){
+      const k = keys[i];
+      const kDisp = _formatKeyText(k, false);
+      const vPart = _renderCompactVal(val[k]);
+      const cost = kDisp.length + 2 + vPart.len;
+      if(shown > 0 && budget - cost - 2 < 0) break;
+      parts.push('<span class="qclog-jk">' + _esc(kDisp) + '</span><span class="qclog-jp">: </span>' + vPart.html);
+      budget -= (cost + 2);
+      shown++;
+    }
+    const more = shown < len ? '<span class="qclog-jp">, </span><span class="qclog-jmore">…</span>' : '';
+    return '<span class="qclog-jp">{</span>' +
+      parts.join('<span class="qclog-jp">, </span>') +
+      more +
+      '<span class="qclog-jp">}</span>';
+  }
+
+  function _copyBtnHTML(){
+    const tip = _tr('common.copy', 'Copy');
+    return '<button type="button" class="qclog-jt-copy" data-qclog-copy="1" data-tip="' + _esc(tip) + '" aria-label="' + _esc(tip) + '">' +
+      _svg('ic_action_copy', 'qclog-jt-copy-ico') +
+    '</button>';
+  }
+
+  function _renderJsonRootHTML(val, isBlock){
+    const id = _registerTree(val);
+    return '<div class="qclog-jt' + (isBlock ? ' is-block' : ' is-inline') + '" data-qclog-jt="' + id + '">' +
+      '<div class="qclog-jt-head" role="button" tabindex="0">' +
+        '<span class="qclog-jt-preview">' + _renderPreviewHTML(val) + '</span>' +
+        _copyBtnHTML() +
+      '</div>' +
+    '</div>';
+  }
+
+  function _levelIconHTML(level){
+    if(level === 'err'){
+      return '<span class="qclog-ico" aria-hidden="true">' + _svg('ic_state_error', 'qclog-ico-svg') + '</span>';
+    }
+    if(level === 'warn'){
+      return '<span class="qclog-ico" aria-hidden="true">' + _svg('ic_warning', 'qclog-ico-svg') + '</span>';
+    }
+    if(level === 'info'){
+      return '<span class="qclog-ico" aria-hidden="true">' + _svg('ic_editor_event', 'qclog-ico-svg') + '</span>';
+    }
+    if(level === 'debug'){
+      return '<span class="qclog-ico" aria-hidden="true"><span class="qclog-dbg-dot"></span></span>';
+    }
+    return '<span class="qclog-ico" aria-hidden="true"></span>';
+  }
+
+  function renderLogsHTML(rawLogs, opts){
+    const entries = normalizeLogEntries(rawLogs);
+    if(!entries.length) return '';
+    const compact = !!(opts && opts.compact);
+    const source = (opts && opts.source != null) ? String(opts.source).trim() : '';
+    const srcAttr = source ? (' data-qclog-src="' + _esc(source) + '"') : '';
+    const rows = entries.map(function(entry){
+      const segs = splitLogSegments(entry.text);
+      const bodyHtml = segs.map(function(seg){
+        if(seg.type === 'json'){
+          return _renderJsonRootHTML(seg.value, !!seg.block);
+        }
+        const cls = seg.block ? 'qclog-txt is-block' : 'qclog-txt';
+        return '<span class="' + cls + '">' + (seg.text ? _esc(seg.text) : '&nbsp;') + '</span>';
+      }).join('');
+      return '<div class="qclog-row lvl-' + entry.level + '" data-qclog-lvl="' + _esc(entry.level) + '">' +
+        _levelIconHTML(entry.level) +
+        '<div class="qclog-body">' + bodyHtml + '</div>' +
+      '</div>';
+    }).join('');
+    return '<div class="qclog-list' + (compact ? ' is-compact' : '') + '"' + srcAttr + '>' + rows + '</div>';
+  }
+
+  function _resolveJsonRoot(el){
+    const root = el && el.closest ? el.closest('.qclog-jt[data-qclog-jt]') : null;
+    if(!root) return { ok: false };
+    const id = root.getAttribute('data-qclog-jt');
+    if(id && _treeStore.has(id)) return { ok: true, val: _treeStore.get(id) };
+    return { ok: false };
+  }
+
+  function _openJsonPreviewKV(head){
+    const found = _resolveJsonRoot(head);
+    if(!found.ok) return;
+    const title = _buildContextTitle(head, 'JSON');
+    _openKV(head, JSON.stringify(found.val), { title: title, defaultPretty: true });
+  }
+
+  function _bindGlobalDelegation(){
+    if(typeof document === 'undefined' || window.__qclogEventsBound) return;
+    window.__qclogEventsBound = true;
+
+    document.addEventListener('click', function(e){
+      const target = e.target;
+      if(!target || !target.closest) return;
+
+      const copyBtn = target.closest('.qclog-jt-copy');
+      if(copyBtn){
+        e.preventDefault();
+        e.stopPropagation();
+        const found = _resolveJsonRoot(copyBtn);
+        if(!found.ok) return;
+        _copy(JSON.stringify(found.val, null, 2), copyBtn);
+        return;
+      }
+
+      const head = target.closest('.qclog-jt-head');
+      if(head){
+        if(_hasSelection(head)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        _openJsonPreviewKV(head);
+        return;
+      }
+
+      const txtEl = target.closest('.qclog-txt');
+      if(txtEl){
+        if(_hasSelection(txtEl)) return;
+        if(target.closest('button, a, input, select, textarea')) return;
+        e.preventDefault();
+        const row = txtEl.closest('.qclog-row');
+        const lvl = row ? String(row.getAttribute('data-qclog-lvl') || 'log') : 'log';
+        const title = _buildContextTitle(txtEl, LEVEL_LABEL[lvl] || 'LOG');
+        _openKV(txtEl, txtEl.textContent || '', { title: title });
+        return;
+      }
+
+      const errOrMsg = target.closest('.qsc-err-pre, .qal-msg, .qs-log-err, .qs-dr-err');
+      if(errOrMsg){
+        if(_hasSelection(errOrMsg)) return;
+        if(target.closest('button, a, input, select, textarea')) return;
+        e.preventDefault();
+        const title = errOrMsg.getAttribute('data-qkv-title') || _tr('al.error_label', 'Error');
+        _openKV(errOrMsg, errOrMsg.textContent || '', { title: title });
+        return;
+      }
+    });
+
+    document.addEventListener('keydown', function(e){
+      if(e.key !== 'Enter' && e.key !== ' ') return;
+      const target = e.target;
+      if(!target || !target.classList || !target.classList.contains('qclog-jt-head')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      _openJsonPreviewKV(target);
+    });
+
+    document.addEventListener('scroll', function(e){
+      if(!window.QKVOverlay || typeof window.QKVOverlay.isOpen !== 'function' || !window.QKVOverlay.isOpen()) return;
+      const scroller = e.target;
+      if(!scroller || !scroller.contains || scroller === document || scroller === document.documentElement) return;
+      const anchor = typeof window.QKVOverlay.anchor === 'function' ? window.QKVOverlay.anchor() : null;
+      if(anchor && scroller.contains(anchor) && scroller.matches &&
+         scroller.matches('.qal-scroll, #qsLogList, .qs-dr-body, .qs-log-console, .qs-dr-console, .qsc-term')){
+        window.QKVOverlay.close(true);
+      }
+    }, { capture: true, passive: true });
+  }
+
+  _bindGlobalDelegation();
+
+  return {
+    parseLogLevel: parseLogLevel,
+    normalizeLogEntries: normalizeLogEntries,
+    splitLogSegments: splitLogSegments,
+    renderLogsHTML: renderLogsHTML,
+    _renderPreviewHTML: _renderPreviewHTML,
+    _treeStoreSize: function(){ return _treeStore.size; }
+  };
+})();
+
+function formatScriptLogBlockCopy(entry, includeHeader){
+  if(!entry) return '';
+  const parts = [];
+  if(includeHeader){
+    const name = String(entry.ruleName || '').trim() || QI18N.t('al.script_unnamed');
+    const headBits = [name];
+    if(entry.action) headBits.push(String(entry.action));
+    if(entry.durationMs != null && entry.durationMs !== '' && Number.isFinite(Number(entry.durationMs))){
+      headBits.push(Number(entry.durationMs) + 'ms');
+    }
+    parts.push('[' + headBits.join(' | ') + ']');
+  }
+  if(Array.isArray(entry.logs) && entry.logs.length){
+    parts.push(entry.logs.map(l => String(l == null ? '' : l)).join('\n'));
+  }
+  if(entry.error){
+    parts.push(String(entry.error));
+  }
+  return parts.join('\n');
+}
+
+function formatConsoleCopyAll(f, side){
+  const data = (typeof flowConsoleData === 'function')
+    ? flowConsoleData(f, side)
+    : { alerts: (typeof flowAlertsBySide === 'function') ? flowAlertsBySide(f, side) : [], scriptLogs: [] };
+  const sections = [];
+  const alertLines = (data.alerts || []).map(it => it && it.raw).filter(Boolean);
+  if(alertLines.length) sections.push(alertLines.join('\n'));
+  const scriptLogs = data.scriptLogs || [];
+  if(scriptLogs.length){
+    const needHead = alertLines.length > 0 || scriptLogs.length > 1;
+    const blocks = scriptLogs.map(e => formatScriptLogBlockCopy(e, needHead)).filter(Boolean);
+    if(blocks.length) sections.push(blocks.join('\n\n'));
+  }
+  return sections.join('\n\n');
+}
+
+// 控制台页签：统一展示单侧运行提醒与脚本输出（支持脚本错误去重、单条/单块/全部复制与快捷跳转）
 function renderConsoleTab(f, side){
   const normSide = (side === 'req' || side === 'resp') ? side : 'all';
-  const items = (typeof flowAlertsBySide === 'function')
-    ? flowAlertsBySide(f, normSide)
-    : ((f && Array.isArray(f.notes)) ? f.notes.map(n => ({ raw: String(n || ''), side: 'resp', level: 'warn', category: 'other', action: '' })).filter(it => it.raw) : []);
-  if(!items.length) return renderTrailerTab([], QI18N.t('dbt.no_console'));
+  const data = (typeof flowConsoleData === 'function')
+    ? flowConsoleData(f, normSide)
+    : {
+        alerts: (typeof flowAlertsBySide === 'function')
+          ? flowAlertsBySide(f, normSide)
+          : ((f && Array.isArray(f.notes)) ? f.notes.map(n => ({ raw: String(n || ''), side: 'resp', level: 'warn', category: 'other', action: '' })).filter(it => it.raw) : []),
+        scriptLogs: (typeof flowScriptLogsBySide === 'function') ? flowScriptLogsBySide(f, normSide) : []
+      };
+  const items = data.alerts || [];
+  const scriptLogs = data.scriptLogs || [];
+  if(!items.length && !scriptLogs.length) return renderTrailerTab([], QI18N.t('dbt.no_console'));
 
   let nErr = 0, nWarn = 0, nInfo = 0;
   for(let i = 0; i < items.length; i++){
@@ -463,11 +2034,33 @@ function renderConsoleTab(f, side){
     else if(items[i].level === 'warn') nWarn++;
     else nInfo++;
   }
+  for(let i = 0; i < scriptLogs.length; i++){
+    const e = scriptLogs[i];
+    if(e.action === 'error' || !!e.error) nErr++;
+    else if(Array.isArray(e.logs)){
+      let hasErrLine = false, hasWarnLine = false;
+      for(let j = 0; j < e.logs.length; j++){
+        const lv = typeof flowScriptLogLineLevel === 'function' ? flowScriptLogLineLevel(e.logs[j]) : '';
+        if(lv === 'err'){ hasErrLine = true; break; }
+        if(lv === 'warn') hasWarnLine = true;
+      }
+      if(hasErrLine) nErr++;
+      else if(hasWarnLine) nWarn++;
+    }
+  }
   const statParts = [];
   if(nErr) statParts.push(`<span class="qal-stat err">${esc(QI18N.t('al.lvl_err'))} ${nErr}</span>`);
   if(nWarn) statParts.push(`<span class="qal-stat warn">${esc(QI18N.t('al.lvl_warn'))} ${nWarn}</span>`);
   if(nInfo) statParts.push(`<span class="qal-stat info">${esc(QI18N.t('al.lvl_info'))} ${nInfo}</span>`);
-  const summaryHtml = `<span class="qal-total">${esc(QI18N.t('al.head_total', { n: items.length }))}</span>` +
+  let totalLabel = '';
+  if(items.length && scriptLogs.length){
+    totalLabel = QI18N.t('al.head_alerts_scripts', { a: items.length, s: scriptLogs.length });
+  } else if(scriptLogs.length){
+    totalLabel = QI18N.t('al.head_scripts', { n: scriptLogs.length });
+  } else {
+    totalLabel = QI18N.t('al.head_total', { n: items.length });
+  }
+  const summaryHtml = `<span class="qal-total">${esc(totalLabel)}</span>` +
     (statParts.length ? `<span class="qal-sep">·</span>${statParts.join('<span class="qal-sep">·</span>')}` : '');
 
   const iconByLvl = { err: 'ic_state_error', warn: 'ic_warning', info: 'ic_editor_event' };
@@ -506,12 +2099,72 @@ function renderConsoleTab(f, side){
           `<span class="qal-lvl">${esc(lvlLabel)}</span>` +
           `<span class="qal-cat">${esc(catLabel)}</span>` +
         `</div>` +
-        `<div class="qal-msg">${esc(it.raw)}</div>` +
+        `<div class="qal-msg" data-qkv-title="${esc(catLabel + ' · ' + lvlLabel)}">${esc(it.raw)}</div>` +
         actHtml +
       `</div>` +
       `<button type="button" class="tb qal-copy-btn" data-qal-copy="${esc(normSide)}:${idx}" data-tip="${esc(QI18N.t('common.copy'))}" data-tip-always="1" aria-label="${esc(QI18N.t('common.copy'))}">${qSvg('ic_action_copy')}</button>` +
     `</article>`;
   }).join('');
+
+  const scriptActKey = {
+    modified: 'al.act_modified',
+    mock: 'al.act_mock',
+    killed: 'al.act_killed',
+    noop: 'al.act_noop',
+    error: 'al.act_error'
+  };
+  const scriptBlocks = scriptLogs.map(function(e, idx){
+    const rawAct = String(e.action || (e.error ? 'error' : 'noop')).toLowerCase();
+    const actCls = scriptActKey[rawAct] ? rawAct : (e.error ? 'error' : 'noop');
+    const actLabel = QI18N.t(scriptActKey[actCls]);
+    const ruleName = String(e.ruleName || '').trim() || QI18N.t('al.script_unnamed');
+    const ruleId = String(e.ruleId || '').trim();
+    const hasDur = e.durationMs != null && e.durationMs !== '' && Number.isFinite(Number(e.durationMs));
+    const durHtml = hasDur ? `<span class="qsc-dur">${esc(Number(e.durationMs) + 'ms')}</span>` : '';
+    const openBtn = ruleId
+      ? `<button type="button" class="btn sm ghost qsc-btn" data-qsc-open="${esc(ruleId)}" data-qsc-name="${esc(e.ruleName || '')}">${qSvg('ic_capture_script', 'qsc-btn-ico')}<span>${esc(QI18N.t('al.open_script'))}</span></button>`
+      : '';
+    const copyBtn = `<button type="button" class="btn sm ghost qsc-btn" data-qsc-copy="${esc(normSide)}:${idx}" data-tip="${esc(QI18N.t('common.copy'))}" data-tip-always="1" aria-label="${esc(QI18N.t('common.copy'))}">${qSvg('ic_action_copy', 'qsc-btn-ico')}<span>${esc(QI18N.t('common.copy'))}</span></button>`;
+
+    let termHtml = '';
+    if(Array.isArray(e.logs) && e.logs.length){
+      const logsHtml = window.QConsoleLogView.renderLogsHTML(e.logs, { source: ruleName });
+      if(logsHtml) termHtml = `<div class="qsc-term" role="log">${logsHtml}</div>`;
+    }
+    let errHtml = '';
+    if(e.error){
+      errHtml = `<div class="qsc-err-box">` +
+        `<div class="qsc-err-head">${qSvg('ic_state_error', 'qsc-err-ico')}<span>${esc(QI18N.t('al.error_label'))}</span></div>` +
+        `<pre class="qsc-err-pre" data-qkv-title="${esc(ruleName + ' · ' + QI18N.t('al.error_label'))}">${esc(String(e.error))}</pre>` +
+      `</div>`;
+    }
+    const isErr = actCls === 'error' || !!e.error;
+    return `<section class="qsc-card act-${actCls}${isErr ? ' is-err' : ''}">` +
+      `<header class="qsc-head">` +
+        `<div class="qsc-meta">` +
+          `<span class="qsc-ico" aria-hidden="true">${qSvg('ic_capture_script', 'qsc-ico-svg')}</span>` +
+          `<span class="qsc-name" title="${esc(ruleName)}">${esc(ruleName)}</span>` +
+          `<span class="qsc-badge act-${actCls}">${esc(actLabel)}</span>` +
+          durHtml +
+        `</div>` +
+        `<div class="qsc-acts">${openBtn}${copyBtn}</div>` +
+      `</header>` +
+      `<div class="qsc-body">${termHtml}${errHtml}</div>` +
+    `</section>`;
+  }).join('');
+
+  const showSecHeaders = items.length > 0 && scriptLogs.length > 0;
+  let bodySections = '';
+  if(items.length){
+    bodySections += (showSecHeaders
+      ? `<div class="qcon-sec-head"><span class="qcon-sec-title">${esc(QI18N.t('al.sec_alerts'))}</span><span class="qcon-sec-cnt">${items.length}</span></div>`
+      : '') + `<div class="qal-list">${cards}</div>`;
+  }
+  if(scriptLogs.length){
+    bodySections += (showSecHeaders
+      ? `<div class="qcon-sec-head"><span class="qcon-sec-title">${esc(QI18N.t('al.sec_script'))}</span><span class="qcon-sec-cnt">${scriptLogs.length}</span></div>`
+      : '') + `<div class="qsc-list">${scriptBlocks}</div>`;
+  }
 
   return `<div class="qal-root">` +
     `<div class="qal-head">` +
@@ -520,7 +2173,7 @@ function renderConsoleTab(f, side){
         `<button type="button" class="btn sm ghost" data-qal-copy-all="${esc(normSide)}">${esc(QI18N.t('al.copy_all'))}</button>` +
       `</div>` +
     `</div>` +
-    `<div class="qal-scroll"><div class="qal-list">${cards}</div></div>` +
+    `<div class="qal-scroll">${bodySections}</div>` +
   `</div>`;
 }
 // ：备注页签已从请求/响应面板移除 —— 写/改备注只走列表右键「添加备注」与「备注」列。

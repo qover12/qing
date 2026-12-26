@@ -253,6 +253,9 @@ func flowMemBytes(f *Flow) int64 {
 	for _, h := range f.RespHeaders {
 		n += int64(len(h[0]) + len(h[1]) + 32)
 	}
+	for _, sl := range f.ScriptLogs {
+		n += int64(flowScriptLogBytes(sl) + 64)
+	}
 	return n
 }
 
@@ -338,6 +341,7 @@ func cloneFlow(f *Flow) *Flow {
 	// Notes 必须深拷贝：Summary 下发后前端与内部会话会各持一份，
 	// 共享底层数组时后续 AddNote 的 append 可能踩到已发送的快照（与 #4 同类理由）。
 	c.Notes = append([]string(nil), f.Notes...)
+	c.ScriptLogs = cloneFlowScriptLogs(f.ScriptLogs)
 	// TLS 是结构体指针，必须深拷贝：Summary 是浅拷贝 `c := *f`，
 	// 若共享同一个 *TLSInfo，后续对内部会话的改写会踩到已下发出去的快照
 	// （与 Notes / InterceptorHits 同族理由）。

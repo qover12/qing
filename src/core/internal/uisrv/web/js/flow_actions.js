@@ -695,7 +695,7 @@ Object.defineProperty(window, 'REQ_TAB_ITEMS', {
 // 只为让右键「自定义选项卡」菜单能勾选/取消它；它**默认不出现**，按会话内容决定 ——
 // 统一走 tabTierVisible/tabHasContentFor 的 `key === 'intercept'` → hasInterceptorHits(f)。
 Object.defineProperty(window, 'RESP_TAB_ITEMS', {
-  get(){ return [['raw',QI18N.t('fa.tab_raw')],['earlyHint',QI18N.t('fa.tab_early_hint')],['headers',QI18N.t('fl.find_resp_header')],['body',QI18N.t('fl.find_resp_body')],['setCookie','Set-Cookie'],['trailers',QI18N.t('fa.tab_trailers')],['ws','WebSocket'],['sse','SSE'],['tcp','TCP'],['intercept',QI18N.t('fl.find_interceptor')],['console',QI18N.t('fl.find_console')]]; },
+  get(){ return [['raw',QI18N.t('fa.tab_raw')],['earlyHint',QI18N.t('fa.tab_early_hint')],['headers',QI18N.t('fl.find_resp_header')],['body',QI18N.t('fl.find_resp_body')],['setCookie','Set-Cookie'],['trailers',QI18N.t('fa.tab_trailers')],['ws','WebSocket'],['sse','SSE'],['tcp','TCP'],['console',QI18N.t('fl.find_console')],['intercept',QI18N.t('fl.find_interceptor')]]; },
   configurable: true,
 });
 

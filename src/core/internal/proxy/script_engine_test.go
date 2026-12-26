@@ -694,3 +694,361 @@ func TestScriptBaseDir_Resolution(t *testing.T) {
 		t.Fatalf("canonical precedence: got %q, want %q", got, canonFile)
 	}
 }
+
+func TestScriptEngine_FlowScriptLogs(t *testing.T) {
+	noopPrintScript := writePy(t, `
+from mitmproxy import ctx
+
+def request(flow):
+    print("req stdout hello")
+    ctx.log.info("req ctx info %s", flow.request.path)
+
+def response(flow):
+    print("resp stdout line")
+    ctx.log.warn("resp warn msg")
+`)
+	silentScript := writePy(t, `
+def request(flow):
+    flow.request.headers["X-Silent"] = "1"
+
+def response(flow):
+    pass
+`)
+	failScript := writePy(t, `
+import sys
+from mitmproxy import ctx
+
+def request(flow):
+    print("before crash")
+    ctx.log.error("about to fail")
+    raise RuntimeError("boom-traceback-marker")
+
+def response(flow):
+    print("resp before crash")
+    raise ValueError("resp-boom-marker")
+`)
+
+	s := extTestServer(t)
+	s.SetExtConfig(&ExtConfig{ScriptEnabled: true})
+
+	// (a) noop script with print / ctx.log attaches Flow.ScriptLogs and does NOT pollute InterceptorHits.
+	s.SetExtRules([]*ExtRule{{
+		ID: "noop-log", Kind: ExtKindScript, Enabled: true, Name: "noop-logger",
+		URL: "http://log.test/*", Script: noopPrintScript, Phase: "both",
+	}})
+	fNoop := makeFlow("fl-noop", "GET", "http://log.test/ping")
+	reqNoop, _ := http.NewRequest("GET", fNoop.URL, nil)
+	s.ApplyScriptRequest(fNoop, reqNoop, nil, true)
+	respNoop := &http.Response{StatusCode: 200, Status: "200 OK", Header: http.Header{}}
+	s.ApplyScriptResponse(fNoop, respNoop, []byte("ok"), true)
+
+	if len(fNoop.InterceptorHits) != 0 || len(fNoop.Interceptors) != 0 {
+		t.Fatalf("noop script must not pollute InterceptorHits/Interceptors: hits=%+v itc=%+v", fNoop.InterceptorHits, fNoop.Interceptors)
+	}
+	if len(fNoop.ScriptLogs) != 2 {
+		t.Fatalf("expected 2 Flow.ScriptLogs entries (request+response), got %d: %+v", len(fNoop.ScriptLogs), fNoop.ScriptLogs)
+	}
+	if fNoop.ScriptLogs[0].RuleID != "noop-log" || fNoop.ScriptLogs[0].RuleName != "noop-logger" ||
+		fNoop.ScriptLogs[0].Phase != phaseRequest || fNoop.ScriptLogs[0].Action != "noop" || fNoop.ScriptLogs[0].TimeMs == 0 {
+		t.Fatalf("unexpected request ScriptLog entry: %+v", fNoop.ScriptLogs[0])
+	}
+	reqJoined := strings.Join(fNoop.ScriptLogs[0].Logs, "\n")
+	if !strings.Contains(reqJoined, "req stdout hello") || !strings.Contains(reqJoined, "[INFO] req ctx info /ping") {
+		t.Fatalf("missing request logs: %+v", fNoop.ScriptLogs[0].Logs)
+	}
+	if fNoop.ScriptLogs[1].Phase != phaseResponse || fNoop.ScriptLogs[1].Action != "noop" {
+		t.Fatalf("unexpected response ScriptLog entry: %+v", fNoop.ScriptLogs[1])
+	}
+	respJoined := strings.Join(fNoop.ScriptLogs[1].Logs, "\n")
+	if !strings.Contains(respJoined, "resp stdout line") || !strings.Contains(respJoined, "[WARN] resp warn msg") {
+		t.Fatalf("missing response logs: %+v", fNoop.ScriptLogs[1].Logs)
+	}
+
+	// Summary() strips ScriptLogs; FlowByID() deep-copies and preserves ScriptLogs.
+	s.publish(fNoop)
+	if sum := fNoop.Summary(); len(sum.ScriptLogs) != 0 {
+		t.Fatalf("Summary() must strip ScriptLogs, got %+v", sum.ScriptLogs)
+	}
+	gotByID := s.FlowByID(fNoop.ID)
+	if gotByID == nil || len(gotByID.ScriptLogs) != 2 {
+		t.Fatalf("FlowByID must preserve ScriptLogs: %+v", gotByID)
+	}
+	gotByID.ScriptLogs[0].Logs[0] = "mutated"
+	if fNoop.ScriptLogs[0].Logs[0] == "mutated" {
+		t.Fatal("cloneFlow did not deep-copy Flow.ScriptLogs[i].Logs")
+	}
+
+	// (b) silent script (0 logs, no error) does NOT attach Flow.ScriptLogs.
+	s.SetExtRules([]*ExtRule{{
+		ID: "silent", Kind: ExtKindScript, Enabled: true, Name: "silent-rule",
+		URL: "http://silent.test/*", Script: silentScript, Phase: "both",
+	}})
+	fSilent := makeFlow("fl-silent", "GET", "http://silent.test/ok")
+	reqSilent, _ := http.NewRequest("GET", fSilent.URL, nil)
+	s.ApplyScriptRequest(fSilent, reqSilent, nil, true)
+	respSilent := &http.Response{StatusCode: 200, Status: "200 OK", Header: http.Header{}}
+	s.ApplyScriptResponse(fSilent, respSilent, []byte("ok"), true)
+
+	if len(fSilent.ScriptLogs) != 0 {
+		t.Fatalf("silent script must not attach Flow.ScriptLogs, got %+v", fSilent.ScriptLogs)
+	}
+	if reqSilent.Header.Get("X-Silent") != "1" {
+		t.Fatalf("silent script did not run")
+	}
+
+	// (c) failing script attaches full Logs + Error to Flow.ScriptLogs and keeps Flow.Notes.
+	s.SetExtRules([]*ExtRule{{
+		ID: "fail", Kind: ExtKindScript, Enabled: true, Name: "crash-rule",
+		URL: "http://fail.test/*", Script: failScript, Phase: "both",
+	}})
+	fFail := makeFlow("fl-fail", "GET", "http://fail.test/boom")
+	reqFail, _ := http.NewRequest("GET", fFail.URL, nil)
+	s.ApplyScriptRequest(fFail, reqFail, nil, true)
+	respFail := &http.Response{StatusCode: 200, Status: "200 OK", Header: http.Header{}}
+	s.ApplyScriptResponse(fFail, respFail, []byte("ok"), true)
+
+	if len(fFail.ScriptLogs) != 2 {
+		t.Fatalf("expected 2 failing Flow.ScriptLogs entries, got %d: %+v", len(fFail.ScriptLogs), fFail.ScriptLogs)
+	}
+	if fFail.ScriptLogs[0].Action != "error" || fFail.ScriptLogs[0].Phase != phaseRequest ||
+		!strings.Contains(fFail.ScriptLogs[0].Error, "boom-traceback-marker") {
+		t.Fatalf("unexpected failing request ScriptLog: %+v", fFail.ScriptLogs[0])
+	}
+	if !strings.Contains(strings.Join(fFail.ScriptLogs[0].Logs, "\n"), "before crash") {
+		t.Fatalf("failing request ScriptLog missing logs: %+v", fFail.ScriptLogs[0].Logs)
+	}
+	if fFail.ScriptLogs[1].Action != "error" || fFail.ScriptLogs[1].Phase != phaseResponse ||
+		!strings.Contains(fFail.ScriptLogs[1].Error, "resp-boom-marker") {
+		t.Fatalf("unexpected failing response ScriptLog: %+v", fFail.ScriptLogs[1])
+	}
+	if !strings.Contains(strings.Join(fFail.ScriptLogs[1].Logs, "\n"), "resp before crash") {
+		t.Fatalf("failing response ScriptLog missing logs: %+v", fFail.ScriptLogs[1].Logs)
+	}
+	if len(fFail.Notes) < 2 {
+		t.Fatalf("expected Flow.Notes preserved for failing scripts, got %+v", fFail.Notes)
+	}
+
+	// (d) addScriptLog respects per-flow entry cap and clones Logs.
+	fCap := makeFlow("fl-cap", "GET", "http://cap.test/")
+	srcLogs := []string{"line-1"}
+	fCap.addScriptLog(FlowScriptLog{Phase: phaseRequest, Action: "noop", Logs: srcLogs})
+	srcLogs[0] = "changed"
+	if fCap.ScriptLogs[0].Logs[0] != "line-1" {
+		t.Fatal("addScriptLog did not clone entry.Logs")
+	}
+	for i := 0; i < maxFlowScriptLogs+10; i++ {
+		fCap.addScriptLog(FlowScriptLog{Phase: phaseRequest, Action: "noop", Logs: []string{"x"}})
+	}
+	if len(fCap.ScriptLogs) != maxFlowScriptLogs {
+		t.Fatalf("expected ScriptLogs capped at %d, got %d", maxFlowScriptLogs, len(fCap.ScriptLogs))
+	}
+}
+
+func TestScriptEngine_LogCaptureFormattingAndChronologicalOrder(t *testing.T) {
+	s := extTestServer(t)
+	if r, _, e := ResolvePython(""); r == "" || e != "" {
+		t.Skip("no python available: " + e)
+	}
+
+	t.Run("multiline ctx.log preserves single entry without repeating level", func(t *testing.T) {
+		res := s.DryRunScript(ScriptDryRunRequest{
+			Phase: "request",
+			Code: `
+import json
+from mitmproxy import ctx
+
+def request(flow):
+    obj = {"id": 1, "nested": {"ok": True, "items": [1, 2]}}
+    ctx.log.info("patched\n" + json.dumps(obj, indent=2))
+`,
+			Sample: ScriptDryRunSample{Method: "GET", URL: "https://example.com/ml"},
+		})
+		if res.Error != "" {
+			t.Fatalf("unexpected error: %s", res.Error)
+		}
+		if len(res.Logs) != 1 {
+			t.Fatalf("expected 1 log entry, got %d: %#v", len(res.Logs), res.Logs)
+		}
+		entry := res.Logs[0]
+		if !strings.HasPrefix(entry, "[INFO] patched\n") {
+			t.Fatalf("expected entry starting with '[INFO] patched\\n', got %q", entry)
+		}
+		if count := strings.Count(entry, "[INFO]"); count != 1 {
+			t.Fatalf("expected '[INFO]' once, got %d in %q", count, entry)
+		}
+		jsonPart := strings.TrimPrefix(entry, "[INFO] patched\n")
+		var parsed map[string]any
+		if err := json.Unmarshal([]byte(jsonPart), &parsed); err != nil {
+			t.Fatalf("multiline JSON payload should parse cleanly: %v (%q)", err, jsonPart)
+		}
+		if parsed["id"] != float64(1) {
+			t.Fatalf("unexpected parsed JSON: %+v", parsed)
+		}
+	})
+
+	t.Run("ctx.log dict/list JSON serialization and non-serializable fallback", func(t *testing.T) {
+		res := s.DryRunScript(ScriptDryRunRequest{
+			Phase: "request",
+			Code: `
+from mitmproxy import ctx
+
+class CustomObj:
+    def __repr__(self):
+        return "<CustomObj>"
+
+def request(flow):
+    ctx.log.info({"a": 1, "b": [True, None]})
+    ctx.log.info([1, "中文", False])
+    ctx.log.info("prefix", {"k": "v"})
+    ctx.log.info("formatted %s=%d", "x", 9)
+    ctx.log.info({"bad_set": {1, 2}, "obj": CustomObj()})
+    ctx.log.info({1, 2})
+    circ = {}
+    circ["self"] = circ
+    ctx.log.info(circ)
+    ctx.log.info("bad_arg", [CustomObj()])
+`,
+			Sample: ScriptDryRunSample{Method: "GET", URL: "https://example.com/json"},
+		})
+		if res.Error != "" {
+			t.Fatalf("unexpected error: %s", res.Error)
+		}
+		if len(res.Logs) != 8 {
+			t.Fatalf("expected 8 log entries, got %d: %#v", len(res.Logs), res.Logs)
+		}
+
+		// 0: dict serialized as valid JSON
+		var m0 map[string]any
+		if !strings.HasPrefix(res.Logs[0], "[INFO] ") {
+			t.Fatalf("unexpected log[0]: %q", res.Logs[0])
+		}
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(res.Logs[0], "[INFO] ")), &m0); err != nil {
+			t.Fatalf("log[0] not valid JSON: %v (%q)", err, res.Logs[0])
+		}
+		if m0["a"] != float64(1) {
+			t.Fatalf("unexpected log[0] JSON: %+v", m0)
+		}
+		arrB, ok := m0["b"].([]any)
+		if !ok || len(arrB) != 2 || arrB[0] != true || arrB[1] != nil {
+			t.Fatalf("unexpected log[0].b: %+v", m0["b"])
+		}
+
+		// 1: list serialized as valid JSON preserving non-ASCII
+		if res.Logs[1] != `[INFO] [1, "中文", false]` {
+			t.Fatalf("unexpected log[1]: %q", res.Logs[1])
+		}
+
+		// 2: "prefix", {"k": "v"} joined with space and JSON-serialized dict
+		if res.Logs[2] != `[INFO] prefix {"k": "v"}` {
+			t.Fatalf("unexpected log[2]: %q", res.Logs[2])
+		}
+
+		// 3: %-formatting still works
+		if res.Logs[3] != "[INFO] formatted x=9" {
+			t.Fatalf("unexpected log[3]: %q", res.Logs[3])
+		}
+
+		// 4..7: non-serializable fallbacks succeed cleanly
+		if !strings.Contains(res.Logs[4], "<CustomObj>") {
+			t.Fatalf("unexpected log[4] fallback: %q", res.Logs[4])
+		}
+		if !strings.HasPrefix(res.Logs[5], "[INFO] {") {
+			t.Fatalf("unexpected log[5] set fallback: %q", res.Logs[5])
+		}
+		if !strings.Contains(res.Logs[6], "...") {
+			t.Fatalf("unexpected log[6] circular ref fallback: %q", res.Logs[6])
+		}
+		if res.Logs[7] != "[INFO] bad_arg [<CustomObj>]" {
+			t.Fatalf("unexpected log[7] arg fallback: %q", res.Logs[7])
+		}
+	})
+
+	t.Run("chronological stdout ctx.log stderr and partial finalize", func(t *testing.T) {
+		res := s.DryRunScript(ScriptDryRunRequest{
+			Phase: "request",
+			Code: `
+import sys
+from mitmproxy import ctx
+
+def request(flow):
+    assert sys.stdout.isatty() is False
+    assert sys.stderr.isatty() is False
+    assert sys.stdout.encoding == "utf-8"
+    assert sys.stderr.encoding == "utf-8"
+    print("step1")
+    ctx.log.info("step2")
+    print("step3")
+    sys.stderr.write("step4\n")
+    sys.stdout.flush()
+    print("step5-partial", end="")
+`,
+			Sample: ScriptDryRunSample{Method: "GET", URL: "https://example.com/order"},
+		})
+		if res.Error != "" {
+			t.Fatalf("unexpected error: %s", res.Error)
+		}
+		want := []string{"step1", "[INFO] step2", "step3", "[STDERR] step4", "step5-partial"}
+		if len(res.Logs) != len(want) {
+			t.Fatalf("log count mismatch: got %d (%#v), want %d (%#v)", len(res.Logs), res.Logs, len(want), want)
+		}
+		for i := range want {
+			if res.Logs[i] != want[i] {
+				t.Fatalf("log[%d] = %q, want %q (all=%#v)", i, res.Logs[i], want[i], res.Logs)
+			}
+		}
+	})
+
+	t.Run("multiline print json stays single intact entry", func(t *testing.T) {
+		res := s.DryRunScript(ScriptDryRunRequest{
+			Phase: "request",
+			Code: `
+import json
+
+def request(flow):
+    obj = {"title": "hello", "count": 3, "tags": ["a", "b"]}
+    print(json.dumps(obj, indent=2))
+`,
+			Sample: ScriptDryRunSample{Method: "GET", URL: "https://example.com/printjson"},
+		})
+		if res.Error != "" {
+			t.Fatalf("unexpected error: %s", res.Error)
+		}
+		if len(res.Logs) != 1 {
+			t.Fatalf("expected 1 intact JSON log entry, got %d: %#v", len(res.Logs), res.Logs)
+		}
+		if !strings.Contains(res.Logs[0], "\n") {
+			t.Fatalf("expected pretty-printed multiline JSON, got %q", res.Logs[0])
+		}
+		var parsed map[string]any
+		if err := json.Unmarshal([]byte(res.Logs[0]), &parsed); err != nil {
+			t.Fatalf("printed JSON failed to unmarshal: %v (%q)", err, res.Logs[0])
+		}
+		if parsed["title"] != "hello" || parsed["count"] != float64(3) {
+			t.Fatalf("unexpected parsed JSON: %+v", parsed)
+		}
+	})
+
+	t.Run("single large multiline entry respects max log bytes", func(t *testing.T) {
+		res := s.DryRunScript(ScriptDryRunRequest{
+			Phase: "request",
+			Code: `
+from mitmproxy import ctx
+
+def request(flow):
+    big = "\n".join(["line-" + ("x" * 1000) for _ in range(100)])
+    ctx.log.info(big)
+    ctx.log.info("should-be-dropped-after-cap")
+`,
+			Sample: ScriptDryRunSample{Method: "GET", URL: "https://example.com/cap"},
+		})
+		if res.Error != "" {
+			t.Fatalf("unexpected error: %s", res.Error)
+		}
+		if len(res.Logs) != 1 {
+			t.Fatalf("expected 1 truncated entry after hitting byte cap, got %d", len(res.Logs))
+		}
+		if !strings.HasSuffix(res.Logs[0], "…") {
+			t.Fatalf("expected truncated entry to end with ellipsis, got len=%d", len(res.Logs[0]))
+		}
+	})
+}

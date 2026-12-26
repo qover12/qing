@@ -697,14 +697,15 @@ var streamBufPool = sync.Pool{
 	},
 }
 
-// stripStreamFlow 剥离实时列表不展示的 TLS 证书详单，减小 SSE 序列化与跨进程 IPC 传输体积；
-// 点开会话详情会走 GET /api/flow/{id} 获取完整对象（含完整 TLS 信息）。
+// stripStreamFlow 剥离实时列表不展示的 TLS 证书详单与脚本输出，减小 SSE 序列化与跨进程 IPC 传输体积；
+// 点开会话详情会走 GET /api/flow/{id} 获取完整对象（含完整 TLS 与 ScriptLogs 信息）。
 func stripStreamFlow(f *proxy.Flow) *proxy.Flow {
-	if f == nil || f.TLS == nil {
+	if f == nil || (f.TLS == nil && len(f.ScriptLogs) == 0) {
 		return f
 	}
 	cp := *f
 	cp.TLS = nil
+	cp.ScriptLogs = nil
 	return &cp
 }
 

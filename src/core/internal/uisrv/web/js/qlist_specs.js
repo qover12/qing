@@ -26,8 +26,7 @@ var QLIST_META = {
 var QLIST_SPECS = {
   qsRows: [
     { key:'name', get label(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('col.name') : 'col.name'; },     role:'key',   width:264 },
-    { key:'cond', get label(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('col.cond') : 'col.cond'; }, role:'text',  width:380 },
-    { key:'act',  label:'',         role:'short', width:150, pinned:'right' }
+    { key:'cond', get label(){ return (window.QI18N && window.QI18N.t) ? window.QI18N.t('col.cond') : 'col.cond'; }, role:'text',  width:380 }
   ],
   ruleRows: [
     { key:'chk',  label:'',         role:'mark',  width:34,  pinned:'left' },
