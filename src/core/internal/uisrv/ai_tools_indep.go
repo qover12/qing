@@ -147,10 +147,17 @@ func normalizeAndValidateExtRule(kind string, r *proxy.ExtRule, raw json.RawMess
 		if r.Script == "" {
 			return fmt.Errorf("脚本规则缺少脚本文件路径 script（或 file）")
 		}
-		if strings.TrimSpace(r.Phase) == "" {
+		r.Phase = strings.TrimSpace(r.Phase)
+		if r.Phase == "" {
 			r.Phase = "both"
 		}
-		if strings.TrimSpace(r.Runtime) == "" {
+		r.Runtime = strings.ToLower(strings.TrimSpace(r.Runtime))
+		switch r.Runtime {
+		case "", "auto", "python", "python3", "py":
+		default:
+			return fmt.Errorf("脚本规则运行方式无效：%q（仅支持 auto / python / python3 / py）", r.Runtime)
+		}
+		if r.Runtime == "" {
 			r.Runtime = "auto"
 		}
 	}
@@ -760,8 +767,10 @@ func (a *Server) aiToolExtRule(feature string) ai.Tool {
 	if feature == proxy.AIFeatureScript {
 		name = "script_rules_crud"
 		labelCN = "脚本"
-		desc = "读取/新增/修改/删除 qing 的脚本规则，或切换脚本总开关。action=list|add|update|delete|setEnabled。独立模式（功能已勾选）下必须传 device。" +
-			"item（兼容别名 rule）最小示例：{\"name\":\"签名脚本\",\"url\":\"https://api.example.com/*\",\"script\":\"scripts/sign.py\",\"runtime\":\"python\",\"phase\":\"request\"}。"
+		desc = "读取/新增/修改/删除 qing 的 Python 脚本规则，或切换脚本总开关。action=list|add|update|delete|setEnabled。独立模式（功能已勾选）下必须传 device。" +
+			"item（兼容别名 rule）最小示例：{\"name\":\"签名脚本\",\"url\":\"https://api.example.com/*\",\"script\":\"scripts/sign.py\",\"runtime\":\"python\",\"phase\":\"request\"}（runtime 仅支持 auto|python|python3|py）。" +
+			"脚本采用纯 mitmproxy Python 语法：from mitmproxy import http, ctx；定义 def request(flow): / def response(flow): 或 addons = [...]；可用 http.Response.make(...)、flow.kill()、flow.metadata。" +
+			"配合 script_file（读写受管 scripts/*.py）与 script_dryrun（无网络干跑验证）先写后测再挂规则。"
 	}
 	return ai.Tool{
 		Name:        name,

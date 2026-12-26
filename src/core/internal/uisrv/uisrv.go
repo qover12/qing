@@ -669,9 +669,14 @@ func (a *Server) routes() {
 	// 扩展拦截器：镜像 / 脚本。
 	// 配置与规则**合一个端点**（界面上就是同一张表 + 同一个总开关，见 ext.go 文件头）。
 	a.mux.HandleFunc("/api/interceptors", a.handleInterceptors)
-	// 脚本功能辅助接口：脚本环境 / 脚本文件读写 / 我的模板。
+	// 脚本功能辅助接口：脚本环境 / 脚本文件读写与复制 / 日志与 SSE / 干跑 / 最近会话 / 我的模板。
 	a.mux.HandleFunc("/api/script/env", a.handleScriptEnv)
 	a.mux.HandleFunc("/api/script/file", a.handleScriptFile)
+	a.mux.HandleFunc("/api/script/file/copy", a.handleScriptFileCopy)
+	a.mux.HandleFunc("/api/script/logs", a.handleScriptLogs)
+	a.mux.HandleFunc("/api/script/logs/stream", a.handleScriptLogsStream)
+	a.mux.HandleFunc("/api/script/dryrun", a.handleScriptDryRun)
+	a.mux.HandleFunc("/api/script/recent", a.handleScriptRecent)
 	a.mux.HandleFunc("/api/script/tpl", a.handleScriptTpl)
 	// A9 过滤表达式校验（只读，POST 携带较长的表达式文本，见 filter.go）
 	a.mux.HandleFunc("/api/filter/validate", a.handleFilterValidate)
