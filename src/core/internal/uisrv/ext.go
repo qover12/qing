@@ -210,8 +210,8 @@ func validateExtRules(rules []*proxy.ExtRule) error {
 			if strings.TrimSpace(r.Script) == "" {
 				return errf("%s", i18n.TActive(i18n.KeyCoreExtScriptNoFile, "n", i+1))
 			}
-			switch r.Runtime {
-			case "", "auto", "python", "python3", "py", "node", "nodejs":
+			switch strings.ToLower(strings.TrimSpace(r.Runtime)) {
+			case "", "auto", "python", "python3", "py":
 			default:
 				return errf("%s", i18n.TActive(i18n.KeyCoreExtScriptBadRt, "n", i+1, "rt", r.Runtime))
 			}

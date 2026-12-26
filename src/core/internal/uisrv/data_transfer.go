@@ -1379,6 +1379,7 @@ func (a *Server) reloadProxyRules() {
 	a.srv.LoadGatewayConfig()
 	a.srv.LoadHostsConfig()
 	a.srv.LoadThrottleConfig()
+	a.srv.LoadExtRules()
 	a.srv.LoadExtConfig()
 	a.srv.LoadReverseProxyConfig()
 	a.srv.LoadAutoHLConfig()
