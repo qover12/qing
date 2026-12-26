@@ -474,9 +474,9 @@ func (s *Server) HasScriptRule(f *Flow, phase string) bool {
 		if r.Kind != ExtKindScript || !extRuleMatches(r, f, phase) {
 			return false
 		}
-		if s.scriptPool != nil {
+		if pool := s.loadScriptPool(); pool != nil {
 			absPath := s.resolveScriptPath(r.Script)
-			if !s.scriptPool.shouldRunHook(absPath, phase) {
+			if !pool.shouldRunHook(absPath, phase) {
 				return false
 			}
 		}
@@ -642,9 +642,12 @@ func (s *Server) scriptTimeoutValue() time.Duration {
 
 func decodedBodyBytes(raw []byte, enc string) []byte {
 	if len(raw) == 0 {
-		return raw
+		return []byte{}
 	}
 	if b, err := DecodeBodyBytes(raw, enc, 8*1024*1024); err == nil {
+		if b == nil {
+			return []byte{}
+		}
 		return b
 	}
 	return raw
@@ -715,7 +718,7 @@ func (s *Server) ApplyScriptRequest(f *Flow, req *nethttp.Request, body []byte, 
 	}
 	for _, r := range rules {
 		absPath := s.resolveScriptPath(r.Script)
-		if s.scriptPool != nil && !s.scriptPool.shouldRunHook(absPath, phaseRequest) {
+		if pool := s.loadScriptPool(); pool != nil && !pool.shouldRunHook(absPath, phaseRequest) {
 			continue
 		}
 		ruleName := interceptorNameFallback(r.Name, r.Filter, "")
@@ -876,7 +879,7 @@ func (s *Server) ApplyScriptResponse(f *Flow, resp *nethttp.Response, body []byt
 	reqBodyBytes := []byte(f.ReqBody)
 	for _, r := range rules {
 		absPath := s.resolveScriptPath(r.Script)
-		if s.scriptPool != nil && !s.scriptPool.shouldRunHook(absPath, phaseResponse) {
+		if pool := s.loadScriptPool(); pool != nil && !pool.shouldRunHook(absPath, phaseResponse) {
 			continue
 		}
 		ruleName := interceptorNameFallback(r.Name, r.Filter, "")

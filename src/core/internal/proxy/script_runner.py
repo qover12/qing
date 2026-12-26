@@ -512,6 +512,13 @@ class Request:
     def text(self, value: str) -> None:
         self._content = _to_bytes(value)
 
+    def get_text(self, strict: Optional[bool] = True, default: Optional[str] = None) -> Optional[str]:
+        if not self._content:
+            return default if default is not None else ""
+        if strict:
+            return self._content.decode("utf-8", errors="strict")
+        return self._content.decode("utf-8", errors="replace")
+
     def json(self) -> Any:
         return json.loads(self.text)
 
@@ -580,6 +587,13 @@ class Response:
     @text.setter
     def text(self, value: str) -> None:
         self._content = _to_bytes(value)
+
+    def get_text(self, strict: Optional[bool] = True, default: Optional[str] = None) -> Optional[str]:
+        if not self._content:
+            return default if default is not None else ""
+        if strict:
+            return self._content.decode("utf-8", errors="strict")
+        return self._content.decode("utf-8", errors="replace")
 
     def json(self) -> Any:
         return json.loads(self.text)

@@ -377,14 +377,16 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 	)
 	if s.HasScriptRule(f, phaseResponse) {
 		respLimit := s.respCaptureLimit(f)
+		isHead := req != nil && strings.EqualFold(req.Method, http.MethodHead)
 		respCT := resp.Header.Get("Content-Type")
 		isBinProto := isBinaryProtoContentType(respCT)
-		unknownLen := resp.ContentLength < 0 && respAllowsBody(resp) &&
+		unknownLen := !isHead && resp.ContentLength < 0 && respAllowsBody(resp) &&
 			!isNoBufferRespContentType(respCT)
-		needRespBody := resp.ContentLength >= 0 && resp.ContentLength <= respLimit
+		needRespBody := !isHead && resp.ContentLength >= 0 && resp.ContentLength <= respLimit
 		var (
-			full    []byte
-			origRaw []byte
+			full     []byte
+			haveFull bool
+			origRaw  []byte
 		)
 		if needRespBody {
 			raw, trunc := readBodyCapped(resp.Body, respLimit)
@@ -398,6 +400,10 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 			} else {
 				full = decodedBodyBytes(raw, enc)
 			}
+			if full == nil {
+				full = []byte{}
+			}
+			haveFull = true
 			f.RespTruncated = trunc || f.RespTruncated
 		} else if unknownLen {
 			rr := s.bufferUnknownRespBody(resp)
@@ -412,6 +418,10 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 				} else {
 					full = decodedBodyBytes(rr.Body, enc)
 				}
+				if full == nil {
+					full = []byte{}
+				}
+				haveFull = true
 			} else {
 				scriptRespPre, scriptRespRest = rr.Pre, rr.Rest
 				defer scriptRespRest.Close()
@@ -420,11 +430,11 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 				}
 				f.noteRespBodyBuffered(rr.GaveUp)
 			}
-		} else {
+		} else if !isHead {
 			f.noteRespBodyRulesSkipped(resp.ContentLength, respLimit)
 		}
 
-		if full != nil {
+		if haveFull {
 			respRes := s.ApplyScriptResponse(f, resp, full, true)
 			if respRes.Killed {
 				f.Error = "脚本中止"
@@ -441,7 +451,7 @@ func (s *Server) handlePlainTunnelRequest(clientConn net.Conn, req *http.Request
 			}
 			resp.Header.Del("Transfer-Encoding")
 			resp.Header.Del("Content-Length")
-			noBodyScript := resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotModified ||
+			noBodyScript := isHead || resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotModified ||
 				(resp.StatusCode >= 100 && resp.StatusCode < 200)
 			if noBodyScript {
 				bodyBytes = nil

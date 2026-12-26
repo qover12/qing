@@ -431,8 +431,10 @@ func (p *scriptWorkerPool) exec(ctx context.Context, customPython string, req *s
 		return nil, ctx.Err()
 	case ioRes := <-resCh:
 		if ioRes.err != nil {
-			stderrMsg := strings.TrimSpace(w.stderr.String())
+			// Wait for the child process to exit before reading stderr so os/exec's
+			// stderr copy goroutine cannot race with w.stderr.String().
 			w.killAndClose()
+			stderrMsg := strings.TrimSpace(w.stderr.String())
 			p.release(w, false)
 			if stderrMsg != "" {
 				return nil, fmt.Errorf("%s", truncateText(stderrMsg, 300))
@@ -513,16 +515,20 @@ func (p *scriptWorkerPool) shouldRunHook(absPath, phase string) bool {
 	return true
 }
 
+func (s *Server) loadScriptPool() *scriptWorkerPool {
+	return s.scriptPool.Load()
+}
+
 func (s *Server) ensureScriptPool() *scriptWorkerPool {
 	s.scriptPoolOnce.Do(func() {
-		s.scriptPool = newScriptWorkerPool()
+		s.scriptPool.Store(newScriptWorkerPool())
 	})
-	return s.scriptPool
+	return s.scriptPool.Load()
 }
 
 // CloseScriptWorkers shuts down the persistent Python script worker pool.
 func (s *Server) CloseScriptWorkers() {
-	if s.scriptPool != nil {
-		s.scriptPool.close()
+	if pool := s.scriptPool.Load(); pool != nil {
+		pool.close()
 	}
 }

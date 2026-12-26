@@ -183,7 +183,7 @@ type Server struct {
 	scriptLimit    time.Duration
 	extFileMu      sync.Mutex
 	scriptPoolOnce sync.Once
-	scriptPool     *scriptWorkerPool
+	scriptPool     atomic.Pointer[scriptWorkerPool]
 	scriptLogOnce  sync.Once
 	scriptLogs     *scriptLogHub
 	// directUpSem 限制「直接响应」后台异步发往真实服务器的并发上限，避免突发流量压垮内存与句柄。

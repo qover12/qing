@@ -566,3 +566,70 @@ func TestScriptLogHub_RingBufferCap(t *testing.T) {
 		t.Fatalf("unexpected ID range: %d..%d", all[0].ID, all[len(all)-1].ID)
 	}
 }
+
+func TestScriptEngine_GetTextStrictAndNonStrict(t *testing.T) {
+	s := extTestServer(t)
+	if r, _, e := ResolvePython(""); r == "" || e != "" {
+		t.Skip("no python available: " + e)
+	}
+	res := s.DryRunScript(ScriptDryRunRequest{
+		Phase: "both",
+		Code: `
+def request(flow):
+    assert flow.request.get_text(strict=True) == "hello"
+    flow.request.content = b"\xff\xfe"
+    assert "\ufffd" in flow.request.get_text(strict=False)
+    try:
+        flow.request.get_text(strict=True)
+        raise AssertionError("expected UnicodeDecodeError")
+    except UnicodeDecodeError:
+        pass
+    flow.request.headers["X-GetText"] = "ok"
+
+def response(flow):
+    assert flow.response.get_text(strict=False, default="empty") == "empty"
+    flow.response.set_text("filled")
+`,
+		Sample: ScriptDryRunSample{
+			Method:     "POST",
+			URL:        "https://example.com/gt",
+			Body:       "hello",
+			StatusCode: 200,
+			RespBody:   "",
+		},
+	})
+	if res.Action != "modified" || res.Error != "" {
+		t.Fatalf("get_text test failed: %+v", res)
+	}
+	if res.RespAfter == nil || res.RespAfter.Body != "filled" {
+		t.Fatalf("expected response body 'filled', got %+v", res.RespAfter)
+	}
+}
+
+func TestScriptEngine_ConcurrentPoolRaceFree(t *testing.T) {
+	script := writePy(t, `
+def request(flow):
+    flow.request.headers["X-Race"] = "ok"
+`)
+	s := extTestServer(t)
+	s.SetExtConfig(&ExtConfig{ScriptEnabled: true})
+	s.SetExtRules([]*ExtRule{{
+		ID: "race", Kind: ExtKindScript, Enabled: true,
+		URL: "http://race.test/*", Script: script, Phase: "both",
+	}})
+	done := make(chan struct{}, 8)
+	for i := 0; i < 8; i++ {
+		go func(idx int) {
+			defer func() { done <- struct{}{} }()
+			f := makeFlow(fmt.Sprintf("r-%d", idx), "GET", "http://race.test/x")
+			_ = s.HasScriptRule(f, phaseResponse)
+			req, _ := http.NewRequest("GET", f.URL, nil)
+			_ = s.ApplyScriptRequest(f, req, nil, true)
+			resp := &http.Response{StatusCode: 200, Status: "200 OK", Header: http.Header{}}
+			_ = s.ApplyScriptResponse(f, resp, []byte{}, true)
+		}(i)
+	}
+	for i := 0; i < 8; i++ {
+		<-done
+	}
+}
