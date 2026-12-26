@@ -198,7 +198,20 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 	// 顺序不能反 —— 镜像的语义是「真的发出去的那一份的副本」。
 	// bodyComplete=false 表示正文走了流式（长度未知或超捕获上限）：
 	// 此时脚本仍可改头/改 URL，但对正文的修改无法生效，ApplyScriptRequest 会给出提示。
-	reqBody = s.ApplyScriptRequest(f, req, reqBody, rb.cap == nil)
+	reqRes := s.ApplyScriptRequest(f, req, reqBody, rb.cap == nil)
+	reqBody = reqRes.Body
+	if reqRes.Killed {
+		f.Error = "脚本中止"
+		s.publish(f)
+		_ = conn.Close()
+		rb.drain()
+		return
+	}
+	if reqRes.MockResp != nil {
+		rb.drain()
+		s.respondScriptMockConn(f, conn, req, reqRes, start)
+		return
+	}
 	// 镜像：改向。命中会改写 f.URL，下面的 http.NewRequest 自然接住。
 	mirrorT := s.ApplyMirror(f, reqBody)
 	// ：CONNECT 目标是 IP 时修正「上游身份」（见 upstream_identity.go）。
@@ -496,7 +509,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 		if isBinProto {
 			full = all
 		} else {
-			full = []byte(f.RespBody)
+			full = decodedBodyBytes(all, enc)
 		}
 		f.RespTruncated = respTrunc || f.RespTruncated
 	} else if unknownLen {
@@ -510,7 +523,7 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 			if isBinProto {
 				full = r.Body
 			} else {
-				full = []byte(f.RespBody)
+				full = decodedBodyBytes(r.Body, enc)
 			}
 		} else {
 			respPre, respRest = r.Pre, r.Rest
@@ -537,7 +550,14 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 		// 扩展拦截器：响应阶段脚本。
 		// 放在断点**之后** —— 与重写/断点的既有顺序一致：
 		// 用户（以及后续的镜像/脚本）看到的应当是前序处理过的最终内容。
-		respBodyBytes = s.ApplyScriptResponse(f, resp, respBodyBytes)
+		respRes := s.ApplyScriptResponse(f, resp, respBodyBytes, true)
+		if respRes.Killed {
+			f.Error = "脚本中止"
+			s.publish(f)
+			_ = conn.Close()
+			return
+		}
+		respBodyBytes = respRes.Body
 		// 经规则/断点修改后 body 已与原始编码不符：去掉编码头与长度头，按实际长度发送
 		stripResponseHopByHop(resp.Header)
 		s.stripAltSvcIfEnabled(resp.Header)
@@ -554,10 +574,21 @@ func (s *Server) handleMITMRequest(conn net.Conn, req *http.Request, host string
 			resp.ContentLength = int64(len(respBodyBytes))
 		}
 		needRespBody = true
-	} else if hasResponseRule(respRules, f) {
-		// 未整读 body（流式转发）——但「只改状态码 / 响应头」的规则仍需在此应用，
-		// 且必须赶在下面拼响应头之前。body 传 nil：该分支本就不处理响应体。
-		s.applyResponseRules(f, resp, nil)
+	} else {
+		if hasResponseRule(respRules, f) {
+			// 未整读 body（流式转发）——但「只改状态码 / 响应头」的规则仍需在此应用，
+			// 且必须赶在下面拼响应头之前。body 传 nil：该分支本就不处理响应体。
+			s.applyResponseRules(f, resp, nil)
+		}
+		if s.HasScriptRule(f, phaseResponse) {
+			respRes := s.ApplyScriptResponse(f, resp, nil, false)
+			if respRes.Killed {
+				f.Error = "脚本中止"
+				s.publish(f)
+				_ = conn.Close()
+				return
+			}
+		}
 	}
 
 	// 网速限制·响应延迟：拿到上游响应、跑完规则/断点/脚本之后再等，

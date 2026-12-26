@@ -823,10 +823,10 @@ func TestGatewayL7Bypass_SkipsInterceptors(t *testing.T) {
 	if mt := s.ApplyMirror(f, reqBody); mt != nil {
 		t.Fatalf("绕行流不应命中镜像：%v", mt)
 	}
-	if got := s.ApplyScriptRequest(f, req, reqBody, true); string(got) != "hello" {
-		t.Fatalf("绕行流不应被请求脚本改动：%q", got)
+	if got := s.ApplyScriptRequest(f, req, reqBody, true); string(got.Body) != "hello" {
+		t.Fatalf("绕行流不应被请求脚本改动：%q", got.Body)
 	}
-	if got := s.ApplyScriptResponse(f, resp, respBody); string(got) != "world" {
-		t.Fatalf("绕行流不应被响应脚本改动：%q", got)
+	if got := s.ApplyScriptResponse(f, resp, respBody, true); string(got.Body) != "world" {
+		t.Fatalf("绕行流不应被响应脚本改动：%q", got.Body)
 	}
 }

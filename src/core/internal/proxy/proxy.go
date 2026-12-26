@@ -180,7 +180,13 @@ type Server struct {
 	// scriptLimit 是单次脚本执行的超时；0 = 用包级默认值 scriptTimeout。
 	// 做成字段而不是直接用常量：测试需要把它压到几十毫秒来验「超时」这条路径，
 	// 否则一个超时用例要真等 8 秒。
-	scriptLimit time.Duration
+	scriptLimit    time.Duration
+	scriptBaseDir  atomic.Value // string（受管脚本基准目录，通常为配置目录）
+	extFileMu      sync.Mutex
+	scriptPoolOnce sync.Once
+	scriptPool     atomic.Pointer[scriptWorkerPool]
+	scriptLogOnce  sync.Once
+	scriptLogs     *scriptLogHub
 	// directUpSem 限制「直接响应」后台异步发往真实服务器的并发上限，避免突发流量压垮内存与句柄。
 	directUpSem chan struct{}
 	// autoHLCache 是自动高亮配置的快照（atomic.Value，存 *AutoHLConfig）。
@@ -647,6 +653,7 @@ func (s *Server) Shutdown() error {
 	if s.transportH3 != nil {
 		_ = s.transportH3.Close()
 	}
+	s.CloseScriptWorkers()
 	return err
 }
 

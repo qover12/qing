@@ -333,6 +333,8 @@ func (a *Server) aiRegistry(workDir string, prof ai.Profile, key string, cfg ai.
 	reg.Add(a.aiToolThrottle())
 	reg.Add(a.aiToolExtRule(proxy.AIFeatureMirror))
 	reg.Add(a.aiToolExtRule(proxy.AIFeatureScript))
+	reg.Add(a.aiToolScriptFile())
+	reg.Add(a.aiToolScriptDryRun())
 	reg.Add(a.aiToolSSLProxying())
 	reg.Add(a.aiToolHosts())
 	reg.Add(a.aiToolListDevices())

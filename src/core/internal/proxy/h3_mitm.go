@@ -474,7 +474,18 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 		s.publish(f)
 		panic(http.ErrAbortHandler)
 	}
-	reqBody = s.ApplyScriptRequest(f, r, reqBody, rb.cap == nil)
+	reqRes := s.ApplyScriptRequest(f, r, reqBody, rb.cap == nil)
+	reqBody = reqRes.Body
+	if reqRes.Killed {
+		f.Error = "脚本中止"
+		s.publish(f)
+		panic(http.ErrAbortHandler)
+	}
+	if reqRes.MockResp != nil {
+		rb.drain()
+		s.respondScriptMockWriter(f, w, r, reqRes, start)
+		return
+	}
 	mirrorT := s.ApplyMirror(f, reqBody)
 	ipDialTarget, ipInsecure := applyUpstreamIdentity(f, host, opt.sni, hostForURL(host))
 
@@ -617,7 +628,7 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 		f.captureImageBody(respCT, enc, raw)
 		f.RespBodyKept = int64(len(raw))
 		f.RespTruncated = trunc || f.RespTruncated
-		bodyBytes := []byte(f.RespBody)
+		bodyBytes := decodedBodyBytes(raw, enc)
 		if isBinProto {
 			bodyBytes = raw
 		}
@@ -626,7 +637,13 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 			s.publish(f)
 			panic(http.ErrAbortHandler)
 		}
-		bodyBytes = s.ApplyScriptResponse(f, resp, bodyBytes)
+		respRes := s.ApplyScriptResponse(f, resp, bodyBytes, true)
+		if respRes.Killed {
+			f.Error = "脚本中止"
+			s.publish(f)
+			panic(http.ErrAbortHandler)
+		}
+		bodyBytes = respRes.Body
 		unchangedBin := isBinProto && bytes.Equal(bodyBytes, raw)
 		if !unchangedBin {
 			resp.Header.Del("Content-Encoding")
@@ -665,6 +682,14 @@ func (s *Server) handleH3Request(w http.ResponseWriter, r *http.Request, connHos
 
 	if hasResponseRule(respRules, f) {
 		s.applyResponseRules(f, resp, nil)
+	}
+	if s.HasScriptRule(f, phaseResponse) {
+		respRes := s.ApplyScriptResponse(f, resp, nil, false)
+		if respRes.Killed {
+			f.Error = "脚本中止"
+			s.publish(f)
+			panic(http.ErrAbortHandler)
+		}
 	}
 	stripResponseHopByHop(resp.Header)
 	s.stripAltSvcIfEnabled(resp.Header)

@@ -123,7 +123,17 @@ func TestInterceptors_ValidationRejects(t *testing.T) {
 		{
 			name:    "脚本运行方式非法",
 			payload: `{"rules":[{"id":"1","kind":"script","enabled":true,"filter":"~u /a","script":"a.rb","runtime":"ruby"}]}`,
-			mustHas: "auto / python / node",
+			mustHas: "auto / python / python3 / py",
+		},
+		{
+			name:    "脚本运行方式拒绝node",
+			payload: `{"rules":[{"id":"1","kind":"script","enabled":true,"filter":"~u /a","script":"a.py","runtime":"node"}]}`,
+			mustHas: "node",
+		},
+		{
+			name:    "脚本运行方式拒绝nodejs",
+			payload: `{"rules":[{"id":"1","kind":"script","enabled":true,"filter":"~u /a","script":"a.py","runtime":"nodejs"}]}`,
+			mustHas: "nodejs",
 		},
 		{
 			name:    "脚本阶段非法",
@@ -276,5 +286,100 @@ func TestInterceptors_RuleReachesProxyMatching(t *testing.T) {
 	itcPut(t, srv, `{"config":{"mirrorEnabled":false}}`)
 	if srv.srv.HasMirrorRule(f, "request") {
 		t.Fatal("关闭总开关后不该再命中")
+	}
+}
+
+func TestInterceptors_NoStoreHeader(t *testing.T) {
+	srv := newTestServerWithProxy(t)
+	rec := jsonReqCT(t, srv, http.MethodGet, "/api/interceptors", "", "")
+	if rec.Code != 200 {
+		t.Fatalf("GET /api/interceptors = %d，期望 200，body=%s", rec.Code, rec.Body.String())
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("GET /api/interceptors Cache-Control = %q，期望 no-store", cc)
+	}
+	recPut := jsonReqCT(t, srv, http.MethodPut, "/api/interceptors", `{"config":{"scriptEnabled":false}}`, "application/json")
+	if recPut.Code != 200 {
+		t.Fatalf("PUT /api/interceptors = %d，期望 200，body=%s", recPut.Code, recPut.Body.String())
+	}
+	if cc := recPut.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("PUT /api/interceptors Cache-Control = %q，期望 no-store", cc)
+	}
+}
+
+func TestInterceptors_RulesKindScopedUpdate(t *testing.T) {
+	srv := newTestServerWithProxy(t)
+	// 先同时写入一条 mirror 和一条 script
+	initPayload := `{"rules":[
+	  {"id":"m1","kind":"mirror","enabled":true,"filter":"~u /m1","target":"http://10.0.0.1:8080"},
+	  {"id":"s1","kind":"script","enabled":true,"url":"http://example.com/*","script":"scripts/s1.py","runtime":"python","phase":"both"}
+	]}`
+	if code, body := itcPut(t, srv, initPayload); code != 200 {
+		t.Fatalf("init PUT failed: %d %s", code, body)
+	}
+
+	// 只更新 mirror 规则，必须保留 s1
+	mirrorUpdate := `{"rulesKind":"mirror","rules":[
+	  {"id":"m2","kind":"mirror","enabled":true,"filter":"~u /m2","target":"http://10.0.0.2:8080"}
+	]}`
+	if code, body := itcPut(t, srv, mirrorUpdate); code != 200 {
+		t.Fatalf("mirror scoped PUT failed: %d %s", code, body)
+	}
+	_, rules := itcGet(t, srv)
+	if len(rules) != 2 {
+		t.Fatalf("expected 2 rules after mirror scoped update, got %d: %+v", len(rules), rules)
+	}
+	byID := map[string]proxy.ExtRule{}
+	for _, r := range rules {
+		byID[r.ID] = r
+	}
+	if _, ok := byID["s1"]; !ok {
+		t.Fatalf("script rule s1 was unexpectedly dropped: %+v", rules)
+	}
+	if _, ok := byID["m2"]; !ok {
+		t.Fatalf("mirror rule m2 missing: %+v", rules)
+	}
+	if _, ok := byID["m1"]; ok {
+		t.Fatalf("old mirror rule m1 should have been replaced: %+v", rules)
+	}
+
+	// 只更新 script 规则，必须保留 m2
+	scriptUpdate := `{"rulesKind":"script","rules":[
+	  {"id":"s2","kind":"script","enabled":false,"url":"","script":"scripts/s2.py","runtime":"python","phase":"both"}
+	]}`
+	if code, body := itcPut(t, srv, scriptUpdate); code != 200 {
+		t.Fatalf("script scoped PUT failed: %d %s", code, body)
+	}
+	_, rules = itcGet(t, srv)
+	if len(rules) != 2 {
+		t.Fatalf("expected 2 rules after script scoped update, got %d: %+v", len(rules), rules)
+	}
+	byID = map[string]proxy.ExtRule{}
+	for _, r := range rules {
+		byID[r.ID] = r
+	}
+	if _, ok := byID["m2"]; !ok {
+		t.Fatalf("mirror rule m2 was unexpectedly dropped: %+v", rules)
+	}
+	if _, ok := byID["s2"]; !ok {
+		t.Fatalf("script rule s2 missing: %+v", rules)
+	}
+	if _, ok := byID["s1"]; ok {
+		t.Fatalf("old script rule s1 should have been replaced: %+v", rules)
+	}
+
+	// 非法 rulesKind 或规则 kind 不匹配时必须 400 且保留原有规则
+	if code, _ := itcPut(t, srv, `{"rulesKind":"invalid","rules":[]}`); code != 400 {
+		t.Fatalf("invalid rulesKind expected 400, got %d", code)
+	}
+	if code, _ := itcPut(t, srv, `{"rulesKind":"mirror","rules":[{"id":"s3","kind":"script","enabled":false,"url":"","script":"scripts/s3.py"}]}`); code != 400 {
+		t.Fatalf("mismatched rule kind expected 400, got %d", code)
+	}
+	if code, _ := itcPut(t, srv, `{"rulesKind":"script","rules":[null]}`); code != 400 {
+		t.Fatalf("nil rule in scoped update expected 400, got %d", code)
+	}
+	_, rules = itcGet(t, srv)
+	if len(rules) != 2 {
+		t.Fatalf("rejected scoped updates must preserve rules, got %+v", rules)
 	}
 }

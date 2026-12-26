@@ -12,14 +12,22 @@
   var IS_TPL  = P === '/scripttpl';
 
   var API = {
-    inter: CORE + '/api/interceptors',
-    file:  CORE + '/api/script/file',
-    env:   CORE + '/api/script/env',
-    tpl:   CORE + '/api/script/tpl'
+    inter:    CORE + '/api/interceptors',
+    file:     CORE + '/api/script/file',
+    fileCopy: CORE + '/api/script/file/copy',
+    env:      CORE + '/api/script/env',
+    tpl:      CORE + '/api/script/tpl',
+    logs:     CORE + '/api/script/logs',
+    logStream:CORE + '/api/script/logs/stream',
+    recent:   CORE + '/api/script/recent',
+    dryrun:   CORE + '/api/script/dryrun',
+    pickfile: CORE + '/api/pickfile',
+    fltVal:   CORE + '/api/filter/validate'
   };
   var TPL_KEY = 'qing.script.tpl.insert';
   var EDIT_KEY = 'qing.script.edit';
   var BUMP_KEY = 'qing.script.bump';
+  var CON_WIDTH_KEY = 'qing.script.console.w';
 
   function qesc(s){
     return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){
@@ -31,8 +39,19 @@
   function bump(){ try{ localStorage.setItem(BUMP_KEY, String(Date.now())); }catch(e){} }
 
   function reqJSON(url, opt){
-    return fetch(url, opt).then(function(r){
-      if(!r.ok){ return r.text().then(function(t){ throw new Error(t || ('HTTP ' + r.status)); }); }
+    var o = opt ? Object.assign({}, opt) : {};
+    if(!o.method || String(o.method).toUpperCase() === 'GET'){
+      if(!o.cache) o.cache = 'no-store';
+    }
+    return fetch(url, o).then(function(r){
+      if(!r.ok){
+        return r.text().then(function(t){
+          var err = new Error(t || ('HTTP ' + r.status));
+          err.status = r.status;
+          err.body = t;
+          throw err;
+        });
+      }
       return r.json();
     });
   }
@@ -41,19 +60,100 @@
     return reqJSON(API.inter, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(patch) });
   }
   function getFile(name){ return reqJSON(API.file + '?name=' + encodeURIComponent(name)); }
+  function getFileByRule(ruleId){ return reqJSON(API.file + '?ruleId=' + encodeURIComponent(ruleId)); }
   function saveFile(name, content){
     return reqJSON(API.file, { method:'PUT', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ name: name, content: content }) });
   }
+  function deleteFile(name){
+    return reqJSON(API.file + '?name=' + encodeURIComponent(name), { method:'DELETE', headers:{'Content-Type':'application/json'} });
+  }
+  function copyFile(from, to){
+    return reqJSON(API.fileCopy, { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ from: from, to: to }) });
+  }
   function getEnv(){ return reqJSON(API.env); }
-  function saveEnv(py, nd){
+  function saveEnv(py, timeoutSec){
     return reqJSON(API.env, { method:'PUT', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ python: py, node: nd }) });
+      body: JSON.stringify({ python: py, timeoutSec: timeoutSec }) });
   }
   function getTpl(){ return reqJSON(API.tpl); }
   function saveTpl(items){
     return reqJSON(API.tpl, { method:'PUT', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ items: items }) });
+  }
+  function getLogs(ruleId, limit){
+    return reqJSON(API.logs + '?ruleId=' + encodeURIComponent(ruleId) + '&limit=' + (limit || 200));
+  }
+  function clearLogs(ruleId){
+    return reqJSON(API.logs + '?ruleId=' + encodeURIComponent(ruleId), { method:'DELETE', headers:{'Content-Type':'application/json'} });
+  }
+  function getRecentFlows(){ return reqJSON(API.recent); }
+  function postDryRun(payload){
+    return reqJSON(API.dryrun, { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(payload) });
+  }
+  function pickLocalFile(title, exts){
+    return reqJSON(API.pickfile, { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ title: title, exts: exts || [] }) });
+  }
+  function validateFilterExpr(expr){
+    var s = String(expr || '').trim();
+    if(!s) return Promise.resolve({ ok: true, error: '' });
+    return reqJSON(API.fltVal, { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ filter: s }) });
+  }
+  function isPickfileUnsupported(e){
+    if(!e) return false;
+    if(e.status === 501) return true;
+    return String(e.body || e.message || '').indexOf('no-native-dialog') >= 0;
+  }
+  function phaseMeta(phase){
+    var p = String(phase || 'both').toLowerCase();
+    if(p === 'request') return { cls:'req', label: QI18N.t('sc.phase_req_short') };
+    if(p === 'response') return { cls:'resp', label: QI18N.t('sc.phase_resp_short') };
+    if(p === 'dryrun') return { cls:'both', label: QI18N.t('sc.phase_dryrun') };
+    return { cls:'both', label: QI18N.t('sc.phase_both_short') };
+  }
+  function actionMeta(action){
+    var a = String(action || 'noop').toLowerCase();
+    if(a === 'modified') return { cls:'modified', label: QI18N.t('sc.act_modified') };
+    if(a === 'mock') return { cls:'mock', label: QI18N.t('sc.act_mock') };
+    if(a === 'killed') return { cls:'killed', label: QI18N.t('sc.act_killed') };
+    if(a === 'error') return { cls:'error', label: QI18N.t('sc.act_error') };
+    return { cls:'noop', label: QI18N.t('sc.act_noop') };
+  }
+  function fmtLogTime(ms){
+    var d = ms ? new Date(ms) : new Date();
+    var pad = function(n, w){ var s = String(n); while(s.length < (w || 2)) s = '0' + s; return s; };
+    return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) + '.' + pad(d.getMilliseconds(), 3);
+  }
+  function nowStamp(){
+    try{ return new Date().toLocaleString(undefined, { hour12:false }); }catch(e){ return new Date().toISOString(); }
+  }
+  function hasMatchCond(r){
+    return !!(r && String(r.url || r.filter || '').trim());
+  }
+  function cleanupDeletedManagedFiles(deletedRules, remainingRules){
+    var inUse = new Set();
+    (remainingRules || []).forEach(function(r){
+      if(r && r.kind === 'script'){
+        var m = managedName(r.script);
+        if(m) inUse.add(m);
+      }
+    });
+    var toDel = [];
+    var seen = new Set();
+    (deletedRules || []).forEach(function(r){
+      if(r && r.kind === 'script'){
+        var m = managedName(r.script);
+        if(m && !inUse.has(m) && !seen.has(m)){ seen.add(m); toDel.push(m); }
+      }
+    });
+    if(!toDel.length) return Promise.resolve();
+    return Promise.all(toDel.map(function(nm){
+      return deleteFile(nm).catch(function(){});
+    }));
   }
 
   /* ---------- 主题 ---------- */
@@ -96,7 +196,8 @@
     searchOpen: false,
     renaming: null,
     open: {},
-    menuBg: false
+    menuBg: false,
+    loadSeq: 0
   };
 
   function scriptRules(){ return L.rules.filter(function(r){ return r.kind === 'script'; }); }
@@ -264,13 +365,16 @@
     return table;
   }
   function reloadList(){
+    var seq = ++L.loadSeq;
     return getInter().then(function(j){
+      if(seq !== L.loadSeq) return;
       L.cfg = j.config || {};
       if(!Array.isArray(L.cfg.scriptFolders)) L.cfg.scriptFolders = [];
       L.rules = j.rules || [];
       L.loaded = true;
       renderList();
     }).catch(function(e){
+      if(seq !== L.loadSeq) return;
       var b = document.getElementById('qsBody');
       if(b){
         ensureScriptTable(b);
@@ -306,8 +410,21 @@
       }
       var r = it.rule, on = r.enabled !== false, sel = L.sel.has(r.id);
       var cls = 'qs-row ' + zebra + (on ? '' : ' off') + (sel ? ' sel' : '');
-      var cond = r.url || r.filter || '';
-      var condHtml = cond ? qesc(cond) : '<span class="u-fg3">' + esc(QI18N.t('sc.no_match_cfg')) + '</span>';
+      var urlVal = String(r.url || '').trim();
+      var fltVal = String(r.filter || '').trim();
+      var pm = phaseMeta(r.phase);
+      var condHtml;
+      if(urlVal){
+        condHtml = '<div class="qs-cond-cell"><span class="qs-phase-badge ' + pm.cls + '">' + qesc(pm.label) + '</span>' +
+          '<span class="c">' + qesc(urlVal) + '</span></div>';
+      } else if(fltVal){
+        condHtml = '<div class="qs-cond-cell"><span class="qs-phase-badge ' + pm.cls + '">' + qesc(pm.label) + '</span>' +
+          '<span class="qs-filter-badge">' + qesc(QI18N.t('sc.filter_badge')) + '</span>' +
+          '<span class="c">' + qesc(fltVal) + '</span></div>';
+      } else {
+        condHtml = '<div class="qs-cond-cell"><span class="qs-phase-badge ' + pm.cls + '">' + qesc(pm.label) + '</span>' +
+          '<span class="u-fg3">' + esc(QI18N.t('sc.no_match_cfg')) + '</span></div>';
+      }
       var rCls = QRFOLDER.depthClass(it.depth);
       html += '<tr class="' + cls + '" data-id="' + qesc(r.id) + '">' +
         '<td class="nm' + (rCls ? ' ' + rCls : '') + '">' +
@@ -371,8 +488,15 @@
     persistRules(QI18N.t('sc.renamed'));
   }
 
+  function putScriptRules(extraCfg){
+    var payload = { rulesKind: 'script', rules: scriptRules() };
+    if(extraCfg) payload.config = extraCfg;
+    ++L.loadSeq;
+    return putInter(payload);
+  }
+
   function persistRules(msg){
-    return putInter({ rules: L.rules }).then(function(j){
+    return putScriptRules().then(function(j){
       if(j && j.rules) L.rules = j.rules;
       renderList(); bump();
       if(msg) qtoast(msg);
@@ -435,51 +559,51 @@
       method: 'ANY', url: '', filter: '', script: 'scripts/' + base + '.py',
       runtime: 'python', phase: 'both', folder: folder || ''
     };
-    L.rules.unshift(r);
-    L.sel = new Set([id]); L.selF.clear(); L.focus = id;
     var code = defaultCode('python');
-    // 先落盘脚本文件，再存规则，最后打开编辑器 —— 顺序反了的话编辑器会读到空文件。
+    var seq = 0;
+    // 先落盘脚本文件，再拉取最新脚本规则并按 rulesKind=script 写入，最后打开编辑器 ——
+    // 防止 saveFile 期间并发的 reloadList() 或镜像窗修改覆盖彼此的规则。
     saveFile(base + '.py', code)
-      .then(function(){ return putInter({ rules: L.rules }); })
+      .then(function(){ return getInter(); })
+      .then(function(cur){
+        var freshScripts = (cur && Array.isArray(cur.rules))
+          ? cur.rules.filter(function(x){ return x && x.kind === 'script' && x.id !== id; })
+          : [];
+        seq = ++L.loadSeq;
+        return putInter({ rulesKind: 'script', rules: [r].concat(freshScripts) });
+      })
       .then(function(j){
-        if(j && j.rules) L.rules = j.rules;
-        renderList(); bump(); openEditor(id);
+        L.sel = new Set([id]); L.selF.clear(); L.focus = id;
+        if(seq === L.loadSeq && j && j.rules){
+          L.rules = j.rules;
+          renderList();
+        } else {
+          L.rules = [r].concat(L.rules.filter(function(x){ return x && x.id !== id; }));
+          renderList();
+        }
+        bump(); openEditor(id);
       })
       .catch(function(e){
-        // 失败就把本地草稿撤掉，避免列表里留一条「假装存在」的规则
-        L.rules = L.rules.filter(function(x){ return x.id !== id; });
-        renderList(); reloadList();
+        reloadList();
         qtoast(QI18N.t('sc.new_fail', { msg: e.message }));
       });
   }
 
-  function defaultCode(lang){
-    if(lang === 'node'){
-      return [
-        '// Node 脚本：从 stdin 读一行 JSON，向 stdout 打一行 JSON 表示要改什么', // i18n-ignore: sample script code
-        "const readline = require('readline');",
-        'const rl = readline.createInterface({ input: process.stdin });',
-        "rl.on('line', (line) => {",
-        '  const job = JSON.parse(line);',
-        '  const req = job.request || {};',
-        "  req.headers = Object.assign({}, req.headers, { 'x-qing-script': '1' });",
-        '  process.stdout.write(JSON.stringify({ request: req }));',
-        '});',
-        ''
-      ].join('\n');
-    }
+  function defaultCode(){
     return [
-      '# 从 stdin 读一行 JSON，向 stdout 打一行 JSON 表示要改什么（不打印 = 不改）', // i18n-ignore: sample script code
-      'import json, sys',
+      'from mitmproxy import http, ctx',
       '',
-      'def main():',
-      '    job = json.loads(sys.stdin.readline())',
-      '    req = job.get("request") or {}',
-      '    # 例：加一个请求头', // i18n-ignore: sample script code
-      '    req.setdefault("headers", {})["x-qing-script"] = "1"',
-      '    json.dump({"request": req}, sys.stdout)',
       '',
-      'main()',
+      'def request(flow: http.HTTPFlow) -> None:',
+      '    # Called before the request is sent upstream.',
+      '    flow.request.headers["X-Qing-Script"] = "1"',
+      '    ctx.log.info(f"request: {flow.request.method} {flow.request.pretty_url}")',
+      '',
+      '',
+      'def response(flow: http.HTTPFlow) -> None:',
+      '    # Called after the response is received from upstream.',
+      '    if flow.response is not None:',
+      '        flow.response.headers["X-Qing-Script"] = "1"',
       ''
     ].join('\n');
   }
@@ -502,6 +626,7 @@
         tip = QI18N.t('sc.del_folder_scripts', { name: f0, n: sum.ruleCount });
       }
       askConfirm(tip, function(){
+        var prevScripts = scriptRules().slice();
         var nextFs = folders();
         if(window.QRFOLDER){
           var otherRules = L.rules.filter(function(r){ return r && r.kind !== 'script'; });
@@ -513,12 +638,15 @@
           L.rules = otherRules.concat(res.rules);
           Object.keys(L.open).forEach(function(k){ if(QRFOLDER.isSameOrDescendant(k, f0)) delete L.open[k]; });
         }
+        var keptIds = new Set(L.rules.map(function(r){ return r.id; }));
+        var deletedScripts = prevScripts.filter(function(r){ return !keptIds.has(r.id); });
         L.cfg.scriptFolders = nextFs;
-        putInter({ config: { scriptFolders: nextFs }, rules: L.rules }).then(function(j){
+        putScriptRules({ scriptFolders: nextFs }).then(function(j){
           if(j && j.config) L.cfg = j.config;
           if(j && j.rules) L.rules = j.rules;
+          cleanupDeletedManagedFiles(deletedScripts, L.rules);
           renderList(); bump(); qtoast(QI18N.t('rl.folder_deleted', { name: f0 }));
-        }).catch(function(e){ qtoast(QI18N.t('sc.del_fail', { msg: e.message })); });
+        }).catch(function(e){ qtoast(QI18N.t('sc.del_fail', { msg: e.message })); reloadList(); });
       });
       return;
     }
@@ -527,6 +655,7 @@
       parts.push(QI18N.t('rl.n_folders', { n: selFolders.length }));
       if(selIds.length) parts.push(QI18N.t('sc.n_scripts', { n: selIds.length }));
       askConfirm(QI18N.t('rl.del_selected_confirm', { items: parts.join(QI18N.t('rl.and_join')) }), function(){
+        var prevScripts = scriptRules().slice();
         var otherRules = L.rules.filter(function(r){ return r && r.kind !== 'script'; });
         var openS = openSetFromL();
         var res = window.QRFOLDER
@@ -534,13 +663,16 @@
           : { folders: folders(), rules: scriptRules() };
         L.cfg.scriptFolders = res.folders;
         L.rules = otherRules.concat(res.rules);
+        var keptIds = new Set(L.rules.map(function(r){ return r.id; }));
+        var deletedScripts = prevScripts.filter(function(r){ return !keptIds.has(r.id); });
         selFolders.forEach(function(f){ L.selF.delete(f); Object.keys(L.open).forEach(function(k){ if(window.QRFOLDER && QRFOLDER.isSameOrDescendant(k, f)) delete L.open[k]; }); });
         selIds.forEach(function(id){ L.sel.delete(id); });
-        putInter({ config: { scriptFolders: res.folders }, rules: L.rules }).then(function(j){
+        putScriptRules({ scriptFolders: res.folders }).then(function(j){
           if(j && j.config) L.cfg = j.config;
           if(j && j.rules) L.rules = j.rules;
+          cleanupDeletedManagedFiles(deletedScripts, L.rules);
           renderList(); bump(); qtoast(QI18N.t('rl.deleted_items', { items: parts.join(QI18N.t('rl.and_join')) }));
-        }).catch(function(e){ qtoast(QI18N.t('sc.del_fail', { msg: e.message })); });
+        }).catch(function(e){ qtoast(QI18N.t('sc.del_fail', { msg: e.message })); reloadList(); });
       });
       return;
     }
@@ -549,9 +681,12 @@
       : (QI18N.t('sc.del_n_scripts', { n: selIds.length }));
     askConfirm(msg, function(){
       var idSet = new Set(selIds);
+      var deletedScripts = L.rules.filter(function(r){ return idSet.has(r.id) && r.kind === 'script'; });
       L.rules = L.rules.filter(function(r){ return !idSet.has(r.id); });
       selIds.forEach(function(id){ L.sel.delete(id); });
-      persistRules(QI18N.t('rl.deleted_n_rules', { n: selIds.length }));
+      persistRules(QI18N.t('rl.deleted_n_rules', { n: selIds.length })).then(function(){
+        cleanupDeletedManagedFiles(deletedScripts, L.rules);
+      });
     });
   }
 
@@ -560,11 +695,26 @@
     if(!r) return;
     var c = JSON.parse(JSON.stringify(r));
     c.id = qid();
+    c.runtime = 'python';
+    c.phase = c.phase || 'both';
     c.name = (r.name || QI18N.t('rl.unnamed')) + QI18N.t('rl.copy_suffix');
-    c.script = 'scripts/' + c.id + (r.runtime === 'node' ? '.js' : '.py');
-    var idx = L.rules.indexOf(r);
-    L.rules.splice(idx + 1, 0, c);
-    persistRules(QI18N.t('rl.duplicated'));
+    var srcManaged = managedName(r.script);
+    var prep;
+    if(srcManaged){
+      var dstName = c.id + '.py';
+      c.script = 'scripts/' + dstName;
+      prep = copyFile(srcManaged, dstName);
+    } else {
+      c.script = r.script || ('scripts/' + c.id + '.py');
+      prep = Promise.resolve();
+    }
+    prep.then(function(){
+      var idx = L.rules.indexOf(r);
+      L.rules.splice((idx >= 0 ? idx : 0) + 1, 0, c);
+      return persistRules(QI18N.t('rl.duplicated'));
+    }).catch(function(e){
+      qtoast(QI18N.t('sc.create_fail', { msg: e.message }));
+    });
   }
 
   function moveRuleOne(id, dir){
@@ -600,7 +750,7 @@
     L.open = {};
     openS.forEach(function(k){ L.open[k] = true; });
     L.cfg.scriptFolders = res.folders;
-    putInter({ config: { scriptFolders: res.folders }, rules: L.rules }).then(function(j2){
+    putScriptRules({ scriptFolders: res.folders }).then(function(j2){
       if(j2 && j2.config) L.cfg = j2.config;
       if(j2 && j2.rules) L.rules = j2.rules;
       renderList(); bump();
@@ -622,7 +772,7 @@
         if(res.newPath === oldName) return;
         L.open = {};
         openS.forEach(function(k){ L.open[k] = true; });
-        putInter({ config: { scriptFolders: res.folders }, rules: L.rules }).then(function(j){
+        putScriptRules({ scriptFolders: res.folders }).then(function(j){
           if(j && j.config) L.cfg = j.config;
           if(j && j.rules) L.rules = j.rules;
           renderList(); bump(); qtoast(QI18N.t('rl.renamed_to', { name: res.newPath }));
@@ -669,7 +819,10 @@
   }
 
   function openEditor(id){
-    try{ localStorage.setItem(EDIT_KEY, id); }catch(e){}
+    try{
+      localStorage.setItem(EDIT_KEY, id);
+      localStorage.setItem(EDIT_KEY + '.ts', String(Date.now()));
+    }catch(e){}
     if(window.openScriptEditWindow) { if(window.openScriptEditWindow()) return; }
     qtoast(QI18N.t('sc.desktop_only_ed'));
   }
@@ -986,11 +1139,26 @@
       ? QRFOLDER.collectExport(folders(), all, ctx.folders, ctx.ids, { scoped: scoped, getFolder: folderOf })
       : { folders: folders(), rules: all };
     if(!res.rules.length && !(ctx.folders && ctx.folders.length)) return qtoast(QI18N.t('sc.no_export_scripts'));
-    var data = { version: 2, folders: res.folders, scripts: res.rules };
-    var nm = (ctx.kind === 'folder' && ctx.folders.length === 1)
-      ? (String(ctx.folders[0]).replace(/[\\/:*?"<>|]/g, '_') + '.config')
-      : 'qing-scripts.config';
-    return qingDownload(nm, new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    var filesMap = {};
+    var names = [];
+    var seen = new Set();
+    res.rules.forEach(function(r){
+      var mn = managedName(r.script);
+      if(mn && !seen.has(mn)){ seen.add(mn); names.push(mn); }
+    });
+    return Promise.all(names.map(function(mn){
+      return getFile(mn).then(function(f){
+        if(f && f.exists) filesMap['scripts/' + mn] = f.content || '';
+      }).catch(function(){});
+    })).then(function(){
+      var data = { version: 3, folders: res.folders, scripts: res.rules, files: filesMap };
+      var nm = (ctx.kind === 'folder' && ctx.folders.length === 1)
+        ? (String(ctx.folders[0]).replace(/[\\/:*?"<>|]/g, '_') + '.config')
+        : 'qing-scripts.config';
+      return qingDownload(nm, new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    }).catch(function(e){
+      qtoast(QI18N.t('sc.export_fail', { msg: e.message }));
+    });
   }
   function importRules(){
     var inp = document.getElementById('qsImportFile');
@@ -1005,6 +1173,7 @@
           var j = JSON.parse(String(fr.result));
           var arr = j.scripts || j.rules || j;
           if(!Array.isArray(arr)) throw new Error(QI18N.t('sc.no_arr_in_file'));
+          var filesMap = (j && j.files && typeof j.files === 'object') ? j.files : null;
           var srcFolders = Array.isArray(j.folders) ? j.folders.filter(function(x){ return typeof x === 'string'; }) : [];
           var fs = folders().slice();
           var plan = window.QRFOLDER
@@ -1016,11 +1185,40 @@
               L.open[nm] = true;
             });
           }
+          var usedScripts = new Set();
+          L.rules.forEach(function(ex){
+            if(ex && ex.kind === 'script'){
+              var mn = managedName(ex.script);
+              if(mn) usedScripts.add(mn);
+            }
+          });
+          var uploads = [];
+          var added = [];
           arr.forEach(function(r){
             var c = JSON.parse(JSON.stringify(r));
+            var origScript = String(c.script || '');
+            var origManaged = managedName(origScript);
+            var collided = !c.id || !!findRule(c.id);
             c.kind = 'script';
-            if(!c.id || findRule(c.id)) c.id = qid();
-            if(!c.script) c.script = 'scripts/' + c.id + '.py';
+            c.runtime = 'python';
+            if(!c.phase) c.phase = 'both';
+            if(collided) c.id = qid();
+            var content = null;
+            if(filesMap){
+              if(Object.prototype.hasOwnProperty.call(filesMap, origScript)) content = filesMap[origScript];
+              else if(origManaged && Object.prototype.hasOwnProperty.call(filesMap, 'scripts/' + origManaged)) content = filesMap['scripts/' + origManaged];
+              else if(origManaged && Object.prototype.hasOwnProperty.call(filesMap, origManaged)) content = filesMap[origManaged];
+            }
+            if(!c.script){
+              c.script = 'scripts/' + c.id + '.py';
+            } else if(origManaged && (collided || usedScripts.has(origManaged))){
+              c.script = 'scripts/' + c.id + '.py';
+            }
+            var dstManaged = managedName(c.script);
+            if(dstManaged) usedScripts.add(dstManaged);
+            if(content !== null && dstManaged){
+              uploads.push(saveFile(dstManaged, String(content)));
+            }
             var fo = String(c.folder || '');
             c.folder = plan ? plan.mapFolder(fo) : fo;
             if(c.folder){
@@ -1028,13 +1226,16 @@
               else if(fs.indexOf(c.folder) < 0) fs.push(c.folder);
               L.open[c.folder] = true;
             }
-            L.rules.push(c);
+            added.push(c);
           });
           if(window.QRFOLDER) fs = QRFOLDER.ensureAncestors(fs);
-          putInter({ config: { scriptFolders: fs }, rules: L.rules }).then(function(res){
+          Promise.all(uploads).then(function(){
+            L.rules = L.rules.concat(added);
+            return putScriptRules({ scriptFolders: fs });
+          }).then(function(res){
             if(res && res.config) L.cfg = res.config;
             if(res && res.rules) L.rules = res.rules;
-            renderList(); bump(); qtoast(QI18N.t('mr.imported_n', { n: arr.length }));
+            renderList(); bump(); qtoast(QI18N.t('mr.imported_n', { n: added.length }));
           }).catch(function(e){ qtoast(QI18N.t('mr.import_fail', { msg: e.message })); });
         }catch(e){ qtoast(QI18N.t('mr.import_fail', { msg: e.message })); }
       };
@@ -1236,18 +1437,273 @@
   }
 
   /* ============================================================
-     编辑器页
+     Editor page (/scriptedit)
      ============================================================ */
-  var E = { rule:null, cfg:null, file:'', code:'', dirty:false, timer:0, console:true, lang:'python' };
+  var E = {
+    rule: null,
+    cfg: null,
+    file: '',
+    external: false,
+    extPath: '',
+    code: '',
+    dirty: false,
+    codeDirty: false,
+    ruleDirty: false,
+    loadSeq: 0,
+    editTs: '',
+    lastLoadedId: '',
+    timer: 0,
+    console: true,
+    lang: 'python',
+    matchMode: 'url',
+    urlDraft: '',
+    filterDraft: '',
+    filterValid: true,
+    filterErr: '',
+    filterTimer: 0,
+    pickUnsupported: false,
+    logs: [],
+    logIds: new Set(),
+    logFilter: 'all',
+    sse: null,
+    sseState: 'idle',
+    dryRunOpen: false,
+    dryRunSrc: 'sample',
+    dryRunPhase: 'both',
+    dryRunRunning: false,
+    dryRunResult: null,
+    recentFlows: [],
+    recentFlowId: '',
+    sample: {
+      method: 'GET',
+      url: 'https://httpbin.org/get',
+      statusCode: '200',
+      reqBody: '',
+      respBody: '{"ok": true}'
+    }
+  };
+
+  function closeLogStream(){
+    if(E.sse){
+      try{ E.sse.close(); }catch(e){}
+      E.sse = null;
+    }
+    E.sseState = 'off';
+    paintSseDot();
+  }
+
+  function paintSseDot(){
+    var dot = document.getElementById('qsSseDot');
+    if(!dot) return;
+    dot.classList.remove('on', 'off');
+    if(E.sseState === 'on'){
+      dot.classList.add('on');
+      dot.setAttribute('data-tip', QI18N.t('sc.con_connected'));
+    } else if(E.sseState === 'off'){
+      dot.classList.add('off');
+      dot.setAttribute('data-tip', QI18N.t('sc.con_disconnected'));
+    }
+  }
+
+  function addLogEntries(items, prepend){
+    if(!Array.isArray(items) || !items.length) return;
+    var added = false;
+    items.forEach(function(it){
+      if(!it) return;
+      var key = (it.id != null && it.id !== '') ? String(it.id) : (String(it.timeMs || '') + '|' + String(it.flowId || '') + '|' + String(it.phase || '') + '|' + String(it.action || ''));
+      if(E.logIds.has(key)) return;
+      E.logIds.add(key);
+      if(prepend) E.logs.unshift(it);
+      else E.logs.push(it);
+      added = true;
+    });
+    if(E.logs.length > 300){
+      E.logs = E.logs.slice(0, 300);
+    }
+    if(added) paintConsoleLogs();
+  }
+
+  function loadAndStreamLogs(ruleId){
+    closeLogStream();
+    E.logs = [];
+    E.logIds = new Set();
+    if(!ruleId) return;
+    getLogs(ruleId, 200).then(function(res){
+      var items = (res && Array.isArray(res.items)) ? res.items.slice() : [];
+      items.sort(function(a, b){ return (Number(b.timeMs) || 0) - (Number(a.timeMs) || 0); });
+      addLogEntries(items, false);
+      paintConsoleLogs();
+    }).catch(function(){
+      paintConsoleLogs();
+    });
+    if(typeof EventSource === 'function'){
+      try{
+        var es = new EventSource(API.logStream + '?ruleId=' + encodeURIComponent(ruleId));
+        E.sse = es;
+        es.onopen = function(){ E.sseState = 'on'; paintSseDot(); };
+        es.onerror = function(){ E.sseState = 'off'; paintSseDot(); };
+        es.onmessage = function(ev){
+          if(!ev || !ev.data) return;
+          try{
+            var entry = JSON.parse(ev.data);
+            addLogEntries([entry], true);
+          }catch(e){}
+        };
+      }catch(e){
+        E.sseState = 'off';
+        paintSseDot();
+      }
+    }
+  }
+
+  function filteredLogs(){
+    if(E.logFilter === 'errors'){
+      return E.logs.filter(function(it){ return it && (it.action === 'error' || !!it.error); });
+    }
+    if(E.logFilter === 'dryrun'){
+      return E.logs.filter(function(it){ return it && (it.dryRun || it.phase === 'dryrun'); });
+    }
+    return E.logs;
+  }
+
+  function fmtLogsText(logsVal){
+    if(Array.isArray(logsVal)) return logsVal.map(function(x){ return String(x); }).join('\n');
+    return logsVal ? String(logsVal) : '';
+  }
+
+  function paintConsoleLogs(){
+    var box = document.getElementById('qsLogList');
+    if(!box) return;
+    var list = filteredLogs();
+    if(!list.length){
+      var msg = E.logs.length ? QI18N.t('sc.con_no_match') : QI18N.t('sc.console_empty');
+      box.innerHTML = '<div class="empty">' + qesc(msg) + '</div>';
+      return;
+    }
+    var html = '';
+    list.forEach(function(it){
+      var am = actionMeta(it.action);
+      var pm = phaseMeta(it.dryRun ? 'dryrun' : it.phase);
+      var dur = (it.durationMs != null && !isNaN(Number(it.durationMs))) ? (Number(it.durationMs) + 'ms') : '';
+      var logsTxt = fmtLogsText(it.logs);
+      var errTxt = it.error ? String(it.error) : '';
+      var target = [it.method || '', it.url || ''].filter(Boolean).join(' ');
+      html += '<div class="qs-log-entry">' +
+        '<div class="qs-log-meta">' +
+          '<span>' + qesc(fmtLogTime(it.timeMs)) + '</span>' +
+          '<span class="qs-act-badge ' + am.cls + '">' + qesc(am.label) + '</span>' +
+          '<span class="qs-phase-badge ' + pm.cls + '">' + qesc(pm.label) + '</span>' +
+          (dur ? '<span>' + qesc(dur) + '</span>' : '') +
+        '</div>' +
+        (target ? '<div class="qs-log-url">' + qesc(target) + '</div>' : '') +
+        (logsTxt ? '<pre class="qs-log-pre">' + qesc(logsTxt) + '</pre>' : '') +
+        (errTxt ? '<pre class="qs-log-err">' + qesc(errTxt) + '</pre>' : '') +
+      '</div>';
+    });
+    box.innerHTML = html;
+  }
 
   function pickEditedRule(){
-    // ?id= 优先：web 回退（window.open）与自验都靠它深链；原生子窗口用 localStorage 传。
     var q = '';
     try{ q = new URLSearchParams(location.search).get('id') || ''; }catch(e){}
     if(q) return q;
     var id = '';
     try{ id = localStorage.getItem(EDIT_KEY) || ''; }catch(e){}
     return id;
+  }
+
+  function readEditTs(){
+    try{ return localStorage.getItem(EDIT_KEY + '.ts') || ''; }catch(e){ return ''; }
+  }
+
+  function clearEditorTimers(){
+    clearTimeout(E.timer); E.timer = 0;
+    clearTimeout(ruleTimer); ruleTimer = 0;
+    clearTimeout(E.filterTimer); E.filterTimer = 0;
+  }
+
+  function flushPendingBeforeSwitch(){
+    var oldRule = E.rule;
+    var oldFile = E.file;
+    var oldExt = E.external;
+    var oldCodeDirty = E.codeDirty;
+    var oldRuleDirty = E.ruleDirty;
+    var oldCode = E.code;
+    var oldMatchMode = E.matchMode;
+    var oldUrlDraft = E.urlDraft;
+    var oldFilterDraft = E.filterDraft;
+    var ta = document.getElementById('qsCode');
+    if(!oldExt && ta && window.EDX){
+      try{ if(typeof EDX.flush === 'function') EDX.flush(ta); }catch(e){}
+      try{ if(typeof EDX.getValue === 'function') oldCode = String(EDX.getValue(ta) || ''); }catch(e){}
+    }
+    clearEditorTimers();
+    if(!oldExt && oldFile && oldCodeDirty && oldRule){
+      saveFile(oldFile, oldCode).catch(function(){});
+    }
+    if(oldRule && oldRuleDirty){
+      var oldMatch = oldMatchMode === 'filter' ? String(oldFilterDraft || '').trim() : String(oldUrlDraft || '').trim();
+      if(!(oldRule.enabled !== false && !oldMatch)){
+        var oldPatch = {
+          name: oldRule.name,
+          method: oldRule.method,
+          url: oldMatchMode === 'url' ? oldUrlDraft : '',
+          filter: oldMatchMode === 'filter' ? oldFilterDraft : '',
+          phase: oldRule.phase || 'both',
+          runtime: 'python',
+          enabled: oldRule.enabled,
+          folder: oldRule.folder,
+          script: oldRule.script
+        };
+        persistRulePatchById(oldRule.id, oldPatch).catch(function(){});
+      }
+    }
+  }
+
+  function ruleMetaDiffers(a, b){
+    if(!a || !b) return true;
+    return (a.name || '') !== (b.name || '')
+      || (a.enabled !== false) !== (b.enabled !== false)
+      || String(a.url || '') !== String(b.url || '')
+      || String(a.filter || '') !== String(b.filter || '')
+      || String(a.method || 'ANY').toUpperCase() !== String(b.method || 'ANY').toUpperCase()
+      || String(a.phase || 'both') !== String(b.phase || 'both')
+      || String(a.script || '') !== String(b.script || '')
+      || String(a.folder || '') !== String(b.folder || '');
+  }
+
+  function syncEditorTarget(forceVerify){
+    var targetId = pickEditedRule();
+    var ts = readEditTs();
+    var curId = E.rule ? E.rule.id : E.lastLoadedId;
+    if(targetId !== curId || (!E.rule && targetId)){
+      flushPendingBeforeSwitch();
+      loadEditor();
+      return;
+    }
+    if(forceVerify || (ts && ts !== E.editTs)){
+      E.editTs = ts;
+      if(!E.rule){
+        loadEditor();
+        return;
+      }
+      if(!E.sse) loadAndStreamLogs(E.rule.id);
+      var checkSeq = E.loadSeq;
+      var checkId = E.rule.id;
+      getInter().then(function(j){
+        if(checkSeq !== E.loadSeq) return;
+        var srvRule = (j && Array.isArray(j.rules) ? j.rules : []).filter(function(r){
+          return r && r.kind === 'script' && r.id === checkId;
+        })[0] || null;
+        if(!srvRule){
+          loadEditor();
+          return;
+        }
+        if(!E.dirty && ruleMetaDiffers(E.rule, srvRule)){
+          loadEditor();
+        }
+      }).catch(function(){});
+    }
   }
 
   function mountEditor(){
@@ -1259,114 +1715,574 @@
     root.innerHTML = '<div class="qs-ed" id="qsEd"></div>';
     document.body.appendChild(root);
     loadEditor();
+    window.addEventListener('beforeunload', closeLogStream);
+    window.addEventListener('storage', function(ev){
+      if(ev && (ev.key === EDIT_KEY || ev.key === EDIT_KEY + '.ts')){
+        syncEditorTarget(true);
+      }
+    });
+    window.addEventListener('qing:win-vis', function(ev){
+      if(ev && ev.detail && ev.detail.visible === false){
+        if(E.codeDirty || E.ruleDirty) flushPendingBeforeSwitch();
+        closeLogStream();
+      } else {
+        syncEditorTarget(true);
+      }
+    });
     window.addEventListener('focus', function(){
-      // 模板窗「插入到编辑器」走 localStorage 中转
       var ins = '';
       try{ ins = localStorage.getItem(TPL_KEY) || ''; }catch(e){}
       if(ins){
         try{ localStorage.removeItem(TPL_KEY); }catch(e){}
-        var ta = document.querySelector('#qsEd textarea');
-        if(ta){ ta.value = ins; onCodeInput(ta); qtoast(QI18N.t('sc.tpl_inserted')); }
+        if(E.external){
+          qtoast(QI18N.t('sc.external_ro', { path: E.extPath || E.rule.script }));
+          return;
+        }
+        var ta = document.getElementById('qsCode');
+        if(ta){
+          if(window.EDX && typeof EDX.setValue === 'function') EDX.setValue(ta, ins);
+          else ta.value = ins;
+          E.code = ins;
+          E.codeDirty = true;
+          setSavedState();
+          paintCode();
+          updatePos(ta);
+          clearTimeout(E.timer);
+          E.timer = setTimeout(flushCode, 400);
+          qtoast(QI18N.t('sc.tpl_inserted'));
+        }
+        return;
       }
+      syncEditorTarget(false);
     });
     try{ if(typeof hideBootMask === 'function') hideBootMask(); }catch(e){}
   }
 
   function loadEditor(){
+    clearEditorTimers();
+    var seq = ++E.loadSeq;
     var id = pickEditedRule();
-    getInter().then(function(j){
+    E.editTs = readEditTs();
+    E.lastLoadedId = id;
+    return getInter().then(function(j){
+      if(seq !== E.loadSeq) return;
       E.cfg = j.config || {};
       E.rule = (j.rules || []).filter(function(r){ return r.id === id && r.kind === 'script'; })[0] || null;
       if(!E.rule){
+        E.codeDirty = false;
+        E.ruleDirty = false;
+        E.dirty = false;
+        closeLogStream();
         document.getElementById('qsEd').innerHTML =
           '<div class="qs-msg">' + qesc(QI18N.t('sc.no_edit_target')) + '</div>';
         return;
       }
+      E.rule.runtime = 'python';
+      if(!E.rule.phase) E.rule.phase = 'both';
+      E.lang = 'python';
+      E.urlDraft = String(E.rule.url || '');
+      E.filterDraft = String(E.rule.filter || '');
+      E.matchMode = (!E.urlDraft.trim() && E.filterDraft.trim()) ? 'filter' : 'url';
+      E.dryRunPhase = E.rule.phase || 'both';
       E.file = managedName(E.rule.script);
-      E.lang = (E.rule.runtime === 'node') ? 'node' : 'python';
-      if(!E.file){
-        E.code = '';
-        renderEditor(QI18N.t('sc.external_ro', { path: E.rule.script }));
-        return;
+      E.external = !E.file;
+      E.extPath = E.external ? String(E.rule.script || '') : '';
+      E.codeDirty = false;
+      E.ruleDirty = false;
+      E.dirty = false;
+      E.filterValid = true;
+      E.filterErr = '';
+      if(E.external){
+        return getFileByRule(E.rule.id).then(function(f){
+          if(seq !== E.loadSeq) return;
+          E.code = (f && f.content) || '';
+          E.extPath = (f && f.path) || E.rule.script || '';
+          var banner = (f && f.exists === false)
+            ? QI18N.t('sc.ext_missing', { path: E.extPath })
+            : QI18N.t('sc.external_ro', { path: E.extPath });
+          renderEditor(banner, !(f && f.exists !== false));
+          loadAndStreamLogs(E.rule.id);
+        }).catch(function(e){
+          if(seq !== E.loadSeq) return;
+          E.code = '';
+          renderEditor(QI18N.t('sc.read_file_fail', { msg: e.message }), true);
+          loadAndStreamLogs(E.rule.id);
+        });
       }
-      getFile(E.file).then(function(f){
-        E.code = f.content || '';
-        if(!f.exists && !E.code){
-          E.code = defaultCode(E.lang);
-          // 规则指向的脚本还没落盘（例如手工写进 interceptors.json 的规则）：
-          // 打开编辑器时补一份模板，否则命中时会报「找不到脚本文件」。
+      return getFile(E.file).then(function(f){
+        if(seq !== E.loadSeq) return;
+        E.code = (f && f.content) || '';
+        if((!f || !f.exists) && !E.code){
+          E.code = defaultCode();
           saveFile(E.file, E.code).catch(function(){});
         }
         renderEditor('');
+        loadAndStreamLogs(E.rule.id);
       }).catch(function(e){
+        if(seq !== E.loadSeq) return;
         E.code = '';
-        renderEditor(QI18N.t('sc.read_file_fail', { msg: e.message }));
+        renderEditor(QI18N.t('sc.read_file_fail', { msg: e.message }), true);
+        loadAndStreamLogs(E.rule.id);
       });
     }).catch(function(e){
+      if(seq !== E.loadSeq) return;
+      closeLogStream();
       document.getElementById('qsEd').innerHTML =
         '<div class="qs-msg">' + qesc(QI18N.t('sc.read_cfg_fail', { msg: e.message })) + '</div>';
     });
   }
 
-  // 规则里的 script 形如 scripts/xxx.py（相对配置目录）；只有受管文件才可编辑。
   function managedName(p){
     var s = String(p || '').replace(/\\/g, '/');
     var m = /^scripts\/([^\/]+)$/.exec(s);
     if(m) return m[1];
-    if(s.indexOf('/') < 0) return s;
+    if(s && s.indexOf('/') < 0 && s.indexOf(':') < 0) return s;
     return '';
   }
 
-  function renderEditor(banner){
+  function savedConsoleWidth(){
+    try{
+      var w = parseInt(localStorage.getItem(CON_WIDTH_KEY) || '', 10);
+      if(w >= 220 && w <= 900) return w;
+    }catch(e){}
+    return 360;
+  }
+
+  function renderConsoleHTML(){
+    var pills = [
+      { k:'all', label: QI18N.t('sc.con_all') },
+      { k:'errors', label: QI18N.t('sc.con_errors') },
+      { k:'dryrun', label: QI18N.t('sc.con_dryrun') }
+    ].map(function(p){
+      return '<button type="button" class="qs-con-pill' + (E.logFilter === p.k ? ' on' : '') + '" data-cflt="' + p.k + '">' + qesc(p.label) + '</button>';
+    }).join('');
+    var drPhaseOpts = ['both','request','response'].map(function(ph){
+      var lbl = ph === 'request' ? QI18N.t('sc.phase_req') : (ph === 'response' ? QI18N.t('sc.phase_resp') : QI18N.t('sc.phase_both'));
+      return '<option value="' + ph + '"' + (E.dryRunPhase === ph ? ' selected' : '') + '>' + qesc(lbl) + '</option>';
+    }).join('');
+    var mOpts = ['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'].map(function(m){
+      return '<option' + (E.sample.method === m ? ' selected' : '') + '>' + m + '</option>';
+    }).join('');
+    return '<div class="qs-resizer" id="qsResizer"></div>' +
+      '<div class="qs-console" id="qsConsolePanel" style="width:' + savedConsoleWidth() + 'px">' +
+        '<div class="qs-con-hd">' +
+          '<span class="qs-sse-dot" id="qsSseDot"></span>' +
+          '<h4>' + qesc(QI18N.t('sc.console_title')) + '</h4>' +
+          '<div class="qs-con-pills">' + pills + '</div>' +
+          '<button type="button" class="qs-con-btn" id="qsConClearBtn" data-tip="' + qesc(QI18N.t('sc.con_clear')) + '">' +
+            qSvg('ic_action_clean', 'qs-ico') +
+          '</button>' +
+        '</div>' +
+        '<div class="qs-dryrun" id="qsDryRunBar"' + (E.dryRunOpen ? '' : ' hidden') + '>' +
+          '<div class="qs-dr-row">' +
+            '<div class="qs-match-seg" id="qsDrSrcSeg">' +
+              '<button type="button" data-drsrc="sample" class="' + (E.dryRunSrc === 'sample' ? 'on' : '') + '">' + qesc(QI18N.t('sc.dr_src_sample')) + '</button>' +
+              '<button type="button" data-drsrc="recent" class="' + (E.dryRunSrc === 'recent' ? 'on' : '') + '">' + qesc(QI18N.t('sc.dr_src_recent')) + '</button>' +
+            '</div>' +
+            '<select class="qs-in" id="qsDrPhase" style="margin-left:auto">' + drPhaseOpts + '</select>' +
+            '<button type="button" class="btn primary sm qs-dr-runbtn" id="qsDryRunExec">' +
+              qSvg('ui_play', 'qs-ico') + '<span>' + qesc(QI18N.t('sc.dr_run')) + '</span>' +
+            '</button>' +
+          '</div>' +
+          '<div id="qsDrSampleBox"' + (E.dryRunSrc === 'sample' ? '' : ' hidden') + '>' +
+            '<div class="qs-dr-row">' +
+              '<select class="qs-in" id="qsDrMethod">' + mOpts + '</select>' +
+              '<input class="qs-in grow" id="qsDrUrl" value="' + qesc(E.sample.url) + '" placeholder="https://example.com/api">' +
+              '<input class="qs-in" id="qsDrStatus" type="number" min="100" max="599" value="' + qesc(E.sample.statusCode) + '" style="width:58px" data-tip="' + qesc(QI18N.t('sc.dr_status')) + '">' +
+            '</div>' +
+            '<div style="margin-top:4px">' +
+              '<label class="qs-dr-lbl">' + qesc(QI18N.t('sc.dr_req_body')) + '</label>' +
+              '<textarea class="qs-dr-ta" id="qsDrReqBody" spellcheck="false">' + qesc(E.sample.reqBody) + '</textarea>' +
+            '</div>' +
+            '<div style="margin-top:4px" id="qsDrRespBodyWrap">' +
+              '<label class="qs-dr-lbl">' + qesc(QI18N.t('sc.dr_resp_body')) + '</label>' +
+              '<textarea class="qs-dr-ta" id="qsDrRespBody" spellcheck="false">' + qesc(E.sample.respBody) + '</textarea>' +
+            '</div>' +
+          '</div>' +
+          '<div id="qsDrRecentBox"' + (E.dryRunSrc === 'recent' ? '' : ' hidden') + '>' +
+            '<div class="qs-dr-row">' +
+              '<select class="qs-in grow" id="qsDrRecentSel"></select>' +
+              '<button type="button" class="qs-con-btn" id="qsDrRecentRefresh" data-tip="' + qesc(QI18N.t('dp.refresh')) + '">' +
+                qSvg('ui_refresh', 'qs-ico') +
+              '</button>' +
+            '</div>' +
+          '</div>' +
+          '<div id="qsDrResBox"></div>' +
+        '</div>' +
+        '<div class="qs-log-list" id="qsLogList"></div>' +
+      '</div>';
+  }
+
+  function normalizeHeaderPairs(raw){
+    var map = {};
+    var order = [];
+    function push(k, v){
+      var key = String(k == null ? '' : k);
+      if(!key) return;
+      var lk = key.toLowerCase();
+      if(!Object.prototype.hasOwnProperty.call(map, lk)){
+        map[lk] = { name: key, vals: [] };
+        order.push(lk);
+      }
+      map[lk].vals.push(String(v == null ? '' : v));
+    }
+    if(Array.isArray(raw)){
+      raw.forEach(function(pair){
+        if(Array.isArray(pair) && pair.length >= 2){
+          push(pair[0], pair[1]);
+        }
+      });
+    } else if(raw && typeof raw === 'object'){
+      Object.keys(raw).forEach(function(k){
+        var v = raw[k];
+        if(Array.isArray(v)) v.forEach(function(x){ push(k, x); });
+        else push(k, v);
+      });
+    }
+    return { map: map, order: order };
+  }
+
+  function diffHeaders(beforeH, afterH){
+    var b = normalizeHeaderPairs(beforeH);
+    var a = normalizeHeaderPairs(afterH);
+    var seen = {};
+    var keys = [];
+    b.order.concat(a.order).forEach(function(lk){
+      if(!seen[lk]){ seen[lk] = true; keys.push(lk); }
+    });
+    keys.sort();
+    var lines = [];
+    keys.forEach(function(lk){
+      var eb = Object.prototype.hasOwnProperty.call(b.map, lk) ? b.map[lk] : null;
+      var ea = Object.prototype.hasOwnProperty.call(a.map, lk) ? a.map[lk] : null;
+      var name = (ea && ea.name) || (eb && eb.name) || lk;
+      if(!eb && ea){
+        ea.vals.forEach(function(v){ lines.push({ cls:'qs-dr-add', txt:'+ ' + name + ': ' + v }); });
+      } else if(eb && !ea){
+        eb.vals.forEach(function(v){ lines.push({ cls:'qs-dr-rem', txt:'- ' + name + ': ' + v }); });
+      } else if(eb && ea){
+        var vb = eb.vals.join(', ');
+        var va = ea.vals.join(', ');
+        if(vb !== va) lines.push({ cls:'qs-dr-mod', txt:'~ ' + name + ': ' + vb + ' -> ' + va });
+      }
+    });
+    return lines;
+  }
+
+  function truncBody(txt){
+    var s = String(txt == null ? '' : txt);
+    if(s.length <= 600) return s;
+    return s.slice(0, 600) + '\n' + QI18N.t('sc.dr_truncated', { n: s.length });
+  }
+
+  function renderSnapshotDiff(title, before, after){
+    if(!before && !after) return '';
+    var b = before || {};
+    var a = after || {};
+    var lines = [];
+    if((b.method || '') !== (a.method || '') || (b.url || '') !== (a.url || '')){
+      if(b.method || b.url) lines.push({ cls:'qs-dr-rem', txt:'- ' + [b.method || '', b.url || ''].join(' ').trim() });
+      if(a.method || a.url) lines.push({ cls:'qs-dr-add', txt:'+ ' + [a.method || '', a.url || ''].join(' ').trim() });
+    }
+    if(b.statusCode !== a.statusCode || (b.reason || '') !== (a.reason || '')){
+      if(b.statusCode != null || b.reason) lines.push({ cls:'qs-dr-rem', txt:'- ' + [b.statusCode || '', b.reason || ''].join(' ').trim() });
+      if(a.statusCode != null || a.reason) lines.push({ cls:'qs-dr-add', txt:'+ ' + [a.statusCode || '', a.reason || ''].join(' ').trim() });
+    }
+    var hDiff = diffHeaders(b.headers, a.headers);
+    var bodyChanged = String(b.body || '') !== String(a.body || '');
+    if(!lines.length && !hDiff.length && !bodyChanged) return '';
+    var html = '<div><div class="qs-dr-sec">' + qesc(title) + '</div>';
+    lines.forEach(function(ln){ html += '<div class="qs-dr-diff-line ' + ln.cls + '">' + qesc(ln.txt) + '</div>'; });
+    if(hDiff.length){
+      html += '<div class="qs-dr-sec">' + qesc(QI18N.t('sc.dr_headers_label')) + '</div>';
+      hDiff.forEach(function(ln){ html += '<div class="qs-dr-diff-line ' + ln.cls + '">' + qesc(ln.txt) + '</div>'; });
+    }
+    if(bodyChanged){
+      html += '<div class="qs-dr-sec">' + qesc(QI18N.t('sc.dr_body_label')) + '</div>';
+      if(b.body){
+        html += '<div class="qs-dr-diff-line qs-dr-rem">- ' + qesc(QI18N.t('sc.dr_before')) + ': ' + qesc(truncBody(b.body)) + '</div>';
+      }
+      if(a.body){
+        html += '<div class="qs-dr-diff-line qs-dr-add">+ ' + qesc(QI18N.t('sc.dr_after')) + ': ' + qesc(truncBody(a.body)) + '</div>';
+      }
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function paintDryRunResult(){
+    var box = document.getElementById('qsDrResBox');
+    if(!box) return;
+    var res = E.dryRunResult;
+    if(!res){ box.innerHTML = ''; return; }
+    var am = actionMeta(res.action);
+    var dur = (res.durationMs != null && !isNaN(Number(res.durationMs))) ? (Number(res.durationMs) + 'ms') : '';
+    var logsTxt = fmtLogsText(res.logs);
+    var errTxt = res.error ? String(res.error) : '';
+    var reqDiff = renderSnapshotDiff(QI18N.t('sc.dr_diff_req'), res.reqBefore, res.reqAfter);
+    var respDiff = renderSnapshotDiff(QI18N.t('sc.dr_diff_resp'), res.respBefore, res.respAfter);
+    var metaHtml = '';
+    if(res.metadata && typeof res.metadata === 'object' && Object.keys(res.metadata).length){
+      metaHtml = '<div><div class="qs-dr-sec">' + qesc(QI18N.t('sc.dr_diff_meta')) + '</div>' +
+        '<pre class="qs-dr-pre">' + qesc(JSON.stringify(res.metadata, null, 2)) + '</pre></div>';
+    }
+    box.innerHTML = '<div class="qs-dr-res">' +
+      '<div class="qs-dr-hd">' +
+        '<span class="qs-act-badge ' + am.cls + '">' + qesc(am.label) + '</span>' +
+        (dur ? '<span class="u-fg3">' + qesc(dur) + '</span>' : '') +
+        '<span class="qs-sp"></span>' +
+        '<button type="button" class="qs-con-btn" id="qsDrResClose" data-tip="' + qesc(QI18N.t('common.close')) + '">' + qSvg('ic_close', 'qs-ico') + '</button>' +
+      '</div>' +
+      (logsTxt ? '<div><div class="qs-dr-sec">' + qesc(QI18N.t('sc.dr_logs')) + '</div><pre class="qs-dr-pre">' + qesc(logsTxt) + '</pre></div>' : '') +
+      (errTxt ? '<div><div class="qs-dr-sec">' + qesc(QI18N.t('sc.dr_error')) + '</div><pre class="qs-dr-err">' + qesc(errTxt) + '</pre></div>' : '') +
+      reqDiff + respDiff + metaHtml +
+      (!reqDiff && !respDiff && !errTxt ? '<div class="u-fg3" style="font-size:11px">' + qesc(QI18N.t('sc.dr_no_changes')) + '</div>' : '') +
+    '</div>';
+    var cls = document.getElementById('qsDrResClose');
+    if(cls) cls.onclick = function(){ E.dryRunResult = null; paintDryRunResult(); };
+  }
+
+  function loadRecentFlowOptions(){
+    var sel = document.getElementById('qsDrRecentSel');
+    if(!sel) return;
+    getRecentFlows().then(function(res){
+      E.recentFlows = (res && Array.isArray(res.items)) ? res.items : [];
+      if(!E.recentFlows.length){
+        sel.innerHTML = '<option value="">' + qesc(QI18N.t('sc.dr_recent_empty')) + '</option>';
+        return;
+      }
+      var html = '<option value="">' + qesc(QI18N.t('sc.dr_recent_pick')) + '</option>';
+      E.recentFlows.forEach(function(it){
+        var txt = [it.statusCode || '', it.method || '', it.url || ''].filter(Boolean).join(' ');
+        if(txt.length > 72) txt = txt.slice(0, 72) + '…';
+        html += '<option value="' + qesc(it.id) + '"' + (E.recentFlowId === it.id ? ' selected' : '') + '>' + qesc(txt) + '</option>';
+      });
+      sel.innerHTML = html;
+      if(!E.recentFlowId && E.recentFlows[0]){
+        E.recentFlowId = E.recentFlows[0].id;
+        sel.value = E.recentFlowId;
+      }
+    }).catch(function(){
+      sel.innerHTML = '<option value="">' + qesc(QI18N.t('sc.dr_recent_empty')) + '</option>';
+    });
+  }
+
+  function syncDryRunUI(){
+    var sBox = document.getElementById('qsDrSampleBox');
+    var rBox = document.getElementById('qsDrRecentBox');
+    var rw = document.getElementById('qsDrRespBodyWrap');
+    if(sBox) sBox.hidden = E.dryRunSrc !== 'sample';
+    if(rBox) rBox.hidden = E.dryRunSrc !== 'recent';
+    if(rw) rw.hidden = E.dryRunPhase === 'request';
+    document.querySelectorAll('#qsDrSrcSeg button').forEach(function(b){
+      b.classList.toggle('on', b.getAttribute('data-drsrc') === E.dryRunSrc);
+    });
+  }
+
+  function executeDryRun(){
+    if(!E.rule || E.dryRunRunning) return;
+    if(E.dryRunSrc === 'recent' && !E.recentFlowId){
+      qtoast(QI18N.t('sc.dr_pick_flow'));
+      return;
+    }
+    var ta = document.getElementById('qsCode');
+    var liveCode = (!E.external && ta)
+      ? ((window.EDX && typeof EDX.getValue === 'function') ? String(EDX.getValue(ta) || '') : ta.value)
+      : E.code;
+    var payload = {
+      ruleId: E.rule.id,
+      phase: E.dryRunPhase || 'both'
+    };
+    if(E.external) payload.scriptPath = E.extPath || E.rule.script || '';
+    else payload.code = liveCode;
+    if(E.dryRunSrc === 'recent'){
+      payload.flowId = E.recentFlowId;
+    } else {
+      payload.sample = {
+        method: E.sample.method || 'GET',
+        url: E.sample.url || 'https://httpbin.org/get',
+        headers: [['Content-Type', 'application/json']],
+        body: E.sample.reqBody || '',
+        statusCode: parseInt(E.sample.statusCode || '200', 10) || 200,
+        respHeaders: [['Content-Type', 'application/json']],
+        respBody: E.sample.respBody || ''
+      };
+    }
+    E.dryRunRunning = true;
+    var runBtn = document.getElementById('qsDryRunExec');
+    if(runBtn){ runBtn.disabled = true; var sp = runBtn.querySelector('span'); if(sp) sp.textContent = QI18N.t('sc.dr_running'); }
+    postDryRun(payload).then(function(res){
+      E.dryRunResult = res || {};
+      paintDryRunResult();
+    }).catch(function(e){
+      qtoast(QI18N.t('sc.dr_fail', { msg: e.message }));
+    }).then(function(){
+      E.dryRunRunning = false;
+      var rb = document.getElementById('qsDryRunExec');
+      if(rb){ rb.disabled = false; var sp2 = rb.querySelector('span'); if(sp2) sp2.textContent = QI18N.t('sc.dr_run'); }
+    });
+  }
+
+  function bindConsoleEvents(){
+    var resizer = document.getElementById('qsResizer');
+    var panel = document.getElementById('qsConsolePanel');
+    if(resizer && panel){
+      resizer.onmousedown = function(ev){
+        ev.preventDefault();
+        var startX = ev.clientX;
+        var startW = panel.getBoundingClientRect().width;
+        resizer.classList.add('drag');
+        var onMove = function(e2){
+          var nw = Math.max(220, Math.min(Math.round(window.innerWidth * 0.62), startW + (startX - e2.clientX)));
+          panel.style.width = nw + 'px';
+        };
+        var onUp = function(){
+          resizer.classList.remove('drag');
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', onUp);
+          try{ localStorage.setItem(CON_WIDTH_KEY, String(Math.round(panel.getBoundingClientRect().width))); }catch(e){}
+        };
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+      };
+    }
+    document.querySelectorAll('.qs-con-pill[data-cflt]').forEach(function(b){
+      b.onclick = function(){
+        E.logFilter = b.getAttribute('data-cflt');
+        document.querySelectorAll('.qs-con-pill[data-cflt]').forEach(function(x){
+          x.classList.toggle('on', x.getAttribute('data-cflt') === E.logFilter);
+        });
+        paintConsoleLogs();
+      };
+    });
+    var clr = document.getElementById('qsConClearBtn');
+    if(clr){
+      clr.onclick = function(){
+        if(!E.rule) return;
+        clearLogs(E.rule.id).then(function(){
+          E.logs = [];
+          E.logIds = new Set();
+          paintConsoleLogs();
+          qtoast(QI18N.t('sc.con_cleared'));
+        }).catch(function(e){ qtoast(QI18N.t('sc.del_fail', { msg: e.message })); });
+      };
+    }
+    document.querySelectorAll('#qsDrSrcSeg button').forEach(function(b){
+      b.onclick = function(){
+        E.dryRunSrc = b.getAttribute('data-drsrc');
+        syncDryRunUI();
+        if(E.dryRunSrc === 'recent') loadRecentFlowOptions();
+      };
+    });
+    var drPh = document.getElementById('qsDrPhase');
+    if(drPh) drPh.onchange = function(e){ E.dryRunPhase = e.target.value; syncDryRunUI(); };
+    var drM = document.getElementById('qsDrMethod');
+    if(drM) drM.onchange = function(e){ E.sample.method = e.target.value; };
+    var drU = document.getElementById('qsDrUrl');
+    if(drU) drU.oninput = function(e){ E.sample.url = e.target.value; };
+    var drSt = document.getElementById('qsDrStatus');
+    if(drSt) drSt.oninput = function(e){ E.sample.statusCode = e.target.value; };
+    var drReq = document.getElementById('qsDrReqBody');
+    if(drReq) drReq.oninput = function(e){ E.sample.reqBody = e.target.value; };
+    var drResp = document.getElementById('qsDrRespBody');
+    if(drResp) drResp.oninput = function(e){ E.sample.respBody = e.target.value; };
+    var drSel = document.getElementById('qsDrRecentSel');
+    if(drSel) drSel.onchange = function(e){ E.recentFlowId = e.target.value; };
+    var drRef = document.getElementById('qsDrRecentRefresh');
+    if(drRef) drRef.onclick = loadRecentFlowOptions;
+    var drExec = document.getElementById('qsDryRunExec');
+    if(drExec) drExec.onclick = executeDryRun;
+    syncDryRunUI();
+    paintSseDot();
+    paintDryRunResult();
+    paintConsoleLogs();
+  }
+
+  function renderEditor(banner, bannerIsErr){
     var r = E.rule;
     var ed = document.getElementById('qsEd');
     var methods = ['ANY','GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'];
     var opts = methods.map(function(m){
       return '<option' + ((r.method || 'ANY').toUpperCase() === m ? ' selected' : '') + '>' + m + '</option>';
     }).join('');
+    var phaseOpts = [
+      { v:'both', l: QI18N.t('sc.phase_both') },
+      { v:'request', l: QI18N.t('sc.phase_req') },
+      { v:'response', l: QI18N.t('sc.phase_resp') }
+    ].map(function(p){
+      return '<option value="' + p.v + '"' + ((r.phase || 'both') === p.v ? ' selected' : '') + '>' + qesc(p.l) + '</option>';
+    }).join('');
+    var isFlt = E.matchMode === 'filter';
     ed.innerHTML =
       '<div class="qs-edtop">' +
-        '<div class="qs-field"><input class="qs-in grow" id="qsName" value="' + qesc(r.name || '') + '" placeholder="' + qesc(QI18N.t('rl.unnamed')) + '"></div>' +
-        '<div class="qs-field"><label>URL *</label>' +
-          '<select data-qsel data-qsel-method class="qs-in qs-method" id="qsMethod">' + opts + '</select>' +
-          '<input class="qs-in grow" id="qsUrl" value="' + qesc(r.url || '') + '" placeholder="http://example.com/*">' +
+        '<div class="qs-field">' +
+          '<input class="qs-in grow" id="qsName" value="' + qesc(r.name || '') + '" placeholder="' + qesc(QI18N.t('rl.unnamed')) + '">' +
+          '<label class="qs-en-lbl"><input type="checkbox" class="qs-chk" id="qsEnabled"' + (r.enabled !== false ? ' checked' : '') + '>' + qesc(QI18N.t('sc.enable_rule')) + '</label>' +
+          '<select data-qsel class="qs-in qs-phase-sel" id="qsPhase" data-tip="' + qesc(QI18N.t('sc.phase_label')) + '">' + phaseOpts + '</select>' +
+        '</div>' +
+        '<div class="qs-field">' +
+          '<div class="qs-match-seg" id="qsMatchSeg">' +
+            '<button type="button" data-mm="url" class="' + (isFlt ? '' : 'on') + '">' + qesc(QI18N.t('sc.match_mode_url')) + '</button>' +
+            '<button type="button" data-mm="filter" class="' + (isFlt ? 'on' : '') + '">' + qesc(QI18N.t('sc.match_mode_filter')) + '</button>' +
+          '</div>' +
+          '<span class="qs-field" id="qsUrlWrap" style="flex:1;margin:0' + (isFlt ? ';display:none' : '') + '">' +
+            '<select data-qsel data-qsel-method class="qs-in qs-method" id="qsMethod">' + opts + '</select>' +
+            '<input class="qs-in grow" id="qsUrl" value="' + qesc(E.urlDraft) + '" placeholder="https://example.com/*">' +
+          '</span>' +
+          '<input class="qs-in grow" id="qsFilter" value="' + qesc(E.filterDraft) + '" placeholder="' + qesc(QI18N.t('sc.filter_ph')) + '"' + (isFlt ? '' : ' style="display:none"') + '>' +
           '<span class="qs-wild" id="qsUrlHint">' + qesc(QI18N.t('sc.wildcard_on')) + '</span>' +
         '</div>' +
+        '<div class="qs-filter-err" id="qsFilterErr" hidden></div>' +
       '</div>' +
       '<div class="qs-status">' +
         '<span><span class="qs-dot' + (E.dirty ? ' dirty' : '') + '" id="qsDot"></span><span id="qsSaved">' + (E.dirty ? QI18N.t('fa.unsaved_label') : QI18N.t('fx.saved')) + '</span></span>' +
-        '<span class="u-fg3" id="qsScriptPath">' + qesc(E.rule.script || '') + '</span>' +
+        '<span class="qs-src-path" id="qsScriptPath" data-tip="' + qesc(E.extPath || E.rule.script || '') + '">' + qesc(E.extPath || E.rule.script || '') + '</span>' +
+        (E.external ? '<span class="qs-ext-badge">' + qesc(QI18N.t('sc.external_badge')) + '</span>' : '') +
+        (E.external
+          ? '<button type="button" class="qs-src-btn" id="qsReloadExtBtn">' + qesc(QI18N.t('sc.reload_ext')) + '</button>' +
+            '<button type="button" class="qs-src-btn" id="qsToManagedBtn">' + qesc(QI18N.t('sc.convert_managed')) + '</button>'
+          : '') +
+        (!E.pickUnsupported
+          ? '<button type="button" class="qs-src-btn" id="qsBindBtn">' + qesc(QI18N.t('sc.bind_local')) + '</button>'
+          : '') +
         '<span class="qs-tools"><span class="edx-acts" id="qsActs"></span>' +
-          '<button class="qs-tool" id="qsCopyBtn" data-tip="' + qesc(QI18N.t('sc.copy_code')) + '">' +
+          '<button type="button" class="qs-tool-txt' + (E.dryRunOpen ? ' on' : '') + '" id="qsDryRunBtn" data-tip="' + qesc(QI18N.t('sc.dryrun_btn')) + '">' +
+            qSvg('ui_play', 'qs-ico') + '<span>' + qesc(QI18N.t('sc.dryrun_btn')) + '</span></button>' +
+          '<button type="button" class="qs-tool-txt" id="qsSaveTplBtn" data-tip="' + qesc(QI18N.t('sc.save_as_tpl')) + '">' +
+            qSvg('ic_action_template', 'qs-ico') + '<span>' + qesc(QI18N.t('sc.save_as_tpl')) + '</span></button>' +
+          '<button type="button" class="qs-tool" id="qsCopyBtn" data-tip="' + qesc(QI18N.t('sc.copy_code')) + '">' +
             qSvg('ic_action_copy', 'qs-ico') + '</button>' +
-          '<button class="qs-tool" id="qsSaveAsBtn" data-tip="' + qesc(QI18N.t('sc.save_as_script')) + '">' +
+          '<button type="button" class="qs-tool" id="qsSaveAsBtn" data-tip="' + qesc(QI18N.t('sc.save_as_script')) + '">' +
             qSvg('ic_action_download', 'qs-ico') + '</button>' +
-          '<button class="qs-tool" id="qsTplBtn" data-tip="' + qesc(QI18N.t('sc.tpl_btn_tip')) + '">' +
-            qSvg('ic_action_template', 'qs-ico') + '</button>' +
-          '<button class="qs-tool" id="qsSaveBtn" data-tip="' + qesc(window.QPLAT && QPLAT.formatShortcutText ? QPLAT.formatShortcutText(QI18N.t('sc.save_ctrl_s')) : QI18N.t('sc.save_ctrl_s')) + '">' +
+          '<button type="button" class="qs-tool" id="qsTplBtn" data-tip="' + qesc(QI18N.t('sc.tpl_btn_tip')) + '">' +
+            qSvg('ic_action_folder_bookmark', 'qs-ico') + '</button>' +
+          '<button type="button" class="qs-tool" id="qsSaveBtn" data-tip="' + qesc(window.QPLAT && QPLAT.formatShortcutText ? QPLAT.formatShortcutText(QI18N.t('sc.save_ctrl_s')) : QI18N.t('sc.save_ctrl_s')) + '">' +
             qSvg('ic_action_save', 'qs-ico') + '</button>' +
         '</span>' +
       '</div>' +
-      (banner ? '<div class="qs-banner">' + qesc(banner) + '</div>' : '') +
+      (banner ? '<div class="qs-banner' + (bannerIsErr ? ' err' : '') + '">' + qesc(banner) + '</div>' : '') +
       '<div class="qs-code">' +
         '<div class="qs-gutter" id="qsGutter"></div>' +
         '<div class="qs-codewrap">' +
           '<pre id="qsHl" aria-hidden="true"></pre>' +
           '<textarea id="qsCode" spellcheck="false"></textarea>' +
         '</div>' +
-        (E.console ? '<div class="qs-console"><h4>' + qesc(QI18N.t('sc.console_title')) + '</h4><div class="empty">' + qesc(QI18N.t('sc.console_empty')) + '</div></div>' : '') +
+        (E.console ? renderConsoleHTML() : '') +
       '</div>' +
       '<div class="qs-edfoot"><span class="qs-sp"></span><span id="qsPos">' + qesc(QI18N.t('ex.cursor_pos', { line: 1, col: 1 })) + '</span>' +
-        '<button class="qs-tool" id="qsConsoleBtn" data-tip="' + (E.console ? QI18N.t('sc.hide_console') : QI18N.t('sc.show_console')) + '">' +
+        '<button type="button" class="qs-tool" id="qsConsoleBtn" data-tip="' + (E.console ? QI18N.t('sc.hide_console') : QI18N.t('sc.show_console')) + '">' +
           qSvg('ic_bar_console', 'qs-ico') +
         '</button></div>';
-    qsEnhance(ed);            // 统一下拉：脚本编辑器的方法下拉
+    qsEnhance(ed);
     var ta = document.getElementById('qsCode');
     ta.value = E.code;
-    // 先由 CM6 接管，避免首帧白跑旧版全量 highlight + 行号渲染后立刻被隐藏。
-    if(typeof EDX === 'object') EDX.autoQs();
+    ta.readOnly = !!E.external;
+    if(typeof EDX === 'object' && EDX && typeof EDX.autoQs === 'function'){
+      EDX.autoQs();
+      if(typeof EDX.setReadOnly === 'function') EDX.setReadOnly(ta, !!E.external);
+    }
     paintCode();
-    ta.addEventListener('input', function(){ onCodeInput(ta); });
+    ta.addEventListener('input', function(){ if(!E.external) onCodeInput(ta); });
     ta.addEventListener('keyup', function(){ updatePos(ta); });
     ta.addEventListener('click', function(){ updatePos(ta); });
     ta.addEventListener('scroll', function(){
@@ -1375,6 +2291,7 @@
       document.getElementById('qsGutter').scrollTop = ta.scrollTop;
     });
     ta.addEventListener('keydown', function(e){
+      if(E.external) return;
       if(e.key === 'Tab'){
         e.preventDefault();
         var p = ta.selectionStart;
@@ -1389,66 +2306,251 @@
         var mask = document.getElementById('qsMask');
         if(mask && mask.classList.contains('on')) return false;
         return !!(root && document.body.classList.contains('scripteditwin'));
-      }, function(){ flushCode(); flushRule(); });
+      }, function(){ saveEditorAll(); });
     }
-    if(E.file) ta.disabled = false; else ta.disabled = true;
     syncUrlGuard();
+    if(E.console) bindConsoleEvents();
+    if(E.matchMode === 'filter' && E.filterDraft.trim()) runFilterValidation(E.filterDraft);
 
     document.getElementById('qsName').oninput = function(e){ E.rule.name = e.target.value; scheduleRuleSave(); };
-    document.getElementById('qsUrl').oninput = function(e){ E.rule.url = e.target.value; syncUrlGuard(); scheduleRuleSave(); };
+    document.getElementById('qsEnabled').onchange = function(e){
+      var wantOn = !!e.target.checked;
+      if(wantOn && !activeMatchText()){
+        e.target.checked = false;
+        E.rule.enabled = false;
+        qtoast(QI18N.t('sc.fill_match_enable'));
+        syncUrlGuard();
+        return;
+      }
+      E.rule.enabled = wantOn;
+      syncUrlGuard();
+      scheduleRuleSave();
+    };
+    document.getElementById('qsPhase').onchange = function(e){
+      E.rule.phase = e.target.value;
+      E.dryRunPhase = E.rule.phase;
+      var drPh = document.getElementById('qsDrPhase');
+      if(drPh){ drPh.value = E.dryRunPhase; syncDryRunUI(); }
+      scheduleRuleSave();
+    };
+    document.querySelectorAll('#qsMatchSeg button[data-mm]').forEach(function(b){
+      b.onclick = function(){
+        var mode = b.getAttribute('data-mm');
+        if(mode === E.matchMode) return;
+        E.matchMode = mode;
+        var isF = mode === 'filter';
+        document.querySelectorAll('#qsMatchSeg button[data-mm]').forEach(function(x){
+          x.classList.toggle('on', x.getAttribute('data-mm') === mode);
+        });
+        var uw = document.getElementById('qsUrlWrap');
+        var fi = document.getElementById('qsFilter');
+        if(uw) uw.style.display = isF ? 'none' : '';
+        if(fi) fi.style.display = isF ? '' : 'none';
+        if(isF){
+          runFilterValidation(E.filterDraft);
+        } else {
+          showFilterErr('');
+          E.filterValid = true;
+        }
+        syncUrlGuard();
+        scheduleRuleSave();
+      };
+    });
+    document.getElementById('qsUrl').oninput = function(e){
+      E.urlDraft = e.target.value;
+      E.rule.url = e.target.value;
+      syncUrlGuard();
+      scheduleRuleSave();
+    };
+    document.getElementById('qsFilter').oninput = function(e){
+      E.filterDraft = e.target.value;
+      E.rule.filter = e.target.value;
+      syncUrlGuard();
+      clearTimeout(E.filterTimer);
+      E.filterTimer = setTimeout(function(){
+        runFilterValidation(E.filterDraft).then(function(){ syncUrlGuard(); });
+      }, 260);
+      scheduleRuleSave();
+    };
+    document.getElementById('qsFilter').onblur = function(){
+      runFilterValidation(E.filterDraft).then(function(){ syncUrlGuard(); });
+    };
     document.getElementById('qsMethod').onchange = function(e){ E.rule.method = e.target.value; scheduleRuleSave(); };
-    document.getElementById('qsSaveBtn').onclick = function(){ flushCode(); flushRule(); };
+    document.getElementById('qsSaveBtn').onclick = function(){ saveEditorAll(); };
     document.getElementById('qsCopyBtn').onclick = function(){
       qCopyText(E.code, { okMsg: QI18N.t('sc.copied_code'), errMsg: QI18N.t('common.copy_failed'), toastFn: qtoast });
     };
     document.getElementById('qsSaveAsBtn').onclick = function(){
-      var name = E.file || (E.rule.name || 'script') + (E.lang === 'node' ? '.js' : '.py');
+      var name = E.file || (E.rule.name || 'script') + '.py';
       var blob = new Blob([E.code], { type: 'text/plain;charset=utf-8' });
-      // ：统一走系统「另存为」，不再用 <a download>
       qingDownload(name, blob);
     };
     document.getElementById('qsTplBtn').onclick = function(){ openTplWindow(); };
-    document.getElementById('qsConsoleBtn').onclick = function(){
-      E.console = !E.console;
-      var w = document.querySelector('.qs-console');
-      if(w) w.parentNode.removeChild(w);
-      else {
-        var code = document.querySelector('.qs-code');
-        var d = document.createElement('div');
-        d.className = 'qs-console';
-        d.innerHTML = '<h4>' + qesc(QI18N.t('sc.console_title')) + '</h4><div class="empty">' + qesc(QI18N.t('sc.console_empty')) + '</div>';
-        code.appendChild(d);
-      }
-      var cbtn = document.getElementById('qsConsoleBtn');
-      if(cbtn){
-        cbtn.removeAttribute('title');
-        cbtn.setAttribute('data-tip', E.console ? QI18N.t('sc.hide_console') : QI18N.t('sc.show_console'));
-      }
+    document.getElementById('qsSaveTplBtn').onclick = function(){
+      ask(QI18N.t('sc.save_as_tpl'), QI18N.t('sc.name_req'), E.rule.name || QI18N.t('rl.unnamed'), function(name){
+        if(!name) return;
+        var curCode = E.code;
+        var taNow = document.getElementById('qsCode');
+        if(!E.external && taNow && window.EDX && typeof EDX.getValue === 'function'){
+          curCode = String(EDX.getValue(taNow) || '');
+        }
+        getTpl().then(function(j){
+          var items = Array.isArray(j && j.items) ? j.items.slice() : [];
+          items.unshift({
+            id: 't' + Date.now().toString(36),
+            name: name,
+            code: curCode,
+            updated: nowStamp()
+          });
+          return saveTpl(items);
+        }).then(function(){
+          qtoast(QI18N.t('sc.saved_as_tpl', { name: name }));
+        }).catch(function(e){ qtoast(QI18N.t('common.save_failed', { msg: e.message })); });
+      });
     };
+    document.getElementById('qsDryRunBtn').onclick = function(){
+      E.dryRunOpen = !E.dryRunOpen;
+      if(E.dryRunOpen && !E.console){
+        toggleConsolePane(true);
+      }
+      var bar = document.getElementById('qsDryRunBar');
+      if(bar) bar.hidden = !E.dryRunOpen;
+      var btn = document.getElementById('qsDryRunBtn');
+      if(btn) btn.classList.toggle('on', E.dryRunOpen);
+      if(E.dryRunOpen && E.dryRunSrc === 'recent') loadRecentFlowOptions();
+    };
+    var bindBtn = document.getElementById('qsBindBtn');
+    if(bindBtn){
+      bindBtn.onclick = function(){
+        pickLocalFile(QI18N.t('sc.bind_dialog_title'), ['py']).then(function(res){
+          if(!res || res.canceled || !res.path) return;
+          E.rule.script = res.path;
+          E.rule.runtime = 'python';
+          return persistCurrentRulePatch({ script: res.path, runtime: 'python' }).then(function(){
+            qtoast(QI18N.t('sc.bound_local', { path: res.path }));
+            return loadEditor();
+          });
+        }).catch(function(e){
+          if(isPickfileUnsupported(e)){
+            E.pickUnsupported = true;
+            bindBtn.remove();
+            qtoast(QI18N.t('sc.pickfile_unsupported'));
+            return;
+          }
+          qtoast(QI18N.t('common.save_failed', { msg: e.message }));
+        });
+      };
+    }
+    var relExtBtn = document.getElementById('qsReloadExtBtn');
+    if(relExtBtn){
+      relExtBtn.onclick = function(){
+        loadEditor().then(function(){ qtoast(QI18N.t('sc.ext_reloaded')); });
+      };
+    }
+    var convBtn = document.getElementById('qsToManagedBtn');
+    if(convBtn){
+      convBtn.onclick = function(){
+        var dstName = E.rule.id + '.py';
+        var dstPath = 'scripts/' + dstName;
+        saveFile(dstName, E.code || defaultCode()).then(function(){
+          return persistCurrentRulePatch({ script: dstPath, runtime: 'python' });
+        }).then(function(){
+          E.rule.script = dstPath;
+          qtoast(QI18N.t('sc.converted_managed'));
+          return loadEditor();
+        }).catch(function(e){ qtoast(QI18N.t('sc.convert_fail', { msg: e.message })); });
+      };
+    }
+    document.getElementById('qsConsoleBtn').onclick = function(){ toggleConsolePane(!E.console); };
+  }
+
+  function toggleConsolePane(show){
+    E.console = !!show;
+    var existing = document.getElementById('qsConsolePanel');
+    var resizer = document.getElementById('qsResizer');
+    if(!E.console){
+      if(existing) existing.remove();
+      if(resizer) resizer.remove();
+    } else if(!existing){
+      var codeWrap = document.querySelector('.qs-code');
+      if(codeWrap){
+        var tmp = document.createElement('div');
+        tmp.innerHTML = renderConsoleHTML();
+        while(tmp.firstChild) codeWrap.appendChild(tmp.firstChild);
+        bindConsoleEvents();
+      }
+    }
+    var cbtn = document.getElementById('qsConsoleBtn');
+    if(cbtn){
+      cbtn.removeAttribute('title');
+      cbtn.setAttribute('data-tip', E.console ? QI18N.t('sc.hide_console') : QI18N.t('sc.show_console'));
+    }
+  }
+
+  function showFilterErr(msg){
+    var el = document.getElementById('qsFilterErr');
+    if(!el) return;
+    if(msg){
+      el.innerHTML = qSvg('ic_warning') + '<span>' + qesc(msg) + '</span>';
+      el.hidden = false;
+    } else {
+      el.innerHTML = '';
+      el.hidden = true;
+    }
+  }
+
+  function runFilterValidation(expr){
+    var s = String(expr || '').trim();
+    if(!s){
+      E.filterValid = true;
+      E.filterErr = '';
+      showFilterErr('');
+      return Promise.resolve(true);
+    }
+    return validateFilterExpr(s).then(function(res){
+      if(res && res.ok){
+        E.filterValid = true;
+        E.filterErr = '';
+        showFilterErr('');
+        return true;
+      }
+      E.filterValid = false;
+      E.filterErr = (res && res.error) || QI18N.t('sc.filter_invalid');
+      showFilterErr(E.filterErr);
+      return false;
+    }).catch(function(){
+      E.filterValid = true;
+      E.filterErr = '';
+      showFilterErr('');
+      return true;
+    });
+  }
+
+  function activeMatchText(){
+    return E.matchMode === 'filter' ? String(E.filterDraft || '').trim() : String(E.urlDraft || '').trim();
   }
 
   function paintCode(){
     var q0 = document.getElementById('qsCode');
-    if(q0 && q0.dataset && q0.dataset.cm === '1') return;   // ：CM6 接管着色
+    if(q0 && q0.dataset && q0.dataset.cm === '1') return;
     var hl = document.getElementById('qsHl');
     var g = document.getElementById('qsGutter');
     if(!hl || !g) return;
     var code = document.getElementById('qsCode').value;
-    hl.innerHTML = highlight(code, E.lang);
+    hl.innerHTML = highlight(code, 'python');
     var lines = Math.max(code.split('\n').length, 18);
     var out = [];
     for(var i = 1; i <= lines; i++) out.push(i);
     g.textContent = out.join('\n');
   }
 
-  // ：脚本编辑器改用统一着色层（跟随 15 套主题，不再硬编码 Atom One）
   function highlight(code, lang){
     return qhl(code, lang === 'node' ? 'js' : 'python');
   }
 
   function onCodeInput(ta){
     E.code = ta.value;
-    E.dirty = true;
+    E.codeDirty = true;
     setSavedState();
     paintCode();
     updatePos(ta);
@@ -1464,6 +2566,7 @@
   }
 
   function setSavedState(){
+    E.dirty = !!(E.codeDirty || E.ruleDirty);
     var dot = document.getElementById('qsDot');
     var txt = document.getElementById('qsSaved');
     if(dot) dot.classList.toggle('dirty', E.dirty);
@@ -1471,62 +2574,137 @@
   }
 
   function flushCode(){
-    if(!E.file || !E.rule) return Promise.resolve();
+    if(E.external || !E.file || !E.rule) return Promise.resolve();
+    var seq = E.loadSeq;
+    var file = E.file;
     if(typeof EDX === 'object' && EDX && typeof EDX.flush === 'function') EDX.flush(document.getElementById('qsCode'));
+    var ta = document.getElementById('qsCode');
+    if(ta && window.EDX && typeof EDX.getValue === 'function') E.code = String(EDX.getValue(ta) || '');
     clearTimeout(E.timer);
-    return saveFile(E.file, E.code).then(function(){
-      E.dirty = false;
+    return saveFile(file, E.code).then(function(){
+      if(seq !== E.loadSeq) return;
+      E.codeDirty = false;
       setSavedState();
       bump();
-    }).catch(function(e){ qtoast(QI18N.t('common.save_failed', { msg: e.message })); E.dirty = true; setSavedState(); });
+    }).catch(function(e){
+      if(seq !== E.loadSeq) return;
+      qtoast(QI18N.t('common.save_failed', { msg: e.message }));
+      E.codeDirty = true;
+      setSavedState();
+    });
   }
 
-  // （#5）：URL 为空时不允许保存（后端也只放行「停用 + 空匹配」的草稿）。
-  // 保存按钮置灰 + 输入框旁给原因；避免用户填一半自动保存后得到一条永远不生效的规则。
+  function saveEditorAll(){
+    return flushRule().then(function(ok){
+      if(ok) return flushCode();
+    });
+  }
+
   function syncUrlGuard(){
-    var ok = !!(E.rule && String(E.rule.url || '').trim());
+    if(!E.rule) return false;
+    var enabled = E.rule.enabled !== false;
+    var matchStr = activeMatchText();
+    var ok = !enabled || (!!matchStr && (E.matchMode !== 'filter' || E.filterValid));
     var btn = document.getElementById('qsSaveBtn');
     if(btn){
-      if(typeof setBtnDisabled === 'function') setBtnDisabled(btn, !ok, !ok ? QI18N.t('sc.fill_url_save') : '');
+      var why = '';
+      if(!ok){
+        why = (E.matchMode === 'filter' && matchStr && !E.filterValid) ? (E.filterErr || QI18N.t('sc.filter_invalid')) : QI18N.t('sc.fill_match_save');
+      }
+      if(typeof setBtnDisabled === 'function') setBtnDisabled(btn, !ok, why);
       else btn.disabled = !ok;
       if(ok) QI18N.setTip(btn, 'sc.save_ctrl_s');
     }
     var hint = document.getElementById('qsUrlHint');
-    if(hint){ hint.textContent = ok ? QI18N.t('sc.wildcard_on') : QI18N.t('sc.url_required_hint'); hint.style.color = ok ? '' : 'var(--accent)'; }
+    if(hint){
+      if(E.matchMode === 'filter'){
+        hint.textContent = (!matchStr && enabled) ? QI18N.t('sc.filter_required_hint') : '';
+        hint.style.color = (!matchStr && enabled) ? 'var(--accent)' : '';
+      } else {
+        hint.textContent = (matchStr || !enabled) ? QI18N.t('sc.wildcard_on') : QI18N.t('sc.url_required_hint');
+        hint.style.color = (!matchStr && enabled) ? 'var(--accent)' : '';
+      }
+    }
     return ok;
   }
+
   var ruleTimer = 0;
   function scheduleRuleSave(){
     clearTimeout(ruleTimer);
-    // 空匹配的草稿不写盘（自动保存只在 URL 有效后启动）
-    if(!E.rule || !String(E.rule.url || '').trim()){ setSavedState(); return; }
+    if(!E.rule){ setSavedState(); return; }
+    E.ruleDirty = true;
+    setSavedState();
+    var enabled = E.rule.enabled !== false;
+    if(enabled && !activeMatchText()) return;
+    if(E.matchMode === 'filter' && E.filterDraft.trim() && !E.filterValid) return;
     ruleTimer = setTimeout(flushRule, 600);
   }
-  function flushRule(){
-    if(!E.rule) return Promise.resolve();
-    clearTimeout(ruleTimer);
-    if(!String(E.rule.url || '').trim()){
-      qtoast(QI18N.t('sc.fill_url_save'));
-      E.dirty = true; setSavedState(); syncUrlGuard();
-      return Promise.resolve();
-    }
-    // 先取最新全量再改自己那条：interceptors 的 rules 是整包替换，
-    // 直接用旧快照回写会把别的窗口刚改的规则覆盖掉。
+
+  function persistRulePatchById(targetId, patch){
     return getInter().then(function(j){
-      var rules = j.rules || [];
+      var all = (j && Array.isArray(j.rules)) ? j.rules : [];
       var hit = false;
-      rules = rules.map(function(r){
-        if(r.id !== E.rule.id) return r;
+      var scriptList = all.filter(function(r){ return r && r.kind === 'script'; }).map(function(r){
+        if(r.id !== targetId) return r;
         hit = true;
-        return Object.assign({}, r, {
-          name: E.rule.name, url: E.rule.url, method: E.rule.method,
-          enabled: E.rule.enabled, folder: E.rule.folder
-        });
+        return Object.assign({}, r, patch);
       });
       if(!hit) throw new Error(QI18N.t('sc.rule_deleted'));
-      return putInter({ rules: rules });
-    }).then(function(){ bump(); E.dirty = false; setSavedState(); syncUrlGuard(); })
-      .catch(function(e){ qtoast(QI18N.t('common.save_failed', { msg: e.message })); });
+      return putInter({ rulesKind: 'script', rules: scriptList });
+    }).then(function(){ bump(); });
+  }
+
+  function persistCurrentRulePatch(patch){
+    var targetId = E.rule ? E.rule.id : '';
+    return persistRulePatchById(targetId, patch);
+  }
+
+  function flushRule(){
+    if(!E.rule) return Promise.resolve(false);
+    var seq = E.loadSeq;
+    clearTimeout(ruleTimer);
+    var enabled = E.rule.enabled !== false;
+    var matchStr = activeMatchText();
+    if(enabled && !matchStr){
+      qtoast(QI18N.t('sc.fill_match_save'));
+      E.ruleDirty = true; setSavedState(); syncUrlGuard();
+      return Promise.resolve(false);
+    }
+    var saveWithFilterCheck = E.matchMode === 'filter' && matchStr
+      ? runFilterValidation(E.filterDraft)
+      : Promise.resolve(true);
+    return saveWithFilterCheck.then(function(valid){
+      if(seq !== E.loadSeq) return false;
+      if(!valid){
+        E.ruleDirty = true; setSavedState(); syncUrlGuard();
+        return false;
+      }
+      var patch = {
+        name: E.rule.name,
+        method: E.rule.method,
+        url: E.matchMode === 'url' ? E.urlDraft : '',
+        filter: E.matchMode === 'filter' ? E.filterDraft : '',
+        phase: E.rule.phase || 'both',
+        runtime: 'python',
+        enabled: E.rule.enabled,
+        folder: E.rule.folder,
+        script: E.rule.script
+      };
+      return persistCurrentRulePatch(patch).then(function(){
+        if(seq !== E.loadSeq) return false;
+        E.ruleDirty = false;
+        setSavedState();
+        syncUrlGuard();
+        return true;
+      });
+    }).catch(function(e){
+      if(seq === E.loadSeq){
+        E.ruleDirty = true;
+        setSavedState();
+        qtoast(QI18N.t('common.save_failed', { msg: e.message }));
+      }
+      return false;
+    });
   }
 
   function openTplWindow(){
@@ -1535,23 +2713,188 @@
   }
 
   /* ============================================================
-     模板页
+     Templates page (/scripttpl)
      ============================================================ */
-  var T = { tab:'mine', items:[], sel:null, builtinSel:'b1' };
+  var T = { tab:'mine', items:[], sel:null, builtinSel:'b1', dirty:false, draft:'' };
   var BUILTIN = [
-    { id:'b1', name:'AES 加密', author:'@qing', lang:'python', code: "# AES 加密示例（Python）\n" }, // i18n-ignore: sample script code
-    { id:'b2', name:'参数 MD5 签名', author:'@qing', lang:'python', code: "# 请求参数 MD5 签名\n" }, // i18n-ignore: sample script code
-    { id:'b3', name:'请求头注入', author:'@qing', lang:'python', code: "# 统一注入请求头\n" }, // i18n-ignore: sample script code
-    { id:'b4', name:'响应延时', author:'@qing', lang:'python', code: "# 响应延时 500ms\n" }, // i18n-ignore: sample script code
-    { id:'b5', name:'Node 示例', author:'@qing', lang:'node', code: defaultCode('node') } // i18n-ignore: sample script code
+    {
+      id: 'b1',
+      nameKey: 'sc.tpl_b1_name',
+      author: '@qing',
+      lang: 'python',
+      code: [
+        'import time',
+        'from mitmproxy import http, ctx',
+        '',
+        '',
+        'def request(flow: http.HTTPFlow) -> None:',
+        '    flow.request.headers["X-Qing-Client"] = "desktop"',
+        '    flow.request.headers["X-Request-Time"] = str(int(time.time() * 1000))',
+        '    ctx.log.info(f"injected headers for {flow.request.method} {flow.request.pretty_url}")',
+        ''
+      ].join('\n')
+    },
+    {
+      id: 'b2',
+      nameKey: 'sc.tpl_b2_name',
+      author: '@qing',
+      lang: 'python',
+      code: [
+        'import json',
+        'from mitmproxy import http, ctx',
+        '',
+        '',
+        'def response(flow: http.HTTPFlow) -> None:',
+        '    if flow.response is None:',
+        '        return',
+        '    ctype = (flow.response.headers.get("content-type") or "").lower()',
+        '    if "json" not in ctype:',
+        '        return',
+        '    try:',
+        '        data = json.loads(flow.response.text or "{}")',
+        '    except Exception as exc:',
+        '        ctx.log.info(f"skip invalid JSON: {exc}")',
+        '        return',
+        '    if isinstance(data, dict):',
+        '        data["_debug"] = {"patched": True, "url": flow.request.pretty_url}',
+        '        flow.response.text = json.dumps(data, ensure_ascii=False, indent=2)',
+        '        flow.response.headers["Content-Type"] = "application/json; charset=utf-8"',
+        '        flow.response.headers.pop("content-length", None)',
+        '        ctx.log.info(f"patched JSON response for {flow.request.pretty_url}")',
+        ''
+      ].join('\n')
+    },
+    {
+      id: 'b3',
+      nameKey: 'sc.tpl_b3_name',
+      author: '@qing',
+      lang: 'python',
+      code: [
+        'import json',
+        'from mitmproxy import http, ctx',
+        '',
+        '',
+        'def request(flow: http.HTTPFlow) -> None:',
+        '    if "/mock/ping" in flow.request.path:',
+        '        payload = json.dumps({"ok": True, "source": "qing-mock"}).encode("utf-8")',
+        '        flow.response = http.Response.make(',
+        '            200,',
+        '            payload,',
+        '            {"Content-Type": "application/json; charset=utf-8"},',
+        '        )',
+        '        ctx.log.info(f"mocked {flow.request.pretty_url}")',
+        '    elif "/block/" in flow.request.path:',
+        '        flow.kill()',
+        '        ctx.log.info(f"killed {flow.request.pretty_url}")',
+        ''
+      ].join('\n')
+    },
+    {
+      id: 'b4',
+      nameKey: 'sc.tpl_b4_name',
+      author: '@qing',
+      lang: 'python',
+      code: [
+        'import hashlib',
+        'import time',
+        'from mitmproxy import http, ctx',
+        '',
+        'SECRET = "change-me"',
+        '',
+        '',
+        'def request(flow: http.HTTPFlow) -> None:',
+        '    ts = str(int(time.time()))',
+        '    flow.request.query["ts"] = ts',
+        '    pairs = sorted(',
+        '        (k, v) for k, v in flow.request.query.items() if k != "sign"',
+        '    )',
+        '    canonical = "&".join(f"{k}={v}" for k, v in pairs) + f"&secret={SECRET}"',
+        '    sign = hashlib.md5(canonical.encode("utf-8")).hexdigest()',
+        '    flow.request.query["sign"] = sign',
+        '    ctx.log.info(f"signed query: sign={sign}")',
+        ''
+      ].join('\n')
+    },
+    {
+      id: 'b5',
+      nameKey: 'sc.tpl_b5_name',
+      author: '@qing',
+      lang: 'python',
+      code: [
+        'import base64',
+        'import hashlib',
+        'import hmac',
+        'import time',
+        'import uuid',
+        'from mitmproxy import http, ctx',
+        '',
+        'SECRET_KEY = b"change-me-secret"',
+        '',
+        '',
+        'def request(flow: http.HTTPFlow) -> None:',
+        '    nonce = uuid.uuid4().hex[:16]',
+        '    start_ms = int(time.time() * 1000)',
+        '    body = flow.request.text or ""',
+        '    msg = f"{flow.request.method}\\n{flow.request.path}\\n{nonce}\\n{body}".encode("utf-8")',
+        '    digest = hmac.new(SECRET_KEY, msg, hashlib.sha256).digest()',
+        '    sig = base64.b64encode(digest).decode("ascii")',
+        '    flow.request.headers["X-Qing-Nonce"] = nonce',
+        '    flow.request.headers["X-Qing-Signature"] = sig',
+        '    flow.metadata["qing_nonce"] = nonce',
+        '    flow.metadata["qing_start_ms"] = start_ms',
+        '    ctx.log.info(f"hmac signed nonce={nonce}")',
+        '',
+        '',
+        'def response(flow: http.HTTPFlow) -> None:',
+        '    if flow.response is None:',
+        '        return',
+        '    start_ms = flow.metadata.get("qing_start_ms")',
+        '    nonce = flow.metadata.get("qing_nonce")',
+        '    if nonce:',
+        '        flow.response.headers["X-Qing-Req-Nonce"] = str(nonce)',
+        '    if start_ms is not None:',
+        '        elapsed = int(time.time() * 1000) - int(start_ms)',
+        '        flow.response.headers["X-Qing-Elapsed-Ms"] = str(elapsed)',
+        ''
+      ].join('\n')
+    },
+    {
+      id: 'b6',
+      nameKey: 'sc.tpl_b6_name',
+      author: '@qing',
+      lang: 'python',
+      code: [
+        'import time',
+        'from mitmproxy import http, ctx',
+        '',
+        '',
+        'class RequestCounter:',
+        '    def __init__(self, delay_sec: float = 0.2) -> None:',
+        '        self.count = 0',
+        '        self.delay_sec = delay_sec',
+        '',
+        '    def request(self, flow: http.HTTPFlow) -> None:',
+        '        self.count += 1',
+        '        flow.metadata["seq"] = self.count',
+        '        flow.request.headers["X-Qing-Seq"] = str(self.count)',
+        '        ctx.log.info(f"#{self.count} {flow.request.method} {flow.request.pretty_url}")',
+        '',
+        '    def response(self, flow: http.HTTPFlow) -> None:',
+        '        if self.delay_sec > 0:',
+        '            time.sleep(self.delay_sec)',
+        '        if flow.response is not None:',
+        '            seq = flow.metadata.get("seq", self.count)',
+        '            flow.response.headers["X-Qing-Seq"] = str(seq)',
+        '',
+        '',
+        'addons = [RequestCounter(delay_sec=0.2)]',
+        ''
+      ].join('\n')
+    }
   ];
 
-  function detectTplLang(item, code){
-    if(item && (item.lang === 'node' || item.lang === 'js' || item.lang === 'javascript')) return 'node';
-    if(item && item.lang === 'python') return 'python';
-    var src = String(code || '');
-    if(/^\s*\/\//m.test(src) || /\b(?:const|let|var|function|require\s*\(|process\.stdin|console\.log|module\.exports)\b/.test(src)) return 'node';
-    return 'python';
+  function builtinName(t){
+    return (t && t.nameKey) ? QI18N.t(t.nameKey) : ((t && t.name) || '');
   }
 
   function mountTpl(){
@@ -1572,14 +2915,23 @@
             '<span class="qs-sp"></span><button class="btn sm" id="qsTplRefresh">' + qesc(QI18N.t('dp.refresh')) + '</button></div>' +
         '</div>' +
         '<div class="qs-tplright">' +
-          '<div class="qs-status qs-tpl-status"><span id="qsTplHint">' + qesc(QI18N.t('sc.local_tpl')) + '</span>' +
-            '<span class="qs-tools"><button class="qs-tool" id="qsTplCopy" data-tip="' + qesc(QI18N.t('sc.copy_to_mine')) + '">' +
-              qSvg('ic_action_copy', 'qs-ico') + '</button>' +
-            '<button class="qs-tool" id="qsTplInsert" data-tip="' + qesc(QI18N.t('sc.insert_to_ed')) + '">' +
-              qSvg('ic_action_import', 'qs-ico') + '</button>' +
-            '</span></div>' +
-          '<div class="qs-code qs-tpl-code"><div class="qs-gutter" id="qsTplGutter"></div>' +
-            '<div class="qs-codewrap"><pre id="qsTplCode"></pre></div></div>' +
+          '<div class="qs-status qs-tpl-status">' +
+            '<span id="qsTplHint">' + qesc(QI18N.t('sc.local_tpl')) + '</span>' +
+            '<span class="qs-tools">' +
+              '<button type="button" class="qs-tool-txt" id="qsTplSave" hidden>' + qSvg('ic_action_save', 'qs-ico') + '<span>' + qesc(QI18N.t('sc.tpl_save')) + '</span></button>' +
+              '<button type="button" class="qs-tool" id="qsTplRename" data-tip="' + qesc(QI18N.t('sc.tpl_rename')) + '" hidden>' + qSvg('ui_edit', 'qs-ico') + '</button>' +
+              '<button type="button" class="qs-tool" id="qsTplDelete" data-tip="' + qesc(QI18N.t('sc.tpl_delete')) + '" hidden>' + qSvg('ic_action_delete', 'qs-ico') + '</button>' +
+              '<button type="button" class="qs-tool" id="qsTplCopy" data-tip="' + qesc(QI18N.t('sc.copy_to_mine')) + '">' + qSvg('ic_action_copy', 'qs-ico') + '</button>' +
+              '<button type="button" class="qs-tool" id="qsTplInsert" data-tip="' + qesc(QI18N.t('sc.insert_to_ed')) + '">' + qSvg('ic_action_import', 'qs-ico') + '</button>' +
+            '</span>' +
+          '</div>' +
+          '<div class="qs-code qs-tpl-code">' +
+            '<div class="qs-gutter" id="qsTplGutter"></div>' +
+            '<div class="qs-codewrap">' +
+              '<pre id="qsTplCode"></pre>' +
+              '<textarea id="qsTplEdit" class="qs-tpl-editor" spellcheck="false" hidden></textarea>' +
+            '</div>' +
+          '</div>' +
         '</div>' +
       '</div>';
     document.body.appendChild(root);
@@ -1591,6 +2943,10 @@
   function loadTpl(){
     return getTpl().then(function(j){
       T.items = j.items || [];
+      if(T.items.length && !T.items.some(function(t){ return t.id === T.sel; })){
+        T.sel = T.items[0].id;
+      }
+      T.dirty = false;
       paintTpl();
     }).catch(function(e){
       document.getElementById('qsTplList').innerHTML =
@@ -1603,6 +2959,13 @@
       return T.items.filter(function(t){ return t.id === T.sel; })[0] || T.items[0] || null;
     }
     return BUILTIN.filter(function(t){ return t.id === T.builtinSel; })[0] || BUILTIN[0];
+  }
+
+  function paintTplGutter(code){
+    var g = [];
+    for(var i = 1; i <= Math.max(String(code || '').split('\n').length, 10); i++) g.push(i);
+    var el = document.getElementById('qsTplGutter');
+    if(el) el.textContent = g.join('\n');
   }
 
   function paintTpl(animate){
@@ -1621,17 +2984,65 @@
     } else {
       BUILTIN.forEach(function(t){
         html += '<div class="qs-tplitem' + (t.id === T.builtinSel ? ' on' : '') + '" data-b="' + qesc(t.id) + '">' +
-          '<b>' + qesc(t.name) + '</b><small>' + qesc(t.author) + '</small></div>';
+          '<b>' + qesc(builtinName(t)) + '</b><small>' + qesc(t.author) + '</small></div>';
       });
     }
     list.innerHTML = html;
     var cur = tplCurrent();
+    var isMineEditable = T.tab === 'mine' && !!cur;
     var code = cur ? (cur.code || '') : '';
-    document.getElementById('qsTplCode').innerHTML = highlight(code, detectTplLang(cur, code));
-    var g = [];
-    for(var i = 1; i <= Math.max(code.split('\n').length, 10); i++) g.push(i);
-    document.getElementById('qsTplGutter').textContent = g.join('\n');
-    document.getElementById('qsTplHint').textContent = T.tab === 'mine' ? QI18N.t('sc.local_tpl') : QI18N.t('sc.builtin_tpl_ro');
+    var pre = document.getElementById('qsTplCode');
+    var ed = document.getElementById('qsTplEdit');
+    var gutter = document.getElementById('qsTplGutter');
+    var cmWrap = ed && ed._edx && ed._edx.h ? ed._edx.h.wrap : null;
+    if(isMineEditable){
+      T.draft = code;
+      if(pre) pre.style.display = 'none';
+      if(ed){
+        if(window.EDX && typeof EDX.attach === 'function'){
+          if(!ed.dataset.edx){
+            ed.hidden = false;
+            ed.value = code;
+            EDX.attach(ed, { gutter: true, wrap: false, type: function(){ return 'python'; } });
+            cmWrap = ed._edx && ed._edx.h ? ed._edx.h.wrap : null;
+            if(cmWrap){
+              cmWrap.style.position = 'absolute';
+              cmWrap.style.inset = '0';
+              cmWrap.style.height = '100%';
+            }
+          }
+          if(cmWrap) cmWrap.style.display = '';
+          if(gutter) gutter.style.display = 'none';
+          ed.hidden = true;
+          T.syncing = true;
+          try{ EDX.setValue(ed, code); } finally { T.syncing = false; }
+        } else {
+          if(gutter) gutter.style.display = '';
+          ed.hidden = false;
+          ed.value = code;
+        }
+      }
+    } else {
+      if(cmWrap) cmWrap.style.display = 'none';
+      if(gutter) gutter.style.display = '';
+      if(ed) ed.hidden = true;
+      if(pre){ pre.style.display = ''; pre.innerHTML = highlight(code, 'python'); }
+    }
+    if(!(isMineEditable && cmWrap && cmWrap.style.display !== 'none')) paintTplGutter(code);
+    var hint = document.getElementById('qsTplHint');
+    if(hint){
+      if(isMineEditable && T.dirty){
+        hint.innerHTML = '<span class="qs-tpl-dirty"></span>' + qesc(QI18N.t('sc.tpl_unsaved'));
+      } else {
+        hint.textContent = T.tab === 'mine' ? QI18N.t('sc.local_tpl') : QI18N.t('sc.builtin_tpl_ro');
+      }
+    }
+    var saveBtn = document.getElementById('qsTplSave');
+    var renBtn = document.getElementById('qsTplRename');
+    var delBtn = document.getElementById('qsTplDelete');
+    if(saveBtn) saveBtn.hidden = !isMineEditable;
+    if(renBtn) renBtn.hidden = !isMineEditable;
+    if(delBtn) delBtn.hidden = !isMineEditable;
     Array.prototype.forEach.call(document.querySelectorAll('.qs-tab'), function(el){
       el.classList.toggle('on', el.getAttribute('data-tab') === T.tab);
     });
@@ -1640,15 +3051,84 @@
     }
   }
 
+  function saveCurrentTpl(){
+    if(T.tab !== 'mine') return Promise.resolve();
+    var cur = tplCurrent();
+    if(!cur) return Promise.resolve();
+    var ed = document.getElementById('qsTplEdit');
+    if(ed && window.EDX && typeof EDX.flush === 'function') EDX.flush(ed);
+    cur.code = ed ? ((window.EDX && typeof EDX.getValue === 'function') ? String(EDX.getValue(ed) || '') : ed.value) : T.draft;
+    cur.updated = nowStamp();
+    return saveTpl(T.items).then(function(){
+      T.dirty = false;
+      paintTpl();
+      qtoast(QI18N.t('sc.tpl_saved'));
+    }).catch(function(e){ qtoast(QI18N.t('common.save_failed', { msg: e.message })); });
+  }
+
   function bindTpl(){
     document.querySelectorAll('.qs-tab').forEach(function(el){
-      el.onclick = function(){ T.tab = el.getAttribute('data-tab'); paintTpl(true); };
+      el.onclick = function(){ T.tab = el.getAttribute('data-tab'); T.dirty = false; paintTpl(true); };
     });
     document.getElementById('qsTplList').onclick = function(e){
       var it = e.target.closest('[data-t]');
-      if(it){ T.sel = it.getAttribute('data-t'); paintTpl(); return; }
+      if(it){ T.sel = it.getAttribute('data-t'); T.dirty = false; paintTpl(); return; }
       var bi = e.target.closest('[data-b]');
-      if(bi){ T.builtinSel = bi.getAttribute('data-b'); paintTpl(); }
+      if(bi){ T.builtinSel = bi.getAttribute('data-b'); T.dirty = false; paintTpl(); }
+    };
+    var ed = document.getElementById('qsTplEdit');
+    if(ed){
+      ed.addEventListener('input', function(){
+        if(T.syncing) return;
+        T.draft = ed.value;
+        T.dirty = true;
+        if(!(ed._edx && ed._edx.h)) paintTplGutter(ed.value);
+        var hint = document.getElementById('qsTplHint');
+        if(hint) hint.innerHTML = '<span class="qs-tpl-dirty"></span>' + qesc(QI18N.t('sc.tpl_unsaved'));
+      });
+      ed.addEventListener('scroll', function(){
+        var g = document.getElementById('qsTplGutter');
+        if(g) g.scrollTop = ed.scrollTop;
+      });
+      ed.addEventListener('keydown', function(e){
+        if((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 's'){
+          e.preventDefault();
+          saveCurrentTpl();
+          return;
+        }
+        if(e.key === 'Tab'){
+          e.preventDefault();
+          var p = ed.selectionStart;
+          ed.value = ed.value.slice(0, p) + '    ' + ed.value.slice(ed.selectionEnd);
+          ed.selectionStart = ed.selectionEnd = p + 4;
+          T.draft = ed.value;
+          T.dirty = true;
+          paintTplGutter(ed.value);
+        }
+      });
+    }
+    document.getElementById('qsTplSave').onclick = saveCurrentTpl;
+    document.getElementById('qsTplRename').onclick = function(){
+      var cur = tplCurrent();
+      if(!cur || T.tab !== 'mine') return;
+      ask(QI18N.t('sc.tpl_rename'), QI18N.t('sc.name_req'), cur.name, function(name){
+        if(!name) return;
+        cur.name = name;
+        cur.updated = nowStamp();
+        saveTpl(T.items).then(function(){ paintTpl(); qtoast(QI18N.t('sc.tpl_renamed')); })
+          .catch(function(e){ qtoast(QI18N.t('common.save_failed', { msg: e.message })); });
+      });
+    };
+    document.getElementById('qsTplDelete').onclick = function(){
+      var cur = tplCurrent();
+      if(!cur || T.tab !== 'mine') return;
+      askConfirm(QI18N.t('sc.tpl_del_confirm', { name: cur.name }), function(){
+        T.items = T.items.filter(function(t){ return t.id !== cur.id; });
+        T.sel = T.items[0] ? T.items[0].id : null;
+        T.dirty = false;
+        saveTpl(T.items).then(function(){ paintTpl(); qtoast(QI18N.t('sc.tpl_deleted')); })
+          .catch(function(e){ qtoast(QI18N.t('sc.del_fail', { msg: e.message })); });
+      });
     };
     document.getElementById('qsTplRefresh').onclick = function(){ loadTpl(); };
     document.getElementById('qsTplNew').onclick = function(){
@@ -1656,11 +3136,14 @@
         if(!name) return;
         var cur = tplCurrent();
         T.items.unshift({
-          id: 't' + Date.now().toString(36), name: name,
-          code: cur ? cur.code : '',
-          updated: new Date().toLocaleString('zh-CN', { hour12:false })
+          id: 't' + Date.now().toString(36),
+          name: name,
+          code: cur ? (cur.code || '') : defaultCode(),
+          updated: nowStamp()
         });
+        T.tab = 'mine';
         T.sel = T.items[0].id;
+        T.dirty = false;
         saveTpl(T.items).then(function(){ paintTpl(); qtoast(QI18N.t('sc.tpl_created')); })
           .catch(function(e){ qtoast(QI18N.t('common.save_failed', { msg: e.message })); });
       });
@@ -1668,19 +3151,25 @@
     document.getElementById('qsTplCopy').onclick = function(){
       var cur = tplCurrent();
       if(!cur) return;
+      var srcName = (T.tab === 'repo') ? builtinName(cur) : cur.name;
       T.items.unshift({
-        id: 't' + Date.now().toString(36), name: cur.name + QI18N.t('sc.copy_suffix_dash'), code: cur.code || '',
-        updated: new Date().toLocaleString('zh-CN', { hour12:false })
+        id: 't' + Date.now().toString(36),
+        name: srcName + QI18N.t('sc.copy_suffix_dash'),
+        code: (T.tab === 'mine' && T.dirty) ? T.draft : (cur.code || ''),
+        updated: nowStamp()
       });
+      T.tab = 'mine';
       T.sel = T.items[0].id;
+      T.dirty = false;
       saveTpl(T.items).then(function(){ paintTpl(); qtoast(QI18N.t('sc.copied_to_mine')); })
         .catch(function(e){ qtoast(QI18N.t('common.save_failed', { msg: e.message })); });
     };
     document.getElementById('qsTplInsert').onclick = function(){
       var cur = tplCurrent();
       if(!cur) return;
-      try{ localStorage.setItem(TPL_KEY, cur.code || ''); }catch(e){}
-      if(window.opener) { try{ window.opener.focus(); }catch(e){} }
+      var codeToInsert = (T.tab === 'mine' && T.dirty) ? T.draft : (cur.code || '');
+      try{ localStorage.setItem(TPL_KEY, codeToInsert); }catch(e){}
+      if(window.opener){ try{ window.opener.focus(); }catch(e){} }
       qtoast(QI18N.t('sc.inserted_to_ed'));
     };
   }
@@ -1750,17 +3239,27 @@
       }
 
       function toggleSingle(id, rowEl){
-        var r = allRules.find(function(x){ return x && x.kind === 'script' && x.id === id; });
-        if(!r) return Promise.resolve(null);
-        r.enabled = !(r.enabled !== false);
-        if(rowEl){
-          var ck = rowEl.querySelector('.ctxchk');
+        var ck = rowEl ? rowEl.querySelector('.ctxchk') : null;
+        var prevText = ck ? ck.textContent : '';
+        return getInter().then(function(j){
+          var freshScripts = (j && Array.isArray(j.rules) ? j.rules : []).filter(function(x){
+            return x && x.kind === 'script';
+          });
+          var r = freshScripts.find(function(x){ return x.id === id; });
+          if(!r) throw new Error(QI18N.t('sc.rule_deleted'));
+          r.enabled = !(r.enabled !== false);
           if(ck) ck.textContent = r.enabled ? '✓' : '';
-        }
-        return putInter({ config: cfgData, rules: allRules }).then(function(){
-          if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
-          qtoast(QI18N.t(r.enabled ? 'rl.rule_enabled_name' : 'rl.rule_disabled_name', { name: r.name || QI18N.t('rl.unnamed') }));
-          return r.enabled;
+          return putInter({ rulesKind: 'script', rules: freshScripts }).then(function(res){
+            if(res && Array.isArray(res.rules)) allRules = res.rules;
+            else allRules = freshScripts;
+            if(typeof signalCrossWindowSync === 'function') signalCrossWindowSync();
+            qtoast(QI18N.t(r.enabled ? 'rl.rule_enabled_name' : 'rl.rule_disabled_name', { name: r.name || QI18N.t('rl.unnamed') }));
+            return r.enabled;
+          });
+        }).catch(function(err){
+          if(ck) ck.textContent = prevText;
+          qtoast(QI18N.t('common.save_failed', { msg: err.message }));
+          return null;
         });
       }
 
@@ -1860,6 +3359,9 @@
 
   function openScriptEnvDialog(){
     getEnv().then(function(info){
+      var timeoutVal = (info && Number(info.timeoutSec) > 0) ? Math.round(Number(info.timeoutSec)) : 8;
+      var pyVer = String(info.pythonVersion || '').trim();
+      var pyLabel = /^python\b/i.test(pyVer) ? pyVer : ('Python' + (pyVer ? ' ' + pyVer : ''));
       var mask = document.createElement('div');
       mask.id = 'qsMask';
       mask.className = 'on qs-env-mask';
@@ -1867,18 +3369,24 @@
         '<h3>' + qesc(QI18N.t('sc.env_title')) + '</h3>' +
         '<div class="bd">' +
           '<div class="u-fg">' +
-            (info.pythonError ? '<span class="u-red">✗ Python：' + qesc(info.pythonError) + '</span>'
-                              : '<span class="u-green">✓ Python ' + qesc(info.pythonVersion || '') + '</span>') +
+            (info.pythonError
+              ? '<span class="u-red">✗ Python: ' + qesc(info.pythonError) + '</span>'
+              : '<span class="u-green">✓ ' + qesc(pyLabel) + '</span>') +
           '</div>' +
-          '<div class="u-fg u-mt4">' +
-            (info.nodeError ? '<span class="u-red">✗ Node：' + qesc(info.nodeError) + '</span>'
-                            : '<span class="u-green">✓ Node ' + qesc(info.nodeVersion || '') + '</span>') +
-          '</div>' +
-          '<div class="qs-env-note">' + qesc(QI18N.t('sc.env_note')) + '</div>' +
+          (info.pythonPath
+            ? '<div class="qs-env-path">' + qesc(QI18N.t('sc.env_resolved_path', { path: info.pythonPath })) + '</div>'
+            : '') +
+          '<div class="qs-env-note">' + qesc(QI18N.t('sc.env_note_py')) + '</div>' +
           '<label class="qs-env-lbl">' + qesc(QI18N.t('sc.env_py')) + '</label>' +
-          '<input id="qsEnvPy" value="' + qesc(info.python || '') + '" placeholder="' + qesc(QI18N.t('sc.env_ph')) + '" class="u-mt4">' +
-          '<label class="qs-env-lbl">' + qesc(QI18N.t('sc.env_node')) + '</label>' +
-          '<input id="qsEnvNode" value="' + qesc(info.node || '') + '" placeholder="' + qesc(QI18N.t('sc.env_ph')) + '" class="u-mt4">' +
+          '<div class="qs-env-row">' +
+            '<input id="qsEnvPy" value="' + qesc(info.python || '') + '" placeholder="' + qesc(QI18N.t('sc.env_ph')) + '">' +
+            '<button class="btn sm" id="qsEnvPickPy" type="button">' + qesc(QI18N.t('sc.env_browse')) + '</button>' +
+          '</div>' +
+          '<label class="qs-env-lbl">' + qesc(QI18N.t('sc.env_timeout')) + '</label>' +
+          '<div class="qs-env-row">' +
+            '<input id="qsEnvTimeout" class="qs-env-timeout" type="number" min="1" max="60" step="1" value="' + qesc(String(timeoutVal)) + '">' +
+            '<span class="qs-env-hint">' + qesc(QI18N.t('sc.env_timeout_hint')) + '</span>' +
+          '</div>' +
         '</div>' +
         '<div class="ft">' +
           '<button class="btn" id="qsEnvCancel" type="button">' + qesc(QI18N.t('common.cancel')) + '</button>' +
@@ -1888,8 +3396,31 @@
       var closeMask = function(){ if(window.QMOTION) QMOTION.leaveAndRemove(mask, 'dlg'); else mask.remove(); };
       mask.querySelector('#qsEnvCancel').onclick = closeMask;
       mask.onclick = function(e){ if(e.target === mask) closeMask(); };
+      var pickBtn = mask.querySelector('#qsEnvPickPy');
+      if(pickBtn){
+        pickBtn.onclick = function(){
+          pickLocalFile(QI18N.t('sc.env_pick_py_title'), []).then(function(res){
+            if(res && !res.canceled && res.path){
+              mask.querySelector('#qsEnvPy').value = res.path;
+            }
+          }).catch(function(e){
+            if(isPickfileUnsupported(e)){
+              pickBtn.remove();
+              qtoast(QI18N.t('sc.pickfile_unsupported'));
+              return;
+            }
+            qtoast(QI18N.t('common.save_failed', { msg: e.message }));
+          });
+        };
+      }
       mask.querySelector('#qsEnvOk').onclick = function(){
-        saveEnv(mask.querySelector('#qsEnvPy').value.trim(), mask.querySelector('#qsEnvNode').value.trim())
+        var rawTo = String(mask.querySelector('#qsEnvTimeout').value || '').trim();
+        var toNum = rawTo === '' ? 8 : Number(rawTo);
+        if(!isFinite(toNum) || Math.floor(toNum) !== toNum || toNum < 1 || toNum > 60){
+          qtoast(QI18N.t('sc.env_timeout_bad'));
+          return;
+        }
+        saveEnv(mask.querySelector('#qsEnvPy').value.trim(), toNum)
           .then(function(){ closeMask(); qtoast(QI18N.t('sc.env_saved')); })
           .catch(function(e){ qtoast(QI18N.t('common.save_failed', { msg: e.message })); });
       };
@@ -1909,7 +3440,7 @@
     refreshLocale: function(){
       if(IS_LIST && mountedList){
         document.title = QI18N.t('sc.win_list');
-        var qIn = document.getElementById('qsSearch');
+        var qIn = document.getElementById('qsSearchInput');
         if(qIn) qIn.placeholder = QI18N.t('common.search');
         renderList();
       }else if(IS_EDIT && mountedEdit){
@@ -1919,10 +3450,16 @@
         var cp = document.getElementById('qsCopyBtn'); if(cp) QI18N.setTip(cp, 'sc.copy_code');
         var sa = document.getElementById('qsSaveAsBtn'); if(sa) QI18N.setTip(sa, 'sc.save_as_script');
         var tp = document.getElementById('qsTplBtn'); if(tp) QI18N.setTip(tp, 'sc.tpl_btn_tip');
+        var drb = document.getElementById('qsDryRunBtn');
+        if(drb){ QI18N.setTip(drb, 'sc.dryrun_btn'); var drsp = drb.querySelector('span'); if(drsp) drsp.textContent = QI18N.t('sc.dryrun_btn'); }
+        var stb = document.getElementById('qsSaveTplBtn');
+        if(stb){ QI18N.setTip(stb, 'sc.save_as_tpl'); var stsp = stb.querySelector('span'); if(stsp) stsp.textContent = QI18N.t('sc.save_as_tpl'); }
         var cb = document.getElementById('qsConsoleBtn');
         if(cb) cb.setAttribute('data-tip', E.console ? QI18N.t('sc.hide_console') : QI18N.t('sc.show_console'));
         var ch = document.querySelector('.qs-console h4'); if(ch) ch.textContent = QI18N.t('sc.console_title');
-        var ce = document.querySelector('.qs-console .empty'); if(ce) ce.textContent = QI18N.t('sc.console_empty');
+        paintSseDot();
+        paintDryRunResult();
+        paintConsoleLogs();
         setSavedState();
         syncUrlGuard();
         var ta = document.getElementById('qsCode'); if(ta) updatePos(ta);

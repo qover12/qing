@@ -1,13 +1,5 @@
 package proxy
 
-// 「方法 + URL 通配」匹配的单元测试。
-//
-// 为什么单独一份：这套匹配是**新增的第二条匹配路径**（旧路径仍是 filter 表达式），
-// 最容易坏的地方是「两边并存时的优先级」和「通配符边界」：
-// - URL 为空要回落到 filter；两边都空必须**永不命中**（而不是命中全部）；
-// - 不含通配符按前缀匹配（用户填 http://11 要能命中 http://11/x）；
-// - 通配符要大小写不敏感，且 `?` 只吃一个字符。
-
 import "testing"
 
 func TestWildcardMatchURL(t *testing.T) {
@@ -49,7 +41,6 @@ func TestExtRuleMatches_URLAndMethod(t *testing.T) {
 	if extRuleMatches(rule, makeFlow("3", "POST", "http://other.example.com/v1"), phaseRequest) {
 		t.Fatal("URL 不匹配时不应命中")
 	}
-	// ANY / 空方法 = 不限方法
 	for _, m := range []string{"", "ANY", "any"} {
 		r := &ExtRule{Kind: ExtKindScript, Enabled: true, Method: m, URL: "http://a.com/*"}
 		if !extRuleMatches(r, makeFlow("4", "DELETE", "http://a.com/x"), phaseRequest) {
@@ -59,12 +50,10 @@ func TestExtRuleMatches_URLAndMethod(t *testing.T) {
 }
 
 func TestExtRuleMatches_FallsBackToFilter(t *testing.T) {
-	// URL 为空 → 用旧的表达式匹配（保证已有规则不失效）。
 	legacy := &ExtRule{Kind: ExtKindScript, Enabled: true, Filter: "~d legacy.example.com"}
 	if !extRuleMatches(legacy, makeFlow("1", "GET", "http://legacy.example.com/x"), phaseRequest) {
 		t.Fatal("URL 为空时应回落到 filter 表达式")
 	}
-	// 两边都空 → 不命中任何流量（绝不能变成「全命中」）。
 	empty := &ExtRule{Kind: ExtKindScript, Enabled: true}
 	if extRuleMatches(empty, makeFlow("2", "GET", "http://b.com/x"), phaseRequest) {
 		t.Fatal("URL 与 filter 都为空时必须永不命中")
@@ -72,17 +61,17 @@ func TestExtRuleMatches_FallsBackToFilter(t *testing.T) {
 }
 
 func TestScriptCommand_EnvOverride(t *testing.T) {
-	if got, _, err := scriptCommand("python", "a.py", ScriptEnv{Python: `D:\py\python.exe`}); err != nil || got != `D:\py\python.exe` {
+	resolved, _, errText := ResolvePython("")
+	if resolved == "" || errText != "" {
+		t.Skip("环境里没有可用 python，跳过 env 覆盖测试")
+	}
+	if got, _, err := scriptCommand("python", "a.py", ScriptEnv{Python: resolved}); err != nil || got != resolved {
 		t.Fatalf("Python 覆盖失败：%q %v", got, err)
 	}
-	if got, _, err := scriptCommand("node", "a.js", ScriptEnv{Node: `D:\node\node.exe`}); err != nil || got != `D:\node\node.exe` {
-		t.Fatalf("Node 覆盖失败：%q %v", got, err)
+	if _, _, err := scriptCommand("node", "a.js", ScriptEnv{}); err == nil {
+		t.Fatal("Node 运行时已被移除，应当返回错误")
 	}
-	// 未配置时保持原行为：走 PATH 里的 python / node。
-	if got, _, err := scriptCommand("python", "a.py", ScriptEnv{}); err != nil || got != "python" {
-		t.Fatalf("默认应走 PATH 的 python，实际 %q %v", got, err)
-	}
-	if got, _, err := scriptCommand("auto", "a.js", ScriptEnv{}); err != nil || got != "node" {
-		t.Fatalf("auto 应按扩展名选 node，实际 %q %v", got, err)
+	if got, _, err := scriptCommand("auto", "a.py", ScriptEnv{}); err != nil || got != resolved {
+		t.Fatalf("auto 应解析为可用 Python，实际 %q %v", got, err)
 	}
 }
