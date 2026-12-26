@@ -1527,9 +1527,7 @@
       }
     };
 
-    var exts = [Q.linter(lintFn, cfg)];
-    if(typeof Q.lintGutter === 'function') exts.push(Q.lintGutter());
-    return exts;
+    return [Q.linter(lintFn, cfg)];
   }
 
   /* ----------------------------------------------------------------------
