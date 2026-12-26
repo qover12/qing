@@ -381,6 +381,9 @@ function tabHasContentFor(side, key, f){
     return typeof detFlowTabMeta === 'function' ? detFlowTabMeta(f).nSC > 0 : !!(f && (f.respHeaders || []).some(h => String(h[0] || '').toLowerCase() === 'set-cookie'));
   }
   if(key === 'console'){
+    const curTab = side === 'req' ? state.reqTab : state.respTab;
+    const prefTab = side === 'req' ? state.reqTabPref : state.respTabPref;
+    if(f._metaLoading && (curTab === 'console' || prefTab === 'console')) return true;
     const hasAlerts = typeof flowAlertsBySide === 'function' ? flowAlertsBySide(f, side).length > 0 : !!(f && Array.isArray(f.notes) && f.notes.length);
     const hasScriptLogs = typeof flowScriptLogsBySide === 'function' ? flowScriptLogsBySide(f, side).length > 0 : !!(f && Array.isArray(f.scriptLogs) && f.scriptLogs.length);
     return hasAlerts || hasScriptLogs;

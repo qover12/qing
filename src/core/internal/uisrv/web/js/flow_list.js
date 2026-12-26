@@ -222,13 +222,13 @@ function batchIndexHasHeaders(){
   return has;
 }
 // findRuleIsServerBatch：批次 tab 下该条件是否必须由服务端判定。
-// 正文类：恒 true（索引永远无正文）；
+// 正文类与控制台：恒 true（列表/索引剥离正文与脚本输出 scriptLogs）；
 // 头类：仅当索引还没头（迁移窗口）时 true；索引已带头 ⇒ false（本地即时判）。
 // 其余（URL/方法/状态码/主机/备注…）：false（索引/摘要即全量）。
 // 非批次 tab：正文类 true、头类 true（实时列表行是 Summary 无头）——与旧 findRuleIsServer 等价。
 function findRuleIsServerBatch(r){
   if(!findRuleIsServer(r)) return false;
-  if(FIND_BODY_FIELDS[r.field]) return true;
+  if(FIND_BODY_FIELDS[r.field] || r.field === 'console') return true;
   if(!isBatchTab()) return true;                 // 实时：头类字段必须走服务端（列表行无头）
   return !batchIndexHasHeaders();
 }
