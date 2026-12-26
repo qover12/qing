@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"qing/core/internal/certmgr"
 	"qing/core/internal/testutil"
 )
 
@@ -631,5 +632,65 @@ def request(flow):
 	}
 	for i := 0; i < 8; i++ {
 		<-done
+	}
+}
+
+func TestScriptBaseDir_Resolution(t *testing.T) {
+	baseDir := t.TempDir()
+	certDir := filepath.Join(baseDir, "certs")
+	cm, err := certmgr.NewManager(certDir)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	s := New("127.0.0.1:0", cm)
+
+	// Unset scriptBaseDir falls back to filepath.Dir(extFilePath()).
+	wantUnset := filepath.Join(certDir, "scripts", "a.py")
+	if got := s.resolveScriptPath("scripts/a.py"); got != wantUnset {
+		t.Fatalf("unset base: got %q, want %q", got, wantUnset)
+	}
+
+	// Empty and absolute paths pass through.
+	if got := s.resolveScriptPath("   "); got != "" {
+		t.Fatalf("empty: got %q, want empty", got)
+	}
+	absTarget := filepath.Join(baseDir, "abs.py")
+	if got := s.resolveScriptPath(absTarget); got != absTarget {
+		t.Fatalf("abs: got %q, want %q", got, absTarget)
+	}
+
+	// With scriptBaseDir set, missing files resolve to canonical <baseDir>/...
+	s.SetScriptBaseDir("  " + baseDir + "  ")
+	wantCanonical := filepath.Join(baseDir, "scripts", "only_base.py")
+	if got := s.resolveScriptPath("scripts/only_base.py"); got != wantCanonical {
+		t.Fatalf("missing canonical: got %q, want %q", got, wantCanonical)
+	}
+
+	// Legacy file only under certs dir falls back to certs dir.
+	legacyFile := filepath.Join(certDir, "scripts", "legacy.py")
+	if err := os.MkdirAll(filepath.Dir(legacyFile), 0o755); err != nil {
+		t.Fatalf("mkdir legacy: %v", err)
+	}
+	if err := os.WriteFile(legacyFile, []byte("pass\n"), 0o644); err != nil {
+		t.Fatalf("write legacy: %v", err)
+	}
+	if got := s.resolveScriptPath("scripts/legacy.py"); got != legacyFile {
+		t.Fatalf("legacy fallback: got %q, want %q", got, legacyFile)
+	}
+
+	// Canonical file takes precedence over legacy certs copy.
+	canonFile := filepath.Join(baseDir, "scripts", "both.py")
+	legacyBoth := filepath.Join(certDir, "scripts", "both.py")
+	if err := os.MkdirAll(filepath.Dir(canonFile), 0o755); err != nil {
+		t.Fatalf("mkdir canon: %v", err)
+	}
+	if err := os.WriteFile(canonFile, []byte("pass\n"), 0o644); err != nil {
+		t.Fatalf("write canon: %v", err)
+	}
+	if err := os.WriteFile(legacyBoth, []byte("pass\n"), 0o644); err != nil {
+		t.Fatalf("write legacyBoth: %v", err)
+	}
+	if got := s.resolveScriptPath("scripts/both.py"); got != canonFile {
+		t.Fatalf("canonical precedence: got %q, want %q", got, canonFile)
 	}
 }

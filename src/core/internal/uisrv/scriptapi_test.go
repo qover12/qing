@@ -567,3 +567,107 @@ func TestReloadProxyRules_ReloadsExtRulesAndConfig(t *testing.T) {
 		t.Fatalf("ExtRules not reloaded: %+v", rules)
 	}
 }
+
+func TestScriptBaseDir_ProductionLayout(t *testing.T) {
+	if r, _, e := proxy.ResolvePython(""); r == "" || e != "" {
+		t.Skip("no python available: " + e)
+	}
+
+	// Mirror real production layout: configPath=<tmp>/config.json, certs=<tmp>/certs/.
+	cfgDir := t.TempDir()
+	certDir := filepath.Join(cfgDir, "certs")
+	t.Setenv("QING_CONFIG_DIR", cfgDir)
+
+	cm, err := certmgr.NewManager(certDir)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	p := proxy.New("127.0.0.1:0", cm)
+	t.Cleanup(p.CloseScriptWorkers)
+	srv := New(p, cm, Config{
+		ProxyType: "http",
+		ListenIP:  "127.0.0.1",
+		Port:      9000,
+		AutoDebug: false,
+	})
+
+	wantConfig := filepath.Join(cfgDir, "config.json")
+	if srv.configPath != wantConfig {
+		t.Fatalf("configPath = %q, want %q", srv.configPath, wantConfig)
+	}
+
+	// Write a managed script via PUT /api/script/file -> lands in <cfgDir>/scripts/live_test.py.
+	pyCode := "def request(flow):\n    flow.request.headers['X-Managed-Script'] = 'hit'\n"
+	putBody, _ := json.Marshal(map[string]string{
+		"name":    "live_test.py",
+		"content": pyCode,
+	})
+	rec := jsonReqCT(t, srv, http.MethodPut, "/api/script/file", string(putBody), "application/json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT /api/script/file = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	canonicalPath := filepath.Join(cfgDir, "scripts", "live_test.py")
+	legacyCertsPath := filepath.Join(certDir, "scripts", "live_test.py")
+	if _, err := os.Stat(canonicalPath); err != nil {
+		t.Fatalf("expected managed script at %s: %v", canonicalPath, err)
+	}
+	if _, err := os.Stat(legacyCertsPath); !os.IsNotExist(err) {
+		t.Fatalf("unexpected script under certs dir: %s", legacyCertsPath)
+	}
+
+	// Enable scripts and register a rule referencing relative "scripts/live_test.py" via PUT /api/interceptors.
+	interPayload := `{
+		"config": {"scriptEnabled": true},
+		"rules": [{
+			"id": "live-1",
+			"kind": "script",
+			"enabled": true,
+			"name": "live-test",
+			"url": "https://example.com/*",
+			"script": "scripts/live_test.py",
+			"runtime": "python",
+			"phase": "request"
+		}]
+	}`
+	rec = jsonReqCT(t, srv, http.MethodPut, "/api/interceptors", interPayload, "application/json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT /api/interceptors = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 1) Direct proxy.Server.DryRunScript with relative ScriptPath resolves against scriptBaseDir.
+	dryRes := p.DryRunScript(proxy.ScriptDryRunRequest{
+		ScriptPath: "scripts/live_test.py",
+		Phase:      "request",
+		Sample:     proxy.ScriptDryRunSample{Method: http.MethodGet, URL: "https://example.com/dry"},
+	})
+	if dryRes.Action != "modified" || dryRes.Error != "" {
+		t.Fatalf("DryRunScript relative path failed: %+v", dryRes)
+	}
+	foundDryHeader := false
+	if dryRes.ReqAfter != nil {
+		for _, kv := range dryRes.ReqAfter.Headers {
+			if strings.EqualFold(kv[0], "X-Managed-Script") && kv[1] == "hit" {
+				foundDryHeader = true
+			}
+		}
+	}
+	if !foundDryHeader {
+		t.Fatalf("DryRunScript did not apply X-Managed-Script header: %+v", dryRes.ReqAfter)
+	}
+
+	// 2) Live proxy.Server.ApplyScriptRequest resolves and executes <cfgDir>/scripts/live_test.py.
+	flow := &proxy.Flow{
+		ID:     "live-flow-1",
+		Method: http.MethodGet,
+		URL:    "https://example.com/live",
+	}
+	req, _ := http.NewRequest(http.MethodGet, flow.URL, nil)
+	res := p.ApplyScriptRequest(flow, req, nil, true)
+	if res.Killed {
+		t.Fatalf("unexpected kill on live ApplyScriptRequest")
+	}
+	if got := req.Header.Get("X-Managed-Script"); got != "hit" {
+		t.Fatalf("ApplyScriptRequest X-Managed-Script = %q, want %q (notes=%v)", got, "hit", flow.Notes)
+	}
+}
