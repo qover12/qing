@@ -632,7 +632,7 @@ body.zen #histSplitter{display:none}
     .reqhdr-text,.hdr-table,.kv-table,.rh-cell,.hk,.hv,
     .cookie-k,.cookie-v,.multipart-table,.mp-file,
     .raw-view,.raw-view-inner,.json-view,.hex-view,.hex-view-inner,.vbody,.plain-view,.plain-pre,
-    .ws-text,.qal-msg,.itc-hit-name,.itc-hit-cnt
+    .ws-text,.qal-msg,.qsc-name,.qsc-term,.qsc-line,.qsc-err-pre,.itc-hit-name,.itc-hit-cnt
   ){user-select:text;-webkit-user-select:text}
   /* 连接断开 / 等待响应与详情正文提示浮层的错误原文可选中；标题仍是壳层 */
   .ro-sub,.det-status .s-body,.qd-st-item-body{user-select:text;-webkit-user-select:text}

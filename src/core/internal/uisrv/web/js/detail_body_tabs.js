@@ -380,7 +380,11 @@ function tabHasContentFor(side, key, f){
     if(f._metaLoading && (state.respTab === 'setCookie' || state.respTabPref === 'setCookie')) return true;
     return typeof detFlowTabMeta === 'function' ? detFlowTabMeta(f).nSC > 0 : !!(f && (f.respHeaders || []).some(h => String(h[0] || '').toLowerCase() === 'set-cookie'));
   }
-  if(key === 'console'){ return typeof flowAlertsBySide === 'function' ? flowAlertsBySide(f, side).length > 0 : !!(f && Array.isArray(f.notes) && f.notes.length); }
+  if(key === 'console'){
+    const hasAlerts = typeof flowAlertsBySide === 'function' ? flowAlertsBySide(f, side).length > 0 : !!(f && Array.isArray(f.notes) && f.notes.length);
+    const hasScriptLogs = typeof flowScriptLogsBySide === 'function' ? flowScriptLogsBySide(f, side).length > 0 : !!(f && Array.isArray(f.scriptLogs) && f.scriptLogs.length);
+    return hasAlerts || hasScriptLogs;
+  }
   if(key === 'trailers'){ return side === 'req' ? hasReqTrailers(f) : hasRespTrailers(f); }
   if(key === 'ws'){ return !!(f && f.isWebSocket); }
   if(key === 'sse'){ return !!(f && f.isSSE); }
@@ -449,13 +453,57 @@ function renderRespSetCookie(f){
   });
   return `<div class="det-scroll">${renderHeaderTable(rows)}</div>`;
 }
-// 提醒页签：按严重度排序渲染紧凑语义卡片列表（单侧过滤，支持单条/全部复制与快捷跳转）
+function formatScriptLogBlockCopy(entry, includeHeader){
+  if(!entry) return '';
+  const parts = [];
+  if(includeHeader){
+    const name = String(entry.ruleName || '').trim() || QI18N.t('al.script_unnamed');
+    const headBits = [name];
+    if(entry.action) headBits.push(String(entry.action));
+    if(entry.durationMs != null && entry.durationMs !== '' && Number.isFinite(Number(entry.durationMs))){
+      headBits.push(Number(entry.durationMs) + 'ms');
+    }
+    parts.push('[' + headBits.join(' | ') + ']');
+  }
+  if(Array.isArray(entry.logs) && entry.logs.length){
+    parts.push(entry.logs.map(l => String(l == null ? '' : l)).join('\n'));
+  }
+  if(entry.error){
+    parts.push(String(entry.error));
+  }
+  return parts.join('\n');
+}
+
+function formatConsoleCopyAll(f, side){
+  const data = (typeof flowConsoleData === 'function')
+    ? flowConsoleData(f, side)
+    : { alerts: (typeof flowAlertsBySide === 'function') ? flowAlertsBySide(f, side) : [], scriptLogs: [] };
+  const sections = [];
+  const alertLines = (data.alerts || []).map(it => it && it.raw).filter(Boolean);
+  if(alertLines.length) sections.push(alertLines.join('\n'));
+  const scriptLogs = data.scriptLogs || [];
+  if(scriptLogs.length){
+    const needHead = alertLines.length > 0 || scriptLogs.length > 1;
+    const blocks = scriptLogs.map(e => formatScriptLogBlockCopy(e, needHead)).filter(Boolean);
+    if(blocks.length) sections.push(blocks.join('\n\n'));
+  }
+  return sections.join('\n\n');
+}
+
+// 控制台页签：统一展示单侧运行提醒与脚本输出（支持脚本错误去重、单条/单块/全部复制与快捷跳转）
 function renderConsoleTab(f, side){
   const normSide = (side === 'req' || side === 'resp') ? side : 'all';
-  const items = (typeof flowAlertsBySide === 'function')
-    ? flowAlertsBySide(f, normSide)
-    : ((f && Array.isArray(f.notes)) ? f.notes.map(n => ({ raw: String(n || ''), side: 'resp', level: 'warn', category: 'other', action: '' })).filter(it => it.raw) : []);
-  if(!items.length) return renderTrailerTab([], QI18N.t('dbt.no_console'));
+  const data = (typeof flowConsoleData === 'function')
+    ? flowConsoleData(f, normSide)
+    : {
+        alerts: (typeof flowAlertsBySide === 'function')
+          ? flowAlertsBySide(f, normSide)
+          : ((f && Array.isArray(f.notes)) ? f.notes.map(n => ({ raw: String(n || ''), side: 'resp', level: 'warn', category: 'other', action: '' })).filter(it => it.raw) : []),
+        scriptLogs: (typeof flowScriptLogsBySide === 'function') ? flowScriptLogsBySide(f, normSide) : []
+      };
+  const items = data.alerts || [];
+  const scriptLogs = data.scriptLogs || [];
+  if(!items.length && !scriptLogs.length) return renderTrailerTab([], QI18N.t('dbt.no_console'));
 
   let nErr = 0, nWarn = 0, nInfo = 0;
   for(let i = 0; i < items.length; i++){
@@ -463,11 +511,33 @@ function renderConsoleTab(f, side){
     else if(items[i].level === 'warn') nWarn++;
     else nInfo++;
   }
+  for(let i = 0; i < scriptLogs.length; i++){
+    const e = scriptLogs[i];
+    if(e.action === 'error' || !!e.error) nErr++;
+    else if(Array.isArray(e.logs)){
+      let hasErrLine = false, hasWarnLine = false;
+      for(let j = 0; j < e.logs.length; j++){
+        const lv = typeof flowScriptLogLineLevel === 'function' ? flowScriptLogLineLevel(e.logs[j]) : '';
+        if(lv === 'err'){ hasErrLine = true; break; }
+        if(lv === 'warn') hasWarnLine = true;
+      }
+      if(hasErrLine) nErr++;
+      else if(hasWarnLine) nWarn++;
+    }
+  }
   const statParts = [];
   if(nErr) statParts.push(`<span class="qal-stat err">${esc(QI18N.t('al.lvl_err'))} ${nErr}</span>`);
   if(nWarn) statParts.push(`<span class="qal-stat warn">${esc(QI18N.t('al.lvl_warn'))} ${nWarn}</span>`);
   if(nInfo) statParts.push(`<span class="qal-stat info">${esc(QI18N.t('al.lvl_info'))} ${nInfo}</span>`);
-  const summaryHtml = `<span class="qal-total">${esc(QI18N.t('al.head_total', { n: items.length }))}</span>` +
+  let totalLabel = '';
+  if(items.length && scriptLogs.length){
+    totalLabel = QI18N.t('al.head_alerts_scripts', { a: items.length, s: scriptLogs.length });
+  } else if(scriptLogs.length){
+    totalLabel = QI18N.t('al.head_scripts', { n: scriptLogs.length });
+  } else {
+    totalLabel = QI18N.t('al.head_total', { n: items.length });
+  }
+  const summaryHtml = `<span class="qal-total">${esc(totalLabel)}</span>` +
     (statParts.length ? `<span class="qal-sep">·</span>${statParts.join('<span class="qal-sep">·</span>')}` : '');
 
   const iconByLvl = { err: 'ic_state_error', warn: 'ic_warning', info: 'ic_editor_event' };
@@ -513,6 +583,71 @@ function renderConsoleTab(f, side){
     `</article>`;
   }).join('');
 
+  const scriptActKey = {
+    modified: 'al.act_modified',
+    mock: 'al.act_mock',
+    killed: 'al.act_killed',
+    noop: 'al.act_noop',
+    error: 'al.act_error'
+  };
+  const scriptBlocks = scriptLogs.map(function(e, idx){
+    const rawAct = String(e.action || (e.error ? 'error' : 'noop')).toLowerCase();
+    const actCls = scriptActKey[rawAct] ? rawAct : (e.error ? 'error' : 'noop');
+    const actLabel = QI18N.t(scriptActKey[actCls]);
+    const ruleName = String(e.ruleName || '').trim() || QI18N.t('al.script_unnamed');
+    const ruleId = String(e.ruleId || '').trim();
+    const hasDur = e.durationMs != null && e.durationMs !== '' && Number.isFinite(Number(e.durationMs));
+    const durHtml = hasDur ? `<span class="qsc-dur">${esc(Number(e.durationMs) + 'ms')}</span>` : '';
+    const openBtn = ruleId
+      ? `<button type="button" class="btn sm ghost qsc-btn" data-qsc-open="${esc(ruleId)}" data-qsc-name="${esc(e.ruleName || '')}">${qSvg('ic_capture_script', 'qsc-btn-ico')}<span>${esc(QI18N.t('al.open_script'))}</span></button>`
+      : '';
+    const copyBtn = `<button type="button" class="btn sm ghost qsc-btn" data-qsc-copy="${esc(normSide)}:${idx}" data-tip="${esc(QI18N.t('common.copy'))}" data-tip-always="1" aria-label="${esc(QI18N.t('common.copy'))}">${qSvg('ic_action_copy', 'qsc-btn-ico')}<span>${esc(QI18N.t('common.copy'))}</span></button>`;
+
+    let termHtml = '';
+    if(Array.isArray(e.logs) && e.logs.length){
+      const linesHtml = e.logs.map(function(line){
+        const text = String(line == null ? '' : line);
+        const lv = typeof flowScriptLogLineLevel === 'function' ? flowScriptLogLineLevel(text) : '';
+        const lvCls = lv ? (' lvl-' + lv) : '';
+        return `<div class="qsc-line${lvCls}">${text ? esc(text) : '&nbsp;'}</div>`;
+      }).join('');
+      termHtml = `<div class="qsc-term" role="log">${linesHtml}</div>`;
+    }
+    let errHtml = '';
+    if(e.error){
+      errHtml = `<div class="qsc-err-box">` +
+        `<div class="qsc-err-head">${qSvg('ic_state_error', 'qsc-err-ico')}<span>${esc(QI18N.t('al.error_label'))}</span></div>` +
+        `<pre class="qsc-err-pre">${esc(String(e.error))}</pre>` +
+      `</div>`;
+    }
+    const isErr = actCls === 'error' || !!e.error;
+    return `<section class="qsc-card act-${actCls}${isErr ? ' is-err' : ''}">` +
+      `<header class="qsc-head">` +
+        `<div class="qsc-meta">` +
+          `<span class="qsc-ico" aria-hidden="true">${qSvg('ic_capture_script', 'qsc-ico-svg')}</span>` +
+          `<span class="qsc-name" title="${esc(ruleName)}">${esc(ruleName)}</span>` +
+          `<span class="qsc-badge act-${actCls}">${esc(actLabel)}</span>` +
+          durHtml +
+        `</div>` +
+        `<div class="qsc-acts">${openBtn}${copyBtn}</div>` +
+      `</header>` +
+      `<div class="qsc-body">${termHtml}${errHtml}</div>` +
+    `</section>`;
+  }).join('');
+
+  const showSecHeaders = items.length > 0 && scriptLogs.length > 0;
+  let bodySections = '';
+  if(items.length){
+    bodySections += (showSecHeaders
+      ? `<div class="qcon-sec-head"><span class="qcon-sec-title">${esc(QI18N.t('al.sec_alerts'))}</span><span class="qcon-sec-cnt">${items.length}</span></div>`
+      : '') + `<div class="qal-list">${cards}</div>`;
+  }
+  if(scriptLogs.length){
+    bodySections += (showSecHeaders
+      ? `<div class="qcon-sec-head"><span class="qcon-sec-title">${esc(QI18N.t('al.sec_script'))}</span><span class="qcon-sec-cnt">${scriptLogs.length}</span></div>`
+      : '') + `<div class="qsc-list">${scriptBlocks}</div>`;
+  }
+
   return `<div class="qal-root">` +
     `<div class="qal-head">` +
       `<div class="qal-summary">${summaryHtml}</div>` +
@@ -520,7 +655,7 @@ function renderConsoleTab(f, side){
         `<button type="button" class="btn sm ghost" data-qal-copy-all="${esc(normSide)}">${esc(QI18N.t('al.copy_all'))}</button>` +
       `</div>` +
     `</div>` +
-    `<div class="qal-scroll"><div class="qal-list">${cards}</div></div>` +
+    `<div class="qal-scroll">${bodySections}</div>` +
   `</div>`;
 }
 // ：备注页签已从请求/响应面板移除 —— 写/改备注只走列表右键「添加备注」与「备注」列。

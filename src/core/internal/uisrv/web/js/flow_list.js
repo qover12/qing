@@ -377,6 +377,29 @@ function interceptorValues(f){
   });
   return out.length ? out : [''];
 }
+function consoleFieldValues(f){
+  const lines = [];
+  if(f && Array.isArray(f.notes) && f.notes.length){
+    for(let i = 0; i < f.notes.length; i++){
+      if(f.notes[i]) lines.push(String(f.notes[i]));
+    }
+  }
+  if(f && f.error) lines.push(String(f.error));
+  if(f && Array.isArray(f.scriptLogs) && f.scriptLogs.length){
+    for(let i = 0; i < f.scriptLogs.length; i++){
+      const e = f.scriptLogs[i];
+      if(!e) continue;
+      if(e.ruleName) lines.push(String(e.ruleName));
+      if(Array.isArray(e.logs)){
+        for(let j = 0; j < e.logs.length; j++){
+          if(e.logs[j] != null && e.logs[j] !== '') lines.push(String(e.logs[j]));
+        }
+      }
+      if(e.error) lines.push(String(e.error));
+    }
+  }
+  return lines;
+}
 function findFieldValues(f, field, deep){
   switch(field){
     case 'all': {
@@ -395,8 +418,7 @@ function findFieldValues(f, field, deep){
       parts.push(...interceptorValues(f));
       parts.push(...hostPortValues(f.serverIP, f.serverPort));
       parts.push(...hostPortValues(f.clientIP, f.clientPort));
-      if(Array.isArray(f.notes) && f.notes.length) parts.push(...f.notes);
-      if(f.error) parts.push(f.error);
+      parts.push(...consoleFieldValues(f));
       parts.push(...headerValues(f.reqHeaders), ...headerValues(f.respHeaders));
       parts.push(...bodyValues(f, 'req', deep), ...bodyValues(f, 'resp', deep));
       const out = parts.filter(Boolean);
@@ -424,11 +446,9 @@ function findFieldValues(f, field, deep){
     case 'interceptor': return interceptorValues(f);
     // 备注：老实现读 f.note（后端没有），实际字段是 f.remark（列表「备注」列就是它）
     case 'note':        return [f.remark || ''];
-    // 控制台：本内核没有脚本调试控制台，等价物是**会话自己的日志** ——
-    // Notes（转发受限提示，如"响应体超过记录上限未保存"）与 Error（失败原因）。
+    // 控制台：汇总会话运行提醒（Notes）、失败原因（Error）与脚本输出（ScriptLogs）
     case 'console': {
-      const lines = (f.notes || []).slice();
-      if(f.error) lines.push(f.error);
+      const lines = consoleFieldValues(f);
       return lines.length ? lines : [''];
     }
     // 工作台用到的字段：取值口径必须与 WORK_GROUPS 里那个分组的显示值**逐字一致**，

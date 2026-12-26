@@ -741,7 +741,8 @@ var QFINDBAR = (function(){
       var paneFilter = paneEl && paneEl.querySelector('[data-qfind-input], [data-qt-filter], [data-jt-filter], [data-kv-filter], [data-xt-filter], #wsFilter, #sseFilterInp, #tcpFilterInp');
       if(isVisibleEl(paneFilter)){ QFINDBAR.focusSelect(paneFilter); return; }
       var findBtn = document.getElementById(side === 'req' ? 'reqFind' : 'respFind');
-      if(isVisibleEl(findBtn) && typeof window.openFind === 'function'){
+      var curTab = typeof state !== 'undefined' ? (side === 'req' ? state.reqTab : state.respTab) : '';
+      if((isVisibleEl(findBtn) || curTab === 'console') && typeof window.openFind === 'function'){
         window.openFind(side);
         return;
       }

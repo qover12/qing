@@ -423,16 +423,19 @@ const statusClassFor = f => {
   return statusClass(c);
 };
 
+function flowNoRespOverlay(flow){
+  return !!(flow && (
+    (typeof respOverlayKind === 'function' && respOverlayKind(flow)) ||
+    (!flow.statusCode && !flow.isWebSocket && !flow.isSSE && !(Number(flow.tcpChunkCount || 0) > 0))
+  ));
+}
+
 // 统一分类会话运行提醒（Flow.Notes）：决定归属侧（请求/响应）、严重度、分类徽标与快捷跳转动作。
 // 无响应时把本该归响应侧的提醒落到请求侧，避免被响应面板的断开遮罩覆盖而不可见。
 function classifyFlowNote(rawNote, flow){
   const raw = String(rawNote || '').trim();
   if(!raw) return { raw: '', side: 'resp', level: 'info', category: 'other', action: '' };
-  const noResp = !!(flow && (
-    (typeof respOverlayKind === 'function' && respOverlayKind(flow)) ||
-    (!flow.statusCode && !flow.isWebSocket && !flow.isSSE && !(Number(flow.tcpChunkCount || 0) > 0))
-  ));
-  const respSide = noResp ? 'req' : 'resp';
+  const respSide = flowNoRespOverlay(flow) ? 'req' : 'resp';
 
   if(raw.indexOf('请求脚本') === 0){ // i18n-ignore: backend note prefix
     return { raw, side: 'req', level: raw.indexOf('执行失败') >= 0 ? 'err' : 'warn', category: 'script', action: 'scripts' }; // i18n-ignore: backend note prefix
@@ -498,6 +501,61 @@ function flowAlertsBySide(f, side){
   }
   out.sort((a, b) => (rank[a.level] - rank[b.level]));
   return out;
+}
+
+function flowScriptLogLineLevel(line){
+  const s = String(line == null ? '' : line);
+  if(/^\s*\[(error|stderr)\]/i.test(s)) return 'err';
+  if(/^\s*\[warn(?:ing)?\]/i.test(s)) return 'warn';
+  if(/^\s*\[info\]/i.test(s)) return 'info';
+  if(/^\s*\[debug\]/i.test(s)) return 'debug';
+  return '';
+}
+
+function flowScriptLogsBySide(f, side){
+  const list = (f && Array.isArray(f.scriptLogs)) ? f.scriptLogs : [];
+  if(!list.length) return [];
+  const respSide = flowNoRespOverlay(f) ? 'req' : 'resp';
+  const out = [];
+  for(let i = 0; i < list.length; i++){
+    const e = list[i];
+    if(!e) continue;
+    const hasLogs = Array.isArray(e.logs) && e.logs.length > 0;
+    const hasErr = !!e.error;
+    if(!hasLogs && !hasErr) continue;
+    const entrySide = (e.phase === 'request') ? 'req' : respSide;
+    if(side && side !== 'all' && entrySide !== side) continue;
+    out.push(e);
+  }
+  return out;
+}
+
+function flowConsoleData(f, side){
+  let alerts = flowAlertsBySide(f, side);
+  const scriptLogs = flowScriptLogsBySide(f, side);
+  if(alerts.length && scriptLogs.some(e => e.action === 'error' || !!e.error)){
+    alerts = alerts.filter(it => !(it.category === 'script' && it.level === 'err'));
+  }
+  return { alerts, scriptLogs };
+}
+
+function flowConsoleHasWarnOrErr(f, side){
+  const alerts = flowAlertsBySide(f, side);
+  for(let i = 0; i < alerts.length; i++){
+    if(alerts[i].level === 'err' || alerts[i].level === 'warn') return true;
+  }
+  const slogs = flowScriptLogsBySide(f, side);
+  for(let i = 0; i < slogs.length; i++){
+    const e = slogs[i];
+    if(e.action === 'error' || !!e.error) return true;
+    if(Array.isArray(e.logs)){
+      for(let j = 0; j < e.logs.length; j++){
+        const lv = flowScriptLogLineLevel(e.logs[j]);
+        if(lv === 'err' || lv === 'warn') return true;
+      }
+    }
+  }
+  return false;
 }
 
 function flowPrimaryWarnNote(f){
