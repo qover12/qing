@@ -95,7 +95,7 @@
       acceptNode(n){
         const p = n.parentElement;
         if(!p) return NodeFilter.FILTER_REJECT;
-        if(p.closest('.rawln,.jln,.jfold,.rh-no,.det-note,.qd-row-acts,.qd-jn-acts,.qd-tbl-bar,.qd-jtree-bar,.qd-hex-bar,.qd-hex-inspector,.qal-head-tools,.qsc-acts,.qal-copy-btn')) return NodeFilter.FILTER_REJECT;
+        if(p.closest('.rawln,.jln,.jfold,.rh-no,.det-note,.qd-row-acts,.qd-jn-acts,.qd-tbl-bar,.qd-jtree-bar,.qd-hex-bar,.qd-hex-inspector,.qal-head-tools,.qsc-acts,.qal-copy-btn,.qclog-ico,.qclog-jt-toggle,.qclog-jt-copy,.qclog-jt-more')) return NodeFilter.FILTER_REJECT;
         return n.nodeValue && n.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
       }
     });

@@ -139,7 +139,8 @@ var QSEARCH = (function(){
     var cl = tgt.classList;
     if(cl && (cl.contains('vbody-win') || cl.contains('qd-hex-window') || cl.contains('rawcode') ||
       cl.contains('json-view') || cl.contains('raw-view') || cl.contains('hex-view') ||
-      cl.contains('qd-jtree-scroll') || cl.contains('qd-tbl-scroll'))) return true;
+      cl.contains('qd-jtree-scroll') || cl.contains('qd-tbl-scroll') ||
+      cl.contains('qclog-list') || cl.contains('qclog-jt-children'))) return true;
     var tag = tgt.tagName;
     if(tag === 'PRE' || tag === 'CODE' || tag === 'TR' || tag === 'TD' || tag === 'SPAN' || tag === 'SVG') return true;
     return false;
@@ -155,6 +156,7 @@ var QSEARCH = (function(){
     if(cl && (cl.contains('json-view') || cl.contains('raw-view') || cl.contains('hex-view') ||
       cl.contains('vbody') || cl.contains('jrow') || cl.contains('rawrow') ||
       cl.contains('qd-jn-wrap') || cl.contains('qd-jtree-scroll') || cl.contains('qd-tbl-scroll') ||
+      cl.contains('qclog-list') || cl.contains('qclog-jt-children') ||
       cl.contains('ov-table') || cl.contains('work-group') || cl.contains('work-item'))) return;
     if(root.matches('input[data-qsearch]')) mount(root);
     if(root.firstElementChild && root.querySelectorAll) root.querySelectorAll('input[data-qsearch]').forEach(mount);
@@ -206,7 +208,7 @@ var QSEARCH = (function(){
 // 全站共用查找跳转条：统一停靠查找条、表头内嵌筛选框与编辑器浮层的组件结构、高亮与状态提示。
 var QFINDBAR = (function(){
   var DEFAULT_MARK_CAP = 2000;
-  var DEFAULT_SKIP_SEL = '.rawln,.jln,.jfold,.rh-no,.det-note,.qd-row-acts,.qd-jn-acts,.qd-tbl-bar,.qd-jtree-bar,.qd-hex-bar,.qd-hex-inspector,.qfind,.reqhdr-bar,.sse-bar,.ws-bar,.ws-acts,.ws-bubble-foot,.ws-fmt-bar,.ws-fmt-pill,.ws-trunc,.qd-dec-chip,.qd-sc-flags,button,input,select,textarea';
+  var DEFAULT_SKIP_SEL = '.rawln,.jln,.jfold,.rh-no,.det-note,.qd-row-acts,.qd-jn-acts,.qd-tbl-bar,.qd-jtree-bar,.qd-hex-bar,.qd-hex-inspector,.qfind,.reqhdr-bar,.sse-bar,.ws-bar,.ws-acts,.ws-bubble-foot,.ws-fmt-bar,.ws-fmt-pill,.ws-trunc,.qd-dec-chip,.qd-sc-flags,.qclog-ico,.qclog-jt-toggle,.qclog-jt-copy,.qclog-jt-more,button,input,select,textarea';
   var ICONS = {
     search: qSvg('ui_search'),
     prev: qSvg('ui_arrow_up'),
@@ -909,7 +911,8 @@ var QFINDBAR = (function(){
     var cl = tgt.classList;
     if(cl && (cl.contains('vbody-win') || cl.contains('qd-hex-window') || cl.contains('rawcode') ||
       cl.contains('json-view') || cl.contains('raw-view') || cl.contains('hex-view') ||
-      cl.contains('qd-jtree-scroll') || cl.contains('qd-tbl-scroll'))) return true;
+      cl.contains('qd-jtree-scroll') || cl.contains('qd-tbl-scroll') ||
+      cl.contains('qclog-list') || cl.contains('qclog-jt-children'))) return true;
     var tag = tgt.tagName;
     if(tag === 'PRE' || tag === 'CODE' || tag === 'TR' || tag === 'TD' || tag === 'SPAN' || tag === 'SVG') return true;
     return false;

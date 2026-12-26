@@ -456,6 +456,703 @@ function renderRespSetCookie(f){
   });
   return `<div class="det-scroll">${renderHeaderTable(rows)}</div>`;
 }
+// ==================== 共享 DevTools 风格脚本控制台视图（主窗 / /detail / /scriptedit 共用） ====================
+// 独立于 detail_viewers.js（/scriptedit 会按 childlibs.go 裁剪 detail_viewers.js），
+// 提供日志规范化、历史逐行 JSON 兼容合并、混合 text+JSON 拆段与懒加载折叠对象树。
+window.QConsoleLogView = (function(){
+  'use strict';
+
+  const MAX_TREES = 1000;
+  const MAX_JSON_SCAN_CHARS = 262144; // 256KB
+  const MAX_LEGACY_LINES = 2000;
+  const MAX_LEGACY_BYTES = 262144;    // 256KB
+  const PREVIEW_MAX_ITEMS = 5;
+  const PREVIEW_MAX_CHARS = 120;
+  const PREVIEW_STR_MAX = 48;
+  const CHILDREN_PAGE_SIZE = 200;
+  const MAX_TREE_DEPTH = 64;
+
+  const _treeStore = new Map();
+  const _nodeMeta = new WeakMap();
+  let _treeSeq = 0;
+
+  function _esc(s){
+    if(typeof qEsc === 'function') return qEsc(s);
+    if(typeof esc === 'function') return esc(s);
+    if(window.QCore && typeof window.QCore.esc === 'function') return window.QCore.esc(s);
+    return String(s == null ? '' : s);
+  }
+
+  function _tr(key, fallback, params){
+    try{
+      if(window.QI18N && typeof window.QI18N.t === 'function'){
+        const res = window.QI18N.t(key, params);
+        if(res && res !== key) return res;
+      }
+    }catch(_e){}
+    let out = String(fallback == null ? key : fallback);
+    if(params && typeof params === 'object'){
+      out = out.replace(/\{(\w+)\}/g, function(_, k){
+        return Object.prototype.hasOwnProperty.call(params, k) && params[k] != null ? String(params[k]) : ('{' + k + '}');
+      });
+    }
+    return out;
+  }
+
+  function _svg(id, cls){
+    if(typeof qSvg === 'function') return qSvg(id, cls);
+    return '';
+  }
+
+  function _copy(text, btn){
+    const s = String(text == null ? '' : text);
+    const okMsg = _tr('common.copied', 'Copied');
+    const errMsg = _tr('common.copy_failed', 'Copy failed');
+    const flash = function(ok){
+      if(!ok || !btn || !btn.isConnected) return;
+      btn.classList.add('is-copied');
+      const chk = _svg('ui_check', 'qclog-jt-copy-ico');
+      if(chk) btn.innerHTML = chk;
+      clearTimeout(btn._qclogCopyTimer);
+      btn._qclogCopyTimer = setTimeout(function(){
+        if(!btn.isConnected) return;
+        btn.classList.remove('is-copied');
+        const cp = _svg('ic_action_copy', 'qclog-jt-copy-ico');
+        if(cp) btn.innerHTML = cp;
+      }, 1200);
+    };
+    if(typeof qCopyText === 'function'){
+      return Promise.resolve(qCopyText(s, { okMsg: okMsg, errMsg: errMsg })).then(flash);
+    }
+    if(window.QCore && typeof window.QCore.copyText === 'function'){
+      return Promise.resolve(window.QCore.copyText(s, { okMsg: okMsg, errMsg: errMsg })).then(flash);
+    }
+    return Promise.resolve(false);
+  }
+
+  function _registerTree(val){
+    if(_treeStore.size >= MAX_TREES){
+      const oldest = _treeStore.keys().next().value;
+      if(oldest !== undefined) _treeStore.delete(oldest);
+    }
+    const id = String(++_treeSeq);
+    _treeStore.set(id, val);
+    return id;
+  }
+
+  function parseLogLevel(rawLine){
+    const s = String(rawLine == null ? '' : rawLine);
+    let m;
+    if((m = /^\s*\[(error|stderr)\]\s*/i.exec(s))){
+      return { level: 'err', text: s.slice(m[0].length) };
+    }
+    if((m = /^\s*\[warn(?:ing)?\]\s*/i.exec(s))){
+      return { level: 'warn', text: s.slice(m[0].length) };
+    }
+    if((m = /^\s*\[info\]\s*/i.exec(s))){
+      return { level: 'info', text: s.slice(m[0].length) };
+    }
+    if((m = /^\s*\[debug\]\s*/i.exec(s))){
+      return { level: 'debug', text: s.slice(m[0].length) };
+    }
+    return { level: 'log', text: s };
+  }
+
+  function _isJsonStartChar(ch){
+    return ch === '{' || ch === '[';
+  }
+
+  function _isJsonStartBoundary(text, idx){
+    if(idx <= 0) return true;
+    const prev = text.charCodeAt(idx - 1);
+    return prev === 32 || prev === 9 || prev === 10 || prev === 13 || prev === 58 || prev === 61; // space, \t, \n, \r, :, =
+  }
+
+  function _hasPlausibleJsonFollower(text, openIdx){
+    const openCh = text[openIdx];
+    let k = openIdx + 1;
+    const n = text.length;
+    while(k < n){
+      const c = text.charCodeAt(k);
+      if(c !== 32 && c !== 9 && c !== 10 && c !== 13) break;
+      k++;
+    }
+    if(k >= n) return false;
+    const next = text[k];
+    if(openCh === '{') return next === '"' || next === '}';
+    return next === '"' || next === '{' || next === '[' || next === ']' ||
+      next === '-' || (next >= '0' && next <= '9') ||
+      next === 't' || next === 'f' || next === 'n';
+  }
+
+  // 从 openIdx 处的 '{' 或 '[' 起扫描配对闭合位置（严格跟踪 JSON 字符串转义与括号栈）。
+  function _findBalancedJsonEnd(text, openIdx){
+    const n = text.length;
+    const stack = [];
+    let inStr = false;
+    let escaped = false;
+    for(let i = openIdx; i < n; i++){
+      const ch = text[i];
+      if(inStr){
+        if(escaped){
+          escaped = false;
+        } else if(ch === '\\'){
+          escaped = true;
+        } else if(ch === '"'){
+          inStr = false;
+        }
+        continue;
+      }
+      if(ch === '"'){
+        inStr = true;
+        continue;
+      }
+      if(ch === '{' || ch === '['){
+        if(stack.length >= 512) return -1;
+        stack.push(ch === '{' ? '}' : ']');
+      } else if(ch === '}' || ch === ']'){
+        if(!stack.length || stack[stack.length - 1] !== ch) return -1;
+        stack.pop();
+        if(stack.length === 0) return i;
+      }
+    }
+    return -1;
+  }
+
+  // 供历史逐行日志合并使用的增量 JSON 括号栈推进器。
+  function _advanceJsonScan(state, chunk){
+    for(let i = 0; i < chunk.length; i++){
+      const ch = chunk[i];
+      if(state.inStr){
+        if(state.escaped){
+          state.escaped = false;
+        } else if(ch === '\\'){
+          state.escaped = true;
+        } else if(ch === '"'){
+          state.inStr = false;
+        }
+        continue;
+      }
+      if(ch === '"'){
+        state.inStr = true;
+        continue;
+      }
+      if(ch === '{' || ch === '['){
+        if(state.stack.length >= 512){ state.invalid = true; return; }
+        state.stack.push(ch === '{' ? '}' : ']');
+        state.opened = true;
+      } else if(ch === '}' || ch === ']'){
+        if(!state.stack.length || state.stack[state.stack.length - 1] !== ch){
+          state.invalid = true;
+          return;
+        }
+        state.stack.pop();
+        if(state.opened && state.stack.length === 0){
+          state.doneAt = i;
+          return;
+        }
+      }
+    }
+  }
+
+  function _tryParseJsonContainer(raw){
+    if(!raw || raw.length > MAX_JSON_SCAN_CHARS) return { ok: false, value: null };
+    try{
+      const v = JSON.parse(raw);
+      if(v !== null && typeof v === 'object') return { ok: true, value: v };
+    }catch(_e){}
+    return { ok: false, value: null };
+  }
+
+  // 查找历史逐行 JSON 的起始偏移：
+  // 1) 行首就是 '{' 或 '['（且本行自身不是完整合法 JSON）
+  // 2) 行尾以 '{' 或 '[' 结束且前导为空白 / ':' / '='（如 "payload: {"）
+  function _legacyJsonStartOffset(text){
+    const lead = /^\s*/.exec(text)[0].length;
+    if(lead < text.length && _isJsonStartChar(text[lead])){
+      if(_tryParseJsonContainer(text.slice(lead).trim()).ok) return -1;
+      return lead;
+    }
+    const trimmedRight = text.replace(/[ \t\r]+$/, '');
+    if(trimmedRight.length >= 2){
+      const lastIdx = trimmedRight.length - 1;
+      if(_isJsonStartChar(trimmedRight[lastIdx]) && _isJsonStartBoundary(trimmedRight, lastIdx)){
+        return lastIdx;
+      }
+    }
+    return -1;
+  }
+
+  // 规范化日志数组：剥离 [LEVEL] 前缀，并兼容合并旧历史按行拆开的 [INFO] { ... } JSON 块。
+  function normalizeLogEntries(rawLogs){
+    let arr;
+    if(Array.isArray(rawLogs)){
+      arr = rawLogs;
+    } else if(rawLogs != null && String(rawLogs) !== ''){
+      arr = [String(rawLogs)];
+    } else {
+      return [];
+    }
+
+    const parsed = [];
+    for(let i = 0; i < arr.length; i++){
+      parsed.push(parseLogLevel(arr[i]));
+    }
+
+    const out = [];
+    for(let i = 0; i < parsed.length; i++){
+      const cur = parsed[i];
+      const startOff = _legacyJsonStartOffset(cur.text);
+      if(startOff >= 0 && i + 1 < parsed.length && cur.text.length <= MAX_LEGACY_BYTES){
+        const st = { stack: [], inStr: false, escaped: false, opened: false, invalid: false, doneAt: -1 };
+        const headSlice = cur.text.slice(startOff);
+        _advanceJsonScan(st, headSlice);
+        if(!st.invalid && st.opened && st.stack.length > 0){
+          const chunks = [cur.text];
+          let totalBytes = cur.text.length;
+          let matchedEnd = -1;
+          const limit = Math.min(parsed.length, i + MAX_LEGACY_LINES);
+          for(let j = i + 1; j < limit; j++){
+            if(parsed[j].level !== cur.level) break;
+            const lineTxt = parsed[j].text;
+            totalBytes += lineTxt.length + 1;
+            if(totalBytes > MAX_LEGACY_BYTES) break;
+            chunks.push(lineTxt);
+            _advanceJsonScan(st, '\n' + lineTxt);
+            if(st.invalid) break;
+            if(st.doneAt >= 0 && st.stack.length === 0){
+              const merged = chunks.join('\n');
+              const jsonEnd = merged.length - lineTxt.length + st.doneAt;
+              const jsonCandidate = merged.slice(startOff, jsonEnd).trim();
+              if(_tryParseJsonContainer(jsonCandidate).ok){
+                matchedEnd = j;
+                out.push({ level: cur.level, text: merged });
+              }
+              break;
+            }
+          }
+          if(matchedEnd >= 0){
+            i = matchedEnd;
+            continue;
+          }
+        }
+      }
+      out.push({ level: cur.level, text: cur.text });
+    }
+    return out;
+  }
+
+  // 将单条规范化日志拆分为有序的 text / json 段，支持纯 JSON 与混合 text + JSON。
+  function splitLogSegments(text){
+    const s = String(text == null ? '' : text);
+    if(!s) return [{ type: 'text', text: '' }];
+    if(s.length > MAX_JSON_SCAN_CHARS) return [{ type: 'text', text: s }];
+
+    const segs = [];
+    let textStart = 0;
+    let i = 0;
+    const n = s.length;
+
+    while(i < n){
+      const ch = s[i];
+      if(_isJsonStartChar(ch) && _isJsonStartBoundary(s, i) && _hasPlausibleJsonFollower(s, i)){
+        const end = _findBalancedJsonEnd(s, i);
+        if(end >= i){
+          const raw = s.slice(i, end + 1);
+          const parsed = _tryParseJsonContainer(raw);
+          if(parsed.ok){
+            let before = s.slice(textStart, i);
+            let isBlock = false;
+            if(segs.length === 0 && !before.trim()){
+              isBlock = true;
+              before = '';
+            } else if(before){
+              if(/\r?\n[ \t]*$/.test(before)){
+                before = before.replace(/\r?\n[ \t]*$/, '');
+                isBlock = true;
+              }
+              if(before){
+                segs.push({ type: 'text', text: before });
+              }
+            } else if(segs.length > 0){
+              isBlock = false;
+            }
+            segs.push({ type: 'json', raw: raw, value: parsed.value, block: isBlock });
+            i = end + 1;
+            textStart = i;
+            continue;
+          }
+        }
+      }
+      i++;
+    }
+
+    if(textStart < n){
+      let tail = s.slice(textStart);
+      if(segs.length > 0 && /^\r?\n/.test(tail)){
+        tail = tail.replace(/^\r?\n/, '');
+        if(tail) segs.push({ type: 'text', text: tail, block: true });
+      } else if(tail.trim() || segs.length === 0){
+        segs.push({ type: 'text', text: tail });
+      }
+    }
+    return segs.length ? segs : [{ type: 'text', text: s }];
+  }
+
+  function _escapeSingleLineStr(str){
+    return str
+      .replace(/\\/g, '\\\\')
+      .replace(/"/g, '\\"')
+      .replace(/\n/g, '\\n')
+      .replace(/\r/g, '\\r')
+      .replace(/\t/g, '\\t');
+  }
+
+  function _formatKeyText(k, isArrIdx){
+    if(isArrIdx) return String(k);
+    const s = String(k);
+    if(/^[A-Za-z_$][A-Za-z0-9_$-]*$/.test(s)) return s;
+    return JSON.stringify(s);
+  }
+
+  function _renderCompactVal(v){
+    if(v === null) return { html: '<span class="qclog-jb">null</span>', len: 4 };
+    const tp = typeof v;
+    if(tp === 'boolean'){
+      const txt = v ? 'true' : 'false';
+      return { html: '<span class="qclog-jb">' + txt + '</span>', len: txt.length };
+    }
+    if(tp === 'number'){
+      const txt = String(v);
+      return { html: '<span class="qclog-jn">' + _esc(txt) + '</span>', len: txt.length };
+    }
+    if(tp === 'string'){
+      const clean = _escapeSingleLineStr(v);
+      const clipped = clean.length > PREVIEW_STR_MAX ? (clean.slice(0, PREVIEW_STR_MAX) + '…') : clean;
+      return { html: '<span class="qclog-js">"' + _esc(clipped) + '"</span>', len: clipped.length + 2 };
+    }
+    if(Array.isArray(v)){
+      if(v.length === 0) return { html: '<span class="qclog-jp">[]</span>', len: 2 };
+      return { html: '<span class="qclog-jp">[</span><span class="qclog-jmore">…</span><span class="qclog-jp">]</span>', len: 3 };
+    }
+    const keys = Object.keys(v);
+    if(keys.length === 0) return { html: '<span class="qclog-jp">{}</span>', len: 2 };
+    return { html: '<span class="qclog-jp">{</span><span class="qclog-jmore">…</span><span class="qclog-jp">}</span>', len: 3 };
+  }
+
+  function _renderPreviewHTML(val){
+    if(Array.isArray(val)){
+      const len = val.length;
+      if(len === 0) return '<span class="qclog-jp">[]</span>';
+      const parts = [];
+      let budget = PREVIEW_MAX_CHARS;
+      let shown = 0;
+      const cap = Math.min(len, PREVIEW_MAX_ITEMS);
+      for(let i = 0; i < cap; i++){
+        const item = _renderCompactVal(val[i]);
+        if(shown > 0 && budget - item.len - 2 < 0) break;
+        parts.push(item.html);
+        budget -= (item.len + 2);
+        shown++;
+      }
+      const more = shown < len ? '<span class="qclog-jp">, </span><span class="qclog-jmore">…</span>' : '';
+      return '<span class="qclog-jlen">(' + len + ')</span> ' +
+        '<span class="qclog-jp">[</span>' +
+        parts.join('<span class="qclog-jp">, </span>') +
+        more +
+        '<span class="qclog-jp">]</span>';
+    }
+    const keys = Object.keys(val);
+    const len = keys.length;
+    if(len === 0) return '<span class="qclog-jp">{}</span>';
+    const parts = [];
+    let budget = PREVIEW_MAX_CHARS;
+    let shown = 0;
+    const cap = Math.min(len, PREVIEW_MAX_ITEMS);
+    for(let i = 0; i < cap; i++){
+      const k = keys[i];
+      const kDisp = _formatKeyText(k, false);
+      const vPart = _renderCompactVal(val[k]);
+      const cost = kDisp.length + 2 + vPart.len;
+      if(shown > 0 && budget - cost - 2 < 0) break;
+      parts.push('<span class="qclog-jk">' + _esc(kDisp) + '</span><span class="qclog-jp">: </span>' + vPart.html);
+      budget -= (cost + 2);
+      shown++;
+    }
+    const more = shown < len ? '<span class="qclog-jp">, </span><span class="qclog-jmore">…</span>' : '';
+    return '<span class="qclog-jp">{</span>' +
+      parts.join('<span class="qclog-jp">, </span>') +
+      more +
+      '<span class="qclog-jp">}</span>';
+  }
+
+  function _renderNodeSummaryHTML(val){
+    if(Array.isArray(val)){
+      if(val.length === 0) return '<span class="qclog-jp">[]</span>';
+      return '<span class="qclog-jlen">(' + val.length + ')</span> <span class="qclog-jp">[</span><span class="qclog-jmore">…</span><span class="qclog-jp">]</span>';
+    }
+    const keys = Object.keys(val);
+    if(keys.length === 0) return '<span class="qclog-jp">{}</span>';
+    return '<span class="qclog-jp">{</span><span class="qclog-jmore">…</span><span class="qclog-jp">}</span>';
+  }
+
+  function _renderLeafValHTML(v){
+    if(v === null) return '<span class="qclog-jb">null</span>';
+    const tp = typeof v;
+    if(tp === 'boolean') return '<span class="qclog-jb">' + (v ? 'true' : 'false') + '</span>';
+    if(tp === 'number') return '<span class="qclog-jn">' + _esc(String(v)) + '</span>';
+    if(tp === 'string') return '<span class="qclog-js">"' + _esc(v) + '"</span>';
+    return '<span class="qclog-jmore">' + _esc(String(v)) + '</span>';
+  }
+
+  function _isEmptyContainer(val){
+    if(Array.isArray(val)) return val.length === 0;
+    return Object.keys(val).length === 0;
+  }
+
+  function _copyBtnHTML(){
+    const tip = _tr('common.copy', 'Copy');
+    return '<button type="button" class="qclog-jt-copy" data-qclog-copy="1" data-tip="' + _esc(tip) + '" aria-label="' + _esc(tip) + '">' +
+      _svg('ic_action_copy', 'qclog-jt-copy-ico') +
+    '</button>';
+  }
+
+  function _renderJsonRootHTML(val, isBlock){
+    const id = _registerTree(val);
+    const empty = _isEmptyContainer(val);
+    const chev = empty
+      ? '<span class="qclog-jt-toggle is-leaf" aria-hidden="true"></span>'
+      : '<span class="qclog-jt-toggle" aria-hidden="true">' + _svg('ui_chevron_down', 'qclog-jt-chev') + '</span>';
+    const roleAttr = empty ? '' : ' role="button" tabindex="0" aria-expanded="false"';
+    return '<div class="qclog-jt' + (isBlock ? ' is-block' : ' is-inline') + (empty ? ' is-empty' : '') + '" data-qclog-jt="' + id + '">' +
+      '<div class="qclog-jt-head"' + roleAttr + '>' +
+        chev +
+        '<span class="qclog-jt-preview">' + _renderPreviewHTML(val) + '</span>' +
+        _copyBtnHTML() +
+      '</div>' +
+    '</div>';
+  }
+
+  function _levelIconHTML(level){
+    if(level === 'err'){
+      return '<span class="qclog-ico" aria-hidden="true">' + _svg('ic_state_error', 'qclog-ico-svg') + '</span>';
+    }
+    if(level === 'warn'){
+      return '<span class="qclog-ico" aria-hidden="true">' + _svg('ic_warning', 'qclog-ico-svg') + '</span>';
+    }
+    if(level === 'info'){
+      return '<span class="qclog-ico" aria-hidden="true">' + _svg('ic_editor_event', 'qclog-ico-svg') + '</span>';
+    }
+    if(level === 'debug'){
+      return '<span class="qclog-ico" aria-hidden="true"><span class="qclog-dbg-dot"></span></span>';
+    }
+    return '<span class="qclog-ico" aria-hidden="true"></span>';
+  }
+
+  function renderLogsHTML(rawLogs, opts){
+    const entries = normalizeLogEntries(rawLogs);
+    if(!entries.length) return '';
+    const compact = !!(opts && opts.compact);
+    const rows = entries.map(function(entry){
+      const segs = splitLogSegments(entry.text);
+      const bodyHtml = segs.map(function(seg){
+        if(seg.type === 'json'){
+          return _renderJsonRootHTML(seg.value, !!seg.block);
+        }
+        const cls = seg.block ? 'qclog-txt is-block' : 'qclog-txt';
+        return '<span class="' + cls + '">' + (seg.text ? _esc(seg.text) : '&nbsp;') + '</span>';
+      }).join('');
+      return '<div class="qclog-row lvl-' + entry.level + '">' +
+        _levelIconHTML(entry.level) +
+        '<div class="qclog-body">' + bodyHtml + '</div>' +
+      '</div>';
+    }).join('');
+    return '<div class="qclog-list' + (compact ? ' is-compact' : '') + '">' + rows + '</div>';
+  }
+
+  function _appendChildrenChunk(childrenEl, val, offset, depth){
+    if(depth > MAX_TREE_DEPTH){
+      const lim = document.createElement('div');
+      lim.className = 'qclog-jt-limit';
+      lim.textContent = '[Max depth reached]';
+      childrenEl.appendChild(lim);
+      return;
+    }
+    const isArr = Array.isArray(val);
+    const keys = isArr ? null : Object.keys(val);
+    const total = isArr ? val.length : keys.length;
+    const end = Math.min(total, offset + CHILDREN_PAGE_SIZE);
+    const frag = document.createDocumentFragment();
+    const copyHtml = _copyBtnHTML();
+    const chevHtml = _svg('ui_chevron_down', 'qclog-jt-chev');
+
+    for(let i = offset; i < end; i++){
+      const k = isArr ? i : keys[i];
+      const v = isArr ? val[i] : val[k];
+      const kDisp = _formatKeyText(k, isArr);
+      const isObj = v !== null && typeof v === 'object';
+
+      if(isObj){
+        const empty = _isEmptyContainer(v);
+        const nodeEl = document.createElement('div');
+        nodeEl.className = 'qclog-jt-node' + (empty ? ' is-empty' : '');
+        const headEl = document.createElement('div');
+        headEl.className = 'qclog-jt-head';
+        if(!empty){
+          headEl.setAttribute('role', 'button');
+          headEl.setAttribute('tabindex', '0');
+          headEl.setAttribute('aria-expanded', 'false');
+        }
+        headEl.innerHTML =
+          '<span class="qclog-jt-toggle' + (empty ? ' is-leaf' : '') + '" aria-hidden="true">' + (empty ? '' : chevHtml) + '</span>' +
+          '<span class="qclog-jk' + (isArr ? ' is-idx' : '') + '">' + _esc(kDisp) + '</span>' +
+          '<span class="qclog-jp">: </span>' +
+          '<span class="qclog-jt-summary">' + _renderNodeSummaryHTML(v) + '</span>' +
+          copyHtml;
+        nodeEl.appendChild(headEl);
+        _nodeMeta.set(nodeEl, { val: v, depth: depth, isObj: true, built: false });
+        frag.appendChild(nodeEl);
+      } else {
+        const leafEl = document.createElement('div');
+        leafEl.className = 'qclog-jt-leaf';
+        leafEl.innerHTML =
+          '<span class="qclog-jt-toggle is-leaf" aria-hidden="true"></span>' +
+          '<span class="qclog-jk' + (isArr ? ' is-idx' : '') + '">' + _esc(kDisp) + '</span>' +
+          '<span class="qclog-jp">: </span>' +
+          '<span class="qclog-jt-val">' + _renderLeafValHTML(v) + '</span>' +
+          copyHtml;
+        _nodeMeta.set(leafEl, { val: v, depth: depth, isObj: false });
+        frag.appendChild(leafEl);
+      }
+    }
+
+    if(end < total){
+      const rem = total - end;
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'qclog-jt-more';
+      moreBtn.textContent = _tr('aic.show_more_n', 'Show more ({n} remaining)', { n: rem });
+      _nodeMeta.set(moreBtn, { val: val, nextOffset: end, depth: depth, childrenEl: childrenEl });
+      frag.appendChild(moreBtn);
+    }
+
+    childrenEl.appendChild(frag);
+  }
+
+  function _toggleTreeContainer(containerEl, headEl){
+    if(!containerEl || containerEl.classList.contains('is-empty')) return;
+    const isRoot = containerEl.classList.contains('qclog-jt');
+    let meta = _nodeMeta.get(containerEl);
+    if(!meta && isRoot){
+      const id = containerEl.getAttribute('data-qclog-jt');
+      if(!id || !_treeStore.has(id)) return;
+      meta = { val: _treeStore.get(id), depth: 0, isObj: true, built: false };
+      _nodeMeta.set(containerEl, meta);
+    }
+    if(!meta || !meta.isObj) return;
+
+    const nextOpen = !containerEl.classList.contains('expanded');
+    if(nextOpen && !meta.built){
+      const childrenEl = document.createElement('div');
+      childrenEl.className = 'qclog-jt-children';
+      _appendChildrenChunk(childrenEl, meta.val, 0, meta.depth + 1);
+      containerEl.appendChild(childrenEl);
+      meta.built = true;
+    }
+    containerEl.classList.toggle('expanded', nextOpen);
+    if(headEl) headEl.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+  }
+
+  function _resolveCopyValue(btn){
+    const leaf = btn.closest('.qclog-jt-leaf');
+    if(leaf){
+      const m = _nodeMeta.get(leaf);
+      return m ? { ok: true, val: m.val, isObj: false } : { ok: false };
+    }
+    const node = btn.closest('.qclog-jt-node');
+    if(node){
+      const m = _nodeMeta.get(node);
+      return m ? { ok: true, val: m.val, isObj: true } : { ok: false };
+    }
+    const root = btn.closest('.qclog-jt[data-qclog-jt]');
+    if(root){
+      const id = root.getAttribute('data-qclog-jt');
+      if(id && _treeStore.has(id)) return { ok: true, val: _treeStore.get(id), isObj: true };
+    }
+    return { ok: false };
+  }
+
+  function _bindGlobalDelegation(){
+    if(typeof document === 'undefined' || window.__qclogEventsBound) return;
+    window.__qclogEventsBound = true;
+
+    document.addEventListener('click', function(e){
+      const target = e.target;
+      if(!target || !target.closest) return;
+
+      const copyBtn = target.closest('.qclog-jt-copy');
+      if(copyBtn){
+        e.preventDefault();
+        e.stopPropagation();
+        const found = _resolveCopyValue(copyBtn);
+        if(!found.ok) return;
+        const text = found.isObj
+          ? JSON.stringify(found.val, null, 2)
+          : (typeof found.val === 'string' ? found.val : String(found.val));
+        _copy(text, copyBtn);
+        return;
+      }
+
+      const moreBtn = target.closest('.qclog-jt-more');
+      if(moreBtn){
+        e.preventDefault();
+        e.stopPropagation();
+        const m = _nodeMeta.get(moreBtn);
+        if(m && m.childrenEl){
+          moreBtn.remove();
+          _appendChildrenChunk(m.childrenEl, m.val, m.nextOffset, m.depth);
+        }
+        return;
+      }
+
+      const head = target.closest('.qclog-jt-head');
+      if(head){
+        const sel = window.getSelection ? String(window.getSelection()) : '';
+        if(sel && !target.closest('.qclog-jt-toggle')) return;
+        const container = head.parentElement;
+        if(container && (container.classList.contains('qclog-jt') || container.classList.contains('qclog-jt-node'))){
+          if(container.classList.contains('is-empty')) return;
+          e.preventDefault();
+          _toggleTreeContainer(container, head);
+        }
+      }
+    });
+
+    document.addEventListener('keydown', function(e){
+      if(e.key !== 'Enter' && e.key !== ' ') return;
+      const target = e.target;
+      if(!target || !target.classList || !target.classList.contains('qclog-jt-head')) return;
+      const container = target.parentElement;
+      if(container && (container.classList.contains('qclog-jt') || container.classList.contains('qclog-jt-node'))){
+        if(container.classList.contains('is-empty')) return;
+        e.preventDefault();
+        _toggleTreeContainer(container, target);
+      }
+    });
+  }
+
+  _bindGlobalDelegation();
+
+  return {
+    parseLogLevel: parseLogLevel,
+    normalizeLogEntries: normalizeLogEntries,
+    splitLogSegments: splitLogSegments,
+    renderLogsHTML: renderLogsHTML,
+    _renderPreviewHTML: _renderPreviewHTML,
+    _treeStoreSize: function(){ return _treeStore.size; }
+  };
+})();
+
 function formatScriptLogBlockCopy(entry, includeHeader){
   if(!entry) return '';
   const parts = [];
@@ -608,13 +1305,8 @@ function renderConsoleTab(f, side){
 
     let termHtml = '';
     if(Array.isArray(e.logs) && e.logs.length){
-      const linesHtml = e.logs.map(function(line){
-        const text = String(line == null ? '' : line);
-        const lv = typeof flowScriptLogLineLevel === 'function' ? flowScriptLogLineLevel(text) : '';
-        const lvCls = lv ? (' lvl-' + lv) : '';
-        return `<div class="qsc-line${lvCls}">${text ? esc(text) : '&nbsp;'}</div>`;
-      }).join('');
-      termHtml = `<div class="qsc-term" role="log">${linesHtml}</div>`;
+      const logsHtml = window.QConsoleLogView.renderLogsHTML(e.logs);
+      if(logsHtml) termHtml = `<div class="qsc-term" role="log">${logsHtml}</div>`;
     }
     let errHtml = '';
     if(e.error){

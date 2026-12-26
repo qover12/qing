@@ -1585,7 +1585,17 @@
       var am = actionMeta(it.action);
       var pm = phaseMeta(it.dryRun ? 'dryrun' : it.phase);
       var dur = (it.durationMs != null && !isNaN(Number(it.durationMs))) ? (Number(it.durationMs) + 'ms') : '';
-      var logsTxt = fmtLogsText(it.logs);
+      var hasLogs = Array.isArray(it.logs) ? it.logs.length > 0 : !!it.logs;
+      var logsHtml = '';
+      if(hasLogs){
+        if(window.QConsoleLogView && typeof window.QConsoleLogView.renderLogsHTML === 'function'){
+          var renderedLogs = window.QConsoleLogView.renderLogsHTML(it.logs, { compact: true });
+          if(renderedLogs) logsHtml = '<div class="qs-log-console" role="log">' + renderedLogs + '</div>';
+        } else {
+          var logsTxt = fmtLogsText(it.logs);
+          if(logsTxt) logsHtml = '<pre class="qs-log-pre">' + qesc(logsTxt) + '</pre>';
+        }
+      }
       var errTxt = it.error ? String(it.error) : '';
       var target = [it.method || '', it.url || ''].filter(Boolean).join(' ');
       html += '<div class="qs-log-entry">' +
@@ -1596,7 +1606,7 @@
           (dur ? '<span>' + qesc(dur) + '</span>' : '') +
         '</div>' +
         (target ? '<div class="qs-log-url">' + qesc(target) + '</div>' : '') +
-        (logsTxt ? '<pre class="qs-log-pre">' + qesc(logsTxt) + '</pre>' : '') +
+        logsHtml +
         (errTxt ? '<pre class="qs-log-err">' + qesc(errTxt) + '</pre>' : '') +
       '</div>';
     });
@@ -2017,7 +2027,21 @@
     if(!res){ box.innerHTML = ''; return; }
     var am = actionMeta(res.action);
     var dur = (res.durationMs != null && !isNaN(Number(res.durationMs))) ? (Number(res.durationMs) + 'ms') : '';
-    var logsTxt = fmtLogsText(res.logs);
+    var hasDrLogs = Array.isArray(res.logs) ? res.logs.length > 0 : !!res.logs;
+    var drLogsHtml = '';
+    if(hasDrLogs){
+      if(window.QConsoleLogView && typeof window.QConsoleLogView.renderLogsHTML === 'function'){
+        var drRendered = window.QConsoleLogView.renderLogsHTML(res.logs, { compact: true });
+        if(drRendered){
+          drLogsHtml = '<div><div class="qs-dr-sec">' + qesc(QI18N.t('sc.dr_logs')) + '</div><div class="qs-dr-console" role="log">' + drRendered + '</div></div>';
+        }
+      } else {
+        var logsTxt = fmtLogsText(res.logs);
+        if(logsTxt){
+          drLogsHtml = '<div><div class="qs-dr-sec">' + qesc(QI18N.t('sc.dr_logs')) + '</div><pre class="qs-dr-pre">' + qesc(logsTxt) + '</pre></div>';
+        }
+      }
+    }
     var errTxt = res.error ? String(res.error) : '';
     var reqDiff = renderSnapshotDiff(QI18N.t('sc.dr_diff_req'), res.reqBefore, res.reqAfter);
     var respDiff = renderSnapshotDiff(QI18N.t('sc.dr_diff_resp'), res.respBefore, res.respAfter);
@@ -2033,7 +2057,7 @@
         '<span class="qs-sp"></span>' +
         '<button type="button" class="qs-con-btn" id="qsDrResClose" data-tip="' + qesc(QI18N.t('common.close')) + '">' + qSvg('ic_close', 'qs-ico') + '</button>' +
       '</div>' +
-      (logsTxt ? '<div><div class="qs-dr-sec">' + qesc(QI18N.t('sc.dr_logs')) + '</div><pre class="qs-dr-pre">' + qesc(logsTxt) + '</pre></div>' : '') +
+      drLogsHtml +
       (errTxt ? '<div><div class="qs-dr-sec">' + qesc(QI18N.t('sc.dr_error')) + '</div><pre class="qs-dr-err">' + qesc(errTxt) + '</pre></div>' : '') +
       reqDiff + respDiff + metaHtml +
       (!reqDiff && !respDiff && !errTxt ? '<div class="u-fg3" style="font-size:11px">' + qesc(QI18N.t('sc.dr_no_changes')) + '</div>' : '') +
