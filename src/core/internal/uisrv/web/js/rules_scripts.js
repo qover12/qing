@@ -1754,19 +1754,58 @@
       '</div>';
   }
 
+  function normalizeHeaderPairs(raw){
+    var map = {};
+    var order = [];
+    function push(k, v){
+      var key = String(k == null ? '' : k);
+      if(!key) return;
+      var lk = key.toLowerCase();
+      if(!Object.prototype.hasOwnProperty.call(map, lk)){
+        map[lk] = { name: key, vals: [] };
+        order.push(lk);
+      }
+      map[lk].vals.push(String(v == null ? '' : v));
+    }
+    if(Array.isArray(raw)){
+      raw.forEach(function(pair){
+        if(Array.isArray(pair) && pair.length >= 2){
+          push(pair[0], pair[1]);
+        }
+      });
+    } else if(raw && typeof raw === 'object'){
+      Object.keys(raw).forEach(function(k){
+        var v = raw[k];
+        if(Array.isArray(v)) v.forEach(function(x){ push(k, x); });
+        else push(k, v);
+      });
+    }
+    return { map: map, order: order };
+  }
+
   function diffHeaders(beforeH, afterH){
-    var b = (beforeH && typeof beforeH === 'object') ? beforeH : {};
-    var a = (afterH && typeof afterH === 'object') ? afterH : {};
-    var keys = Object.keys(Object.assign({}, b, a)).sort();
+    var b = normalizeHeaderPairs(beforeH);
+    var a = normalizeHeaderPairs(afterH);
+    var seen = {};
+    var keys = [];
+    b.order.concat(a.order).forEach(function(lk){
+      if(!seen[lk]){ seen[lk] = true; keys.push(lk); }
+    });
+    keys.sort();
     var lines = [];
-    keys.forEach(function(k){
-      var hasB = Object.prototype.hasOwnProperty.call(b, k);
-      var hasA = Object.prototype.hasOwnProperty.call(a, k);
-      var vb = hasB ? (Array.isArray(b[k]) ? b[k].join(', ') : String(b[k])) : '';
-      var va = hasA ? (Array.isArray(a[k]) ? a[k].join(', ') : String(a[k])) : '';
-      if(!hasB && hasA) lines.push({ cls:'qs-dr-add', txt:'+ ' + k + ': ' + va });
-      else if(hasB && !hasA) lines.push({ cls:'qs-dr-rem', txt:'- ' + k + ': ' + vb });
-      else if(vb !== va) lines.push({ cls:'qs-dr-mod', txt:'~ ' + k + ': ' + vb + ' -> ' + va });
+    keys.forEach(function(lk){
+      var eb = Object.prototype.hasOwnProperty.call(b.map, lk) ? b.map[lk] : null;
+      var ea = Object.prototype.hasOwnProperty.call(a.map, lk) ? a.map[lk] : null;
+      var name = (ea && ea.name) || (eb && eb.name) || lk;
+      if(!eb && ea){
+        ea.vals.forEach(function(v){ lines.push({ cls:'qs-dr-add', txt:'+ ' + name + ': ' + v }); });
+      } else if(eb && !ea){
+        eb.vals.forEach(function(v){ lines.push({ cls:'qs-dr-rem', txt:'- ' + name + ': ' + v }); });
+      } else if(eb && ea){
+        var vb = eb.vals.join(', ');
+        var va = ea.vals.join(', ');
+        if(vb !== va) lines.push({ cls:'qs-dr-mod', txt:'~ ' + name + ': ' + vb + ' -> ' + va });
+      }
     });
     return lines;
   }
@@ -1903,10 +1942,10 @@
       payload.sample = {
         method: E.sample.method || 'GET',
         url: E.sample.url || 'https://httpbin.org/get',
-        headers: { 'Content-Type': 'application/json' },
+        headers: [['Content-Type', 'application/json']],
         body: E.sample.reqBody || '',
         statusCode: parseInt(E.sample.statusCode || '200', 10) || 200,
-        respHeaders: { 'Content-Type': 'application/json' },
+        respHeaders: [['Content-Type', 'application/json']],
         respBody: E.sample.respBody || ''
       };
     }
@@ -2520,7 +2559,7 @@
         '    if "json" not in ctype:',
         '        return',
         '    try:',
-        '        data = json.loads(flow.response.get_text(strict=False) or "{}")',
+        '        data = json.loads(flow.response.text or "{}")',
         '    except Exception as exc:',
         '        ctx.log.info(f"skip invalid JSON: {exc}")',
         '        return',
@@ -2603,7 +2642,7 @@
         'def request(flow: http.HTTPFlow) -> None:',
         '    nonce = uuid.uuid4().hex[:16]',
         '    start_ms = int(time.time() * 1000)',
-        '    body = flow.request.get_text(strict=False) or ""',
+        '    body = flow.request.text or ""',
         '    msg = f"{flow.request.method}\\n{flow.request.path}\\n{nonce}\\n{body}".encode("utf-8")',
         '    digest = hmac.new(SECRET_KEY, msg, hashlib.sha256).digest()',
         '    sig = base64.b64encode(digest).decode("ascii")',
@@ -3090,6 +3129,8 @@
   function openScriptEnvDialog(){
     getEnv().then(function(info){
       var timeoutVal = (info && Number(info.timeoutSec) > 0) ? Math.round(Number(info.timeoutSec)) : 8;
+      var pyVer = String(info.pythonVersion || '').trim();
+      var pyLabel = /^python\b/i.test(pyVer) ? pyVer : ('Python' + (pyVer ? ' ' + pyVer : ''));
       var mask = document.createElement('div');
       mask.id = 'qsMask';
       mask.className = 'on qs-env-mask';
@@ -3099,7 +3140,7 @@
           '<div class="u-fg">' +
             (info.pythonError
               ? '<span class="u-red">✗ Python: ' + qesc(info.pythonError) + '</span>'
-              : '<span class="u-green">✓ Python ' + qesc(info.pythonVersion || '') + '</span>') +
+              : '<span class="u-green">✓ ' + qesc(pyLabel) + '</span>') +
           '</div>' +
           (info.pythonPath
             ? '<div class="qs-env-path">' + qesc(QI18N.t('sc.env_resolved_path', { path: info.pythonPath })) + '</div>'
