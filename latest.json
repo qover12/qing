@@ -1,91 +1,64 @@
 {
   "schemaVersion": 1,
-  "tag": "v1.3.2",
-  "name": "qing v1.3.2",
-  "publishedAt": "2026-12-24T04:58:44Z",
-  "notes": "## 更新内容（v1.3.2）\n\n### 断点调试与详情视图\n\n- **断点响应快照与多视图切换**：响应断点挂起、修改、中止或超时放行时自动保留上游原始响应与未生效草稿快照，详情页支持直接切换查看最终响应、原始响应、未生效草稿及对比视图，清晰区分客户端实际收到的内容。\n- **断点状态展示与历史完整归档**：列表新增更直观的断点状态与原因提示（挂起中、已修改、原样放行、超时放行、已中止等）；保存历史会话时同步完整归档断点原始响应与草稿正文，并支持大响应体磁盘缓冲。\n- **结构化参数表格与表单交互优化**：优化请求/响应结构化表格的筛选、工具栏与文本模式渲染，提升详情页查看、浏览与编辑器交互体验。\n\n### 交互修复与跨端稳定性\n\n- **快捷键作用域保护**：为会话操作与「清空」等快捷键增加作用域校验，避免在非列表页签或历史工作台误触调试会话操作。\n- **顶栏菜单与历史工作台体验修复**：修复顶栏二级菜单勾选槽左对齐问题，改进历史工作台列表展示、列宽与断点独立窗口联动表现。\n- **协同唤起与冷启动防护**：在纯看包冷启动及暂停态下拦截非手动协同唤起，减少后台误连接与状态干扰。\n\n## 下载与安装说明\n\n- **Windows (`*-windows-amd64.zip`)**：解压后运行 `qing.exe`（需要 WebView2 运行时，Windows 10/11 通常已预装）。\n- **macOS (`*-mac-arm64.zip` / `*-mac-amd64.zip`)**：解压后将 `qing.app` 拖入 `/Applications`。当前为未公证的开源 CI 构建，首次打开若 Gatekeeper 提示「已损坏」或「无法验证开发者」，请先在终端执行：\n  ```bash\n  xattr -cr /Applications/qing.app\n  ```\n  然后再打开应用。\n- **Android (`*-android-arm64-v8a.apk` / `*-android-x86_64.apk`)**：正式签名发布包（真机通常选择 `arm64-v8a`，模拟器选择 `x86_64`）。\n  - 签名证书 `SHA-256` 指纹：`64:16:72:44:A9:84:13:E7:9E:DD:3F:B1:AA:C4:17:4C:5B:5B:FE:1F:9B:54:01:C3:8C:10:D4:60:FF:3E:19:BD`\n- **完整性校验**：可下载 `SHA256SUMS.txt` 校验压缩包与安装包哈希。\n\n> 目前功能仍在持续完善中，如遇问题或有建议欢迎提交 Issue。\n\n**Full Changelog**: https://github.com/qover12/qing/compare/v1.3.1...v1.3.2",
-  "htmlUrl": "https://github.com/qover12/qing/releases/tag/v1.3.2",
+  "tag": "v1.3.3",
+  "name": "qing v1.3.3",
+  "publishedAt": "2026-12-27T15:20:59Z",
+  "notes": "## 更新内容（v1.3.3）\n\n### Android 移动端证书与抓包优化\n\n- **Root 系统证书临时直装与状态区分**：清晰区分「模块生效（永久）」「系统直装（重启失效）」「系统生效（外部）」与用户证书状态；临时直装仅在本次开机生效，支持一键移除与重启后自动失效无残留，并支持一键升级为证书模块实现永久生效。\n- **证书模块与临时直装安全共存**：重构系统直装挂载与模块热更新协同流程，在证书模块已启用时执行临时直装或增删模块证书互不覆盖，并增强对 Magisk、KernelSU、SukiSU 与 APatch 的安装与热更新兼容。\n- **模块免重启热升级与桌面端一致检测**：支持老版本证书模块免重启原地升级关键能力脚本；同步优化桌面端连接 Android 设备时的模块证书识别，避免已激活模块证书被误判为物理直写安装。\n\n### 问题修复\n\n- **修复重新生成本机独立根 CA 后仍无法抓包的问题**：修复重置或重新生成本机独立根 CA 后证书安装文件名沿用旧哈希的缺陷，并在证书检测时同步核对系统信任库文件名哈希一致性，避免错名证书被误报为已生效；重装时自动清理同指纹错名残留。\n- **修复状态重检时误提示外部证书的问题**：改进本次开机直装记录的会话校验机制，避免因单次检测读取不到内核启动标识而误清直装记录并降级显示为外部证书。\n- **修复清理失效证书时的同名冲突与槽位断裂问题**：按文件实际内容核验受保护证书，避免清理残留旧证时误删或误拦同哈希名的有效桌面端证书，并在清理主槽位旧证时自动回填占位文件以保持系统证书链连续。\n\n## 下载与安装说明\n\n- **Windows (`*-windows-amd64.zip`)**：解压后运行 `qing.exe`（需要 WebView2 运行时，Windows 10/11 通常已预装）。\n- **macOS (`*-mac-arm64.zip` / `*-mac-amd64.zip`)**：解压后将 `qing.app` 拖入 `/Applications`。当前为未公证的开源 CI 构建，首次打开若 Gatekeeper 提示「已损坏」或「无法验证开发者」，请先在终端执行：\n  ```bash\n  xattr -cr /Applications/qing.app\n  ```\n  然后再打开应用。\n- **Android (`*-android-arm64-v8a.apk` / `*-android-x86_64.apk`)**：正式签名发布包（真机通常选择 `arm64-v8a`，模拟器选择 `x86_64`）。\n  - 签名证书 `SHA-256` 指纹：`64:16:72:44:A9:84:13:E7:9E:DD:3F:B1:AA:C4:17:4C:5B:5B:FE:1F:9B:54:01:C3:8C:10:D4:60:FF:3E:19:BD`\n- **完整性校验**：可下载 `SHA256SUMS.txt` 校验压缩包与安装包哈希。\n\n> 目前功能仍在持续完善中，如遇问题或有建议欢迎提交 Issue。\n\n**Full Changelog**: https://github.com/qover12/qing/compare/v1.3.2...v1.3.3",
+  "htmlUrl": "https://github.com/qover12/qing/releases/tag/v1.3.3",
   "releasesUrl": "https://github.com/qover12/qing/releases",
   "mirrors": [
-    "https://gh-proxy.org/",
-    "https://edgeone.gh-proxy.org/",
-    "https://cdn.gh-proxy.org/",
-    "https://hk.gh-proxy.org/",
-    "https://gh-proxy.com/"
+    "https://ghfast.top/",
+    "https://gh-proxy.com/",
+    "https://ghproxy.net/"
   ],
   "assets": [
     {
       "name": "LICENSE",
       "size": 1061,
       "sha256": "0d42d865776a4b3b570bc472f8d9dd575933e3636db1782f76834aec6363868e",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/LICENSE",
-      "cnUrls": [
-        "https://cnb.cool/qover12/qing/-/releases/download/v1.3.2/LICENSE"
-      ]
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.3/LICENSE"
     },
     {
       "name": "SHA256SUMS.txt",
       "size": 638,
-      "sha256": "4a6585fefa388fc9e7efd8c066bb943343131af8b91224017800b2c00defe8e6",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/SHA256SUMS.txt",
-      "cnUrls": [
-        "https://cnb.cool/qover12/qing/-/releases/download/v1.3.2/SHA256SUMS.txt"
-      ]
+      "sha256": "fc80643a9330730253fd2966a06fe71213d209079973937253ade9dc9f0d91d1",
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.3/SHA256SUMS.txt"
     },
     {
       "name": "THIRD_PARTY_NOTICES.md",
       "size": 34253,
       "sha256": "a9961d020e6f1ea781c8813dbe644e4e97e6609786d600b4316c8ee9f7ac7f7a",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/THIRD_PARTY_NOTICES.md",
-      "cnUrls": [
-        "https://cnb.cool/qover12/qing/-/releases/download/v1.3.2/THIRD_PARTY_NOTICES.md"
-      ]
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.3/THIRD_PARTY_NOTICES.md"
     },
     {
-      "name": "qing-1.3.2-mac-amd64.zip",
-      "size": 45769329,
-      "sha256": "df2169eb43bd14cd9ed87fc3624f035d1a8da7b00623e8803cf279e3e3fc3bee",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/qing-1.3.2-mac-amd64.zip",
-      "cnUrls": [
-        "https://cnb.cool/qover12/qing/-/releases/download/v1.3.2/qing-1.3.2-mac-amd64.zip"
-      ]
+      "name": "qing-1.3.3-mac-amd64.zip",
+      "size": 45769345,
+      "sha256": "c79174edf98f4b8f1754e14c2853ac4ded77a4e79d5ab3b13e31c64f84dec479",
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.3/qing-1.3.3-mac-amd64.zip"
     },
     {
-      "name": "qing-1.3.2-mac-arm64.zip",
+      "name": "qing-1.3.3-mac-arm64.zip",
       "size": 43875299,
-      "sha256": "714834aa41359d44684398b144e2efc7eb5abe7decbecb6b6dfe0d393766698a",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/qing-1.3.2-mac-arm64.zip",
-      "cnUrls": [
-        "https://cnb.cool/qover12/qing/-/releases/download/v1.3.2/qing-1.3.2-mac-arm64.zip"
-      ]
+      "sha256": "eb1310136fdb4b7cfad9c80ee8a271b081aa391733082c747e60573eb5c2e4da",
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.3/qing-1.3.3-mac-arm64.zip"
     },
     {
-      "name": "qing-v1.3.2-android-arm64-v8a.apk",
-      "size": 25120969,
-      "sha256": "2228b5d3a51a8011d23b25f4584acffea9f9e199d72491098b5f5a38dddbca42",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/qing-v1.3.2-android-arm64-v8a.apk",
-      "cnUrls": [
-        "https://cnb.cool/qover12/qing/-/releases/download/v1.3.2/qing-v1.3.2-android-arm64-v8a.apk"
-      ]
+      "name": "qing-v1.3.3-android-arm64-v8a.apk",
+      "size": 25151001,
+      "sha256": "75b4568e44458168f4ef0cfca999a3ad5643e0425d92fd1de27ad92899b59d3c",
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.3/qing-v1.3.3-android-arm64-v8a.apk"
     },
     {
-      "name": "qing-v1.3.2-android-x86_64.apk",
-      "size": 26472653,
-      "sha256": "78c2041a2b713a622a887d71b9f0eea17da48bb38b67b60be305f97805408499",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/qing-v1.3.2-android-x86_64.apk",
-      "cnUrls": [
-        "https://cnb.cool/qover12/qing/-/releases/download/v1.3.2/qing-v1.3.2-android-x86_64.apk"
-      ]
+      "name": "qing-v1.3.3-android-x86_64.apk",
+      "size": 26502433,
+      "sha256": "33e15c1d9b311c3a47827894b219a601907137c6a63b118cba2e3d3420b1ce33",
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.3/qing-v1.3.3-android-x86_64.apk"
     },
     {
-      "name": "qing-v1.3.2-windows-amd64.zip",
-      "size": 14297789,
-      "sha256": "f704b51ee1f569f733069b4c3fa1da7ecf9bf8987874d07f8f1985758389c7f7",
-      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.2/qing-v1.3.2-windows-amd64.zip",
-      "cnUrls": [
-        "https://cnb.cool/qover12/qing/-/releases/download/v1.3.2/qing-v1.3.2-windows-amd64.zip"
-      ]
+      "name": "qing-v1.3.3-windows-amd64.zip",
+      "size": 14295098,
+      "sha256": "343a7f5035e2a2e2cc9a76432ea3aeb938eafb9967dcb8a8a6c774f0a4535b3c",
+      "githubUrl": "https://github.com/qover12/qing/releases/download/v1.3.3/qing-v1.3.3-windows-amd64.zip"
     }
-  ],
-  "cnReleasesUrl": "https://cnb.cool/qover12/qing/-/releases/tag/v1.3.2"
+  ]
 }
