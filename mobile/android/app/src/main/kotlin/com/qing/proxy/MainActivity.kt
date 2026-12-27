@@ -660,6 +660,7 @@ class MainActivity : FlutterActivity() {
                                 applicationContext,
                                 fetched.pemBytes,
                                 fetched.hashFile,
+                                onProgress = progCb,
                             )
                             "user" -> {
                                 val safeName = desktopName.ifBlank { "desktop" }.replace(Regex("[^a-zA-Z0-9._-]"), "_")
@@ -1126,10 +1127,14 @@ class MainActivity : FlutterActivity() {
             "installSystemCertRoot" -> {
                 val collabAddr = call.argument<String>("collabAddr") ?: ""
                 bgExec.execute {
+                    val progCb: (String, Double, String) -> Unit = { stage, progress, detail ->
+                        emitCertProgress("system_install", stage, progress, detail)
+                    }
                     try {
                         QingVpnService.ensureCoreStarted(applicationContext)
                         val snap = QingVpnService.buildStateSnapshot(applicationContext)
                         val (pem, hashFile) = if (collabAddr.isNotBlank()) {
+                            progCb("fetch_desktop_ca", 0.08, collabAddr)
                             val fetched = CertManager.fetchDesktopCertBundle(collabAddr)
                             Pair(fetched.pemBytes, fetched.hashFile)
                         } else {
@@ -1137,10 +1142,34 @@ class MainActivity : FlutterActivity() {
                             val caHash = snap["caHash"] as? String ?: ""
                             Pair(File(caPath).readBytes(), caHash)
                         }
-                        val res = CertManager.installSystemCertRoot(applicationContext, pem, hashFile)
+                        val res = CertManager.installSystemCertRoot(applicationContext, pem, hashFile, onProgress = progCb)
                         mainHandler.post { result.success(res) }
+                    } catch (e: CertManager.DesktopCertFetchException) {
+                        progCb("failed", 0.12, e.detail)
+                        mainHandler.post {
+                            result.success(
+                                mapOf(
+                                    "ok" to false,
+                                    "errorCode" to e.errorCode,
+                                    "httpCode" to e.httpCode,
+                                    "errorDetail" to e.detail,
+                                    "error" to e.detail,
+                                )
+                            )
+                        }
                     } catch (e: Exception) {
-                        mainHandler.post { result.success(mapOf("ok" to false, "error" to (e.message ?: QingLocaleHelper.getString(applicationContext, R.string.main_err_root_install_generic)))) }
+                        val detail = e.message ?: QingLocaleHelper.getString(applicationContext, R.string.main_err_root_install_generic)
+                        progCb("failed", 0.95, detail)
+                        mainHandler.post {
+                            result.success(
+                                mapOf(
+                                    "ok" to false,
+                                    "errorCode" to "system_install_failed",
+                                    "errorDetail" to detail,
+                                    "error" to detail,
+                                )
+                            )
+                        }
                     }
                 }
             }

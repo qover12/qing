@@ -1691,7 +1691,12 @@ object CertManager {
      * - 严格核验全局与核心命名空间（1 / zygote / zygote64 / webview_zygote / usap / system_server），
      *   核心失败立即报错；仅个别已运行 App 进程补挂失败时返回部分生效提示。
      */
-    fun installSystemCertRoot(ctx: Context, pemBytes: ByteArray, hashFileName: String): Map<String, Any> {
+    fun installSystemCertRoot(
+        ctx: Context,
+        pemBytes: ByteArray,
+        hashFileName: String,
+        onProgress: ((stage: String, progress: Double, detail: String) -> Unit)? = null,
+    ): Map<String, Any> {
         val cert = parsePemCert(pemBytes)
         if (cert == null) {
             onProgress?.invoke("failed", 0.10, "invalid pem")
