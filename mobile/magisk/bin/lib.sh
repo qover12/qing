@@ -1,8 +1,11 @@
 #!/system/bin/sh
 
+QING_MOD_CAP_VERSION=2
+
 DATA_DIR="${QING_DATA_DIR:-/data/adb/cacerts-store}"
 MOD_CERTS="$DATA_DIR/certs"
 STATE_DIR="$DATA_DIR/state"
+DIRECT_CERTS="$STATE_DIR/direct-certs"
 LOG_FILE="$STATE_DIR/module.log"
 
 APEX_CACERTS="${QING_APEX_CACERTS:-/apex/com.android.conscrypt/cacerts}"
@@ -37,12 +40,35 @@ get_api() {
 }
 
 detect_root() {
-    if [ -n "${KSU:-}" ] || [ -d /data/adb/ksu ]; then
+    local su_ver=""
+    if [ -n "${KSU:-}" ]; then
         echo "KernelSU / SukiSU ${KSU_VER:-}"
-    elif [ -n "${APATCH:-}" ] || [ -d /data/adb/ap ]; then
+        return
+    elif [ -n "${APATCH:-}" ]; then
         echo "APatch ${APATCH_VER:-}"
-    elif [ -n "${MAGISK_VER:-}" ] || [ -d /data/adb/magisk ]; then
+        return
+    elif [ -n "${MAGISK_VER:-}" ]; then
         echo "Magisk ${MAGISK_VER:-}"
+        return
+    fi
+    su_ver=$(su -v 2>/dev/null || true)
+    case "$su_ver" in
+        *[Kk]ernel[Ss][Uu]*|*[Ss]uki[Ss][Uu]*|*KSU*|*MKSU*)
+            echo "KernelSU / SukiSU ($su_ver)"
+            return ;;
+        *[Aa][Pp]atch*|*[Kk]ernel[Pp]atch*)
+            echo "APatch ($su_ver)"
+            return ;;
+        *[Mm]agisk*|*[Kk]itsune*|*[Dd]elta*)
+            echo "Magisk ($su_ver)"
+            return ;;
+    esac
+    if [ -x /data/adb/ksud ] || [ -x /data/adb/ksu/bin/ksud ] || [ -d /data/adb/ksu ]; then
+        echo "KernelSU / SukiSU"
+    elif [ -x /data/adb/apd ] || [ -x /data/adb/ap/bin/apd ] || [ -d /data/adb/ap ]; then
+        echo "APatch"
+    elif command -v magisk >/dev/null 2>&1 || [ -d /data/adb/magisk ]; then
+        echo "Magisk"
     else
         echo "Unknown"
     fi
@@ -95,6 +121,45 @@ cert_count() {
     local file count=0
     for file in $(cert_list); do count=$((count + 1)); done
     echo "$count"
+}
+
+direct_cert_list() {
+    local cur saved file
+    [ -d "$DIRECT_CERTS" ] || return 0
+    [ -f "$DIRECT_CERTS/.boot_id" ] || return 0
+    cur=$(boot_id_now)
+    saved=$(cat "$DIRECT_CERTS/.boot_id" 2>/dev/null || true)
+    if [ -z "$cur" ] || [ "$cur" = "unknown" ] || [ "$cur" != "$saved" ]; then
+        return 0
+    fi
+    for file in "$DIRECT_CERTS"/*; do
+        [ -f "$file" ] || continue
+        valid_cert_name "${file##*/}" || continue
+        is_pem_cert "$file" || continue
+        certificate_in_dir "$file" "$MOD_CERTS" && continue
+        printf '%s\n' "$file"
+    done
+    return 0
+}
+
+all_managed_certs() {
+    cert_list
+    direct_cert_list
+}
+
+managed_cert_count() {
+    local file count=0
+    for file in $(all_managed_certs); do count=$((count + 1)); done
+    echo "$count"
+}
+
+certificate_in_managed() {
+    local file="$1" cur
+    certificate_in_dir "$file" "$MOD_CERTS" && return 0
+    for cur in $(direct_cert_list); do
+        cmp -s "$file" "$cur" 2>/dev/null && return 0
+    done
+    return 1
 }
 
 count_certs_in() {
@@ -188,7 +253,7 @@ use_apex_slot_offset() {
 stage_certs_for_target() {
     local target="$1" dest="$2" file name hash hashes="" h k slot placed
     if [ "$target" = "$APEX_CACERTS" ] && use_apex_slot_offset; then
-        for file in $(cert_list); do
+        for file in $(all_managed_certs); do
             name=${file##*/}
             hash=${name%%.*}
             case " $hashes " in
@@ -198,7 +263,7 @@ stage_certs_for_target() {
         done
         for h in $hashes; do
             k=0
-            for file in $(cert_list); do
+            for file in $(all_managed_certs); do
                 name=${file##*/}
                 [ "${name%%.*}" = "$h" ] && k=$((k + 1))
             done
@@ -212,7 +277,7 @@ stage_certs_for_target() {
                 slot=$((slot + 1))
             done
             [ "$placed" -eq "$k" ] || return 1
-            for file in $(cert_list); do
+            for file in $(all_managed_certs); do
                 name=${file##*/}
                 if [ "${name%%.*}" = "$h" ]; then
                     add_stage_cert "$file" "$dest" || return 1
@@ -222,7 +287,7 @@ stage_certs_for_target() {
         return 0
     fi
 
-    for file in $(cert_list); do
+    for file in $(all_managed_certs); do
         add_stage_cert "$file" "$dest" || return 1
     done
     return 0
@@ -238,7 +303,11 @@ set_context() {
     if [ -e "$ref" ]; then
         ctx=$(ls -Zd "$ref" 2>/dev/null | awk '{print $1}')
     fi
-    if [ -n "$ctx" ] && [ "$ctx" != "?" ]; then
+    # 已挂载 tmpfs 时 ls -Zd 会返回 tmpfs 标签，必须忽略并回退到目标分区真实上下文
+    case "$ctx" in
+        ""|"?"|*:tmpfs:*) ctx="" ;;
+    esac
+    if [ -n "$ctx" ]; then
         chcon -R "$ctx" "$dest" 2>/dev/null || chcon -R "$default_ctx" "$dest" 2>/dev/null
     else
         chcon -R "$default_ctx" "$dest" 2>/dev/null
@@ -246,24 +315,10 @@ set_context() {
 }
 
 sync_mod_system_dir() {
-    local file name
     [ -n "$MODDIR" ] || return 1
-    if [ "$(get_api)" -ge 34 ] && [ -d "$APEX_CACERTS" ]; then
-        rm -rf "$MODDIR/system" 2>/dev/null || true
-        return 0
-    fi
-    mkdir -p "$MOD_SYS_CACERTS" || return 1
-    for file in "$MOD_SYS_CACERTS"/*; do
-        [ -f "$file" ] && rm -f "$file"
-    done
-    for file in $(cert_list); do
-        name=${file##*/}
-        cp -f "$file" "$MOD_SYS_CACERTS/$name" || return 1
-    done
-    chown -R 0:0 "$MOD_SYS_CACERTS" 2>/dev/null || true
-    chmod 0755 "$MOD_SYS_CACERTS" 2>/dev/null || true
-    chmod 0644 "$MOD_SYS_CACERTS"/* 2>/dev/null || true
-    set_context "$SYSTEM_CACERTS" "$MOD_SYS_CACERTS" || true
+    # 全版本 Android 8–17 统一走 post-fs-data tmpfs + bind mount，移除 $MODDIR/system
+    # 避免 Android 8–13 与 Magisk/KSU Magic Mount 双重叠加及 KSU umount 卸载模块目录。
+    rm -rf "$MODDIR/system" 2>/dev/null || true
     return 0
 }
 
@@ -301,6 +356,7 @@ ensure_boot_session() {
     [ -f "$STATE_DIR/boot_id" ] && prev=$(cat "$STATE_DIR/boot_id" 2>/dev/null)
     if [ "$cur" != "$prev" ]; then
         rm -f "$STATE_DIR"/baseline.*.list
+        rm -rf "$DIRECT_CERTS"
         printf '%s\n' "$cur" > "$STATE_DIR/boot_id"
     fi
 }
@@ -316,7 +372,7 @@ record_baseline() {
         is_placeholder_cert "$file" && continue
         name=${file##*/}
         is_mod=0
-        for modf in $(cert_list); do
+        for modf in $(all_managed_certs); do
             if cmp -s "$file" "$modf" 2>/dev/null; then
                 is_mod=1
                 break
@@ -429,9 +485,10 @@ ns_needs_sync() {
     local pid="$1" target="$2" expect_mode="${3:-all}" bfile
     local dir="/proc/$pid/root$target"
     [ -d "$dir" ] || return 0
-    if ! all_certs_in_dir "$dir"; then
-        return 0
-    fi
+    local mf
+    for mf in $(all_managed_certs); do
+        certificate_in_dir "$mf" "$dir" || return 0
+    done
     if [ "$expect_mode" = "strict" ]; then
         bfile=$(baseline_file_for "$target")
         if [ -s "$bfile" ]; then
@@ -441,7 +498,7 @@ ns_needs_sync() {
                 is_placeholder_cert "$f" && continue
                 name=${f##*/}
                 grep -Fxq "$name" "$bfile" && continue
-                certificate_in_dir "$f" "$MOD_CERTS" && continue
+                certificate_in_managed "$f" && continue
                 return 0
             done
         fi
@@ -456,12 +513,11 @@ bind_into_ns() {
     $nsenter --mount="/proc/$pid/ns/mnt" -- /system/bin/mount --bind "$stage" "$target" 2>/dev/null
 }
 
-# 最小变更热更新：绝不无故删写已存在且内容一致的证书！
+# 最小变更热更新：绝不无故删写已存在且内容一致的证书（同步保留本次开机的临时直装证书）
 apex_slot_offset_ready() {
     local target="$1" bfile="$2" file name hash cand cname ok_slot f
     local cert_n=0 ph_n=0
-    all_certs_in_dir "$target" || return 1
-    for file in $(cert_list); do
+    for file in $(all_managed_certs); do
         cert_n=$((cert_n + 1))
         name=${file##*/}
         hash=${name%%.*}
@@ -486,7 +542,7 @@ apex_slot_offset_ready() {
             fi
             name=${f##*/}
             grep -Fxq "$name" "$bfile" && continue
-            certificate_in_dir "$f" "$MOD_CERTS" && continue
+            certificate_in_managed "$f" && continue
             return 1
         done
         [ "$ph_n" -eq "$cert_n" ] || return 1
@@ -496,6 +552,7 @@ apex_slot_offset_ready() {
 
 update_live_tmpfs_in_place() {
     local target="$1" bfile file name modf keep changed=0
+    ensure_boot_session || true
     bfile=$(baseline_file_for "$target")
     if [ "$target" = "$APEX_CACERTS" ] && use_apex_slot_offset; then
         if apex_slot_offset_ready "$target" "$bfile"; then
@@ -526,7 +583,7 @@ update_live_tmpfs_in_place() {
             grep -Fxq "$name" "$bfile" && continue
             keep=0
             local fhash="${name%%.*}" mname mhash
-            for modf in $(cert_list); do
+            for modf in $(all_managed_certs); do
                 mname=${modf##*/}
                 mhash=${mname%%.*}
                 if [ "$fhash" = "$mhash" ] && cmp -s "$file" "$modf" 2>/dev/null; then
@@ -540,7 +597,7 @@ update_live_tmpfs_in_place() {
             fi
         done
     fi
-    for file in $(cert_list); do
+    for file in $(all_managed_certs); do
         if certificate_in_dir "$file" "$target"; then
             continue
         fi
@@ -562,7 +619,7 @@ update_live_tmpfs_in_place() {
 # 早期无痕挂载（供 post-fs-data.sh 在 zygote 启动前一次性完成）
 mount_target_early() {
     local target="$1" stock_dir stage total pids pid ok=0 failed=0
-    [ "$(cert_count)" -gt 0 ] || return 0
+    [ "$(managed_cert_count)" -gt 0 ] || return 0
     [ -d "$target" ] || return 1
 
     stock_dir=$(find_stock_cacerts_dir "$target")
@@ -631,7 +688,7 @@ mount_target_clean() {
     local target="$1" include_apps="${2:-1}" expect_mode="${3:-all}"
     local stock_dir stage pids pid total ok=0 failed=0
 
-    if [ "$(cert_count)" -eq 0 ] && ! is_tmpfs_mounted_on "$target"; then
+    if [ "$(managed_cert_count)" -eq 0 ] && ! is_tmpfs_mounted_on "$target"; then
         return 0
     fi
 

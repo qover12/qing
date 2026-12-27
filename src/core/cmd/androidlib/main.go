@@ -607,6 +607,8 @@ func (r *coreRuntime) statusLocked() map[string]any {
 	if r.bridge != nil {
 		stats = r.bridge.Stats()
 	}
+	caPath := r.caPath
+	caHash := r.caHash
 	caSource := "standalone"
 	caDesktopName := ""
 	caSha256 := ""
@@ -619,6 +621,15 @@ func (r *coreRuntime) statusLocked() map[string]any {
 		caSha256 = info.SHA256
 		caNotAfter = info.NotAfter
 		caExpired = info.Expired
+		// 始终随 certMgr 实时刷新路径与 subject_hash_old，避免 /api/cert/regenerate 后返回启动时缓存的旧哈希
+		if p := r.certMgr.CAPEMPath(); p != "" {
+			caPath = p
+			r.caPath = p
+		}
+		if h := computeAndroidCertHash(r.certMgr.CAPEMBytes()); h != "" {
+			caHash = h
+			r.caHash = h
+		}
 	}
 	mcpLanEnabled := false
 	mcpLanPort := 19002
@@ -637,8 +648,8 @@ func (r *coreRuntime) statusLocked() map[string]any {
 		"proxyAddr":            r.proxyAddr,
 		"mcpLanEnabled":        mcpLanEnabled,
 		"mcpLanPort":           mcpLanPort,
-		"caPath":               r.caPath,
-		"caHash":               r.caHash,
+		"caPath":               caPath,
+		"caHash":               caHash,
 		"caSource":             caSource,
 		"caDesktopName":        caDesktopName,
 		"caSha256":             caSha256,

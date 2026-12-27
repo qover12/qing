@@ -34,6 +34,7 @@ object QingPrefs {
     private const val KEY_APP_LOCALE = "app_locale"
     private const val KEY_UPDATE_SOURCE = "update_source"
     private const val KEY_UPDATE_CUSTOM_MIRROR = "update_custom_mirror"
+    private const val KEY_DIRECT_SYSTEM_CERTS = "direct_system_certs"
 
     const val MODE_STANDALONE = "standalone"
     const val MODE_COLLABORATIVE = "collaborative"
@@ -950,6 +951,176 @@ object QingPrefs {
 
     fun setUpdateCustomMirror(ctx: Context, prefix: String) {
         sp(ctx).edit().putString(KEY_UPDATE_CUSTOM_MIRROR, prefix.trim()).apply()
+    }
+
+    // ---- 非模块 Root 系统直装记录（绑定内核 boot_id 与系统 BOOT_COUNT 双轨，重启后自动失效） ----
+
+    private fun readKernelBootId(kernelBootId: String = ""): String {
+        val kBoot = kernelBootId.trim()
+        if (kBoot.isNotEmpty() && !kBoot.equals("unknown", ignoreCase = true)) {
+            return kBoot
+        }
+        return try {
+            val f = java.io.File("/proc/sys/kernel/random/boot_id")
+            if (f.canRead()) f.readText().trim() else ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun readBootCount(ctx: Context): Int {
+        return try {
+            android.provider.Settings.Global.getInt(
+                ctx.contentResolver,
+                android.provider.Settings.Global.BOOT_COUNT,
+                -1,
+            )
+        } catch (_: Exception) {
+            -1
+        }
+    }
+
+    private fun formatLegacyBootId(kernelBootId: String, bootCount: Int): String {
+        if (kernelBootId.isNotEmpty()) return "kboot:$kernelBootId"
+        if (bootCount >= 0) return "boot:$bootCount"
+        return ""
+    }
+
+    /**
+     * 判断已保存的直装记录是否属于本次开机会话：
+     * - 仅同类标识互相比对（kernelBootId 对 kernelBootId，bootCount 对 bootCount），
+     *   避免 Android 14+ SELinux 禁止普通进程读 /proc/sys/kernel/random/boot_id 时
+     *   把 kboot:<uuid> 与 boot:<count> 跨类型误判为重启而清空直装记录。
+     */
+    internal fun evaluateDirectBootSession(
+        savedKernelBoot: String,
+        savedBootCount: Int,
+        curKernelBoot: String,
+        curBootCount: Int,
+    ): BootSessionMatch {
+        if (curKernelBoot.isNotEmpty() && savedKernelBoot.isNotEmpty()) {
+            return if (curKernelBoot == savedKernelBoot) BootSessionMatch.SAME else BootSessionMatch.REBOOTED
+        }
+        if (curBootCount >= 0 && savedBootCount >= 0) {
+            return if (curBootCount == savedBootCount) BootSessionMatch.SAME else BootSessionMatch.REBOOTED
+        }
+        return BootSessionMatch.UNKNOWN
+    }
+
+    internal enum class BootSessionMatch { SAME, REBOOTED, UNKNOWN }
+
+    fun getDirectSystemCerts(ctx: Context, kernelBootId: String = ""): Map<String, String> = synchronized(desktopLock) {
+        val prefs = sp(ctx)
+        val raw = prefs.getString(KEY_DIRECT_SYSTEM_CERTS, "") ?: ""
+        if (raw.isEmpty()) return@synchronized emptyMap()
+        val curKernelBoot = readKernelBootId(kernelBootId)
+        val curBootCount = readBootCount(ctx)
+        try {
+            val obj = JSONObject(raw)
+            val legacyBoot = obj.optString("bootId", "").trim()
+            val savedKernelBoot = obj.optString("kernelBootId", "").trim().ifEmpty {
+                if (legacyBoot.startsWith("kboot:")) legacyBoot.removePrefix("kboot:").trim() else ""
+            }
+            val savedBootCount = if (obj.has("bootCount")) {
+                obj.optInt("bootCount", -1)
+            } else if (legacyBoot.startsWith("boot:")) {
+                legacyBoot.removePrefix("boot:").trim().toIntOrNull() ?: -1
+            } else {
+                -1
+            }
+
+            when (evaluateDirectBootSession(savedKernelBoot, savedBootCount, curKernelBoot, curBootCount)) {
+                BootSessionMatch.REBOOTED -> {
+                    prefs.edit().remove(KEY_DIRECT_SYSTEM_CERTS).apply()
+                    return@synchronized emptyMap()
+                }
+                BootSessionMatch.UNKNOWN -> {
+                    // 无法确认是否重启（例如老记录仅有 kboot 而当前调用无 Root 读不到 boot_id）：
+                    // 保守不清空存储，避免一次无 Root 检测永久丢弃本次开机直装记录。
+                    return@synchronized emptyMap()
+                }
+                BootSessionMatch.SAME -> {
+                    // 若是旧单字段记录且现已拿到另一轨标识，顺手回填双轨字段
+                    if ((savedKernelBoot.isEmpty() && curKernelBoot.isNotEmpty()) ||
+                        (savedBootCount < 0 && curBootCount >= 0)
+                    ) {
+                        val mergedKernel = savedKernelBoot.ifEmpty { curKernelBoot }
+                        val mergedCount = if (savedBootCount >= 0) savedBootCount else curBootCount
+                        obj.put("bootId", formatLegacyBootId(mergedKernel, mergedCount))
+                        if (mergedKernel.isNotEmpty()) obj.put("kernelBootId", mergedKernel)
+                        if (mergedCount >= 0) obj.put("bootCount", mergedCount)
+                        prefs.edit().putString(KEY_DIRECT_SYSTEM_CERTS, obj.toString()).apply()
+                    }
+                }
+            }
+
+            val certsObj = obj.optJSONObject("certs") ?: return@synchronized emptyMap()
+            val out = LinkedHashMap<String, String>()
+            val keys = certsObj.keys()
+            while (keys.hasNext()) {
+                val rawKey = keys.next()
+                val k = rawKey.replace(":", "").trim().uppercase()
+                val v = certsObj.optString(rawKey, "")
+                if (k.isNotEmpty()) out[k] = v
+            }
+            out
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun recordDirectSystemCert(
+        ctx: Context,
+        sha256Compact: String,
+        fileName: String,
+        kernelBootId: String = "",
+    ) {
+        val key = sha256Compact.replace(":", "").trim().uppercase()
+        if (key.isEmpty()) return
+        synchronized(desktopLock) {
+            val curKernelBoot = readKernelBootId(kernelBootId)
+            val curBootCount = readBootCount(ctx)
+            val existing = getDirectSystemCerts(ctx, kernelBootId).toMutableMap()
+            existing[key] = fileName.trim()
+            val certsObj = JSONObject()
+            for ((k, v) in existing) certsObj.put(k, v)
+            val root = JSONObject().apply {
+                put("bootId", formatLegacyBootId(curKernelBoot, curBootCount))
+                if (curKernelBoot.isNotEmpty()) put("kernelBootId", curKernelBoot)
+                if (curBootCount >= 0) put("bootCount", curBootCount)
+                put("certs", certsObj)
+            }
+            sp(ctx).edit().putString(KEY_DIRECT_SYSTEM_CERTS, root.toString()).apply()
+        }
+    }
+
+    fun removeDirectSystemCertRecord(
+        ctx: Context,
+        sha256Compact: String,
+        kernelBootId: String = "",
+    ) {
+        val key = sha256Compact.replace(":", "").trim().uppercase()
+        if (key.isEmpty()) return
+        synchronized(desktopLock) {
+            val prefs = sp(ctx)
+            val curKernelBoot = readKernelBootId(kernelBootId)
+            val curBootCount = readBootCount(ctx)
+            val existing = getDirectSystemCerts(ctx, kernelBootId).toMutableMap()
+            if (existing.remove(key) == null) return
+            if (existing.isEmpty()) {
+                prefs.edit().remove(KEY_DIRECT_SYSTEM_CERTS).apply()
+            } else {
+                val certsObj = JSONObject()
+                for ((k, v) in existing) certsObj.put(k, v)
+                val root = JSONObject().apply {
+                    put("bootId", formatLegacyBootId(curKernelBoot, curBootCount))
+                    if (curKernelBoot.isNotEmpty()) put("kernelBootId", curKernelBoot)
+                    if (curBootCount >= 0) put("bootCount", curBootCount)
+                    put("certs", certsObj)
+                }
+                prefs.edit().putString(KEY_DIRECT_SYSTEM_CERTS, root.toString()).apply()
+            }
+        }
     }
 
     fun toMap(ctx: Context): Map<String, Any> = synchronized(desktopLock) {

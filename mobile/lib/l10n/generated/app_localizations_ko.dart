@@ -2268,6 +2268,9 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String get certAppendToModuleBtn => '모듈에 추가(영구)';
+
+  @override
   String get certBadgeModule => '모듈 적용';
 
   @override
@@ -2275,6 +2278,12 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get certBadgeSystem => '시스템 적용';
+
+  @override
+  String get certBadgeSystemDirect => '직접 주입(재부팅 시 해제)';
+
+  @override
+  String get certBadgeSystemOther => '시스템(외부)';
 
   @override
   String get certBadgeUser => '사용자만';
@@ -2328,6 +2337,21 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get certDetailsTitle => '로컬 인증서 상세 및 공존 목록';
+
+  @override
+  String get certDirectActiveVerified => '비모듈 루트 직접 주입(재부팅 시 해제 · SHA-256 확인됨)';
+
+  @override
+  String get certDirectModuleActiveHint =>
+      '안내: 인증서 모듈이 활성화되어 있습니다. 재부팅 없이 즉시 영구 적용되는 위의 \"모듈에 추가\"를 권장합니다(직접 주입은 재부팅 시 해제됨).';
+
+  @override
+  String certDirectPartialHint(Object count) {
+    return '핵심 프로세스와 새로 시작되는 앱에 적용되었습니다. 실행 중인 앱 $count개가 동기화되지 않았으므로 강제 종료 후 다시 열어 주세요.';
+  }
+
+  @override
+  String get certDirectRecommendedTag => '현재 환경 권장';
 
   @override
   String get certErrCopiedLog => '복사됨';
@@ -2661,10 +2685,30 @@ class AppLocalizationsKo extends AppLocalizations {
       '단독 모드는 기기 전용 루트 CA를 사용하며 데스크톱 CA와 공존합니다';
 
   @override
+  String get certLocalDirectNote =>
+      '현재 비모듈 루트 직접 주입 상태로 이번 부팅에서만 유효합니다(재부팅 후 재주입 필요). 영구 적용을 위해 인증서 모듈로 전환하는 것을 권장합니다.';
+
+  @override
+  String get certLocalDirectTag => '이번 부팅만 유효';
+
+  @override
   String get certLocalExpiredWarn => '로컬 루트 CA가 만료되었습니다. 다시 생성하고 설치하세요';
 
   @override
+  String get certLocalOtherSystemNote =>
+      '시스템 신뢰 저장소에 로컬 루트 CA가 있으나 qing-cert-magisk 모듈 및 이번 부팅 직접 주입 기록에 없습니다(수동 또는 타사 모듈).';
+
+  @override
   String get certLocalReady => '로컬 독립 인증서 준비됨';
+
+  @override
+  String get certLocalReadyDirect => '로컬 루트 CA 임시 직접 주입됨';
+
+  @override
+  String get certLocalReadyModule => '로컬 루트 CA 적용됨(영구)';
+
+  @override
+  String get certLocalReadyOther => '로컬 루트 CA 적용됨(외부/구버전)';
 
   @override
   String get certManualRebootHint => '수동으로 재부팅해 주세요';
@@ -2686,10 +2730,18 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String get certModuleDisabledWarn =>
+      'Root 관리자에서 인증서 모듈이 비활성화되었거나 제거 대기 중입니다. 재부팅 후 유지되지 않으므로 먼저 모듈을 활성화하세요.';
+
+  @override
   String get certModuleNotMounted => '모듈이 있지만 마운트되지 않았습니다. 재부팅하거나 다시 적용하세요';
 
   @override
   String get certModuleRebootHint => '모듈 플래싱 완료. 재부팅 후 영구 적용됩니다';
+
+  @override
+  String get certNoModuleFrameworkHint =>
+      'Magisk / KernelSU / APatch 모듈 프레임워크가 감지되지 않았습니다(에뮬레이터 Root 또는 SuperSU 등). 자동 모듈 설치를 지원하지 않으므로 위의 Root 직접 주입을 사용하세요.';
 
   @override
   String get certNoRootDetected => '루트 미감지';
@@ -2748,6 +2800,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get certOpt3Title => '방법 3: 루트 불필요 사용자 인증서';
 
   @override
+  String get certOtherSystemActiveVerified =>
+      '외부 시스템 인증서 적용됨(이 모듈 외 · SHA-256 확인됨)';
+
+  @override
   String get certPairedDeskSec => '페어링된 데스크톱 CA(공존)';
 
   @override
@@ -2773,6 +2829,16 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String certProgPillHotUpdate(Object pct) {
     return '핫 업데이트 · $pct%';
+  }
+
+  @override
+  String certProgPillSystemInstall(Object pct) {
+    return '시스템 설치 · $pct%';
+  }
+
+  @override
+  String certProgPillSystemRemove(Object pct) {
+    return '제거 중 · $pct%';
   }
 
   @override
@@ -2821,6 +2887,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get certProgTitleHotUpdate => '인증서 핫 업데이트 중';
 
   @override
+  String get certProgTitleSystemInstall => '시스템 인증서 직접 설치 중';
+
+  @override
+  String get certProgTitleSystemRemove => '직접 주입 인증서 제거 중';
+
+  @override
   String get certRebootBtn => '재부팅';
 
   @override
@@ -2851,6 +2923,33 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get certRegenTitle => '로컬 루트 CA 재생성';
+
+  @override
+  String get certRemoveDirectBtn => '직접 주입 인증서 제거';
+
+  @override
+  String certRemoveDirectFail(Object err) {
+    return '직접 주입 인증서 제거 실패: $err';
+  }
+
+  @override
+  String certRemoveDirectMsg(Object name) {
+    return '실시간 시스템 마운트에서 직접 주입 인증서 \"$name\"을(를) 제거하시겠습니까? 관련 HTTPS 캡처가 중단됩니다(모듈 내 다른 인증서는 영향 없음).';
+  }
+
+  @override
+  String get certRemoveDirectOk => '직접 주입 시스템 인증서가 제거되었습니다';
+
+  @override
+  String get certRemoveDirectTitle => '직접 주입 시스템 인증서 제거';
+
+  @override
+  String get certRemoveSystemCertBtn => '시스템 인증서 제거';
+
+  @override
+  String certRemoveSystemOtherMsg(String name) {
+    return '시스템 신뢰 저장소에서 \"$name\" 인증서를 제거할까요? (qing-cert-magisk 모듈 인증서는 건드리지 않으며, 타사 읽기 전용 모듈로 마운트된 경우 해당 모듈에서 제거해야 합니다)';
+  }
 
   @override
   String get certRoleExpired => '만료된 인증서';
@@ -2901,6 +3000,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get certStaleOrphanTag => '고아/구형';
+
+  @override
+  String get certSwitchToModuleBtn => '모듈 설치로 전환(영구)';
 
   @override
   String certSysFileLabel(String file) {

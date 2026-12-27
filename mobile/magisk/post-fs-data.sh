@@ -3,6 +3,7 @@ MODDIR=${0%/*}
 . "$MODDIR/bin/lib.sh"
 
 cert_dir_init || exit 1
+ensure_boot_session || true
 sync_mod_system_dir >/dev/null 2>&1 || true
 
 if [ "$(cert_count)" -gt 0 ] && overlay_lock; then

@@ -16,7 +16,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = ROOT / "mobile" / "magisk"
-OUT_ZIP = ROOT / "mobile" / "android" / "app" / "src" / "main" / "assets" / "qing-cert-magisk-v1.0.0.zip"
+OUT_ZIPS = (
+    ROOT / "mobile" / "android" / "app" / "src" / "main" / "assets" / "qing-cert-magisk-v1.0.0.zip",
+    ROOT / "src" / "core" / "internal" / "uisrv" / "assets" / "qing-cert-magisk-v1.0.0.zip",
+)
 FIXED_DT = (2026, 1, 1, 0, 0, 0)
 EXEC_FILES = {
     "META-INF/com/google/android/update-binary",
@@ -61,13 +64,13 @@ def build_zip_bytes() -> bytes:
     return buf.getvalue()
 
 
-def check_zip(expected: bytes) -> int:
-    if not OUT_ZIP.is_file():
-        print(f"ERROR: 缺少目标文件 {OUT_ZIP}", file=sys.stderr)
+def check_one_zip(out_zip: Path, expected: bytes) -> int:
+    if not out_zip.is_file():
+        print(f"ERROR: 缺少目标文件 {out_zip}", file=sys.stderr)
         return 1
-    actual = OUT_ZIP.read_bytes()
+    actual = out_zip.read_bytes()
     if actual == expected:
-        print(f"OK: {OUT_ZIP.relative_to(ROOT)} 与 mobile/magisk/ 完全一致 ({len(actual)} B)")
+        print(f"OK: {out_zip.relative_to(ROOT)} 与 mobile/magisk/ 完全一致 ({len(actual)} B)")
         return 0
 
     with zipfile.ZipFile(io.BytesIO(expected)) as zexp, zipfile.ZipFile(io.BytesIO(actual)) as zact:
@@ -77,24 +80,32 @@ def check_zip(expected: bytes) -> int:
             missing = sorted(set(exp_map) - set(act_map))
             extra = sorted(set(act_map) - set(exp_map))
             diff = sorted(k for k in set(exp_map) & set(act_map) if exp_map[k] != act_map[k])
-            print(f"ERROR: Magisk ZIP 内容不一致: missing={missing} extra={extra} diff={diff}", file=sys.stderr)
+            print(f"ERROR: {out_zip.relative_to(ROOT)} 内容不一致: missing={missing} extra={extra} diff={diff}", file=sys.stderr)
             return 1
 
         exp_dirs = {i.filename for i in zexp.infolist() if i.is_dir()}
         act_dirs = {i.filename for i in zact.infolist() if i.is_dir()}
         if exp_dirs != act_dirs:
-            print(f"ERROR: Magisk ZIP 目录不一致: exp={sorted(exp_dirs)} act={sorted(act_dirs)}", file=sys.stderr)
+            print(f"ERROR: {out_zip.relative_to(ROOT)} 目录不一致: exp={sorted(exp_dirs)} act={sorted(act_dirs)}", file=sys.stderr)
             return 1
 
         exp_modes = {i.filename: (i.external_attr >> 16) & 0o777 for i in zexp.infolist()}
         act_modes = {i.filename: (i.external_attr >> 16) & 0o777 for i in zact.infolist()}
         if exp_modes != act_modes:
             mode_diff = {k: (exp_modes.get(k), act_modes.get(k)) for k in set(exp_modes) | set(act_modes) if exp_modes.get(k) != act_modes.get(k)}
-            print(f"ERROR: Magisk ZIP 权限位不一致: {mode_diff}", file=sys.stderr)
+            print(f"ERROR: {out_zip.relative_to(ROOT)} 权限位不一致: {mode_diff}", file=sys.stderr)
             return 1
 
-    print(f"OK: {OUT_ZIP.relative_to(ROOT)} 与 mobile/magisk/ 内容、目录与权限完全一致 ({len(actual)} B)")
+    print(f"OK: {out_zip.relative_to(ROOT)} 与 mobile/magisk/ 内容、目录与权限完全一致 ({len(actual)} B)")
     return 0
+
+
+def check_zip(expected: bytes) -> int:
+    rc = 0
+    for out_zip in OUT_ZIPS:
+        if check_one_zip(out_zip, expected) != 0:
+            rc = 1
+    return rc
 
 
 def main() -> int:
@@ -106,9 +117,10 @@ def main() -> int:
     if args.check:
         return check_zip(data)
 
-    OUT_ZIP.parent.mkdir(parents=True, exist_ok=True)
-    OUT_ZIP.write_bytes(data)
-    print(f"BUILT: {OUT_ZIP.relative_to(ROOT)} ({len(data)} B)")
+    for out_zip in OUT_ZIPS:
+        out_zip.parent.mkdir(parents=True, exist_ok=True)
+        out_zip.write_bytes(data)
+        print(f"BUILT: {out_zip.relative_to(ROOT)} ({len(data)} B)")
     return 0
 
 

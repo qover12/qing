@@ -1145,6 +1145,54 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+            "removeSystemCertDirect" -> {
+                val reqSha = (call.argument<String>("sha256") ?: "").replace(":", "").trim()
+                val reqHashFile = (call.argument<String>("hashFile") ?: "").trim()
+                bgExec.execute {
+                    val progCb: (String, Double, String) -> Unit = { stage, progress, detail ->
+                        emitCertProgress("system_remove", stage, progress, detail)
+                    }
+                    try {
+                        val (targetSha, targetHash) = if (reqSha.isNotEmpty() && reqHashFile.isNotEmpty()) {
+                            Pair(reqSha, reqHashFile)
+                        } else {
+                            QingVpnService.ensureCoreStarted(applicationContext)
+                            val snap = QingVpnService.buildStateSnapshot(applicationContext)
+                            val caPath = snap["caPath"] as? String ?: ""
+                            val caHash = snap["caHash"] as? String ?: ""
+                            val caFile = File(caPath)
+                            val certBytes = if (caFile.exists()) caFile.readBytes() else ByteArray(0)
+                            val (computedSha, computedHash) = if (certBytes.isNotEmpty()) {
+                                val cf = java.security.cert.CertificateFactory.getInstance("X.509")
+                                val x509 = cf.generateCertificate(java.io.ByteArrayInputStream(certBytes)) as java.security.cert.X509Certificate
+                                val sha = java.security.MessageDigest.getInstance("SHA-256")
+                                    .digest(x509.encoded)
+                                    .joinToString("") { "%02X".format(it) }
+                                Pair(sha, CertManager.computeAndroidCertHash(x509))
+                            } else {
+                                Pair("", "")
+                            }
+                            Pair(reqSha.ifEmpty { computedSha }, reqHashFile.ifEmpty { computedHash.ifEmpty { caHash } })
+                        }
+                        val res = CertManager.removeSystemCertDirect(applicationContext, targetSha, targetHash, onProgress = progCb)
+                        mainHandler.post { result.success(res) }
+                    } catch (e: Exception) {
+                        val detail = e.message ?: QingLocaleHelper.getString(applicationContext, R.string.main_err_root_install_generic)
+                        progCb("failed", 0.95, detail)
+                        mainHandler.post {
+                            result.success(
+                                mapOf(
+                                    "ok" to false,
+                                    "errorCode" to "delete_failed",
+                                    "errorDetail" to detail,
+                                    "error" to detail,
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
             "requestAddTile" -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     val sbm = getSystemService(StatusBarManager::class.java)

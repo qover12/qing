@@ -40,10 +40,14 @@ object CertManager {
     private const val MODULE_TARGET_VERSION = "v1.0.0"
     private const val MODULE_TARGET_VERSION_CODE = 10000
     private const val MODULE_HOTPATCH_MIN_VERSION_CODE = 10000
+    private const val MODULE_TARGET_CAP_VERSION = 2
     private const val MODULE_DIR = "/data/adb/modules/qing-cert-magisk"
     private const val MODULE_CTL = "/data/adb/modules/qing-cert-magisk/bin/ctl.sh"
     private const val MODULE_LIB = "/data/adb/modules/qing-cert-magisk/bin/lib.sh"
     private const val MODULE_STORE_DIR = "/data/adb/cacerts-store/certs"
+    private const val MODULE_LEGACY_CERTS_DIR = "/data/adb/modules/qing-cert-magisk/certs"
+    private const val MODULE_STATE_DIR = "/data/adb/cacerts-store/state"
+    private const val MODULE_DIRECT_SESSION_DIR = "/data/adb/cacerts-store/state/direct-certs"
     private const val MODULE_PLACEHOLDER = "/data/adb/modules/qing-cert-magisk/bin/slot-placeholder.pem"
     private val CERT_FILE_REGEX = Regex("^[0-9a-fA-F]{8}\\.\\d{1,2}$")
     private val HASH8_REGEX = Regex("^[0-9a-fA-F]{8}$")
@@ -108,6 +112,33 @@ object CertManager {
         }
     }
 
+    /**
+     * 将移除/清理证书退出码与输出归类为结构化错误码。
+     */
+    fun classifyDeleteError(exitCode: Int, output: String): String {
+        val low = output.lowercase(Locale.US)
+        return when {
+            low.contains("error=busy") || (low.contains("lock") && low.contains("busy")) -> "hot_lock_busy"
+            low.contains("bad file descriptor") || low.contains("flock") || low.contains("syntax error") -> "hot_script_error"
+            low.contains("read-only file system") || low.contains("erofs") -> "module_read_only"
+            low.contains("permission denied") || low.contains("eacces") || low.contains("operation not permitted") -> "module_perm_denied"
+            else -> "delete_failed"
+        }
+    }
+
+    /**
+     * 将 Root 系统直装退出码与输出归类为结构化错误码。
+     */
+    fun classifySystemInstallError(exitCode: Int, output: String): String {
+        val low = output.lowercase(Locale.US)
+        return when {
+            low.contains("no space left") || low.contains("enospc") -> "module_no_space"
+            low.contains("read-only file system") || low.contains("erofs") -> "module_read_only"
+            low.contains("permission denied") || low.contains("eacces") || low.contains("operation not permitted") -> "module_perm_denied"
+            else -> "system_install_failed"
+        }
+    }
+
     fun classifyDesktopFetchError(t: Throwable, httpCode: Int = 0): String {
         if (httpCode in 401..401 || httpCode == 403) return "desktop_http_401_403"
         if (httpCode == 404) return "desktop_http_404"
@@ -136,12 +167,16 @@ object CertManager {
         val curCert = parsePemCert(pemBytes)
         val sha256 = if (curCert != null) certSha256(curCert) else ""
         val sha256Compact = sha256.replace(":", "").uppercase(Locale.US)
-        val effectiveHashFile = caHashFile.ifBlank {
-            if (curCert != null) computeAndroidCertHash(curCert) else ""
+        // 始终从磁盘 PEM 本体派生真实 subject_hash_old，避免上游缓存旧 caHash 查错槽位
+        val effectiveHashFile = if (curCert != null) {
+            computeAndroidCertHash(curCert)
+        } else {
+            caHashFile.trim()
         }
 
         val hasRoot = checkRootAvailable()
         val rootFramework = if (hasRoot) detectRootFramework() else ""
+        val supportsModule = rootFramework == "magisk" || rootFramework == "ksu" || rootFramework == "apatch"
 
         // 建立已知有效指纹映射表（本机独立 CA + 所有已保存 Qing 桌面端 CA，过滤通用外部代理）
         val qingDesktops = knownDesktops.filter { it.isQingDesktop }
@@ -169,6 +204,7 @@ object CertManager {
         } else {
             ModuleInspectResult()
         }
+        val directSystemCerts = QingPrefs.getDirectSystemCerts(ctx, modInfo.kernelBootId)
         val moduleShaToFile = HashMap<String, String>()
         for (mc in modInfo.certs) {
             if (mc["expired"] == true) continue
@@ -195,7 +231,8 @@ object CertManager {
             val effOk = sysOk
             val effVia = when {
                 modActiveForDesk -> "module"
-                sysOk -> "system"
+                sysOk && directSystemCerts.containsKey(dSha) -> "system_direct"
+                sysOk -> "system_other"
                 usrOk -> "user"
                 else -> "none"
             }
@@ -251,7 +288,8 @@ object CertManager {
         val effectiveInstalled = !curExpired && systemInstalled
         val effectiveVia = when {
             effectiveInstalled && modInfo.installed && effectiveModState == "active" && modInfo.currentCAInModule -> "module"
-            effectiveInstalled -> "system"
+            effectiveInstalled && directSystemCerts.containsKey(sha256Compact) -> "system_direct"
+            effectiveInstalled -> "system_other"
             !curExpired && userInstalled -> "user"
             else -> "none"
         }
@@ -271,12 +309,13 @@ object CertManager {
             "effectiveVia" to effectiveVia,
             "hasRoot" to hasRoot,
             "rootFramework" to rootFramework,
+            "supportsModule" to supportsModule,
             "moduleInstalled" to modInfo.installed,
             "moduleState" to effectiveModState,
             "moduleVersion" to modInfo.version,
             "moduleVersionCode" to modInfo.versionCode,
             "moduleTargetVersion" to MODULE_TARGET_VERSION,
-            "moduleNeedsUpgrade" to (modInfo.installed && modInfo.versionCode < MODULE_HOTPATCH_MIN_VERSION_CODE),
+            "moduleNeedsUpgrade" to (modInfo.installed && (modInfo.versionCode < MODULE_HOTPATCH_MIN_VERSION_CODE || modInfo.capVersion < MODULE_TARGET_CAP_VERSION || modInfo.hasLegacyLock)),
             "currentCAInModule" to modInfo.currentCAInModule,
             "moduleCerts" to modInfo.certs,
             "desktopCerts" to desktopCerts,
@@ -296,6 +335,9 @@ object CertManager {
         val ctlChecked: Boolean = false,
         val inactiveCount: Int = 0,
         val inactiveNames: Set<String> = emptySet(),
+        val kernelBootId: String = "",
+        val capVersion: Int = 0,
+        val hasLegacyLock: Boolean = false,
     )
 
     /**
@@ -346,42 +388,88 @@ object CertManager {
         if (dirHasMatchingSlot("/system/etc/security/cacerts")) return true
         if (dirHasMatchingSlot("/apex/com.android.conscrypt/cacerts")) return true
 
-        // 2. Android 14+ APEX：通过 Root 查全局 pid=1 命名空间的全部 <hash8>.* 槽位
+        // 2. Android 14+ APEX：通过 Root 核验全局 pid=1 以及 zygote/zygote64 命名空间的全部 <hash8>.* 槽位
+        // 避免仅 pid=1 挂载成功而 zygote 未同步时误报“已生效”
         if (hasRoot && Build.VERSION.SDK_INT >= 34) {
             val script = """
-                nsenter -t 1 -m -- /system/bin/sh -c '
-                  for f in /apex/com.android.conscrypt/cacerts/$hash8.*; do
+                TARGET="/apex/com.android.conscrypt/cacerts"
+                NS_BIN=""
+                if [ -x /system/bin/nsenter ]; then
+                  NS_BIN="/system/bin/nsenter"
+                else
+                  for bb in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox; do
+                    if [ -x "${'$'}bb" ] && "${'$'}bb" nsenter --help >/dev/null 2>&1; then
+                      NS_BIN="${'$'}bb nsenter"
+                      break
+                    fi
+                  done
+                fi
+                check_pid() {
+                  local p="${'$'}1"
+                  [ -e "/proc/${'$'}p/ns/mnt" ] || return 0
+                  echo "___PID_CHECK___:${'$'}p"
+                  local found=0
+                  for f in "/proc/${'$'}p/root${'$'}TARGET/$hash8".*; do
                     [ -f "${'$'}f" ] || continue
-                    echo "___SLOT_BEGIN___"
+                    found=1
+                    echo "___SLOT_BEGIN___:${'$'}p"
                     cat "${'$'}f" 2>/dev/null || true
                     echo ""
                     echo "___SLOT_END___"
                   done
-                ' 2>/dev/null
+                  if [ "${'$'}found" = "0" ] && [ "${'$'}p" = "1" ] && [ -n "${'$'}NS_BIN" ]; then
+                    ${'$'}NS_BIN -t 1 -m -- /system/bin/sh -c '
+                      for f in /apex/com.android.conscrypt/cacerts/$hash8.*; do
+                        [ -f "${'$'}f" ] || continue
+                        echo "___SLOT_BEGIN___:1"
+                        cat "${'$'}f" 2>/dev/null || true
+                        echo ""
+                        echo "___SLOT_END___"
+                      done
+                    ' 2>/dev/null || true
+                  fi
+                }
+                check_pid 1
+                for zp in $(pidof zygote64 zygote 2>/dev/null); do
+                  check_pid "${'$'}zp"
+                done
             """.trimIndent()
             val (rc, out) = runRootCommand(script)
             if (rc == 0 && out.isNotBlank()) {
+                val checkedPids = LinkedHashSet<String>()
+                val matchedPids = HashSet<String>()
                 val buf = StringBuilder()
+                var curPid = ""
                 var inBlock = false
                 for (rawLine in out.lines()) {
                     val line = rawLine.trimEnd('\r')
-                    if (line == "___SLOT_BEGIN___") {
+                    if (line.startsWith("___PID_CHECK___:")) {
+                        checkedPids.add(line.removePrefix("___PID_CHECK___:").trim())
+                        continue
+                    }
+                    if (line.startsWith("___SLOT_BEGIN___:")) {
+                        curPid = line.removePrefix("___SLOT_BEGIN___:").trim()
+                        checkedPids.add(curPid)
                         buf.clear()
                         inBlock = true
                         continue
                     }
                     if (line == "___SLOT_END___") {
-                        if (inBlock && buf.isNotEmpty()) {
+                        if (inBlock && curPid.isNotEmpty() && buf.isNotEmpty()) {
                             val cert = parsePemCert(buf.toString().toByteArray())
                             if (cert != null && certSha256(cert).replace(":", "").equals(expectedSha256Compact, ignoreCase = true)) {
-                                return true
+                                matchedPids.add(curPid)
                             }
                         }
                         buf.clear()
+                        curPid = ""
                         inBlock = false
                         continue
                     }
                     if (inBlock) buf.append(line).append('\n')
+                }
+                if (checkedPids.isNotEmpty() && matchedPids.contains("1") && matchedPids.containsAll(checkedPids)) {
+                    return true
                 }
             }
         }
@@ -400,9 +488,15 @@ object CertManager {
     private fun detectRootFramework(): String {
         val out = runRootCommand(
             """
-            if command -v magisk >/dev/null 2>&1 || [ -d /data/adb/magisk ]; then echo "magisk"
-            elif command -v ksud >/dev/null 2>&1 || [ -x /data/adb/ksud ] || [ -d /data/adb/ksu ]; then echo "ksu"
-            elif command -v apd >/dev/null 2>&1 || [ -x /data/adb/apd ] || [ -d /data/adb/ap ]; then echo "apatch"
+            SU_V=$(su -v 2>/dev/null || true)
+            case "${'$'}SU_V" in
+              *[Kk]ernel[Ss][Uu]*|*[Ss]uki[Ss][Uu]*|*KSU*|*MKSU*) echo "ksu"; exit 0 ;;
+              *[Aa][Pp]atch*|*[Kk]ernel[Pp]atch*) echo "apatch"; exit 0 ;;
+              *[Mm]agisk*|*[Kk]itsune*|*[Dd]elta*) echo "magisk"; exit 0 ;;
+            esac
+            if command -v ksud >/dev/null 2>&1 || [ -x /data/adb/ksud ] || [ -x /data/adb/ksu/bin/ksud ] || [ -d /data/adb/ksu ]; then echo "ksu"
+            elif command -v apd >/dev/null 2>&1 || [ -x /data/adb/apd ] || [ -x /data/adb/ap/bin/apd ] || [ -d /data/adb/ap ]; then echo "apatch"
+            elif command -v magisk >/dev/null 2>&1 || [ -x /sbin/magisk ] || [ -x /debug_ramdisk/magisk ] || [ -d /data/adb/magisk ]; then echo "magisk"
             else echo "root"; fi
             """.trimIndent()
         ).second.trim()
@@ -416,6 +510,8 @@ object CertManager {
         val script = """
             MOD="$MODULE_DIR"
             STORE="$MODULE_STORE_DIR"
+            LEGACY="$MODULE_LEGACY_CERTS_DIR"
+            echo "KERNEL_BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
             if [ -d "${'$'}MOD" ]; then
               echo "MOD_PRESENT=1"
               if [ -f "${'$'}MOD/remove" ]; then echo "MOD_STATE=pending_remove"
@@ -432,12 +528,26 @@ object CertManager {
               if [ -f "${'$'}MOD/module.prop" ]; then
                 grep -E '^(version|versionCode)=' "${'$'}MOD/module.prop" 2>/dev/null || true
               fi
+              if [ -f "$MODULE_LIB" ]; then
+                CAP=$(grep -m1 '^QING_MOD_CAP_VERSION=' "$MODULE_LIB" 2>/dev/null | cut -d= -f2 | tr -dc '0-9')
+                [ -n "${'$'}CAP" ] && echo "MOD_CAP_VER=${'$'}CAP"
+                sed 's/#.*//' "$MODULE_LIB" 2>/dev/null | grep -qE 'exec 9>|flock -n' && echo "MOD_LEGACY_LOCK=1"
+              fi
             else
               echo "MOD_PRESENT=0"
               echo "MOD_STATE=not_installed"
             fi
+            SCAN_DIR=""
             if [ -d "${'$'}STORE" ]; then
               for f in "${'$'}STORE"/*; do
+                [ -f "${'$'}f" ] && { SCAN_DIR="${'$'}STORE"; break; }
+              done
+            fi
+            if [ -z "${'$'}SCAN_DIR" ] && [ -d "${'$'}LEGACY" ]; then
+              SCAN_DIR="${'$'}LEGACY"
+            fi
+            if [ -n "${'$'}SCAN_DIR" ]; then
+              for f in "${'$'}SCAN_DIR"/*; do
                 [ -f "${'$'}f" ] || continue
                 bn=${'$'}(basename "${'$'}f")
                 echo "___CERT_BEGIN___:${'$'}bn"
@@ -455,6 +565,9 @@ object CertManager {
         var state = "not_installed"
         var ver = ""
         var verCode = 0
+        var kernelBootId = ""
+        var capVersion = 0
+        var hasLegacyLock = false
         var ctlChecked = false
         var inactiveCount = 0
         val inactiveNames = HashSet<String>()
@@ -488,10 +601,13 @@ object CertManager {
             }
             val t = line.trim()
             when {
+                t.startsWith("KERNEL_BOOT_ID=") -> kernelBootId = t.removePrefix("KERNEL_BOOT_ID=").trim()
                 t == "MOD_PRESENT=1" -> installed = true
                 t.startsWith("MOD_STATE=") -> state = t.removePrefix("MOD_STATE=")
                 t.startsWith("version=") -> ver = t.removePrefix("version=")
                 t.startsWith("versionCode=") -> verCode = t.removePrefix("versionCode=").toIntOrNull() ?: 0
+                t.startsWith("MOD_CAP_VER=") -> capVersion = t.removePrefix("MOD_CAP_VER=").toIntOrNull() ?: 0
+                t == "MOD_LEGACY_LOCK=1" -> hasLegacyLock = true
                 t.startsWith("CTL_inactive=") -> {
                     ctlChecked = true
                     inactiveCount = t.removePrefix("CTL_inactive=").trim().toIntOrNull() ?: 0
@@ -511,7 +627,20 @@ object CertManager {
                 .thenByDescending { it["stale"] == true }
                 .thenBy { (it["fileName"] as? String).orEmpty() }
         )
-        return ModuleInspectResult(installed, state, ver, verCode, currentInMod, certs, ctlChecked, inactiveCount, inactiveNames)
+        return ModuleInspectResult(
+            installed = installed,
+            state = state,
+            version = ver,
+            versionCode = verCode,
+            currentCAInModule = currentInMod,
+            certs = certs,
+            ctlChecked = ctlChecked,
+            inactiveCount = inactiveCount,
+            inactiveNames = inactiveNames,
+            kernelBootId = kernelBootId,
+            capVersion = capVersion,
+            hasLegacyLock = hasLegacyLock,
+        )
     }
 
     /**
@@ -584,11 +713,14 @@ object CertManager {
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val notAfter = fmt.format(cert.notAfter)
         val expired = Date().after(cert.notAfter)
-        val isCurrent = currentSha256Compact.isNotEmpty() && sha.equals(currentSha256Compact, ignoreCase = true)
+        val actualHash8 = computeAndroidCertHash(cert).substringBefore(".").lowercase(Locale.US)
+        val fileHash8 = fileName.trim().substringBefore(".").lowercase(Locale.US)
+        val hashMismatch = HASH8_REGEX.matches(fileHash8) && fileHash8 != actualHash8
+        val isCurrent = !hashMismatch && currentSha256Compact.isNotEmpty() && sha.equals(currentSha256Compact, ignoreCase = true)
         val ownerLabel = knownOwners[sha].orEmpty()
-        val isKnownDesktop = !isCurrent && ownerLabel.isNotEmpty()
+        val isKnownDesktop = !hashMismatch && !isCurrent && ownerLabel.isNotEmpty()
         val isQing = cn.contains("qing", ignoreCase = true) || cert.subjectX500Principal.name.contains("O=qing", ignoreCase = true)
-        val stale = expired || (isQing && !isCurrent && !isKnownDesktop)
+        val stale = expired || (isQing && (hashMismatch || (!isCurrent && !isKnownDesktop)))
         return mapOf(
             "fileName" to fileName,
             "subjectCN" to cn.ifEmpty { "Unknown certificate" },
@@ -599,6 +731,7 @@ object CertManager {
             "isKnownDesktopCA" to isKnownDesktop,
             "isQingCA" to isQing,
             "expired" to expired,
+            "hashMismatch" to hashMismatch,
             "stale" to stale,
         )
     }
@@ -644,8 +777,11 @@ object CertManager {
         }
 
         val curCert = parsePemCert(pemBytes)
-        val finalHashFile = hashFileName.ifBlank {
-            if (curCert != null) computeAndroidCertHash(curCert) else ""
+        // 始终以证书本体派生 subject_hash_old，防止上游旧缓存哈希写错模块证书名
+        val finalHashFile = if (curCert != null) {
+            computeAndroidCertHash(curCert)
+        } else {
+            hashFileName.trim()
         }
         if (finalHashFile.isBlank() || !CERT_FILE_REGEX.matches(finalHashFile) || pemBytes.isEmpty()) {
             val detail = "hash=$finalHashFile, bytes=${pemBytes.size}"
@@ -668,21 +804,35 @@ object CertManager {
             ensureModuleScriptsCompatible(ctx, modInfo.versionCode)
             onProgress?.invoke("hot_mount", 0.68, finalHashFile)
             val tmp = File(ctx.cacheDir, "qing-mod-ca-$hash8.pem")
-            tmp.writeBytes(pemBytes)
-            val cmd = """
-                if [ -x "$MODULE_CTL" ]; then
-                  sh "$MODULE_CTL" put "$hash8" "${tmp.absolutePath}"
-                else
-                  mkdir -p "$MODULE_STORE_DIR" && cp -f "${tmp.absolutePath}" "$MODULE_STORE_DIR/$finalHashFile" && chmod 644 "$MODULE_STORE_DIR/$finalHashFile"
-                fi
-            """.trimIndent()
-            var step = 0
-            val (rc, out) = runRootCommandStreaming(cmd) { line ->
-                step++
-                val pct = (0.70 + (step * 0.04)).coerceAtMost(0.94)
-                onProgress?.invoke("hot_mount", pct, line)
+            try {
+                tmp.writeBytes(pemBytes)
+                tmp.setReadable(true, false)
+                val cmd = """
+                    STAGE="/data/local/tmp/.qing-put-${'$'}${'$'}.pem"
+                    trap 'rm -f "${'$'}STAGE"' EXIT
+                    cp -f "${tmp.absolutePath}" "${'$'}STAGE" && chmod 644 "${'$'}STAGE"
+                    if [ -x "$MODULE_CTL" ]; then
+                      sh "$MODULE_CTL" put "$hash8" "${'$'}STAGE"
+                    else
+                      mkdir -p "$MODULE_STORE_DIR" && cp -f "${'$'}STAGE" "$MODULE_STORE_DIR/$finalHashFile" && chmod 644 "$MODULE_STORE_DIR/$finalHashFile"
+                    fi
+                """.trimIndent()
+                var step = 0
+                val (rc, out) = runRootCommandStreaming(cmd) { line ->
+                    step++
+                    val pct = (0.70 + (step * 0.04)).coerceAtMost(0.94)
+                    onProgress?.invoke("hot_mount", pct, line)
+                }
+                if (rc == 0 && curSha.isNotEmpty()) {
+                    QingPrefs.removeDirectSystemCertRecord(ctx, curSha, modInfo.kernelBootId)
+                }
+                return Triple(rc, rc == 0, out.trim())
+            } finally {
+                try {
+                    tmp.delete()
+                } catch (_: Exception) {
+                }
             }
-            return Triple(rc, rc == 0, out.trim())
         }
 
         when (act) {
@@ -761,7 +911,13 @@ object CertManager {
                             it["isKnownDesktopCA"] != true
                     }
                     .mapNotNull { it["fileName"] as? String }
-                if (!modInfo.installed || forceReinstall || modInfo.versionCode < MODULE_HOTPATCH_MIN_VERSION_CODE) {
+                // 已激活且主版本布局兼容的模块可直接热更新脚本与证书（免重启），
+                // 仅未安装、强制重刷、非 active 或主版本布局落后的老模块才走完整刷包并提示重启。
+                val requiresFullReflash = !modInfo.installed ||
+                    forceReinstall ||
+                    modInfo.state != "active" ||
+                    modInfo.versionCode < MODULE_HOTPATCH_MIN_VERSION_CODE
+                if (requiresFullReflash) {
                     if (staleOnly.isNotEmpty()) {
                         onProgress?.invoke("clean_stale", 0.34, "${staleOnly.size}")
                         deleteStaleCerts(ctx, staleOnly, force = true)
@@ -810,11 +966,18 @@ object CertManager {
     }
 
     /**
-     * 在线热修补已安装模块的 bin/lib.sh、bin/ctl.sh（修复 Android mksh 下 exec 9> + flock 报 Bad file descriptor）。
-     * 免重刷、免重启，修补完成后紧接着执行 ctl.sh put/rm 即可立即热生效。
+     * 在线热修补已安装模块的 bin/lib.sh、bin/ctl.sh、post-fs-data.sh：
+     * - 修复旧版 Android mksh 下 exec 9> + flock 报 Bad file descriptor；
+     * - 同步补齐 pid=1 命名空间切换、Android 8–13 统一 tmpfs 挂载与直装会话共存能力。
      */
     private fun ensureModuleScriptsCompatible(ctx: Context, installedVersionCode: Int = 0) {
-        val (checkRc, _) = runRootCommand("""[ -f "$MODULE_LIB" ] && grep -qE 'exec 9>|flock -n' "$MODULE_LIB" """)
+        val (checkRc, _) = runRootCommand(
+            """
+            [ -f "$MODULE_LIB" ] && {
+              sed 's/#.*//' "$MODULE_LIB" 2>/dev/null | grep -qE 'exec 9>|flock -n' || ! grep -q '^QING_MOD_CAP_VERSION=$MODULE_TARGET_CAP_VERSION' "$MODULE_LIB"
+            }
+            """.trimIndent()
+        )
         if (checkRc != 0) return
 
         val filesToExtract = mutableMapOf(
@@ -836,6 +999,7 @@ object CertManager {
                             val safe = entry.name.replace("/", "_")
                             val tmp = File(ctx.cacheDir, "qing-hotpatch-$safe")
                             tmp.writeBytes(zin.readBytes())
+                            tmp.setReadable(true, false)
                             extracted[entry.name] = tmp
                         }
                         zin.closeEntry()
@@ -847,6 +1011,7 @@ object CertManager {
 
             val sb = StringBuilder()
             sb.append("rm -f /data/adb/cacerts-store/state/.lock 2>/dev/null || true\n")
+            sb.append("rm -rf \"$MODULE_DIR/system\" 2>/dev/null || true\n")
             for ((entryName, meta) in filesToExtract) {
                 val tmp = extracted[entryName] ?: continue
                 val (destPath, mode) = meta
@@ -929,25 +1094,119 @@ object CertManager {
         if (valid.isEmpty()) {
             return mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_no_valid_selected))
         }
-        // 非显式强制确认时，拦截对本机当前 CA 与已配对桌面端有效 CA 的误删
-        if (!force && (currentPemBytes.isNotEmpty() || knownOwners.isNotEmpty())) {
-            val curCert = if (currentPemBytes.isNotEmpty()) parsePemCert(currentPemBytes) else null
-            val curSha = if (curCert != null) certSha256(curCert).replace(":", "").uppercase(Locale.US) else ""
-            val modInfo = inspectCertModule(curSha, knownOwners)
-            val protectedByName = HashMap<String, String>()
-            for (c in modInfo.certs) {
-                val fn = (c["fileName"] as? String).orEmpty()
-                if (fn.isEmpty() || c["expired"] == true) continue
-                if (c["isCurrentCA"] == true) {
-                    protectedByName[fn] = QingLocaleHelper.getString(ctx, R.string.cert_owner_local_current)
-                } else if (c["isKnownDesktopCA"] == true) {
-                    val label = (c["ownerLabel"] as? String).orEmpty().ifEmpty { QingLocaleHelper.getString(ctx, R.string.cert_owner_desktop_paired) }
-                    protectedByName[fn] = label
+        // 非显式强制确认时，按“路径+内容指纹+文件名哈希一致性”逐副本判定保护，
+        // 防止 /apex/<hash>.0 的错名旧证与模块内同名的有效桌面端 CA（如 72981d00.0）互相误伤或误拦。
+        val protectedOwners = HashMap<String, String>()
+        if (!force) {
+            for ((k, v) in knownOwners) {
+                val nk = k.replace(":", "").trim().uppercase(Locale.US)
+                if (nk.isNotEmpty()) protectedOwners[nk] = v
+            }
+            if (currentPemBytes.isNotEmpty()) {
+                val curCert = parsePemCert(currentPemBytes)
+                val curSha = if (curCert != null) certSha256(curCert).replace(":", "").uppercase(Locale.US) else ""
+                if (curSha.isNotEmpty()) {
+                    protectedOwners[curSha] = QingLocaleHelper.getString(ctx, R.string.cert_owner_local_current)
                 }
             }
-            val blocked = valid.filter { protectedByName.containsKey(it) }
-            if (blocked.isNotEmpty()) {
-                val desc = blocked.joinToString("、") { "$it（${protectedByName[it]}）" }
+        }
+        val protectedPathsByName = HashMap<String, Set<String>>()
+        val blockedDesc = ArrayList<String>()
+        if (!force && protectedOwners.isNotEmpty()) {
+            val namesExpr = valid.joinToString(" ") { "\"$it\"" }
+            val probeScript = """
+                NS_BIN=""
+                if [ -x /system/bin/nsenter ]; then
+                  NS_BIN="/system/bin/nsenter"
+                else
+                  for bb in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox; do
+                    if [ -x "${'$'}bb" ] && "${'$'}bb" nsenter --help >/dev/null 2>&1; then
+                      NS_BIN="${'$'}bb nsenter"
+                      break
+                    fi
+                  done
+                fi
+                dump_file() {
+                  local tag="${'$'}1" p="${'$'}2"
+                  if [ -f "${'$'}p" ]; then
+                    echo "___P_BEGIN___:${'$'}tag"
+                    cat "${'$'}p" 2>/dev/null || true
+                    echo ""
+                    echo "___P_END___"
+                  fi
+                }
+                for n in $namesExpr; do
+                  dump_file "mod:${'$'}n" "$MODULE_STORE_DIR/${'$'}n"
+                  dump_file "leg:${'$'}n" "$MODULE_LEGACY_CERTS_DIR/${'$'}n"
+                  if [ -n "${'$'}NS_BIN" ]; then
+                    ${'$'}NS_BIN -t 1 -m -- /system/bin/sh -c "
+                      if [ -f \"/apex/com.android.conscrypt/cacerts/${'$'}n\" ]; then
+                        echo \"___P_BEGIN___:apex:${'$'}n\"
+                        cat \"/apex/com.android.conscrypt/cacerts/${'$'}n\" 2>/dev/null || true
+                        echo \"\"
+                        echo \"___P_END___\"
+                      fi
+                      if [ -f \"/system/etc/security/cacerts/${'$'}n\" ]; then
+                        echo \"___P_BEGIN___:sys:${'$'}n\"
+                        cat \"/system/etc/security/cacerts/${'$'}n\" 2>/dev/null || true
+                        echo \"\"
+                        echo \"___P_END___\"
+                      fi
+                    " 2>/dev/null || true
+                  else
+                    dump_file "apex:${'$'}n" "/apex/com.android.conscrypt/cacerts/${'$'}n"
+                    dump_file "sys:${'$'}n" "/system/etc/security/cacerts/${'$'}n"
+                  fi
+                done
+            """.trimIndent()
+            val (_, probeOut) = runRootCommand(probeScript)
+            val existingByName = HashMap<String, MutableSet<String>>()
+            val protLocsByName = HashMap<String, MutableMap<String, String>>()
+            var curTag = ""
+            val pBuf = StringBuilder()
+            var inBlock = false
+            for (rawLine in probeOut.lines()) {
+                val line = rawLine.trimEnd('\r')
+                if (line.startsWith("___P_BEGIN___:")) {
+                    curTag = line.removePrefix("___P_BEGIN___:").trim()
+                    pBuf.clear()
+                    inBlock = true
+                    continue
+                }
+                if (line == "___P_END___") {
+                    if (inBlock && curTag.contains(":")) {
+                        val loc = curTag.substringBefore(":")
+                        val fn = curTag.substringAfter(":")
+                        existingByName.getOrPut(fn) { LinkedHashSet() }.add(loc)
+                        val cert = parsePemCert(pBuf.toString().toByteArray())
+                        if (cert != null && !Date().after(cert.notAfter)) {
+                            val sha = certSha256(cert).replace(":", "").uppercase(Locale.US)
+                            val owner = protectedOwners[sha]
+                            val expectedH8 = computeAndroidCertHash(cert).substringBefore(".").lowercase(Locale.US)
+                            val fileH8 = fn.substringBefore(".").lowercase(Locale.US)
+                            if (owner != null && fileH8 == expectedH8) {
+                                protLocsByName.getOrPut(fn) { LinkedHashMap() }[loc] = owner
+                            }
+                        }
+                    }
+                    curTag = ""
+                    pBuf.clear()
+                    inBlock = false
+                    continue
+                }
+                if (inBlock) pBuf.append(line).append('\n')
+            }
+            for (name in valid) {
+                val exists = existingByName[name].orEmpty()
+                val prots = protLocsByName[name].orEmpty()
+                protectedPathsByName[name] = prots.keys
+                if (exists.isNotEmpty() && prots.size == exists.size) {
+                    val label = prots.values.firstOrNull().orEmpty()
+                    blockedDesc.add("$name（$label）")
+                }
+            }
+            if (blockedDesc.isNotEmpty()) {
+                val desc = blockedDesc.joinToString("、")
                 return mapOf(
                     "ok" to false,
                     "blockedProtected" to true,
@@ -956,23 +1215,85 @@ object CertManager {
             }
         }
         ensureModuleScriptsCompatible(ctx, 0)
+        val tmpPh = extractPlaceholderPem(ctx)
+        tmpPh?.setReadable(true, false)
+        val phPathEsc = tmpPh?.absolutePath.orEmpty()
         var removed = 0
         val errors = ArrayList<String>()
+        try {
         for (name in valid) {
+            val skipLocs = protectedPathsByName[name].orEmpty()
+            val delMod = if (skipLocs.contains("mod")) 0 else 1
+            val delLeg = if (skipLocs.contains("leg")) 0 else 1
+            val delApex = if (skipLocs.contains("apex")) 0 else 1
+            val delSys = if (skipLocs.contains("sys")) 0 else 1
+            val h8 = name.substringBefore(".").lowercase(Locale.US)
+            val isSlot0 = name.endsWith(".0")
             val cmd = """
                 DEL=0
-                if [ -f "$MODULE_STORE_DIR/$name" ]; then
-                  if [ -x "$MODULE_CTL" ]; then sh "$MODULE_CTL" rm "$name" && DEL=1; else rm -f "$MODULE_STORE_DIR/$name" && DEL=1; fi
-                fi
-                if [ -f "/apex/com.android.conscrypt/cacerts/$name" ]; then
-                  for pid in 1 $(pidof zygote zygote64 system_server 2>/dev/null) ${'$'}${'$'}; do
-                    [ -e "/proc/${'$'}pid/ns/mnt" ] || continue
-                    nsenter -t "${'$'}pid" -m -- rm -f "/apex/com.android.conscrypt/cacerts/$name" 2>/dev/null && DEL=1 || true
+                NS_BIN=""
+                if [ -x /system/bin/nsenter ]; then
+                  NS_BIN="/system/bin/nsenter"
+                else
+                  for bb in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox; do
+                    if [ -x "${'$'}bb" ] && "${'$'}bb" nsenter --help >/dev/null 2>&1; then
+                      NS_BIN="${'$'}bb nsenter"
+                      break
+                    fi
                   done
                 fi
-                if [ -f "/system/etc/security/cacerts/$name" ]; then
-                  mount -o rw,remount /system 2>/dev/null || mount -o rw,remount / 2>/dev/null || true
-                  rm -f "/system/etc/security/cacerts/$name" 2>/dev/null && DEL=1 || true
+                PH_SRC="$phPathEsc"
+                if [ "$delMod" = "1" ] && [ -f "$MODULE_STORE_DIR/$name" ]; then
+                  if [ -x "$MODULE_CTL" ]; then sh "$MODULE_CTL" rm "$name" && DEL=1; else rm -f "$MODULE_STORE_DIR/$name" && DEL=1; fi
+                fi
+                if [ "$delLeg" = "1" ] && [ -f "$MODULE_LEGACY_CERTS_DIR/$name" ]; then
+                  rm -f "$MODULE_LEGACY_CERTS_DIR/$name" 2>/dev/null && DEL=1 || true
+                fi
+                if [ -f "$MODULE_DIRECT_SESSION_DIR/$name" ]; then
+                  rm -f "$MODULE_DIRECT_SESSION_DIR/$name" 2>/dev/null && DEL=1 || true
+                fi
+                if [ "$delApex" = "1" ]; then
+                  clean_apex_in_cur_ns() {
+                    local f="/apex/com.android.conscrypt/cacerts/$name"
+                    [ -f "${'$'}f" ] || return 1
+                    if [ "${if (isSlot0) "1" else "0"}" = "1" ] && [ -f "/apex/com.android.conscrypt/cacerts/$h8.1" ] && [ -n "${'$'}PH_SRC" ] && [ -f "${'$'}PH_SRC" ]; then
+                      cp -f "${'$'}PH_SRC" "${'$'}f" 2>/dev/null && chmod 0644 "${'$'}f" 2>/dev/null && return 0
+                    fi
+                    rm -f "${'$'}f" 2>/dev/null
+                  }
+                  if [ -n "${'$'}NS_BIN" ]; then
+                    for pid in 1 $(pidof zygote zygote64 system_server 2>/dev/null) ${'$'}${'$'}; do
+                      [ -e "/proc/${'$'}pid/ns/mnt" ] || continue
+                      ${'$'}NS_BIN -t "${'$'}pid" -m -- /system/bin/sh -c '
+                        f="/apex/com.android.conscrypt/cacerts/${'$'}1"
+                        h8="${'$'}2"
+                        is0="${'$'}3"
+                        ph="${'$'}4"
+                        [ -f "${'$'}f" ] || exit 1
+                        if [ "${'$'}is0" = "1" ] && [ -f "/apex/com.android.conscrypt/cacerts/${'$'}h8.1" ] && [ -n "${'$'}ph" ] && [ -f "${'$'}ph" ]; then
+                          cp -f "${'$'}ph" "${'$'}f" 2>/dev/null && chmod 0644 "${'$'}f" 2>/dev/null && exit 0
+                        fi
+                        rm -f "${'$'}f" 2>/dev/null || exit 1
+                        if [ "${'$'}is0" = "0" ] && [ -f "/apex/com.android.conscrypt/cacerts/${'$'}h8.0" ] && [ ! -f "/apex/com.android.conscrypt/cacerts/${'$'}h8.1" ] && [ -n "${'$'}ph" ] && cmp -s "/apex/com.android.conscrypt/cacerts/${'$'}h8.0" "${'$'}ph" 2>/dev/null; then
+                          rm -f "/apex/com.android.conscrypt/cacerts/${'$'}h8.0" 2>/dev/null || true
+                        fi
+                        exit 0
+                      ' _ "$name" "$h8" "${if (isSlot0) "1" else "0"}" "${'$'}PH_SRC" 2>/dev/null && DEL=1 || true
+                    done
+                  else
+                    clean_apex_in_cur_ns && DEL=1 || true
+                  fi
+                fi
+                if [ "$delSys" = "1" ] && [ -f "/system/etc/security/cacerts/$name" ]; then
+                  if [ -n "${'$'}NS_BIN" ]; then
+                    ${'$'}NS_BIN -t 1 -m -- rm -f "/system/etc/security/cacerts/$name" 2>/dev/null && DEL=1 || {
+                      mount -o rw,remount /system 2>/dev/null || mount -o rw,remount / 2>/dev/null || true
+                      rm -f "/system/etc/security/cacerts/$name" 2>/dev/null && DEL=1 || true
+                    }
+                  else
+                    mount -o rw,remount /system 2>/dev/null || mount -o rw,remount / 2>/dev/null || true
+                    rm -f "/system/etc/security/cacerts/$name" 2>/dev/null && DEL=1 || true
+                  fi
                 fi
                 [ "${'$'}DEL" = "1" ] && echo "REMOVED" || exit 1
             """.trimIndent()
@@ -981,6 +1302,12 @@ object CertManager {
                 removed++
             } else {
                 errors.add("$name: ${out.trim()}")
+            }
+        }
+        } finally {
+            try {
+                tmpPh?.delete()
+            } catch (_: Exception) {
             }
         }
         return if (removed > 0) {
@@ -1042,56 +1369,96 @@ object CertManager {
     ): Map<String, Any> {
         onProgress?.invoke("flash_module", 0.58, framework.ifEmpty { "root" })
         val tmpZip = File(ctx.cacheDir, "qing-cert-module.zip")
-        tmpZip.writeBytes(zipBytes)
-        val p = tmpZip.absolutePath
-        val cmd = when (framework) {
-            "magisk" -> """if command -v magisk >/dev/null 2>&1; then magisk --install-module "$p"; elif command -v ksud >/dev/null 2>&1; then ksud module install "$p"; elif command -v apd >/dev/null 2>&1; then apd module install "$p"; else echo "__NO_CLI__"; exit 127; fi"""
-            "ksu" -> """if command -v ksud >/dev/null 2>&1; then ksud module install "$p"; elif [ -x /data/adb/ksud ]; then /data/adb/ksud module install "$p"; elif command -v magisk >/dev/null 2>&1; then magisk --install-module "$p"; else echo "__NO_CLI__"; exit 127; fi"""
-            "apatch" -> """if command -v apd >/dev/null 2>&1; then apd module install "$p"; elif [ -x /data/adb/apd ]; then /data/adb/apd module install "$p"; elif command -v magisk >/dev/null 2>&1; then magisk --install-module "$p"; else echo "__NO_CLI__"; exit 127; fi"""
-            else -> """if command -v magisk >/dev/null 2>&1; then magisk --install-module "$p"; elif command -v ksud >/dev/null 2>&1; then ksud module install "$p"; elif [ -x /data/adb/ksud ]; then /data/adb/ksud module install "$p"; elif command -v apd >/dev/null 2>&1; then apd module install "$p"; elif [ -x /data/adb/apd ]; then /data/adb/apd module install "$p"; else echo "__NO_CLI__"; exit 127; fi"""
-        }
-        var lineCount = 0
-        val (rc, out) = runRootCommandStreaming(cmd) { rawLine ->
-            val clean = rawLine.trim()
-            if (clean.isEmpty() || clean == "__NO_CLI__") return@runRootCommandStreaming
-            lineCount++
-            // 按真实输出行数渐进推进至 0.95，避免长时间停在固定百分比造成假死感。
-            val pct = (0.60 + 0.35 * (1.0 - Math.exp(-lineCount / 10.0))).coerceAtMost(0.95)
-            onProgress?.invoke("flash_module", pct, clean)
-        }
-        if (rc == 0) {
-            onProgress?.invoke("done", 1.0, certFileName)
-            return mapOf(
-                "ok" to true,
-                "needsReboot" to true,
-                "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_module_flashed, MODULE_TARGET_VERSION, certFileName),
-                "detail" to out.trim(),
-            )
-        }
-        if (out.contains("__NO_CLI__")) {
-            val saved = saveToDownloads(ctx, zipBytes, "qing-cert-module.zip", "application/zip")
-            onProgress?.invoke("failed", 0.95, saved)
+        try {
+            tmpZip.writeBytes(zipBytes)
+            tmpZip.setReadable(true, false)
+            val src = tmpZip.absolutePath
+            val installOrder = when (framework) {
+                "magisk" -> "try_magisk || try_ksu || try_apatch"
+                "ksu" -> "try_ksu || try_apatch || try_magisk"
+                "apatch" -> "try_apatch || try_ksu || try_magisk"
+                else -> "try_ksu || try_apatch || try_magisk"
+            }
+            val cmd = """
+                Z="/data/local/tmp/.qing-mod-${'$'}${'$'}.zip"
+                trap 'rm -f "${'$'}Z"' EXIT
+                cp -f "$src" "${'$'}Z" && chmod 644 "${'$'}Z" || exit 1
+                try_magisk() {
+                  if command -v magisk >/dev/null 2>&1; then magisk --install-module "${'$'}Z"; return ${'$'}?; fi
+                  if [ -x /sbin/magisk ]; then /sbin/magisk --install-module "${'$'}Z"; return ${'$'}?; fi
+                  if [ -x /debug_ramdisk/magisk ]; then /debug_ramdisk/magisk --install-module "${'$'}Z"; return ${'$'}?; fi
+                  return 127
+                }
+                try_ksu() {
+                  if command -v ksud >/dev/null 2>&1; then ksud module install "${'$'}Z"; return ${'$'}?; fi
+                  if [ -x /data/adb/ksud ]; then /data/adb/ksud module install "${'$'}Z"; return ${'$'}?; fi
+                  if [ -x /data/adb/ksu/bin/ksud ]; then /data/adb/ksu/bin/ksud module install "${'$'}Z"; return ${'$'}?; fi
+                  return 127
+                }
+                try_apatch() {
+                  if command -v apd >/dev/null 2>&1; then PATH="/data/adb/ap/bin:${'$'}PATH" apd module install "${'$'}Z"; return ${'$'}?; fi
+                  if [ -x /data/adb/apd ]; then PATH="/data/adb/ap/bin:${'$'}PATH" /data/adb/apd module install "${'$'}Z"; return ${'$'}?; fi
+                  if [ -x /data/adb/ap/bin/apd ]; then PATH="/data/adb/ap/bin:${'$'}PATH" /data/adb/ap/bin/apd module install "${'$'}Z"; return ${'$'}?; fi
+                  return 127
+                }
+                RC=127
+                for fn in $(echo "$installOrder" | tr '|' ' '); do
+                  [ "${'$'}fn" = "try_magisk" ] || [ "${'$'}fn" = "try_ksu" ] || [ "${'$'}fn" = "try_apatch" ] || continue
+                  ${'$'}fn
+                  RC=${'$'}?
+                  [ "${'$'}RC" -ne 127 ] && exit "${'$'}RC"
+                done
+                echo "__NO_CLI__"
+                exit 127
+            """.trimIndent()
+            var lineCount = 0
+            val (rc, out) = runRootCommandStreaming(cmd) { rawLine ->
+                val clean = rawLine.trim()
+                if (clean.isEmpty() || clean == "__NO_CLI__") return@runRootCommandStreaming
+                lineCount++
+                // 按真实输出行数渐进推进至 0.95，避免长时间停在固定百分比造成假死感。
+                val pct = (0.60 + 0.35 * (1.0 - Math.exp(-lineCount / 10.0))).coerceAtMost(0.95)
+                onProgress?.invoke("flash_module", pct, clean)
+            }
+            if (rc == 0) {
+                onProgress?.invoke("done", 1.0, certFileName)
+                return mapOf(
+                    "ok" to true,
+                    "needsReboot" to true,
+                    "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_module_flashed, MODULE_TARGET_VERSION, certFileName),
+                    "detail" to out.trim(),
+                )
+            }
+            if (out.contains("__NO_CLI__")) {
+                val saved = saveToDownloads(ctx, zipBytes, "qing-cert-module.zip", "application/zip")
+                onProgress?.invoke("failed", 0.95, saved)
+                return mapOf(
+                    "ok" to false,
+                    "manualFallback" to true,
+                    "needsReboot" to true,
+                    "errorCode" to "module_no_cli",
+                    "exitCode" to rc,
+                    "savedPath" to saved,
+                    "errorDetail" to saved,
+                    "error" to QingLocaleHelper.getString(ctx, R.string.cert_msg_module_saved_manual, saved),
+                )
+            }
+            val errDetail = out.trim()
+            val errCode = classifyModuleFlashError(rc, errDetail)
+            onProgress?.invoke("failed", 0.95, errDetail)
             return mapOf(
                 "ok" to false,
-                "manualFallback" to true,
-                "needsReboot" to true,
-                "errorCode" to "module_no_cli",
+                "errorCode" to errCode,
                 "exitCode" to rc,
-                "savedPath" to saved,
-                "errorDetail" to saved,
-                "error" to QingLocaleHelper.getString(ctx, R.string.cert_msg_module_saved_manual, saved),
+                "errorDetail" to errDetail,
+                "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_module_flash, rc, errDetail),
             )
+        } finally {
+            try {
+                tmpZip.delete()
+            } catch (_: Exception) {
+            }
         }
-        val errDetail = out.trim()
-        val errCode = classifyModuleFlashError(rc, errDetail)
-        onProgress?.invoke("failed", 0.95, errDetail)
-        return mapOf(
-            "ok" to false,
-            "errorCode" to errCode,
-            "exitCode" to rc,
-            "errorDetail" to errDetail,
-            "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_module_flash, rc, errDetail),
-        )
     }
 
     fun rebootDevice(): Map<String, Any> {
@@ -1164,6 +1531,19 @@ object CertManager {
         return "%08x.0".format(Locale.US, hash)
     }
 
+    /**
+     * 校验 AndroidCAStore 的 system: 别名文件名是否与证书真实 subject_hash_old 一致。
+     * Conscrypt TLS 握手仅按 <subject_hash_old>.* 查找根证书，错名证书虽会被 aliases() 列出但无法用于解密。
+     */
+    internal fun isCanonicalSystemAlias(alias: String, expectedHash8: String): Boolean {
+        if (!alias.startsWith("system:", ignoreCase = true)) return false
+        val fileName = alias.substringAfter(":", "").trim()
+        if (!CERT_FILE_REGEX.matches(fileName)) return false
+        val aliasHash8 = fileName.substringBefore(".").lowercase(Locale.US)
+        val normExpected = expectedHash8.trim().substringBefore(".").lowercase(Locale.US)
+        return HASH8_REGEX.matches(normExpected) && aliasHash8 == normExpected
+    }
+
     private fun loadAndroidCAStoreShas(): Pair<Set<String>, Set<String>> {
         val userOut = HashSet<String>()
         val systemOut = HashSet<String>()
@@ -1178,7 +1558,10 @@ object CertManager {
                 if (alias.startsWith("user:", ignoreCase = true)) {
                     userOut.add(sha)
                 } else if (alias.startsWith("system:", ignoreCase = true)) {
-                    systemOut.add(sha)
+                    val expectedHash8 = computeAndroidCertHash(cert).substringBefore(".")
+                    if (isCanonicalSystemAlias(alias, expectedHash8)) {
+                        systemOut.add(sha)
+                    }
                 }
             }
         } catch (_: Exception) {
@@ -1276,81 +1659,906 @@ object CertManager {
         }
     }
 
+    private fun extractPlaceholderPem(ctx: Context): File? {
+        return try {
+            ctx.assets.open(MODULE_ASSET_NAME).use { assetIn ->
+                ZipInputStream(assetIn).use { zin ->
+                    var entry = zin.nextEntry
+                    while (entry != null) {
+                        if (!entry.isDirectory && entry.name == "bin/slot-placeholder.pem") {
+                            val out = File(ctx.cacheDir, "qing-slot-placeholder.pem")
+                            out.writeBytes(zin.readBytes())
+                            return out
+                        }
+                        zin.closeEntry()
+                        entry = zin.nextEntry
+                    }
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /**
-     * Root 环境下直装系统级证书（Android 14+ APEX tmpfs 叠加挂载，Android 13- 直写 /system）。
+     * Root 环境下直装系统级证书（复用证书模块同款挂载机制）：
+     * - 切入全局 pid=1 挂载命名空间执行，规避 Magisk/KernelSU/APatch 的 su 隔离命名空间；
+     * - 单次 tmpfs 暂存 + mount --bind 分发，Android 14+ 同步维护 /apex 槽位错位与 /system 双路径；
+     * - Android 13- 同样走 tmpfs + mount --bind，兼容只读 / EROFS 动态分区；
+     * - 从未挂载基线目录读取 SELinux 上下文并忽略 tmpfs 标签，确保 Enforcing 真机可读；
+     * - 若已有模块或上次直装挂载了 tmpfs，则在 live tmpfs 上安全增量共存，绝不 umount 冲掉现有挂载；
+     * - 严格核验全局与核心命名空间（1 / zygote / zygote64 / webview_zygote / usap / system_server），
+     *   核心失败立即报错；仅个别已运行 App 进程补挂失败时返回部分生效提示。
      */
     fun installSystemCertRoot(ctx: Context, pemBytes: ByteArray, hashFileName: String): Map<String, Any> {
         val cert = parsePemCert(pemBytes)
-        val finalHash = hashFileName.ifBlank { if (cert != null) computeAndroidCertHash(cert) else "" }
+        if (cert == null) {
+            onProgress?.invoke("failed", 0.10, "invalid pem")
+            return mapOf(
+                "ok" to false,
+                "errorCode" to "hot_invalid_pem",
+                "errorDetail" to "invalid PEM certificate",
+                "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_invalid_hash_name),
+            )
+        }
+        val sha256Compact = certSha256(cert).replace(":", "").uppercase(Locale.US)
+        // 始终以证书本体计算真实 subject_hash_old，杜绝旧缓存哈希写错文件名导致 TLS 拒认
+        val finalHash = computeAndroidCertHash(cert)
         if (finalHash.isBlank() || !CERT_FILE_REGEX.matches(finalHash)) {
             return mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_invalid_hash_name))
         }
-        if (!checkRootAvailable()) {
-            return mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_no_root_hint))
+        val hash8 = finalHash.substringBefore(".").lowercase(Locale.US)
+
+        onProgress?.invoke("check_root", 0.16, "")
+        val rootCheck = checkRootDetailed()
+        if (!rootCheck.ok) {
+            onProgress?.invoke("failed", 0.16, rootCheck.detail)
+            return mapOf(
+                "ok" to false,
+                "errorCode" to rootCheck.errorCode,
+                "errorDetail" to rootCheck.detail,
+                "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_no_root_hint),
+            )
         }
-        val tmp = File(ctx.cacheDir, finalHash)
-        tmp.writeBytes(pemBytes)
 
-        val script = if (Build.VERSION.SDK_INT >= 34) {
-            """
-            set -e
-            APEX_DIR="/apex/com.android.conscrypt/cacerts"
-            STAGE_DIR="$(mktemp -d /data/local/tmp/qing-cacerts.XXXXXX)"
-            chmod 0700 "${'$'}STAGE_DIR"
-            trap 'rm -rf "${'$'}STAGE_DIR"' EXIT
+        onProgress?.invoke("system_mount", 0.30, finalHash)
+        val tmpCert = File(ctx.cacheDir, "qing-direct-$hash8.pem")
+        val tmpPh = extractPlaceholderPem(ctx)
+        var lineStep = 0
+        try {
+            tmpCert.writeBytes(pemBytes)
+            tmpCert.setReadable(true, false)
+            tmpPh?.setReadable(true, false)
 
-            nsenter -t 1 -m -- /system/bin/sh -c "cp ${'$'}APEX_DIR/* ${'$'}STAGE_DIR/" 2>/dev/null || true
-            if [ -z "$(ls -A "${'$'}STAGE_DIR" 2>/dev/null)" ]; then
-                for p in 1 $(pidof zygote zygote64 system_server 2>/dev/null); do
-                    nsenter -t "${'$'}p" -m -- umount "${'$'}APEX_DIR" 2>/dev/null || true
-                done
-                nsenter -t 1 -m -- /system/bin/sh -c "cp ${'$'}APEX_DIR/* ${'$'}STAGE_DIR/"
-            fi
+            val certPathEsc = tmpCert.absolutePath
+            val phPathEsc = tmpPh?.absolutePath.orEmpty()
+            val apiLevel = Build.VERSION.SDK_INT
 
-            cp "${tmp.absolutePath}" "${'$'}STAGE_DIR/$finalHash"
-            chmod 644 "${'$'}STAGE_DIR"/*
-
-            inject_pid() {
-                local pid="${'$'}1"
-                [ -z "${'$'}pid" ] && return 0
-                [ ! -e "/proc/${'$'}pid/ns/mnt" ] && return 0
-                nsenter -t "${'$'}pid" -m -- /system/bin/sh -c "
-                    if ! grep -q ' ${'$'}APEX_DIR tmpfs' /proc/mounts 2>/dev/null; then
-                        mount -t tmpfs tmpfs ${'$'}APEX_DIR || exit 0
+            val script = """
+                set -e
+                NS_BIN=""
+                if [ -x /system/bin/nsenter ]; then
+                  NS_BIN="/system/bin/nsenter"
+                else
+                  for bb in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox; do
+                    if [ -x "${'$'}bb" ] && "${'$'}bb" nsenter --help >/dev/null 2>&1; then
+                      NS_BIN="${'$'}bb nsenter"
+                      break
                     fi
-                    cp ${'$'}STAGE_DIR/* ${'$'}APEX_DIR/
-                    chown root:root ${'$'}APEX_DIR/* 2>/dev/null || true
-                    chmod 644 ${'$'}APEX_DIR/* 2>/dev/null || true
-                    chcon -R u:object_r:system_file:s0 ${'$'}APEX_DIR 2>/dev/null || true
-                " 2>/dev/null || true
+                  done
+                fi
+                if [ -z "${'$'}NS_BIN" ]; then
+                  echo "ERROR: nsenter not found"
+                  exit 11
+                fi
+
+                WORKDIR="/data/local/tmp/.qing-direct-${'$'}${'$'}"
+                mkdir -p "${'$'}WORKDIR"
+                chmod 0700 "${'$'}WORKDIR"
+                trap 'rm -rf "${'$'}WORKDIR"' EXIT
+
+                cp "$certPathEsc" "${'$'}WORKDIR/cert.pem"
+                chmod 0644 "${'$'}WORKDIR/cert.pem"
+                PH_DST=""
+                if [ -n "$phPathEsc" ] && [ -f "$phPathEsc" ]; then
+                  cp "$phPathEsc" "${'$'}WORKDIR/placeholder.pem"
+                  chmod 0644 "${'$'}WORKDIR/placeholder.pem"
+                  PH_DST="${'$'}WORKDIR/placeholder.pem"
+                fi
+
+                cat <<'__QING_INNER__' > "${'$'}WORKDIR/apply.sh"
+                #!/system/bin/sh
+                set -e
+                APEX_CACERTS="/apex/com.android.conscrypt/cacerts"
+                SYSTEM_CACERTS="/system/etc/security/cacerts"
+                STAGE_CUR=""
+
+                cleanup_stage() {
+                  if [ -n "${'$'}STAGE_CUR" ]; then
+                    /system/bin/umount "${'$'}STAGE_CUR" 2>/dev/null || true
+                    rmdir "${'$'}STAGE_CUR" 2>/dev/null || true
+                    STAGE_CUR=""
+                  fi
+                }
+                trap 'cleanup_stage' EXIT HUP INT TERM
+
+                BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)
+                echo "KERNEL_BOOT_ID=${'$'}BOOT_ID"
+
+                count_files() {
+                  local d="${'$'}1" c=0 f
+                  [ -d "${'$'}d" ] || { echo 0; return 0; }
+                  for f in "${'$'}d"/*; do
+                    [ -f "${'$'}f" ] && c=$((c + 1))
+                  done
+                  echo "${'$'}c"
+                }
+
+                is_tmpfs_mounted_on() {
+                  local tgt="${'$'}1"
+                  [ -r /proc/self/mountinfo ] || return 1
+                  awk -v tgt="${'$'}tgt" '
+                    {
+                      fs = ""
+                      for (i = 7; i < NF; i++) {
+                        if (${'$'}i == "-") { fs = ${'$'}(i + 1); break }
+                      }
+                      if (${'$'}5 == tgt) last = fs
+                    }
+                    END { exit (last == "tmpfs" ? 0 : 1) }
+                  ' /proc/self/mountinfo
+                }
+
+                find_stock_dir() {
+                  local tgt="${'$'}1" cand n
+                  if [ "${'$'}tgt" = "${'$'}APEX_CACERTS" ]; then
+                    for cand in /apex/com.android.conscrypt@*/cacerts; do
+                      [ -d "${'$'}cand" ] || continue
+                      n=$(count_files "${'$'}cand")
+                      [ "${'$'}n" -ge 10 ] && { echo "${'$'}cand"; return 0; }
+                    done
+                    if [ -d "${'$'}APEX_CACERTS" ] && ! is_tmpfs_mounted_on "${'$'}APEX_CACERTS"; then
+                      n=$(count_files "${'$'}APEX_CACERTS")
+                      [ "${'$'}n" -ge 10 ] && { echo "${'$'}APEX_CACERTS"; return 0; }
+                    fi
+                    if [ -d "${'$'}SYSTEM_CACERTS" ] && ! is_tmpfs_mounted_on "${'$'}SYSTEM_CACERTS"; then
+                      n=$(count_files "${'$'}SYSTEM_CACERTS")
+                      [ "${'$'}n" -ge 10 ] && { echo "${'$'}SYSTEM_CACERTS"; return 0; }
+                    fi
+                    return 1
+                  fi
+                  if [ -d "${'$'}SYSTEM_CACERTS" ] && ! is_tmpfs_mounted_on "${'$'}SYSTEM_CACERTS"; then
+                    n=$(count_files "${'$'}SYSTEM_CACERTS")
+                    [ "${'$'}n" -ge 10 ] && { echo "${'$'}SYSTEM_CACERTS"; return 0; }
+                  fi
+                  for cand in /apex/com.android.conscrypt@*/cacerts; do
+                    [ -d "${'$'}cand" ] || continue
+                    n=$(count_files "${'$'}cand")
+                    [ "${'$'}n" -ge 10 ] && { echo "${'$'}cand"; return 0; }
+                  done
+                  if [ -d "${'$'}SYSTEM_CACERTS" ]; then
+                    n=$(count_files "${'$'}SYSTEM_CACERTS")
+                    [ "${'$'}n" -ge 10 ] && { echo "${'$'}SYSTEM_CACERTS"; return 0; }
+                  fi
+                  return 1
+                }
+
+                apply_perms_and_ctx() {
+                  local dir="${'$'}1" tgt="${'$'}2" stock="${'$'}3" default_ctx ctx=""
+                  chown -R 0:0 "${'$'}dir" 2>/dev/null || true
+                  chmod 0755 "${'$'}dir" 2>/dev/null || true
+                  chmod 0644 "${'$'}dir"/* 2>/dev/null || true
+                  [ "$(getenforce 2>/dev/null)" = "Enforcing" ] || return 0
+                  case "${'$'}tgt" in
+                    "${'$'}APEX_CACERTS") default_ctx="u:object_r:system_security_cacerts_file:s0" ;;
+                    *) default_ctx="u:object_r:system_file:s0" ;;
+                  esac
+                  if [ -n "${'$'}stock" ] && [ -e "${'$'}stock" ]; then
+                    ctx=$(ls -Zd "${'$'}stock" 2>/dev/null | awk '{print ${'$'}1}')
+                  fi
+                  case "${'$'}ctx" in
+                    ""|"?"|*:tmpfs:*) ctx="" ;;
+                  esac
+                  if [ -z "${'$'}ctx" ] && [ -e "${'$'}tgt" ] && ! is_tmpfs_mounted_on "${'$'}tgt"; then
+                    ctx=$(ls -Zd "${'$'}tgt" 2>/dev/null | awk '{print ${'$'}1}')
+                    case "${'$'}ctx" in
+                      ""|"?"|*:tmpfs:*) ctx="" ;;
+                    esac
+                  fi
+                  if [ -n "${'$'}ctx" ]; then
+                    chcon -R "${'$'}ctx" "${'$'}dir" 2>/dev/null || chcon -R "${'$'}default_ctx" "${'$'}dir" 2>/dev/null || true
+                  else
+                    chcon -R "${'$'}default_ctx" "${'$'}dir" 2>/dev/null || true
+                  fi
+                }
+
+                cert_in_dir() {
+                  local cert="${'$'}1" dir="${'$'}2" hash8="${'$'}3" cand
+                  [ -d "${'$'}dir" ] || return 1
+                  for cand in "${'$'}dir/${'$'}hash8".*; do
+                    [ -f "${'$'}cand" ] && cmp -s "${'$'}cert" "${'$'}cand" && return 0
+                  done
+                  return 1
+                }
+
+                next_free_slot() {
+                  local dir="${'$'}1" hash8="${'$'}2" slot="${'$'}3"
+                  while [ "${'$'}slot" -lt 100 ]; do
+                    if [ ! -e "${'$'}dir/${'$'}hash8.${'$'}slot" ]; then
+                      echo "${'$'}slot"
+                      return 0
+                    fi
+                    slot=$((slot + 1))
+                  done
+                  return 1
+                }
+
+                place_cert_in_dir() {
+                  local cert="${'$'}1" dir="${'$'}2" hash8="${'$'}3" use_offset="${'$'}4" ph="${'$'}5" s ph_s
+                  cert_in_dir "${'$'}cert" "${'$'}dir" "${'$'}hash8" && return 0
+                  if [ "${'$'}use_offset" = "1" ] && [ -n "${'$'}ph" ] && [ -f "${'$'}ph" ]; then
+                    ph_s=$(next_free_slot "${'$'}dir" "${'$'}hash8" 0) || return 1
+                    cp "${'$'}ph" "${'$'}dir/${'$'}hash8.${'$'}ph_s" || return 1
+                    s=$(next_free_slot "${'$'}dir" "${'$'}hash8" $((ph_s + 1))) || return 1
+                    cp "${'$'}cert" "${'$'}dir/${'$'}hash8.${'$'}s" || return 1
+                    return 0
+                  fi
+                  s=$(next_free_slot "${'$'}dir" "${'$'}hash8" 0) || return 1
+                  cp "${'$'}cert" "${'$'}dir/${'$'}hash8.${'$'}s" || return 1
+                  return 0
+                }
+
+                collect_critical_pids() {
+                  local p name
+                  echo 1
+                  for name in zygote zygote64 webview_zygote usap32 usap64 system_server; do
+                    for p in $(pidof "${'$'}name" 2>/dev/null); do
+                      echo "${'$'}p"
+                    done
+                  done
+                  if /system/bin/ps -A -o PID,NAME >/dev/null 2>&1; then
+                    /system/bin/ps -A -o PID,NAME 2>/dev/null | awk '${'$'}1 ~ /^[0-9]+$/ && (${'$'}2 ~ /zygote/ || ${'$'}2 ~ /usap/) { print ${'$'}1 }'
+                  fi
+                }
+
+                collect_app_pids() {
+                  if /system/bin/ps -A -o PID,UID >/dev/null 2>&1; then
+                    /system/bin/ps -A -o PID,UID 2>/dev/null | awk '${'$'}1 ~ /^[0-9]+$/ && ${'$'}2 ~ /^[0-9]+$/ && ${'$'}2 >= 10000 { print ${'$'}1 }'
+                  fi
+                }
+
+                dedup_pids_by_ns() {
+                  local pid ns seen=" "
+                  for pid in "${'$'}@"; do
+                    case "${'$'}pid" in ''|*[!0-9]*) continue ;; esac
+                    [ -e "/proc/${'$'}pid/ns/mnt" ] || continue
+                    ns=$(readlink "/proc/${'$'}pid/ns/mnt" 2>/dev/null) || ns=""
+                    case "${'$'}ns" in
+                      mnt:\[*\])
+                        case "${'$'}seen" in
+                          *" ${'$'}ns "*) continue ;;
+                        esac
+                        seen="${'$'}seen${'$'}ns "
+                        ;;
+                    esac
+                    echo "${'$'}pid"
+                  done
+                }
+
+                bind_into_ns() {
+                  local stage="${'$'}1" tgt="${'$'}2" pid="${'$'}3"
+                  [ -e "/proc/${'$'}pid/ns/mnt" ] || return 1
+                  ${'$'}QING_NS_BIN --mount="/proc/${'$'}pid/ns/mnt" -- /system/bin/mount --bind "${'$'}stage" "${'$'}tgt" 2>/dev/null
+                }
+
+                TARGETS=""
+                USE_OFFSET=0
+                if [ "${'$'}QING_API" -ge 34 ] && [ -d "${'$'}APEX_CACERTS" ]; then
+                  TARGETS="${'$'}APEX_CACERTS"
+                  if [ -d "${'$'}SYSTEM_CACERTS" ]; then
+                    TARGETS="${'$'}TARGETS ${'$'}SYSTEM_CACERTS"
+                    [ -n "${'$'}QING_PH" ] && [ -f "${'$'}QING_PH" ] && USE_OFFSET=1
+                  fi
+                else
+                  TARGETS="${'$'}SYSTEM_CACERTS"
+                fi
+
+                CRIT_PIDS=$(dedup_pids_by_ns $(collect_critical_pids))
+                APP_PIDS=$(dedup_pids_by_ns $(collect_app_pids))
+
+                for tgt in ${'$'}TARGETS; do
+                  [ -d "${'$'}tgt" ] || continue
+                  echo "target: ${'$'}tgt"
+                  stock=$(find_stock_dir "${'$'}tgt") || stock=""
+                  is_apex_offset=0
+                  [ "${'$'}tgt" = "${'$'}APEX_CACERTS" ] && [ "${'$'}USE_OFFSET" = "1" ] && is_apex_offset=1
+
+                  if is_tmpfs_mounted_on "${'$'}tgt"; then
+                    echo "mode: in-place tmpfs"
+                    place_cert_in_dir "${'$'}QING_CERT" "${'$'}tgt" "${'$'}QING_HASH8" "${'$'}is_apex_offset" "${'$'}QING_PH"
+                    apply_perms_and_ctx "${'$'}tgt" "${'$'}tgt" "${'$'}stock"
+                    stage=$(mktemp -d /data/local/tmp/.qing-stage.XXXXXX)
+                    STAGE_CUR="${'$'}stage"
+                    chmod 0700 "${'$'}stage"
+                    /system/bin/mount --bind "${'$'}tgt" "${'$'}stage"
+                    for pid in ${'$'}CRIT_PIDS ${'$'}APP_PIDS; do
+                      [ -d "/proc/${'$'}pid/root${'$'}tgt" ] || continue
+                      if [ "/proc/${'$'}pid/root${'$'}tgt" -ef "${'$'}tgt" ]; then
+                        continue
+                      fi
+                      if ! cert_in_dir "${'$'}QING_CERT" "/proc/${'$'}pid/root${'$'}tgt" "${'$'}QING_HASH8"; then
+                        bind_into_ns "${'$'}stage" "${'$'}tgt" "${'$'}pid" || true
+                      fi
+                    done
+                    cleanup_stage
+                  else
+                    echo "mode: new tmpfs bind"
+                    if [ -z "${'$'}stock" ]; then
+                      echo "ERROR: baseline cacerts not found for ${'$'}tgt"
+                      exit 12
+                    fi
+                    stage=$(mktemp -d /data/local/tmp/.qing-stage.XXXXXX)
+                    STAGE_CUR="${'$'}stage"
+                    chmod 0700 "${'$'}stage"
+                    /system/bin/mount -t tmpfs tmpfs "${'$'}stage"
+                    cp -fL "${'$'}stock"/* "${'$'}stage/"
+                    base_cnt=$(count_files "${'$'}stage")
+                    if [ "${'$'}base_cnt" -lt 10 ]; then
+                      cleanup_stage
+                      echo "ERROR: baseline cert count too low (${'$'}base_cnt) for ${'$'}tgt"
+                      exit 13
+                    fi
+                    echo "baseline: ${'$'}base_cnt certs from ${'$'}stock"
+                    place_cert_in_dir "${'$'}QING_CERT" "${'$'}stage" "${'$'}QING_HASH8" "${'$'}is_apex_offset" "${'$'}QING_PH"
+                    apply_perms_and_ctx "${'$'}stage" "${'$'}tgt" "${'$'}stock"
+                    /system/bin/mount --bind "${'$'}stage" "${'$'}tgt"
+                    for pid in ${'$'}CRIT_PIDS ${'$'}APP_PIDS; do
+                      [ -d "/proc/${'$'}pid/root${'$'}tgt" ] || continue
+                      if [ "/proc/${'$'}pid/root${'$'}tgt" -ef "${'$'}tgt" ]; then
+                        continue
+                      fi
+                      bind_into_ns "${'$'}stage" "${'$'}tgt" "${'$'}pid" || true
+                    done
+                    cleanup_stage
+                  fi
+                done
+
+                # 仅在模块状态目录已存在时写入按 boot_id 绑定的会话清单，防止 ctl.sh 热更新抹掉同开机直装证书；
+                # 未安装模块时不触碰 /data/adb，保持重启零磁盘残留。
+                if [ -d "$MODULE_STATE_DIR" ] && [ -n "${'$'}BOOT_ID" ]; then
+                  DDIR="$MODULE_DIRECT_SESSION_DIR"
+                  OLD_B=""
+                  [ -f "${'$'}DDIR/.boot_id" ] && OLD_B=$(cat "${'$'}DDIR/.boot_id" 2>/dev/null || true)
+                  if [ "${'$'}OLD_B" != "${'$'}BOOT_ID" ]; then
+                    rm -rf "${'$'}DDIR" 2>/dev/null || true
+                  fi
+                  mkdir -p "${'$'}DDIR" 2>/dev/null || true
+                  if [ -d "${'$'}DDIR" ]; then
+                    printf '%s\n' "${'$'}BOOT_ID" > "${'$'}DDIR/.boot_id" 2>/dev/null || true
+                    if ! cert_in_dir "${'$'}QING_CERT" "${'$'}DDIR" "${'$'}QING_HASH8"; then
+                      ds=$(next_free_slot "${'$'}DDIR" "${'$'}QING_HASH8" 0) || ds=""
+                      if [ -n "${'$'}ds" ]; then
+                        cp -f "${'$'}QING_CERT" "${'$'}DDIR/${'$'}QING_HASH8.${'$'}ds" 2>/dev/null && chmod 0644 "${'$'}DDIR/${'$'}QING_HASH8.${'$'}ds" 2>/dev/null || true
+                      fi
+                    fi
+                  fi
+                fi
+
+                echo "verify: namespaces"
+                GLOBAL_FAIL=0
+                CORE_FAIL=0
+                APP_FAIL=0
+                for tgt in ${'$'}TARGETS; do
+                  [ -d "${'$'}tgt" ] || continue
+                  if ! cert_in_dir "${'$'}QING_CERT" "${'$'}tgt" "${'$'}QING_HASH8"; then
+                    echo "MISSING_GLOBAL target=${'$'}tgt"
+                    GLOBAL_FAIL=$((GLOBAL_FAIL + 1))
+                  fi
+                  for pid in ${'$'}CRIT_PIDS; do
+                    [ -d "/proc/${'$'}pid" ] || continue
+                    [ -d "/proc/${'$'}pid/root${'$'}tgt" ] || continue
+                    if ! cert_in_dir "${'$'}QING_CERT" "/proc/${'$'}pid/root${'$'}tgt" "${'$'}QING_HASH8"; then
+                      echo "MISSING_CORE target=${'$'}tgt pid=${'$'}pid"
+                      CORE_FAIL=$((CORE_FAIL + 1))
+                    fi
+                  done
+                  for pid in ${'$'}APP_PIDS; do
+                    [ -d "/proc/${'$'}pid" ] || continue
+                    [ -d "/proc/${'$'}pid/root${'$'}tgt" ] || continue
+                    if ! cert_in_dir "${'$'}QING_CERT" "/proc/${'$'}pid/root${'$'}tgt" "${'$'}QING_HASH8"; then
+                      echo "MISSING_APP target=${'$'}tgt pid=${'$'}pid"
+                      APP_FAIL=$((APP_FAIL + 1))
+                    fi
+                  done
+                done
+
+                if [ "${'$'}GLOBAL_FAIL" -gt 0 ] || [ "${'$'}CORE_FAIL" -gt 0 ]; then
+                  echo "FAIL_VERIFY global=${'$'}GLOBAL_FAIL core=${'$'}CORE_FAIL app=${'$'}APP_FAIL"
+                  exit 10
+                fi
+                if [ "${'$'}APP_FAIL" -gt 0 ]; then
+                  echo "PARTIAL_APP_FAIL=${'$'}APP_FAIL"
+                  exit 0
+                fi
+                echo "OK_DIRECT_GLOBAL"
+                __QING_INNER__
+                chmod 0700 "${'$'}WORKDIR/apply.sh"
+
+                QING_NS_BIN="${'$'}NS_BIN" \
+                QING_API="$apiLevel" \
+                QING_CERT="${'$'}WORKDIR/cert.pem" \
+                QING_PH="${'$'}PH_DST" \
+                QING_HASH8="$hash8" \
+                ${'$'}NS_BIN -t 1 -m -- /system/bin/sh "${'$'}WORKDIR/apply.sh"
+            """.trimIndent()
+
+            val (code, out) = runRootCommandStreaming(script) { rawLine ->
+                val clean = rawLine.trim()
+                if (clean.isEmpty()) return@runRootCommandStreaming
+                lineStep++
+                val pct = (0.36 + 0.58 * (1.0 - Math.exp(-lineStep / 6.0))).coerceAtMost(0.95)
+                onProgress?.invoke("system_mount", pct, clean)
+            }
+            val errDetail = out.trim()
+            val bootId = Regex("(?m)^KERNEL_BOOT_ID=([^\\r\\n]+)$").find(errDetail)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            return if (code == 0) {
+                // 自动清理同 SHA-256 但曾被旧版错写到错误哈希名下的系统副本（如 e2673be5.1）
+                cleanupWrongHashSystemCopies(sha256Compact, hash8, tmpPh)
+                QingPrefs.recordDirectSystemCert(ctx, sha256Compact, finalHash, bootId)
+                val partialMatch = Regex("PARTIAL_APP_FAIL=(\\d+)").find(errDetail)
+                val partialAppFail = partialMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                if (partialAppFail > 0) {
+                    val msg = QingLocaleHelper.getString(
+                        ctx,
+                        R.string.cert_msg_system_installed_partial,
+                        finalHash,
+                        partialAppFail.toString(),
+                    )
+                    onProgress?.invoke("partial", 1.0, errDetail)
+                    mapOf(
+                        "ok" to true,
+                        "partialAppFail" to partialAppFail,
+                        "warning" to true,
+                        "message" to msg,
+                        "detail" to errDetail,
+                    )
+                } else {
+                    val msg = QingLocaleHelper.getString(ctx, R.string.cert_msg_system_installed, finalHash)
+                    onProgress?.invoke("done", 1.0, finalHash)
+                    mapOf(
+                        "ok" to true,
+                        "partialAppFail" to 0,
+                        "warning" to false,
+                        "message" to msg,
+                        "detail" to errDetail,
+                    )
+                }
+            } else {
+                val errCode = classifySystemInstallError(code, errDetail)
+                onProgress?.invoke("failed", 0.95, errDetail)
+                mapOf(
+                    "ok" to false,
+                    "errorCode" to errCode,
+                    "exitCode" to code,
+                    "errorDetail" to errDetail,
+                    "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_root_install, code, errDetail),
+                )
+            }
+        } finally {
+            try {
+                tmpCert.delete()
+            } catch (_: Exception) {
+            }
+            try {
+                tmpPh?.delete()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /**
+     * 移除本工具非模块 Root 直装的系统证书（绝不触碰 qing-cert-magisk 模块存储目录）：
+     * - 先在全局 pid=1 命名空间读取 <hash8>.* 槽位内容，由 Kotlin 严格比对 SHA-256 指纹；
+     * - 仅删除精确匹配的槽位文件，并在 /apex 下无其他同 hash 非占位证书时一并清理占位文件；
+     * - 同步清除本机启动会话的直装记录。
+     */
+    fun removeSystemCertDirect(
+        ctx: Context,
+        sha256Compact: String,
+        hashFileName: String,
+        onProgress: ((stage: String, progress: Double, detail: String) -> Unit)? = null,
+    ): Map<String, Any> {
+        val normSha = sha256Compact.replace(":", "").trim().uppercase(Locale.US)
+        val hash8 = hashFileName.trim().substringBefore(".").lowercase(Locale.US)
+        if (normSha.length != 64 || !HASH8_REGEX.matches(hash8)) {
+            return mapOf(
+                "ok" to false,
+                "errorCode" to "hot_invalid_hash",
+                "errorDetail" to "$hashFileName / $normSha",
+                "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_invalid_hash_name),
+            )
+        }
+        onProgress?.invoke("check_root", 0.16, "")
+        val rootCheck = checkRootDetailed()
+        if (!rootCheck.ok) {
+            onProgress?.invoke("failed", 0.16, rootCheck.detail)
+            return mapOf(
+                "ok" to false,
+                "errorCode" to rootCheck.errorCode,
+                "errorDetail" to rootCheck.detail,
+                "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_no_root_hint),
+            )
+        }
+
+        onProgress?.invoke("delete_cert", 0.35, hashFileName)
+        val tmpPh = extractPlaceholderPem(ctx)
+        try {
+            val phBytes = tmpPh?.takeIf { it.exists() }?.readBytes()
+            val scanScript = """
+                NS_BIN=""
+                if [ -x /system/bin/nsenter ]; then
+                  NS_BIN="/system/bin/nsenter"
+                else
+                  for bb in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox; do
+                    if [ -x "${'$'}bb" ] && "${'$'}bb" nsenter --help >/dev/null 2>&1; then
+                      NS_BIN="${'$'}bb nsenter"
+                      break
+                    fi
+                  done
+                fi
+                WORKDIR="/data/local/tmp/.qing-scan-${'$'}${'$'}"
+                mkdir -p "${'$'}WORKDIR"
+                chmod 0700 "${'$'}WORKDIR"
+                trap 'rm -rf "${'$'}WORKDIR"' EXIT
+                cat <<'__QING_SCAN_EOF__' > "${'$'}WORKDIR/scan.sh"
+                #!/system/bin/sh
+                echo "KERNEL_BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
+                for d in /apex/com.android.conscrypt/cacerts /system/etc/security/cacerts "$MODULE_DIRECT_SESSION_DIR"; do
+                  [ -d "${'$'}d" ] || continue
+                  for f in "${'$'}d"/$hash8.*; do
+                    [ -f "${'$'}f" ] || continue
+                    echo "___FILE_BEGIN___:${'$'}f"
+                    cat "${'$'}f" 2>/dev/null || true
+                    echo ""
+                    echo "___FILE_END___"
+                  done
+                done
+                __QING_SCAN_EOF__
+                chmod 0700 "${'$'}WORKDIR/scan.sh"
+                if [ -n "${'$'}NS_BIN" ]; then
+                  ${'$'}NS_BIN -t 1 -m -- /system/bin/sh "${'$'}WORKDIR/scan.sh"
+                else
+                  /system/bin/sh "${'$'}WORKDIR/scan.sh"
+                fi
+            """.trimIndent()
+            val (_, scanOut) = runRootCommand(scanScript)
+            val kernelBootId = Regex("(?m)^KERNEL_BOOT_ID=([^\\r\\n]+)$").find(scanOut)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            val matches = ArrayList<String>()
+            val directLedgerMatches = ArrayList<String>()
+            val apexPlaceholders = ArrayList<String>()
+            var apexOtherRealCount = 0
+
+            var curPath = ""
+            val buf = StringBuilder()
+            var inBlock = false
+            for (rawLine in scanOut.lines()) {
+                val line = rawLine.trimEnd('\r')
+                if (line.startsWith("___FILE_BEGIN___:")) {
+                    curPath = line.removePrefix("___FILE_BEGIN___:").trim()
+                    buf.clear()
+                    inBlock = true
+                    continue
+                }
+                if (line == "___FILE_END___") {
+                    if (inBlock && curPath.isNotEmpty()) {
+                        val content = buf.toString().toByteArray()
+                        val isLedger = curPath.startsWith("$MODULE_DIRECT_SESSION_DIR/")
+                        val isApex = curPath.startsWith("/apex/")
+                        val isPlaceholder = phBytes != null && content.trim().contentEquals(phBytes.trim())
+                        if (isPlaceholder) {
+                            if (isApex) apexPlaceholders.add(curPath)
+                        } else {
+                            val cert = parsePemCert(content)
+                            val cSha = if (cert != null) certSha256(cert).replace(":", "").uppercase(Locale.US) else ""
+                            if (cSha == normSha) {
+                                if (isLedger) {
+                                    directLedgerMatches.add(curPath)
+                                } else {
+                                    matches.add(curPath)
+                                }
+                            } else if (isApex && cert != null) {
+                                apexOtherRealCount++
+                            }
+                        }
+                    }
+                    curPath = ""
+                    buf.clear()
+                    inBlock = false
+                    continue
+                }
+                if (inBlock) buf.append(line).append('\n')
             }
 
-            for pid in 1 $(pidof zygote zygote64 system_server 2>/dev/null) ${'$'}${'$'}; do
-                inject_pid "${'$'}pid"
-            done
+            if (matches.isEmpty() && directLedgerMatches.isEmpty()) {
+                QingPrefs.removeDirectSystemCertRecord(ctx, normSha, kernelBootId)
+                onProgress?.invoke("done", 1.0, hashFileName)
+                return mapOf(
+                    "ok" to true,
+                    "removed" to 0,
+                    "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_direct_removed, hashFileName),
+                )
+            }
 
-            rm -rf "${'$'}STAGE_DIR"
-            nsenter -t 1 -m -- test -f "${'$'}APEX_DIR/$finalHash"
-            echo "OK_APEX_GLOBAL"
-            """.trimIndent()
-        } else {
-            """
-            set -e
-            mount -o rw,remount /system 2>/dev/null || mount -o rw,remount / 2>/dev/null || true
-            cp "${tmp.absolutePath}" "/system/etc/security/cacerts/$finalHash"
-            chmod 644 "/system/etc/security/cacerts/$finalHash"
-            chown root:root "/system/etc/security/cacerts/$finalHash"
-            chcon u:object_r:system_file:s0 "/system/etc/security/cacerts/$finalHash" 2>/dev/null || true
-            echo "OK_LEGACY"
-            """.trimIndent()
-        }
+            val toDelete = ArrayList<String>(matches)
+            if (apexOtherRealCount == 0 && apexPlaceholders.isNotEmpty()) {
+                toDelete.addAll(apexPlaceholders)
+            }
 
-        val (code, out) = runRootCommand(script)
-        return if (code == 0) {
-            mapOf("ok" to true, "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_system_installed, finalHash), "detail" to out.trim())
-        } else {
-            mapOf("ok" to false, "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_root_install, code, out.trim()))
+            val rmLines = buildString {
+                for (lp in directLedgerMatches) {
+                    append("""rm -f "$lp" 2>/dev/null || true""").append('\n')
+                }
+                for (p in toDelete) {
+                    val bn = p.substringAfterLast("/")
+                    val dir = p.substringBeforeLast("/")
+                    append(
+                        """
+                        if [ -f "$p" ]; then
+                          if ! rm -f "$p" 2>/dev/null; then
+                            if [ "$dir" = "/system/etc/security/cacerts" ] && ! is_tmpfs_mounted_on "$dir"; then
+                              mount -o rw,remount /system 2>/dev/null || mount -o rw,remount / 2>/dev/null || true
+                              rm -f "$p" && REMOVED=$((REMOVED + 1)) || ERR=1
+                            else
+                              ERR=1
+                            fi
+                          else
+                            REMOVED=$((REMOVED + 1))
+                          fi
+                        fi
+                        for pid in $(pidof zygote zygote64 webview_zygote usap32 usap64 system_server 2>/dev/null) $(/system/bin/ps -A -o PID,UID 2>/dev/null | awk '${'$'}1 ~ /^[0-9]+$/ && ${'$'}2 >= 10000 { print ${'$'}1 }'); do
+                          [ -f "/proc/${'$'}pid/root$dir/$bn" ] && [ ! "/proc/${'$'}pid/root$dir" -ef "$dir" ] && rm -f "/proc/${'$'}pid/root$dir/$bn" 2>/dev/null || true
+                        done
+                        """.trimIndent()
+                    ).append('\n')
+                }
+            }
+            val rmScriptHeader = """
+                NS_BIN=""
+                if [ -x /system/bin/nsenter ]; then
+                  NS_BIN="/system/bin/nsenter"
+                else
+                  for bb in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox; do
+                    if [ -x "${'$'}bb" ] && "${'$'}bb" nsenter --help >/dev/null 2>&1; then
+                      NS_BIN="${'$'}bb nsenter"
+                      break
+                    fi
+                  done
+                fi
+                WORKDIR="/data/local/tmp/.qing-rm-${'$'}${'$'}"
+                mkdir -p "${'$'}WORKDIR"
+                chmod 0700 "${'$'}WORKDIR"
+                trap 'rm -rf "${'$'}WORKDIR"' EXIT
+                cat <<'__QING_RM_EOF__' > "${'$'}WORKDIR/rm.sh"
+                #!/system/bin/sh
+                is_tmpfs_mounted_on() {
+                  local tgt="${'$'}1"
+                  [ -r /proc/self/mountinfo ] || return 1
+                  awk -v tgt="${'$'}tgt" '
+                    {
+                      fs = ""
+                      for (i = 7; i < NF; i++) {
+                        if (${'$'}i == "-") { fs = ${'$'}(i + 1); break }
+                      }
+                      if (${'$'}5 == tgt) last = fs
+                    }
+                    END { exit (last == "tmpfs" ? 0 : 1) }
+                  ' /proc/self/mountinfo
+                }
+                REMOVED=0
+                ERR=0
+            """.trimIndent()
+            val rmScriptFooter = """
+                echo "REMOVED=${'$'}REMOVED ERR=${'$'}ERR"
+                [ "${'$'}ERR" = "0" ] || exit 1
+                __QING_RM_EOF__
+                chmod 0700 "${'$'}WORKDIR/rm.sh"
+                if [ -n "${'$'}NS_BIN" ]; then
+                  ${'$'}NS_BIN -t 1 -m -- /system/bin/sh "${'$'}WORKDIR/rm.sh"
+                else
+                  /system/bin/sh "${'$'}WORKDIR/rm.sh"
+                fi
+            """.trimIndent()
+            val rmScript = "$rmScriptHeader\n$rmLines\n$rmScriptFooter"
+
+            onProgress?.invoke("delete_cert", 0.72, hashFileName)
+            val (rmRc, rmOut) = runRootCommand(rmScript)
+            return if (rmRc == 0) {
+                QingPrefs.removeDirectSystemCertRecord(ctx, normSha, kernelBootId)
+                onProgress?.invoke("done", 1.0, hashFileName)
+                mapOf(
+                    "ok" to true,
+                    "removed" to matches.size,
+                    "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_direct_removed, hashFileName),
+                    "detail" to rmOut.trim(),
+                )
+            } else {
+                val errDetail = rmOut.trim()
+                onProgress?.invoke("failed", 0.92, errDetail)
+                mapOf(
+                    "ok" to false,
+                    "errorCode" to classifyDeleteError(rmRc, errDetail),
+                    "exitCode" to rmRc,
+                    "errorDetail" to errDetail,
+                    "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_delete_failed, errDetail),
+                )
+            }
+        } finally {
+            try {
+                tmpPh?.delete()
+            } catch (_: Exception) {
+            }
         }
+    }
+
+    /**
+     * 清理 /apex 与 /system 中与目标 SHA-256 相同、但哈希文件名错误的旧副本（不影响 canonicalHash8.* 及其他有效证书）。
+     * 若待删文件为 /apex/<wrong>.0 且 <wrong>.1 存在，则回填占位文件以保持 Conscrypt 槽位连续。
+     */
+    private fun cleanupWrongHashSystemCopies(
+        expectedSha256Compact: String,
+        canonicalHash8: String,
+        tmpPh: File?,
+    ) {
+        val normSha = expectedSha256Compact.replace(":", "").trim().uppercase(Locale.US)
+        val normH8 = canonicalHash8.trim().substringBefore(".").lowercase(Locale.US)
+        if (normSha.length != 64 || !HASH8_REGEX.matches(normH8)) return
+        val phBytes = tmpPh?.takeIf { it.exists() }?.readBytes()
+        val scanScript = """
+            NS_BIN=""
+            if [ -x /system/bin/nsenter ]; then
+              NS_BIN="/system/bin/nsenter"
+            else
+              for bb in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox; do
+                if [ -x "${'$'}bb" ] && "${'$'}bb" nsenter --help >/dev/null 2>&1; then
+                  NS_BIN="${'$'}bb nsenter"
+                  break
+                fi
+              done
+            fi
+            scan_dir() {
+              local d="${'$'}1"
+              [ -d "${'$'}d" ] || return 0
+              for f in "${'$'}d"/*.[0-9] "${'$'}d"/*.[0-9][0-9]; do
+                [ -f "${'$'}f" ] || continue
+                bn=${'$'}(basename "${'$'}f")
+                case "${'$'}bn" in
+                  $normH8.*) continue ;;
+                esac
+                if grep -qiE 'qing|Qing' "${'$'}f" 2>/dev/null; then
+                  echo "___WH_BEGIN___:${'$'}f"
+                  cat "${'$'}f" 2>/dev/null || true
+                  echo ""
+                  echo "___WH_END___"
+                fi
+              done
+            }
+            if [ -n "${'$'}NS_BIN" ]; then
+              ${'$'}NS_BIN -t 1 -m -- /system/bin/sh -c '
+                for d in /apex/com.android.conscrypt/cacerts /system/etc/security/cacerts; do
+                  [ -d "${'$'}d" ] || continue
+                  for f in "${'$'}d"/*.[0-9] "${'$'}d"/*.[0-9][0-9]; do
+                    [ -f "${'$'}f" ] || continue
+                    bn=${'$'}(basename "${'$'}f")
+                    case "${'$'}bn" in
+                      '"$normH8"'.*) continue ;;
+                    esac
+                    if grep -qiE "qing|Qing" "${'$'}f" 2>/dev/null; then
+                      echo "___WH_BEGIN___:${'$'}f"
+                      cat "${'$'}f" 2>/dev/null || true
+                      echo ""
+                      echo "___WH_END___"
+                    fi
+                  done
+                done
+              ' 2>/dev/null || true
+            else
+              scan_dir /apex/com.android.conscrypt/cacerts
+              scan_dir /system/etc/security/cacerts
+            fi
+        """.trimIndent()
+        val (_, out) = runRootCommand(scanScript)
+        if (out.isBlank()) return
+        val wrongPaths = ArrayList<String>()
+        var curPath = ""
+        val buf = StringBuilder()
+        var inBlock = false
+        for (rawLine in out.lines()) {
+            val line = rawLine.trimEnd('\r')
+            if (line.startsWith("___WH_BEGIN___:")) {
+                curPath = line.removePrefix("___WH_BEGIN___:").trim()
+                buf.clear()
+                inBlock = true
+                continue
+            }
+            if (line == "___WH_END___") {
+                if (inBlock && curPath.isNotEmpty()) {
+                    val cert = parsePemCert(buf.toString().toByteArray())
+                    if (cert != null && certSha256(cert).replace(":", "").equals(normSha, ignoreCase = true)) {
+                        wrongPaths.add(curPath)
+                    }
+                }
+                curPath = ""
+                buf.clear()
+                inBlock = false
+                continue
+            }
+            if (inBlock) buf.append(line).append('\n')
+        }
+        if (wrongPaths.isEmpty()) return
+        val phPathEsc = tmpPh?.absolutePath.orEmpty()
+        val rmBody = buildString {
+            for (p in wrongPaths) {
+                val bn = p.substringAfterLast("/")
+                val dir = p.substringBeforeLast("/")
+                val h8 = bn.substringBefore(".").lowercase(Locale.US)
+                val isSlot0 = bn.endsWith(".0")
+                if (dir == "/apex/com.android.conscrypt/cacerts") {
+                    append(
+                        """
+                        if [ -f "$p" ]; then
+                          if [ "${if (isSlot0) "1" else "0"}" = "1" ] && [ -f "$dir/$h8.1" ] && [ -n "$phPathEsc" ] && [ -f "$phPathEsc" ]; then
+                            cp -f "$phPathEsc" "$p" 2>/dev/null && chmod 0644 "$p" 2>/dev/null || true
+                          else
+                            rm -f "$p" 2>/dev/null || true
+                          fi
+                          if [ -f "$dir/$h8.0" ] && [ ! -f "$dir/$h8.1" ] && [ -n "$phPathEsc" ] && cmp -s "$dir/$h8.0" "$phPathEsc" 2>/dev/null; then
+                            rm -f "$dir/$h8.0" 2>/dev/null || true
+                          fi
+                        fi
+                        """.trimIndent()
+                    ).append('\n')
+                } else {
+                    append("""rm -f "$p" 2>/dev/null || true""").append('\n')
+                }
+            }
+        }
+        val rmScript = """
+            NS_BIN=""
+            if [ -x /system/bin/nsenter ]; then
+              NS_BIN="/system/bin/nsenter"
+            else
+              for bb in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox; do
+                if [ -x "${'$'}bb" ] && "${'$'}bb" nsenter --help >/dev/null 2>&1; then
+                  NS_BIN="${'$'}bb nsenter"
+                  break
+                fi
+              done
+            fi
+            WORKDIR="/data/local/tmp/.qing-wh-${'$'}${'$'}"
+            mkdir -p "${'$'}WORKDIR" && chmod 0700 "${'$'}WORKDIR"
+            trap 'rm -rf "${'$'}WORKDIR"' EXIT
+            cat <<'__QING_WH_EOF__' > "${'$'}WORKDIR/wh.sh"
+            #!/system/bin/sh
+            $rmBody
+            __QING_WH_EOF__
+            chmod 0700 "${'$'}WORKDIR/wh.sh"
+            if [ -n "${'$'}NS_BIN" ]; then
+              ${'$'}NS_BIN -t 1 -m -- /system/bin/sh "${'$'}WORKDIR/wh.sh" 2>/dev/null || true
+            else
+              /system/bin/sh "${'$'}WORKDIR/wh.sh" 2>/dev/null || true
+            fi
+        """.trimIndent()
+        runRootCommand(rmScript)
+        if (phBytes != null && phBytes.isEmpty()) return
+    }
+
+    private fun ByteArray.trim(): ByteArray {
+        var start = 0
+        var end = size
+        while (start < end && this[start].toInt().toChar().isWhitespace()) start++
+        while (end > start && this[end - 1].toInt().toChar().isWhitespace()) end--
+        return if (start == 0 && end == size) this else copyOfRange(start, end)
     }
 
     /**

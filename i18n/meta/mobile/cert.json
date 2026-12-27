@@ -11,6 +11,9 @@
       "flutter"
     ]
   },
+  "mobile.cert.append_to_module_btn": {
+    "desc": "模块已安装时将直装证书热追加进模块按钮"
+  },
   "mobile.cert.badge_module": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:650"
@@ -22,6 +25,12 @@
   "mobile.cert.badge_system": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:651"
+  },
+  "mobile.cert.badge_system_direct": {
+    "desc": "非模块 Root 直装系统证书的状态徽章"
+  },
+  "mobile.cert.badge_system_other": {
+    "desc": "非本模块且非本工具直装记录的系统级证书徽章"
   },
   "mobile.cert.badge_user": {
     "legacy": true,
@@ -95,6 +104,24 @@
   "mobile.cert.details_title": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:1012"
+  },
+  "mobile.cert.direct_active_verified": {
+    "desc": "本机证书卡片在非模块直装状态下的副标题"
+  },
+  "mobile.cert.direct_module_active_hint": {
+    "desc": "模块已激活时在临时直装卡给出的优先使用模块提示",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.cert.direct_partial_hint": {
+    "desc": "直装部分生效提示"
+  },
+  "mobile.cert.direct_recommended_tag": {
+    "desc": "无模块框架 Root 环境下推荐临时直装的徽章",
+    "platforms": [
+      "flutter"
+    ]
   },
   "mobile.cert.err_copied_log": {
     "desc": "复制日志成功后的短暂提示文案"
@@ -427,13 +454,40 @@
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:545"
   },
+  "mobile.cert.local_direct_note": {
+    "desc": "非模块直装状态下本机证书卡片说明文案"
+  },
+  "mobile.cert.local_direct_tag": {
+    "desc": "非模块直装状态下本机证书卡片标签"
+  },
   "mobile.cert.local_expired_warn": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:435"
   },
+  "mobile.cert.local_other_system_note": {
+    "desc": "外部系统级安装状态下本机证书卡片说明文案"
+  },
   "mobile.cert.local_ready": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:503"
+  },
+  "mobile.cert.local_ready_direct": {
+    "desc": "本机独立证书已临时直装生效的英雄卡标题",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.cert.local_ready_module": {
+    "desc": "本机独立证书已通过证书模块永久生效的英雄卡标题",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.cert.local_ready_other": {
+    "desc": "本机独立证书通过外部或旧版方式生效的英雄卡标题",
+    "platforms": [
+      "flutter"
+    ]
   },
   "mobile.cert.manual_reboot_hint": {
     "legacy": true,
@@ -461,6 +515,12 @@
       "count": "int"
     }
   },
+  "mobile.cert.module_disabled_warn": {
+    "desc": "证书模块被禁用或待卸载时的顶部提醒文案",
+    "platforms": [
+      "flutter"
+    ]
+  },
   "mobile.cert.module_not_mounted": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:410"
@@ -468,6 +528,12 @@
   "mobile.cert.module_reboot_hint": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:366"
+  },
+  "mobile.cert.no_module_framework_hint": {
+    "desc": "未检测到模块框架时折叠模块卡的原因说明",
+    "platforms": [
+      "flutter"
+    ]
   },
   "mobile.cert.no_root_detected": {
     "legacy": true,
@@ -545,6 +611,9 @@
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:980"
   },
+  "mobile.cert.other_system_active_verified": {
+    "desc": "本机证书卡片在外部系统级安装状态下的副标题"
+  },
   "mobile.cert.paired_desk_sec": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:632"
@@ -571,6 +640,12 @@
   },
   "mobile.cert.prog_pill_hot_update": {
     "desc": "热更新证书小浮窗主文案，含百分比参数"
+  },
+  "mobile.cert.prog_pill_system_install": {
+    "desc": "收起态小浮窗标题：Root 直装系统证书进度"
+  },
+  "mobile.cert.prog_pill_system_remove": {
+    "desc": "移除直装证书最小化进度胶囊文案"
   },
   "mobile.cert.prog_stage_check_root": {
     "desc": "证书操作进度阶段：检查 Root 权限"
@@ -617,6 +692,12 @@
   "mobile.cert.prog_title_hot_update": {
     "desc": "证书免重启热更新进度弹窗标题"
   },
+  "mobile.cert.prog_title_system_install": {
+    "desc": "全局进度浮窗标题：Root 直装系统级证书"
+  },
+  "mobile.cert.prog_title_system_remove": {
+    "desc": "移除直装证书进度浮窗标题"
+  },
   "mobile.cert.reboot_btn": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:379"
@@ -659,6 +740,36 @@
   "mobile.cert.regen_title": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:1072"
+  },
+  "mobile.cert.remove_direct_btn": {
+    "desc": "移除非模块 Root 直装系统证书按钮"
+  },
+  "mobile.cert.remove_direct_fail": {
+    "desc": "移除直装系统证书失败提示"
+  },
+  "mobile.cert.remove_direct_msg": {
+    "desc": "移除直装系统证书确认对话框正文"
+  },
+  "mobile.cert.remove_direct_ok": {
+    "desc": "移除直装系统证书成功提示"
+  },
+  "mobile.cert.remove_direct_title": {
+    "desc": "移除直装系统证书确认对话框标题"
+  },
+  "mobile.cert.remove_system_cert_btn": {
+    "desc": "移除外部或旧版系统证书的按钮文案",
+    "platforms": [
+      "flutter"
+    ]
+  },
+  "mobile.cert.remove_system_other_msg": {
+    "desc": "移除外部或旧版系统证书前的二次确认提示",
+    "platforms": [
+      "flutter"
+    ],
+    "types": {
+      "name": "String"
+    }
   },
   "mobile.cert.role_expired": {
     "legacy": true,
@@ -730,6 +841,9 @@
   "mobile.cert.stale_orphan_tag": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:811"
+  },
+  "mobile.cert.switch_to_module_btn": {
+    "desc": "从直装或外部系统状态切换为证书模块安装按钮"
   },
   "mobile.cert.sys_file_label": {
     "legacy": true,

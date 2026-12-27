@@ -123,6 +123,9 @@
     ],
     "legacy": true
   },
+  "android.cert_msg_direct_removed": {
+    "desc": "移除非模块 Root 直装系统证书成功提示"
+  },
   "android.cert_msg_module_cleaned": {
     "legacy": true
   },
@@ -166,6 +169,9 @@
       "p1"
     ],
     "legacy": true
+  },
+  "android.cert_msg_system_installed_partial": {
+    "desc": "Root 系统证书直装核心命名空间成功但个别已运行 App 补挂失败时的提示"
   },
   "android.cert_owner_desktop_fmt": {
     "androidFormat": {

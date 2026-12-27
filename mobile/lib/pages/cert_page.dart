@@ -157,16 +157,114 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
   }
 
   Future<void> _installSystemRoot() async {
+    if (CertProgressController.instance.running) return;
+    CertProgressController.instance.start(
+      opType: 'system_install',
+      stage: 'check_root',
+      progress: 0.06,
+    );
     setState(() => _busy = true);
     try {
       final res = await NativeBridge.installSystemCertRoot();
-      if (!mounted) return;
-      _toast(
-        res['ok'] == true
-            ? (res['message'] as String?) ?? LocaleController.currentL10n.certSysInstallOk
-            : (res['error'] as String?) ?? LocaleController.currentL10n.certRootInstallFail,
-      );
+      final ok = res['ok'] == true;
+      final l10n = LocaleController.currentL10n;
+      if (ok) {
+        final partialAppFail = (res['partialAppFail'] as num?)?.toInt() ?? 0;
+        final msg = (res['message'] as String?) ?? l10n.certSysInstallOk;
+        if (partialAppFail > 0) {
+          CertProgressController.instance.finish(
+            ok: false,
+            error: CertErrorInfo(
+              code: 'system_direct_partial',
+              title: msg,
+              hint: l10n.certDirectPartialHint(partialAppFail),
+              detail: (res['detail'] as String?) ?? '',
+              isManualFallback: true,
+            ),
+          );
+        } else {
+          CertProgressController.instance.finish(ok: true, message: msg);
+        }
+        if (!mounted) return;
+        _toast(msg);
+      } else {
+        final errInfo = resolveCertError(
+          l10n,
+          res,
+          fallbackOpType: 'system_install',
+        );
+        CertProgressController.instance.finish(ok: false, error: errInfo);
+      }
       await _refresh();
+    } catch (e) {
+      final errInfo = resolveCertError(
+        LocaleController.currentL10n,
+        {'error': '$e'},
+        fallbackOpType: 'system_install',
+      );
+      CertProgressController.instance.finish(ok: false, error: errInfo);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _removeDirectSystemCert({
+    required String sha256,
+    required String hashFile,
+    required String displayName,
+    bool isExternalOrLegacy = false,
+  }) async {
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await showDangerConfirmDialog(
+      context,
+      title: isExternalOrLegacy
+          ? l10n.certRemoveSystemCertBtn
+          : l10n.certRemoveDirectTitle,
+      message: isExternalOrLegacy
+          ? l10n.certRemoveSystemOtherMsg(displayName)
+          : l10n.certRemoveDirectMsg(displayName),
+      confirmLabel: isExternalOrLegacy
+          ? l10n.certRemoveSystemCertBtn
+          : l10n.certRemoveDirectBtn,
+    );
+    if (!confirmed || !mounted) return;
+    if (CertProgressController.instance.running) return;
+    CertProgressController.instance.start(
+      opType: 'system_remove',
+      stage: 'check_root',
+      progress: 0.08,
+    );
+    setState(() => _busy = true);
+    try {
+      final res = await NativeBridge.removeSystemCertDirect(
+        sha256: sha256,
+        hashFile: hashFile,
+      );
+      final ok = res['ok'] == true;
+      final curL10n = LocaleController.currentL10n;
+      if (ok) {
+        final msg = (res['message'] as String?) ?? curL10n.certRemoveDirectOk;
+        CertProgressController.instance.finish(ok: true, message: msg);
+        if (mounted) _toast(msg);
+      } else {
+        final errInfo = resolveCertError(
+          curL10n,
+          res,
+          fallbackOpType: 'delete_cert',
+        );
+        CertProgressController.instance.finish(ok: false, error: errInfo);
+        if (mounted) _toast(curL10n.certRemoveDirectFail(errInfo.title));
+      }
+      await _refresh();
+    } catch (e) {
+      final curL10n = LocaleController.currentL10n;
+      final errInfo = resolveCertError(
+        curL10n,
+        {'error': '$e'},
+        fallbackOpType: 'delete_cert',
+      );
+      CertProgressController.instance.finish(ok: false, error: errInfo);
+      if (mounted) _toast(curL10n.certRemoveDirectFail('$e'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -192,10 +290,13 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
     DesktopCertStatus desk,
     String method,
   ) async {
-    final trackProgress = method == 'module' || method == 'auto_module';
+    final isModule = method == 'module' || method == 'auto_module';
+    final isSystem = method == 'system';
+    final trackProgress = isModule || isSystem;
     if (trackProgress) {
+      if (CertProgressController.instance.running) return;
       CertProgressController.instance.start(
-        opType: 'hot_update',
+        opType: isSystem ? 'system_install' : 'hot_update',
         stage: 'fetch_desktop_ca',
         progress: 0.08,
       );
@@ -210,12 +311,27 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
       );
       final ok = res['ok'] == true;
       if (ok) {
+        final partialAppFail = (res['partialAppFail'] as num?)?.toInt() ?? 0;
+        final curL10n = LocaleController.currentL10n;
         final msg = (res['message'] as String?) ??
             (method == 'user'
-                ? LocaleController.currentL10n.certExportedDeskMsg(desk.displayName)
-                : LocaleController.currentL10n.certInstalledDeskOk(desk.displayName));
+                ? curL10n.certExportedDeskMsg(desk.displayName)
+                : curL10n.certInstalledDeskOk(desk.displayName));
         if (trackProgress) {
-          CertProgressController.instance.finish(ok: true, message: msg);
+          if (isSystem && partialAppFail > 0) {
+            CertProgressController.instance.finish(
+              ok: false,
+              error: CertErrorInfo(
+                code: 'system_direct_partial',
+                title: msg,
+                hint: curL10n.certDirectPartialHint(partialAppFail),
+                detail: (res['detail'] as String?) ?? '',
+                isManualFallback: true,
+              ),
+            );
+          } else {
+            CertProgressController.instance.finish(ok: true, message: msg);
+          }
         }
         if (!mounted) return;
         if (res['needsReboot'] == true) {
@@ -387,6 +503,10 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
                   _buildRebootBanner(theme),
                 if (_cert.moduleState == 'inactive_mount')
                   _buildInactiveMountBanner(theme),
+                if (_cert.moduleInstalled &&
+                    (_cert.moduleState == 'disabled' ||
+                        _cert.moduleState == 'pending_remove'))
+                  _buildModuleDisabledBanner(theme),
                 if (_cert.caExpired)
                   _buildExpiredBanner(theme),
 
@@ -396,12 +516,26 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
                 else
                   _buildNotInstalledStatusCard(theme, accent),
 
-                // ② 仅在本机独立 CA 尚未绝对生效时，展示安装引导（追加模式不破坏已共存的桌面端证书）
+                // ② 仅在本机独立 CA 尚未绝对生效时，展示安装引导（按 Root 环境自适应排序）
                 if (!effectiveOk) ...[
                   const SizedBox(height: 12),
-                  _buildModuleInstallCard(theme, accent),
-                  const SizedBox(height: 10),
-                  _buildSystemDirectCard(theme),
+                  if (_cert.hasRoot &&
+                      !_cert.supportsModule &&
+                      !_cert.moduleInstalled) ...[
+                    _buildSystemDirectCard(theme, primary: true, accent: accent),
+                    const SizedBox(height: 10),
+                    _buildUnsupportedModuleCollapsedCard(theme, accent),
+                  ] else ...[
+                    _buildModuleInstallCard(theme, accent),
+                    const SizedBox(height: 10),
+                    _buildSystemDirectCard(
+                      theme,
+                      primary: false,
+                      accent: accent,
+                      deemphasizeForActiveModule:
+                          _cert.moduleInstalled && _cert.moduleState == 'active',
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   _buildUserCertCard(theme, accent),
                 ],
@@ -494,6 +628,34 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
     );
   }
 
+  Widget _buildModuleDisabledBanner(ThemeData theme) {
+    const warn = Color(0xFFD97706);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Card(
+        color: warn.withValues(alpha: 0.12),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              const Icon(Icons.extension_off_rounded, color: warn),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  AppLocalizations.of(context)!.certModuleDisabledWarn,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildExpiredBanner(ThemeData theme) {
     const err = Color(0xFFDC2626);
     return Padding(
@@ -524,11 +686,46 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
   }
 
   Widget _buildInstalledHeroCard(ThemeData theme) {
-    const green = Color(0xFF16A34A);
+    final l10n = AppLocalizations.of(context)!;
     final isDark = theme.brightness == Brightness.dark;
-    final viaText = _cert.effectiveVia == 'module'
-        ? AppLocalizations.of(context)!.certModuleActiveVer(_cert.moduleVersion.isEmpty ? _cert.moduleTargetVersion : _cert.moduleVersion)
-        : AppLocalizations.of(context)!.certSystemActiveVerified;
+    final via = _cert.effectiveVia;
+    final isModule = via == 'module';
+    final isDirect = via == 'system_direct';
+
+    final Color tone = isModule
+        ? const Color(0xFF16A34A)
+        : (isDirect ? const Color(0xFFD97706) : const Color(0xFF0284C7));
+    final IconData leadingIcon = isModule
+        ? Icons.check_rounded
+        : (isDirect ? Icons.bolt_rounded : Icons.verified_user_rounded);
+    final IconData tagIcon = isModule
+        ? Icons.verified_rounded
+        : (isDirect ? Icons.schedule_rounded : Icons.info_outline_rounded);
+    final String heroTitle = isModule
+        ? l10n.certLocalReadyModule
+        : (isDirect ? l10n.certLocalReadyDirect : l10n.certLocalReadyOther);
+    final String tagText = isModule
+        ? l10n.certPermanentTag
+        : (isDirect ? l10n.certLocalDirectTag : l10n.certBadgeSystemOther);
+    final String viaText = isModule
+        ? l10n.certModuleActiveVer(_cert.moduleVersion.isEmpty
+            ? _cert.moduleTargetVersion
+            : _cert.moduleVersion)
+        : (isDirect
+            ? l10n.certDirectActiveVerified
+            : l10n.certOtherSystemActiveVerified);
+    final String noteText = isModule
+        ? l10n.certLocalDecoupledNote
+        : (isDirect
+            ? l10n.certLocalDirectNote
+            : l10n.certLocalOtherSystemNote);
+    final String moduleActionLabel = _cert.moduleInstalled
+        ? l10n.certAppendToModuleBtn
+        : l10n.certSwitchToModuleBtn;
+    final bool canOfferModule =
+        _cert.hasRoot &&
+        (_cert.supportsModule || _cert.moduleInstalled) &&
+        !(_cert.moduleState == 'pending_reboot' && _cert.currentCAInModule);
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -539,94 +736,140 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
           end: Alignment.bottomRight,
           colors: isDark
               ? [
-                  green.withValues(alpha: 0.22),
+                  tone.withValues(alpha: 0.22),
                   const Color(0xFF1A1D24),
                 ]
               : [
-                  green.withValues(alpha: 0.12),
+                  tone.withValues(alpha: 0.12),
                   Colors.white,
                 ],
         ),
-        border: Border.all(color: green.withValues(alpha: 0.45), width: 1.2),
+        border: Border.all(color: tone.withValues(alpha: 0.45), width: 1.2),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: green.withValues(alpha: 0.18),
-              border: Border.all(color: green.withValues(alpha: 0.55)),
-            ),
-            child: const Icon(
-              Icons.check_rounded,
-              color: green,
-              size: 32,
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: tone.withValues(alpha: 0.18),
+                  border: Border.all(color: tone.withValues(alpha: 0.55)),
+                ),
+                child: Icon(
+                  leadingIcon,
+                  color: tone,
+                  size: 30,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          heroTitle,
+                          style: const TextStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: tone.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(tagIcon, size: 13, color: tone),
+                              const SizedBox(width: 3),
+                              Text(
+                                tagText,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: tone,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
                     Text(
-                      AppLocalizations.of(context)!.certLocalReady,
+                      viaText,
                       style: TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w800,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: tone,
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: green.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.verified_rounded, size: 13, color: green),
-                          SizedBox(width: 3),
-                          Text(
-                            AppLocalizations.of(context)!.certLocalAvailableTag,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: green,
-                            ),
-                          ),
-                        ],
+                    const SizedBox(height: 3),
+                    Text(
+                      noteText,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  viaText,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: green,
+              ),
+            ],
+          ),
+          if (!isModule) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (canOfferModule)
+                  FilledButton.tonalIcon(
+                    onPressed: _busy
+                        ? null
+                        : () => _installModule(
+                              action: !_cert.moduleInstalled
+                                  ? 'install'
+                                  : (_cert.moduleNeedsUpgrade
+                                      ? 'overwrite'
+                                      : 'add'),
+                            ),
+                    icon: const Icon(Icons.extension_rounded, size: 16),
+                    label: Text(moduleActionLabel),
                   ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  AppLocalizations.of(context)!.certLocalDecoupledNote,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: theme.colorScheme.onSurfaceVariant,
+                if (_cert.hasRoot)
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFDC2626),
+                    ),
+                    onPressed: _busy
+                        ? null
+                        : () => _removeDirectSystemCert(
+                              sha256: _cert.sha256,
+                              hashFile: _cert.caHashFile,
+                              displayName: l10n.certLocalCaShort,
+                              isExternalOrLegacy: !isDirect,
+                            ),
+                    icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                    label: Text(isDirect
+                        ? l10n.certRemoveDirectBtn
+                        : l10n.certRemoveSystemCertBtn),
                   ),
-                ),
               ],
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -724,17 +967,36 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
             .map((g) {
           final d = g.primary;
           final ok = d.effectiveInstalled;
-          final badgeColor = ok
-              ? green
-              : (d.userInstalled ? warn : theme.colorScheme.outline);
-          final badgeText = switch (d.effectiveVia) {
-            'module' => AppLocalizations.of(context)!.certBadgeModule,
-            'system' => AppLocalizations.of(context)!.certBadgeSystem,
-            'user' => AppLocalizations.of(context)!.certBadgeUser,
-            _ => AppLocalizations.of(context)!.certBadgeNotInstalled,
-          };
+          final via = d.effectiveVia;
+          final isModule = via == 'module';
+          final isDirect = via == 'system_direct';
+          final isOtherSys = via == 'system_other' || via == 'system';
+          const directTone = Color(0xFFD97706);
+          const otherSysTone = Color(0xFF0284C7);
           final expanded = _expandedCertGroups.contains(g.groupKey);
           final l10n = AppLocalizations.of(context)!;
+          final badgeColor = switch (via) {
+            'module' => green,
+            'system_direct' => directTone,
+            'system_other' || 'system' => otherSysTone,
+            'user' => warn,
+            _ => theme.colorScheme.outline,
+          };
+          final badgeText = switch (via) {
+            'module' => l10n.certBadgeModule,
+            'system_direct' => l10n.certBadgeSystemDirect,
+            'system_other' || 'system' => l10n.certBadgeSystemOther,
+            'user' => l10n.certBadgeUser,
+            _ => l10n.certBadgeNotInstalled,
+          };
+          final leadingIcon = isModule
+              ? Icons.verified_rounded
+              : (isDirect
+                  ? Icons.bolt_rounded
+                  : (isOtherSys
+                      ? Icons.verified_user_rounded
+                      : Icons.desktop_windows_rounded));
+          final leadingColor = ok ? badgeColor : accent;
           return Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Card(
@@ -746,11 +1008,9 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
                     Row(
                       children: [
                         Icon(
-                          ok
-                              ? Icons.verified_rounded
-                              : Icons.desktop_windows_rounded,
+                          leadingIcon,
                           size: 20,
-                          color: ok ? green : accent,
+                          color: leadingColor,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -943,7 +1203,8 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          if (_cert.hasRoot)
+                          if (_cert.hasRoot &&
+                              (_cert.supportsModule || _cert.moduleInstalled))
                             FilledButton.tonalIcon(
                               onPressed: _busy
                                   ? null
@@ -951,26 +1212,70 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
                               icon: const Icon(Icons.extension_rounded,
                                   size: 16),
                               label: Text(_cert.moduleInstalled
-                                  ? AppLocalizations.of(context)!
-                                      .certHotAppendModule
-                                  : AppLocalizations.of(context)!
-                                      .certFlashModule),
+                                  ? l10n.certHotAppendModule
+                                  : l10n.certFlashModule),
                             ),
                           if (_cert.hasRoot)
-                            OutlinedButton(
-                              onPressed: _busy
-                                  ? null
-                                  : () => _installDesktopCert(d, 'system'),
-                              child: Text(AppLocalizations.of(context)!
-                                  .certRootSystemBtn),
-                            ),
+                            (_cert.supportsModule || _cert.moduleInstalled)
+                                ? OutlinedButton(
+                                    onPressed: _busy
+                                        ? null
+                                        : () =>
+                                            _installDesktopCert(d, 'system'),
+                                    child: Text(l10n.certRootSystemBtn),
+                                  )
+                                : FilledButton.tonalIcon(
+                                    onPressed: _busy
+                                        ? null
+                                        : () =>
+                                            _installDesktopCert(d, 'system'),
+                                    icon: const Icon(Icons.bolt_rounded,
+                                        size: 16),
+                                    label: Text(l10n.certRootSystemBtn),
+                                  ),
                           OutlinedButton(
                             onPressed: _busy
                                 ? null
                                 : () => _installDesktopCert(d, 'user'),
-                            child: Text(AppLocalizations.of(context)!
-                                .certUserCertBtn),
+                            child: Text(l10n.certUserCertBtn),
                           ),
+                        ],
+                      ),
+                    ] else if (!isModule && _cert.hasRoot) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (_cert.supportsModule || _cert.moduleInstalled)
+                            FilledButton.tonalIcon(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _installDesktopCert(d, 'module'),
+                              icon: const Icon(Icons.extension_rounded, size: 16),
+                              label: Text(_cert.moduleInstalled
+                                  ? l10n.certAppendToModuleBtn
+                                  : l10n.certSwitchToModuleBtn),
+                            ),
+                          if (isDirect || isOtherSys)
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xFFDC2626),
+                              ),
+                              onPressed: _busy
+                                  ? null
+                                  : () => _removeDirectSystemCert(
+                                        sha256: d.caSha256,
+                                        hashFile: d.caHashFile,
+                                        displayName: d.displayName,
+                                        isExternalOrLegacy: !isDirect,
+                                      ),
+                              icon: const Icon(Icons.delete_outline_rounded,
+                                  size: 16),
+                              label: Text(isDirect
+                                  ? l10n.certRemoveDirectBtn
+                                  : l10n.certRemoveSystemCertBtn),
+                            ),
                         ],
                       ),
                     ],
@@ -1164,38 +1469,147 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildSystemDirectCard(ThemeData theme) {
+  Widget _buildUnsupportedModuleCollapsedCard(ThemeData theme, Color accent) {
+    final l10n = AppLocalizations.of(context)!;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        leading: Icon(
+          Icons.extension_off_outlined,
+          size: 20,
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+        title: Text(
+          l10n.certOpt1Title,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w600,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        subtitle: Text(
+          l10n.certNoModuleFrameworkHint,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11.5,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+        children: [
+          Text(
+            l10n.certNoModuleFrameworkHint,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.45,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _busy ? null : () => _installModule(action: 'install'),
+              icon: const Icon(Icons.extension_rounded, size: 17),
+              label: Text(l10n.certOpt1FlashBtn(_cert.moduleTargetVersion)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSystemDirectCard(
+    ThemeData theme, {
+    bool primary = false,
+    Color? accent,
+    bool deemphasizeForActiveModule = false,
+  }) {
+    final l10n = AppLocalizations.of(context)!;
+    final effectiveAccent = accent ?? theme.colorScheme.primary;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              AppLocalizations.of(context)!.certOpt2Title,
-              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.certOpt2Title,
+                    style: const TextStyle(
+                        fontSize: 14.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                if (primary)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: effectiveAccent.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      l10n.certDirectRecommendedTag,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: readableAccentText(
+                          effectiveAccent,
+                          theme.brightness,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(height: 6),
             Text(
-              AppLocalizations.of(context)!.certOpt2Desc,
+              l10n.certOpt2Desc,
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.45,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
+            if (deemphasizeForActiveModule) ...[
+              const SizedBox(height: 6),
+              Text(
+                l10n.certDirectModuleActiveHint,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.4,
+                  color: const Color(0xFFD97706),
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _busy ? null : _installSystemRoot,
-                icon: const Icon(Icons.admin_panel_settings_outlined),
-                label: Text(
-                  _cert.hasRoot
-                      ? AppLocalizations.of(context)!.certOpt2BtnReady
-                      : AppLocalizations.of(context)!.certOpt2BtnNoSu,
-                ),
-              ),
+              child: primary
+                  ? FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: effectiveAccent,
+                        foregroundColor: inkOnAccent(effectiveAccent),
+                      ),
+                      onPressed: _busy ? null : _installSystemRoot,
+                      icon: const Icon(Icons.bolt_rounded),
+                      label: Text(
+                        l10n.certOpt2BtnReady,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    )
+                  : OutlinedButton.icon(
+                      onPressed: _busy ? null : _installSystemRoot,
+                      icon: const Icon(Icons.admin_panel_settings_outlined),
+                      label: Text(
+                        _cert.hasRoot
+                            ? l10n.certOpt2BtnReady
+                            : l10n.certOpt2BtnNoSu,
+                      ),
+                    ),
             ),
           ],
         ),

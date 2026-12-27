@@ -23,12 +23,14 @@
     <string name="cert_msg_deleted_count">已刪除 %1$d 張憑證並熱生效</string>
     <string name="cert_msg_desktop_ca_appended">已自動熱追加該桌面端根 CA 至憑證模組（免重啟，與本機 CA 共存）</string>
     <string name="cert_msg_desktop_ca_exists">該桌面端根 CA 已在憑證模組中生效（%1$s）</string>
+    <string name="cert_msg_direct_removed">已移除直裝系統憑證（%1$s）</string>
     <string name="cert_msg_module_cleaned">已清理無效舊憑證並寫入目前 CA（免重啟生效）</string>
     <string name="cert_msg_module_flashed">憑證模組（%1$s）已刷入並內建憑證（%2$s），請重啟裝置後永久生效</string>
     <string name="cert_msg_module_hot_added">已將憑證寫入模組並免重啟熱生效（%1$s）</string>
     <string name="cert_msg_module_no_stale">目前沒有可清理的過期或無主舊證</string>
     <string name="cert_msg_module_saved_manual">未找到 Root 管理器命令列，已將模組包儲存至 %1$s，請在 Magisk/KernelSU/APatch 中手動刷入並重啟</string>
     <string name="cert_msg_system_installed">系統級憑證已安裝生效（%1$s）</string>
+    <string name="cert_msg_system_installed_partial">系統憑證已直裝生效（%1$s），但有 %2$s 個已執行應用未同步，請強停重啟目標應用</string>
     <string name="cert_owner_desktop_fmt">桌面端 · %1$s</string>
     <string name="cert_owner_desktop_paired">已配對桌面端憑證</string>
     <string name="cert_owner_local">本機獨立憑證</string>

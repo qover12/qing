@@ -250,9 +250,12 @@ class _CertProgressOverlayHostState extends State<CertProgressOverlayHost> {
           ? l10n.certProgTitleDone
           : l10n.certProgTitleFailed;
     }
-    return c.opType == 'flash'
-        ? l10n.certProgTitleFlash
-        : l10n.certProgTitleHotUpdate;
+    return switch (c.opType) {
+      'flash' => l10n.certProgTitleFlash,
+      'system_install' => l10n.certProgTitleSystemInstall,
+      'system_remove' => l10n.certProgTitleSystemRemove,
+      _ => l10n.certProgTitleHotUpdate,
+    };
   }
 
   String _pillTitle(AppLocalizations l10n, CertProgressController c) {
@@ -263,9 +266,12 @@ class _CertProgressOverlayHostState extends State<CertProgressOverlayHost> {
           : l10n.certProgTitleFailed;
     }
     final pct = (c.progress * 100).round().clamp(0, 100);
-    return c.opType == 'flash'
-        ? l10n.certProgPillFlash(pct)
-        : l10n.certProgPillHotUpdate(pct);
+    return switch (c.opType) {
+      'flash' => l10n.certProgPillFlash(pct),
+      'system_install' => l10n.certProgPillSystemInstall(pct),
+      'system_remove' => l10n.certProgPillSystemRemove(pct),
+      _ => l10n.certProgPillHotUpdate(pct),
+    };
   }
 
   Color _statusColor(ThemeData theme, CertProgressController c) {

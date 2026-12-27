@@ -2322,6 +2322,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get certAppendToModuleBtn => 'Add to Module (Permanent)';
+
+  @override
   String get certBadgeModule => 'Module';
 
   @override
@@ -2329,6 +2332,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get certBadgeSystem => 'System';
+
+  @override
+  String get certBadgeSystemDirect => 'Direct (Resets on Reboot)';
+
+  @override
+  String get certBadgeSystemOther => 'System (External)';
 
   @override
   String get certBadgeUser => 'User Only';
@@ -2382,6 +2391,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get certDetailsTitle => 'Local CA Details & Module Certs';
+
+  @override
+  String get certDirectActiveVerified =>
+      'Non-module direct Root install (resets on reboot · SHA-256 verified)';
+
+  @override
+  String get certDirectModuleActiveHint =>
+      'Tip: The cert module is active. Hot-adding to the module above takes effect immediately and persists across reboots, whereas direct install resets on reboot.';
+
+  @override
+  String certDirectPartialHint(Object count) {
+    return 'Active for core processes and newly launched apps. $count running app(s) were not synced; force-stop and reopen them.';
+  }
+
+  @override
+  String get certDirectRecommendedTag => 'Recommended Here';
 
   @override
   String get certErrCopiedLog => 'Copied';
@@ -2731,11 +2756,32 @@ class AppLocalizationsEn extends AppLocalizations {
       'Standalone mode always uses its own root CA, coexisting independently with desktop CAs.';
 
   @override
+  String get certLocalDirectNote =>
+      'Currently installed via non-module Root direct injection, valid only for this boot (re-inject after reboot). Switch to the certificate module for persistence.';
+
+  @override
+  String get certLocalDirectTag => 'Active This Boot';
+
+  @override
   String get certLocalExpiredWarn =>
       'Local root CA expired. Regenerate and reinstall it for HTTPS.';
 
   @override
+  String get certLocalOtherSystemNote =>
+      'The local Root CA is trusted by the system store, but it is neither in qing-cert-magisk nor recorded as a direct install this boot (e.g. manual or third-party module).';
+
+  @override
   String get certLocalReady => 'Local Root CA Ready';
+
+  @override
+  String get certLocalReadyDirect =>
+      'Local Root CA Direct-Injected (Temporary)';
+
+  @override
+  String get certLocalReadyModule => 'Local Root CA Active (Permanent)';
+
+  @override
+  String get certLocalReadyOther => 'Local Root CA Active (External / Legacy)';
 
   @override
   String get certManualRebootHint =>
@@ -2758,12 +2804,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get certModuleDisabledWarn =>
+      'The cert module is disabled or pending removal in your Root manager: module certificates will not persist after reboot. Re-enable it in your Root manager first.';
+
+  @override
   String get certModuleNotMounted =>
       'CA module exists but isn\'t mounted. Reboot or re-apply below.';
 
   @override
   String get certModuleRebootHint =>
       'CA module flashed. Reboot to take permanent effect.';
+
+  @override
+  String get certNoModuleFrameworkHint =>
+      'No Magisk / KernelSU / APatch module framework detected (e.g. emulator Root or SuperSU). Automatic module flashing is unsupported; use Root Direct Install above.';
 
   @override
   String get certNoRootDetected => 'No Root detected';
@@ -2825,6 +2879,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get certOpt3Title => 'Option 3: Non-Root User CA';
 
   @override
+  String get certOtherSystemActiveVerified =>
+      'External system CA active (not installed by this module · SHA-256 verified)';
+
+  @override
   String get certPairedDeskSec => 'Paired Desktop CAs (Coexist)';
 
   @override
@@ -2851,6 +2909,16 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String certProgPillHotUpdate(Object pct) {
     return 'Hot-Updating · $pct%';
+  }
+
+  @override
+  String certProgPillSystemInstall(Object pct) {
+    return 'System install · $pct%';
+  }
+
+  @override
+  String certProgPillSystemRemove(Object pct) {
+    return 'Removing · $pct%';
   }
 
   @override
@@ -2901,6 +2969,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get certProgTitleHotUpdate => 'Hot-Updating Certificate';
 
   @override
+  String get certProgTitleSystemInstall => 'Installing System Certificate';
+
+  @override
+  String get certProgTitleSystemRemove => 'Removing direct system CA';
+
+  @override
   String get certRebootBtn => 'Reboot';
 
   @override
@@ -2932,6 +3006,33 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get certRegenTitle => 'Regenerate Local Root CA';
+
+  @override
+  String get certRemoveDirectBtn => 'Remove Direct CA';
+
+  @override
+  String certRemoveDirectFail(Object err) {
+    return 'Failed to remove direct CA: $err';
+  }
+
+  @override
+  String certRemoveDirectMsg(Object name) {
+    return 'Remove direct system CA \"$name\" from the live mount? HTTPS capture for it will stop (other certificates in the module are unaffected).';
+  }
+
+  @override
+  String get certRemoveDirectOk => 'Direct system CA removed';
+
+  @override
+  String get certRemoveDirectTitle => 'Remove Direct System CA';
+
+  @override
+  String get certRemoveSystemCertBtn => 'Remove System CA';
+
+  @override
+  String certRemoveSystemOtherMsg(String name) {
+    return 'Remove \"$name\" from the system trust store? (Does not touch qing-cert-magisk module certs; if mounted read-only by a third-party module, remove it there.)';
+  }
 
   @override
   String get certRoleExpired => 'expired certificate';
@@ -2982,6 +3083,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get certStaleOrphanTag => 'Orphaned/legacy';
+
+  @override
+  String get certSwitchToModuleBtn => 'Switch to Module (Permanent)';
 
   @override
   String certSysFileLabel(String file) {

@@ -1,0 +1,214 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qing_mobile/l10n/generated/app_localizations.dart';
+import 'package:qing_mobile/pages/cert_page.dart';
+import 'package:qing_mobile/state/capture_controller.dart';
+import 'package:qing_mobile/state/locale_controller.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _nativeChannel = MethodChannel('com.qing.proxy/native');
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Map<String, dynamic> certStatusPayload;
+  late List<MethodCall> recordedCalls;
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    LocaleController.updateEffectiveLocale(const Locale('zh'));
+    recordedCalls = <MethodCall>[];
+    certStatusPayload = <String, dynamic>{
+      'release': '15',
+      'sdkInt': 35,
+      'rootFramework': 'KernelSU',
+      'hasRoot': true,
+      'moduleInstalled': false,
+      'currentCAInModule': false,
+      'systemInstalled': true,
+      'effectiveInstalled': true,
+      'effectiveVia': 'system_direct',
+      'caHashFile': '72981d00.0',
+      'caNotAfter': '2036-01-01',
+      'sha256':
+          '11223344556677889900AABBCCDDEEFF11223344556677889900AABBCCDDEEFF',
+      'desktopCerts': <Map<String, dynamic>>[],
+    };
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_nativeChannel, (call) async {
+      recordedCalls.add(call);
+      switch (call.method) {
+        case 'getCertStatus':
+          return certStatusPayload;
+        case 'removeSystemCertDirect':
+          return <String, dynamic>{
+            'ok': true,
+            'removed': 2,
+            'message': '已移除直装系统证书（72981d00.0）',
+          };
+        default:
+          return <String, dynamic>{'ok': true};
+      }
+    });
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_nativeChannel, null);
+  });
+
+  Future<void> pumpCertPage(WidgetTester tester, CaptureController ctrl) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: CertPage(ctrl: ctrl),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('本机 system_direct 展示琥珀区分标签、转模块按钮与移除直装入口，并支持确认移除',
+      (tester) async {
+    final ctrl = CaptureController();
+    addTearDown(ctrl.dispose);
+
+    await pumpCertPage(tester, ctrl);
+
+    expect(find.text('本机独立证书已临时直装'), findsOneWidget);
+    expect(find.text('本次开机可用'), findsOneWidget);
+    expect(find.text('非模块 Root 系统直装（重启失效 · SHA-256 已核验）'), findsOneWidget);
+    expect(find.text('转为模块安装（永久）'), findsOneWidget);
+    expect(find.text('移除直装证书'), findsOneWidget);
+
+    await tester.tap(find.text('移除直装证书'));
+    await tester.pumpAndSettle();
+    expect(find.text('移除直装系统证书'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, '移除直装证书'));
+    await tester.pumpAndSettle();
+
+    final rmCall = recordedCalls.firstWhere(
+      (c) => c.method == 'removeSystemCertDirect',
+    );
+    final args = Map<String, dynamic>.from(rmCall.arguments as Map);
+    expect(args['hashFile'], '72981d00.0');
+    expect(
+      args['sha256'],
+      '11223344556677889900AABBCCDDEEFF11223344556677889900AABBCCDDEEFF',
+    );
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('本机 system_other 展示外部/旧版标题与移除系统证书入口，兼容老版本清理',
+      (tester) async {
+    certStatusPayload['effectiveVia'] = 'system_other';
+    final ctrl = CaptureController();
+    addTearDown(ctrl.dispose);
+
+    await pumpCertPage(tester, ctrl);
+
+    expect(find.text('本机独立证书已生效（外部/旧版）'), findsOneWidget);
+    expect(find.text('系统生效（外部）'), findsOneWidget);
+    expect(find.text('外部系统级证书生效（非本模块安装 · SHA-256 已核验）'), findsOneWidget);
+    expect(find.text('转为模块安装（永久）'), findsOneWidget);
+    expect(find.text('移除系统证书'), findsOneWidget);
+    expect(find.text('移除直装证书'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('无模块框架 Root 环境置顶推荐临时直装并折叠模块安装卡片', (tester) async {
+    certStatusPayload['rootFramework'] = 'root';
+    certStatusPayload['supportsModule'] = false;
+    certStatusPayload['systemInstalled'] = false;
+    certStatusPayload['effectiveInstalled'] = false;
+    certStatusPayload['effectiveVia'] = 'none';
+    final ctrl = CaptureController();
+    addTearDown(ctrl.dispose);
+
+    await pumpCertPage(tester, ctrl);
+
+    expect(find.text('当前环境推荐'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Root 一键注入本机系统证书'), findsOneWidget);
+    expect(find.textContaining('未检测到 Magisk / KernelSU / APatch'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('模块被禁用时展示提醒横幅', (tester) async {
+    certStatusPayload['moduleInstalled'] = true;
+    certStatusPayload['moduleState'] = 'disabled';
+    final ctrl = CaptureController();
+    addTearDown(ctrl.dispose);
+
+    await pumpCertPage(tester, ctrl);
+
+    expect(find.textContaining('已禁用或待卸载状态'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('桌面端证书列表在 360dp 窄屏区分 module / system_direct / system_other 零溢出',
+      (tester) async {
+    certStatusPayload['moduleInstalled'] = true;
+    certStatusPayload['effectiveVia'] = 'module';
+    certStatusPayload['currentCAInModule'] = true;
+    certStatusPayload['desktopCerts'] = <Map<String, dynamic>>[
+      {
+        'desktopId': 'd1',
+        'displayName': '工作站-模块',
+        'proxyAddr': '192.168.1.10:8888',
+        'caSha256': 'AA',
+        'caHashFile': 'aaaa0001.0',
+        'inModule': true,
+        'systemInstalled': true,
+        'effectiveInstalled': true,
+        'effectiveVia': 'module',
+      },
+      {
+        'desktopId': 'd2',
+        'displayName': '工作站-直装',
+        'proxyAddr': '192.168.1.11:8888',
+        'caSha256': 'BB',
+        'caHashFile': 'bbbb0002.0',
+        'inModule': false,
+        'systemInstalled': true,
+        'effectiveInstalled': true,
+        'effectiveVia': 'system_direct',
+      },
+      {
+        'desktopId': 'd3',
+        'displayName': '工作站-外部',
+        'proxyAddr': '192.168.1.12:8888',
+        'caSha256': 'CC',
+        'caHashFile': 'cccc0003.0',
+        'inModule': false,
+        'systemInstalled': true,
+        'effectiveInstalled': true,
+        'effectiveVia': 'system_other',
+      },
+    ];
+    final ctrl = CaptureController();
+    addTearDown(ctrl.dispose);
+
+    await pumpCertPage(tester, ctrl);
+
+    expect(find.text('本机独立证书已生效（永久）'), findsOneWidget);
+    expect(find.text('模块生效'), findsOneWidget);
+    expect(find.text('系统直装（重启失效）'), findsOneWidget);
+    expect(find.text('系统生效（外部）'), findsOneWidget);
+    expect(find.text('加入证书模块（永久）'), findsNWidgets(2));
+    expect(find.text('移除直装证书'), findsOneWidget);
+    expect(find.text('移除系统证书'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

@@ -634,9 +634,10 @@ class CertStatus {
   final bool userInstalled;
   final bool systemInstalled;
   final bool effectiveInstalled;
-  final String effectiveVia; // module | system | user | none
+  final String effectiveVia; // module | system_direct | system_other | user | none
   final bool hasRoot;
   final String rootFramework;
+  final bool supportsModule;
   final bool moduleInstalled;
   final String moduleState;
   final String moduleVersion;
@@ -664,6 +665,7 @@ class CertStatus {
     this.effectiveVia = 'none',
     this.hasRoot = false,
     this.rootFramework = '',
+    this.supportsModule = false,
     this.moduleInstalled = false,
     this.moduleState = 'not_installed',
     this.moduleVersion = '',
@@ -689,6 +691,16 @@ class CertStatus {
             .toList() ??
         const <DesktopCertStatus>[];
 
+    final rootFw = (m['rootFramework'] as String?) ?? '';
+    final fwLow = rootFw.toLowerCase();
+    final supportsMod = m.containsKey('supportsModule')
+        ? m['supportsModule'] == true
+        : (fwLow.contains('magisk') ||
+            fwLow.contains('ksu') ||
+            fwLow.contains('kernelsu') ||
+            fwLow.contains('sukisu') ||
+            fwLow.contains('apatch'));
+
     return CertStatus(
       caExists: m['caExists'] == true,
       caPath: (m['caPath'] as String?) ?? '',
@@ -703,7 +715,8 @@ class CertStatus {
       effectiveInstalled: m['effectiveInstalled'] == true,
       effectiveVia: (m['effectiveVia'] as String?) ?? 'none',
       hasRoot: m['hasRoot'] == true,
-      rootFramework: (m['rootFramework'] as String?) ?? '',
+      rootFramework: rootFw,
+      supportsModule: supportsMod,
       moduleInstalled: m['moduleInstalled'] == true,
       moduleState: (m['moduleState'] as String?) ?? 'not_installed',
       moduleVersion: (m['moduleVersion'] as String?) ?? '',
@@ -1191,6 +1204,20 @@ class NativeBridge {
     final res = await _ch.invokeMethod<Map>(
       'installSystemCertRoot',
       {'collabAddr': collabAddr},
+    );
+    return Map<String, dynamic>.from(res ?? const {});
+  }
+
+  static Future<Map<String, dynamic>> removeSystemCertDirect({
+    String sha256 = '',
+    String hashFile = '',
+  }) async {
+    final res = await _ch.invokeMethod<Map>(
+      'removeSystemCertDirect',
+      {
+        'sha256': sha256,
+        'hashFile': hashFile,
+      },
     );
     return Map<String, dynamic>.from(res ?? const {});
   }

@@ -24,13 +24,29 @@ if [ "$API" -lt 26 ]; then
 fi
 
 if [ -n "${KSU:-}" ]; then
-    ROOT_NAME="KernelSU"
+    ROOT_NAME="KernelSU / SukiSU"
 elif [ -n "${APATCH:-}" ]; then
     ROOT_NAME="APatch"
-elif [ -d /data/adb/magisk ]; then
+elif [ -n "${MAGISK_VER:-}" ]; then
     ROOT_NAME="Magisk"
 else
-    ROOT_NAME="未知"
+    _su_v=$(su -v 2>/dev/null || true)
+    case "$_su_v" in
+        *[Kk]ernel[Ss][Uu]*|*[Ss]uki[Ss][Uu]*|*KSU*|*MKSU*) ROOT_NAME="KernelSU / SukiSU" ;;
+        *[Aa][Pp]atch*|*[Kk]ernel[Pp]atch*) ROOT_NAME="APatch" ;;
+        *[Mm]agisk*|*[Kk]itsune*|*[Dd]elta*) ROOT_NAME="Magisk" ;;
+        *)
+            if [ -x /data/adb/ksud ] || [ -d /data/adb/ksu ]; then
+                ROOT_NAME="KernelSU / SukiSU"
+            elif [ -x /data/adb/apd ] || [ -d /data/adb/ap ]; then
+                ROOT_NAME="APatch"
+            elif command -v magisk >/dev/null 2>&1 || [ -d /data/adb/magisk ]; then
+                ROOT_NAME="Magisk"
+            else
+                ROOT_NAME="未知"
+            fi
+            ;;
+    esac
 fi
 ui_print "- Root 管理器: $ROOT_NAME"
 
@@ -85,15 +101,14 @@ for f in /data/adb/modules/qing-cert-magisk/certs/*; do
     cp -f "$f" "$DATA_DIR/certs/${f##*/}" || abort "! 无法迁移证书: ${f##*/}"
 done
 
-# 按 API 版本同步或清理模块原生 system/etc/security/cacerts
+# 统一由 post-fs-data 阶段无痕挂载（清理任何旧版残留 $MODPATH/system 目录）
 MODDIR="$MODPATH"
 . "$MODPATH/bin/lib.sh"
 if sync_mod_system_dir; then
-    if [ -d "$MODPATH/system" ]; then
-        set_perm_recursive "$MODPATH/system" 0 0 0755 0644
-        ui_print "- 已同步模块原生 system 证书目录 (Android 8–13)"
-    else
+    if [ "$API" -ge 34 ]; then
         ui_print "- Android 14+ 由 post-fs-data 早期槽位错位挂载双路径（兼顾 WebView/浏览器与新老 Flutter）"
+    else
+        ui_print "- Android 8–13 由 post-fs-data 统一 tmpfs 挂载 /system/etc/security/cacerts（避免双挂载冲突）"
     fi
 fi
 set_perm_recursive "$DATA_DIR" 0 0 0755 0644

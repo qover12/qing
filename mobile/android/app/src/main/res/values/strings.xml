@@ -23,12 +23,14 @@
     <string name="cert_msg_deleted_count">Deleted %1$d certificate(s) and applied immediately</string>
     <string name="cert_msg_desktop_ca_appended">Auto-added desktop root CA to module (no reboot, coexists with local CA)</string>
     <string name="cert_msg_desktop_ca_exists">This desktop root CA is already active in the module (%1$s)</string>
+    <string name="cert_msg_direct_removed">Removed direct system CA (%1$s)</string>
     <string name="cert_msg_module_cleaned">Cleaned stale certificates and wrote current CA (active without reboot)</string>
     <string name="cert_msg_module_flashed">CA module (%1$s) flashed with built-in cert (%2$s). Reboot to take permanent effect.</string>
     <string name="cert_msg_module_hot_added">Certificate written to module and active without reboot (%1$s)</string>
     <string name="cert_msg_module_no_stale">No expired or orphaned certificates to clean up</string>
     <string name="cert_msg_module_saved_manual">Root manager CLI not found. Module saved to %1$s; please flash it manually in Magisk/KernelSU/APatch and reboot.</string>
     <string name="cert_msg_system_installed">System CA installed and active (%1$s)</string>
+    <string name="cert_msg_system_installed_partial">Direct system CA installed (%1$s), but %2$s running app(s) were not synced; force-stop and reopen target apps</string>
     <string name="cert_owner_desktop_fmt">Desktop · %1$s</string>
     <string name="cert_owner_desktop_paired">Paired desktop CA</string>
     <string name="cert_owner_local">Local standalone CA</string>

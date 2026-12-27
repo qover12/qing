@@ -1,10 +1,14 @@
 package certmgr
 
 import (
+	"crypto/md5"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/binary"
+	"encoding/pem"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -141,5 +145,42 @@ func TestGenerateCAOnFirstRun(t *testing.T) {
 	}
 	if string(m3.CAPEMBytes()) == string(m.CAPEMBytes()) {
 		t.Fatal("不同目录生成的 CA 证书内容不应相同")
+	}
+}
+
+// 重新生成独立 CA 后，CAPEMBytes() 与其 OpenSSL subject_hash_old 必须立即反映新证书，
+// 配合 androidlib.statusLocked 动态计算 caHash，杜绝把新证书错写到旧哈希文件名下。
+func TestRegenerateCAUpdatesPEMAndSubjectHash(t *testing.T) {
+	subjectHashOld := func(pemBytes []byte) string {
+		blk, _ := pem.Decode(pemBytes)
+		if blk == nil {
+			t.Fatal("CAPEMBytes 返回无效 PEM")
+		}
+		cert, err := x509.ParseCertificate(blk.Bytes)
+		if err != nil {
+			t.Fatalf("解析 CA 证书失败: %v", err)
+		}
+		sum := md5.Sum(cert.RawSubject)
+		return fmt.Sprintf("%08x.0", binary.LittleEndian.Uint32(sum[:4]))
+	}
+
+	dir := t.TempDir()
+	m, err := NewManager(dir)
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	oldPEM := append([]byte(nil), m.CAPEMBytes()...)
+	oldHash := subjectHashOld(oldPEM)
+
+	if err := m.RegenerateCA(); err != nil {
+		t.Fatalf("RegenerateCA: %v", err)
+	}
+	newPEM := m.CAPEMBytes()
+	newHash := subjectHashOld(newPEM)
+	if string(newPEM) == string(oldPEM) {
+		t.Fatal("RegenerateCA 后 CAPEMBytes 未更新")
+	}
+	if newHash == oldHash {
+		t.Fatalf("RegenerateCA 携带随机 OU，subject_hash_old 不应保持旧值 %s", oldHash)
 	}
 }

@@ -1,7 +1,6 @@
 package uisrv
 
 import (
-	"qing/core/internal/i18n"
 	"archive/zip"
 	"bytes"
 	"context"
@@ -15,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"qing/core/internal/i18n"
 	"regexp"
 	"sort"
 	"strconv"
@@ -28,6 +28,7 @@ const (
 	androidCertModuleID                = "qing-cert-magisk"
 	androidCertModuleTargetVersion     = "v1.0.0"
 	androidCertModuleTargetVersionCode = 10000
+	androidCertModuleTargetCapVersion  = 2
 	androidCertModuleDir               = "/data/adb/modules/qing-cert-magisk"
 	androidCertModuleCtl               = "/data/adb/modules/qing-cert-magisk/bin/ctl.sh"
 	androidCertModuleLib               = "/data/adb/modules/qing-cert-magisk/bin/lib.sh"
@@ -316,7 +317,16 @@ func androidDetectRoot(ctx context.Context, transport, adbdUID string) (hasRoot 
 	if !hasRoot {
 		return false, "", "", i18n.TActive(i18n.KeyCoreAndroidNoRoot)
 	}
-	fwProbe := "if [ -d /data/adb/ksu ] || command -v ksud >/dev/null 2>&1; then echo ksu; elif [ -d /data/adb/ap ] || command -v apd >/dev/null 2>&1; then echo apatch; elif [ -d /data/adb/magisk ] || command -v magisk >/dev/null 2>&1; then echo magisk; else echo generic; fi"
+	fwProbe := `SU_V=$(su -v 2>/dev/null || true)
+case "$SU_V" in
+  *[Kk]ernel[Ss][Uu]*|*[Ss]uki[Ss][Uu]*|*KSU*|*MKSU*) echo ksu; exit 0 ;;
+  *[Aa][Pp]atch*|*[Kk]ernel[Pp]atch*) echo apatch; exit 0 ;;
+  *[Mm]agisk*|*[Kk]itsune*|*[Dd]elta*) echo magisk; exit 0 ;;
+esac
+if [ -d /data/adb/ksu ] || [ -x /data/adb/ksud ] || [ -x /data/adb/ksu/bin/ksud ] || command -v ksud >/dev/null 2>&1; then echo ksu
+elif [ -d /data/adb/ap ] || [ -x /data/adb/apd ] || [ -x /data/adb/ap/bin/apd ] || command -v apd >/dev/null 2>&1; then echo apatch
+elif [ -d /data/adb/magisk ] || [ -x /sbin/magisk ] || [ -x /debug_ramdisk/magisk ] || command -v magisk >/dev/null 2>&1; then echo magisk
+else echo generic; fi`
 	fwOut, _ := androidRootShell(ctx, transport, rootMode, nil, fwProbe)
 	fw := strings.TrimSpace(string(fwOut))
 	switch fw {
@@ -334,7 +344,7 @@ func androidDetectRoot(ctx context.Context, transport, adbdUID string) (hasRoot 
 	}
 }
 
-func androidInspectModule(ctx context.Context, transport, rootMode string, currentDER []byte) (installed bool, state, ver string, verCode int, certs []androidModuleCert, currentInMod bool) {
+func androidInspectModule(ctx context.Context, transport, rootMode string, currentDER []byte) (installed bool, state, ver string, verCode int, certs []androidModuleCert, currentInMod bool, needsUpgrade bool) {
 	certs = make([]androidModuleCert, 0)
 	script := `if [ -d /data/adb/modules/qing-cert-magisk ]; then
   echo "MOD_PRESENT=1"
@@ -343,6 +353,12 @@ func androidInspectModule(ctx context.Context, transport, rootMode string, curre
   else echo "MOD_STATE=active"; fi
   if [ -f /data/adb/modules/qing-cert-magisk/module.prop ]; then
     grep -E '^(version|versionCode)=' /data/adb/modules/qing-cert-magisk/module.prop 2>/dev/null || true
+  fi
+  if [ -f /data/adb/modules/qing-cert-magisk/bin/lib.sh ]; then
+    echo "MOD_CAP_CHECKED=1"
+    CAP=$(grep -m1 '^QING_MOD_CAP_VERSION=' /data/adb/modules/qing-cert-magisk/bin/lib.sh 2>/dev/null | cut -d= -f2 | tr -dc '0-9')
+    [ -n "$CAP" ] && echo "MOD_CAP_VER=$CAP"
+    sed 's/#.*//' /data/adb/modules/qing-cert-magisk/bin/lib.sh 2>/dev/null | grep -qE 'exec 9>|flock -n' && echo "MOD_LEGACY_LOCK=1"
   fi
 else
   echo "MOD_PRESENT=0"
@@ -365,9 +381,12 @@ for d in /data/adb/cacerts-store/certs /data/adb/modules/qing-cert-magisk/certs;
 done`
 	out, err := androidRootShell(ctx, transport, rootMode, nil, script)
 	if err != nil {
-		return false, "not_installed", "", 0, certs, false
+		return false, "not_installed", "", 0, certs, false, false
 	}
 	state = "not_installed"
+	capChecked := false
+	capVer := 0
+	hasLegacyLock := false
 	lines := strings.Split(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n")
 	var curName string
 	var pemBuf strings.Builder
@@ -410,6 +429,14 @@ done`
 			if n, err := strconv.Atoi(strings.TrimPrefix(line, "versionCode=")); err == nil {
 				verCode = n
 			}
+		case line == "MOD_CAP_CHECKED=1":
+			capChecked = true
+		case strings.HasPrefix(line, "MOD_CAP_VER="):
+			if n, err := strconv.Atoi(strings.TrimPrefix(line, "MOD_CAP_VER=")); err == nil {
+				capVer = n
+			}
+		case line == "MOD_LEGACY_LOCK=1":
+			hasLegacyLock = true
 		}
 	}
 	sort.Slice(certs, func(i, j int) bool {
@@ -418,7 +445,13 @@ done`
 		}
 		return certs[i].FileName < certs[j].FileName
 	})
-	return installed, state, ver, verCode, certs, currentInMod
+	if installed {
+		if (verCode > 0 && verCode < androidCertModuleTargetVersionCode) ||
+			(capChecked && (capVer < androidCertModuleTargetCapVersion || hasLegacyLock)) {
+			needsUpgrade = true
+		}
+	}
+	return installed, state, ver, verCode, certs, currentInMod, needsUpgrade
 }
 
 func parseAndroidModuleCert(fileName string, pemBytes, currentDER []byte) androidModuleCert {
@@ -575,11 +608,8 @@ func (a *Server) androidInspect(ctx context.Context, serial string) androidCertS
 	}
 
 	// 方式二：证书模块状态检查（支持 Android 8–17 / API 26–37）
-	s.ModuleInstalled, s.ModuleState, s.ModuleVersion, s.ModuleVersionCode, s.ModuleCerts, s.CurrentCAInstalledInModule =
+	s.ModuleInstalled, s.ModuleState, s.ModuleVersion, s.ModuleVersionCode, s.ModuleCerts, s.CurrentCAInstalledInModule, s.ModuleNeedsUpgrade =
 		androidInspectModule(ctx, s.Transport, s.RootMode, der)
-	if s.ModuleInstalled && s.ModuleVersionCode > 0 && s.ModuleVersionCode < androidCertModuleTargetVersionCode {
-		s.ModuleNeedsUpgrade = true
-	}
 	s.ModuleCanInstall = true
 	s.ModuleReason = ""
 
@@ -587,6 +617,11 @@ func (a *Server) androidInspect(ctx context.Context, serial string) androidCertS
 	if s.SDKInt >= 34 {
 		s.DirectCanInstall = false
 		s.DirectReason = t(i18n.KeyCoreAndroidReasonApexReadonly)
+	} else if s.ModuleInstalled && s.ModuleState == "active" && s.CurrentCAInstalledInModule && systemFound {
+		// 当前 CA 已由激活态证书模块挂载，不误报为“物理直写已安装”
+		s.DirectCanInstall = false
+		s.DirectAlreadyInstalled = false
+		s.DirectReason = t(i18n.KeyCoreAndroidModAlreadyExists)
 	} else if !androidNumber.MatchString(p[5]) {
 		s.DirectCanInstall = false
 		s.DirectReason = t(i18n.KeyCoreAndroidReasonNoUser)
@@ -659,17 +694,42 @@ func androidInstallModuleZip(ctx context.Context, transport, rootMode, rootFrame
 		_, _ = androidRootShell(ctx, transport, rootMode, nil, "rm -f "+remoteTmp)
 	}()
 
-	var cmd string
+	var order string
 	switch rootFramework {
 	case "magisk":
-		cmd = `if command -v magisk >/dev/null 2>&1; then magisk --install-module ` + remoteTmp + `; elif command -v ksud >/dev/null 2>&1; then ksud module install ` + remoteTmp + `; elif command -v apd >/dev/null 2>&1; then apd module install ` + remoteTmp + `; else echo "__NO_CLI__"; exit 127; fi`
+		order = "try_magisk try_ksu try_apatch"
 	case "ksu":
-		cmd = `if command -v ksud >/dev/null 2>&1; then ksud module install ` + remoteTmp + `; elif [ -x /data/adb/ksud ]; then /data/adb/ksud module install ` + remoteTmp + `; elif command -v magisk >/dev/null 2>&1; then magisk --install-module ` + remoteTmp + `; else echo "__NO_CLI__"; exit 127; fi`
+		order = "try_ksu try_apatch try_magisk"
 	case "apatch":
-		cmd = `if command -v apd >/dev/null 2>&1; then apd module install ` + remoteTmp + `; elif [ -x /data/adb/apd ]; then /data/adb/apd module install ` + remoteTmp + `; elif command -v magisk >/dev/null 2>&1; then magisk --install-module ` + remoteTmp + `; else echo "__NO_CLI__"; exit 127; fi`
+		order = "try_apatch try_ksu try_magisk"
 	default:
-		cmd = `if command -v magisk >/dev/null 2>&1; then magisk --install-module ` + remoteTmp + `; elif command -v ksud >/dev/null 2>&1; then ksud module install ` + remoteTmp + `; elif [ -x /data/adb/ksud ]; then /data/adb/ksud module install ` + remoteTmp + `; elif command -v apd >/dev/null 2>&1; then apd module install ` + remoteTmp + `; elif [ -x /data/adb/apd ]; then /data/adb/apd module install ` + remoteTmp + `; else echo "__NO_CLI__"; exit 127; fi`
+		order = "try_ksu try_apatch try_magisk"
 	}
+	cmd := `try_magisk() {
+  if command -v magisk >/dev/null 2>&1; then magisk --install-module ` + remoteTmp + `; return $?; fi
+  if [ -x /sbin/magisk ]; then /sbin/magisk --install-module ` + remoteTmp + `; return $?; fi
+  if [ -x /debug_ramdisk/magisk ]; then /debug_ramdisk/magisk --install-module ` + remoteTmp + `; return $?; fi
+  return 127
+}
+try_ksu() {
+  if command -v ksud >/dev/null 2>&1; then ksud module install ` + remoteTmp + `; return $?; fi
+  if [ -x /data/adb/ksud ]; then /data/adb/ksud module install ` + remoteTmp + `; return $?; fi
+  if [ -x /data/adb/ksu/bin/ksud ]; then /data/adb/ksu/bin/ksud module install ` + remoteTmp + `; return $?; fi
+  return 127
+}
+try_apatch() {
+  if command -v apd >/dev/null 2>&1; then PATH="/data/adb/ap/bin:$PATH" apd module install ` + remoteTmp + `; return $?; fi
+  if [ -x /data/adb/apd ]; then PATH="/data/adb/ap/bin:$PATH" /data/adb/apd module install ` + remoteTmp + `; return $?; fi
+  if [ -x /data/adb/ap/bin/apd ]; then PATH="/data/adb/ap/bin:$PATH" /data/adb/ap/bin/apd module install ` + remoteTmp + `; return $?; fi
+  return 127
+}
+for fn in ` + order + `; do
+  $fn
+  RC=$?
+  [ "$RC" -ne 127 ] && exit "$RC"
+done
+echo "__NO_CLI__"
+exit 127`
 	out, runErr := androidRootShell(ctx, transport, rootMode, nil, cmd)
 	outStr := strings.TrimSpace(string(out))
 	if runErr != nil {
@@ -840,13 +900,14 @@ func (a *Server) handleAndroidCertModuleAction(ctx context.Context, w http.Respo
 	hash8 := fmt.Sprintf("%08x", subjectHashOfName(cert.RawSubject))
 	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 
-	// 若设备已安装含旧版 flock/exec 9> 缺陷的 lib.sh，先静默热修补脚本（免重启修复 Android mksh 报错）
+	// 若设备已安装旧版模块脚本（含 flock/exec 9> 缺陷或缺少最新能力版本标记），先静默热修补脚本。
 	hotPatchModuleScripts := func() {
 		if len(embeddedAndroidCertModuleZip) == 0 {
 			return
 		}
 		if _, err := androidRootShell(ctx, transport, s.RootMode, nil,
-			fmt.Sprintf("[ -f %s ] && grep -qE 'exec 9>|flock -n' %s", androidCertModuleLib, androidCertModuleLib)); err != nil {
+			fmt.Sprintf("[ -f %s ] && { sed 's/#.*//' %s 2>/dev/null | grep -qE 'exec 9>|flock -n' || ! grep -q '^QING_MOD_CAP_VERSION=%d' %s; }",
+				androidCertModuleLib, androidCertModuleLib, androidCertModuleTargetCapVersion, androidCertModuleLib)); err != nil {
 			return
 		}
 		zr, err := zip.NewReader(bytes.NewReader(embeddedAndroidCertModuleZip), int64(len(embeddedAndroidCertModuleZip)))
@@ -858,9 +919,11 @@ func (a *Server) handleAndroidCertModuleAction(ctx context.Context, w http.Respo
 			"bin/ctl.sh":      {androidCertModuleDir + "/bin/ctl.sh", "755"},
 			"post-fs-data.sh": {androidCertModuleDir + "/post-fs-data.sh", "755"},
 		}
-		if s.ModuleVersionCode >= 10023 {
+		if s.ModuleVersionCode >= androidCertModuleTargetVersionCode {
 			targets["module.prop"] = [2]string{androidCertModuleDir + "/module.prop", "644"}
 		}
+		_, _ = androidRootShell(ctx, transport, s.RootMode, nil,
+			fmt.Sprintf("rm -rf %s/system /data/adb/cacerts-store/state/.lock 2>/dev/null || true", androidCertModuleDir))
 		for _, f := range zr.File {
 			dst, ok := targets[f.Name]
 			if !ok {

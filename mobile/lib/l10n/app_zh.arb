@@ -1708,9 +1708,21 @@
       }
     }
   },
+  "certAppendToModuleBtn": "加入证书模块（永久）",
+  "@certAppendToModuleBtn": {
+    "description": "模块已安装时将直装证书热追加进模块按钮"
+  },
   "certBadgeModule": "模块生效",
   "certBadgeNotInstalled": "未安装",
   "certBadgeSystem": "系统生效",
+  "certBadgeSystemDirect": "系统直装（重启失效）",
+  "@certBadgeSystemDirect": {
+    "description": "非模块 Root 直装系统证书的状态徽章"
+  },
+  "certBadgeSystemOther": "系统生效（外部）",
+  "@certBadgeSystemOther": {
+    "description": "非本模块且非本工具直装记录的系统级证书徽章"
+  },
   "certBadgeUser": "仅用户证",
   "certCleanAllStaleMsg": "确定一键删除全部 {count} 张过期或无主失效证书吗？",
   "@certCleanAllStaleMsg": {
@@ -1757,6 +1769,27 @@
     }
   },
   "certDetailsTitle": "本机证书详情与模块内共存证书",
+  "certDirectActiveVerified": "非模块 Root 系统直装（重启失效 · SHA-256 已核验）",
+  "@certDirectActiveVerified": {
+    "description": "本机证书卡片在非模块直装状态下的副标题"
+  },
+  "certDirectModuleActiveHint": "提示：证书模块已生效，推荐优先使用上方「加入证书模块」免重启热追加（重启后依然保留）；临时直装仅在本次开机有效。",
+  "@certDirectModuleActiveHint": {
+    "description": "模块已激活时在临时直装卡给出的优先使用模块提示"
+  },
+  "certDirectPartialHint": "已对核心进程与新启动应用生效，有 {count} 个已运行应用未同步，请强停重启对应目标应用。",
+  "@certDirectPartialHint": {
+    "description": "直装部分生效提示",
+    "placeholders": {
+      "count": {
+        "type": "Object"
+      }
+    }
+  },
+  "certDirectRecommendedTag": "当前环境推荐",
+  "@certDirectRecommendedTag": {
+    "description": "无模块框架 Root 环境下推荐临时直装的徽章"
+  },
   "certErrCopiedLog": "已复制",
   "@certErrCopiedLog": {
     "description": "复制日志成功后的短暂提示文案"
@@ -2141,8 +2174,32 @@
   "certLocalCardDesc": "本机独立根 CA 专用于手机单体模式解密 HTTPS（已与桌面端证书彻底解耦）。若使用证书模块安装，可与多台桌面端根 CA 无缝共存。",
   "certLocalCardTitle": "手机本机独立根 CA",
   "certLocalDecoupledNote": "手机独立模式恒用本机专属根 CA，与下方桌面端协同证书彼此独立共存、互不覆盖。",
+  "certLocalDirectNote": "当前为非模块 Root 直装，仅在本次开机内生效（重启手机后需重新注入）。建议转为证书模块以实现重启后永久生效。",
+  "@certLocalDirectNote": {
+    "description": "非模块直装状态下本机证书卡片说明文案"
+  },
+  "certLocalDirectTag": "本次开机可用",
+  "@certLocalDirectTag": {
+    "description": "非模块直装状态下本机证书卡片标签"
+  },
   "certLocalExpiredWarn": "本机独立根 CA 已过期，HTTPS 解密不可用，请重新生成并安装证书。",
+  "certLocalOtherSystemNote": "系统信任库已命中本机根 CA，但不在 qing-cert-magisk 模块内，也不是本工具本次开机直装记录（可能来自手动导入或第三方模块）。",
+  "@certLocalOtherSystemNote": {
+    "description": "外部系统级安装状态下本机证书卡片说明文案"
+  },
   "certLocalReady": "本机独立证书已就绪",
+  "certLocalReadyDirect": "本机独立证书已临时直装",
+  "@certLocalReadyDirect": {
+    "description": "本机独立证书已临时直装生效的英雄卡标题"
+  },
+  "certLocalReadyModule": "本机独立证书已生效（永久）",
+  "@certLocalReadyModule": {
+    "description": "本机独立证书已通过证书模块永久生效的英雄卡标题"
+  },
+  "certLocalReadyOther": "本机独立证书已生效（外部/旧版）",
+  "@certLocalReadyOther": {
+    "description": "本机独立证书通过外部或旧版方式生效的英雄卡标题"
+  },
   "certManualRebootHint": "请手动重启设备以激活证书模块",
   "certModOpFail": "证书模块操作失败",
   "certModOpOk": "证书模块操作成功",
@@ -2162,8 +2219,16 @@
       }
     }
   },
+  "certModuleDisabledWarn": "检测到证书模块在 Root 管理器中处于已禁用或待卸载状态：重启后模块证书不会生效，请先在管理器中重新启用模块。",
+  "@certModuleDisabledWarn": {
+    "description": "证书模块被禁用或待卸载时的顶部提醒文案"
+  },
   "certModuleNotMounted": "检测到证书模块目录已存在，但当前系统信任库未挂载生效。请重启设备或点击下方按钮重新热应用。",
   "certModuleRebootHint": "证书模块已刷入，重启设备后即可永久生效。",
+  "certNoModuleFrameworkHint": "当前 Root 环境未检测到 Magisk / KernelSU / APatch 模块框架（如模拟器自带 Root 或 SuperSU），不支持自动刷入模块，建议直接使用上方「Root 系统证书直装」。",
+  "@certNoModuleFrameworkHint": {
+    "description": "未检测到模块框架时折叠模块卡的原因说明"
+  },
   "certNoRootDetected": "未检测到 Root",
   "certNoStale": "当前没有可清理的过期或无主旧证",
   "certNoSuHint": "提示：未检测到 su 权限时请先在 Magisk/KernelSU/模拟器中授予 Root。",
@@ -2201,6 +2266,10 @@
   "certOpt3Btn": "安装本机用户级证书 (.crt)",
   "certOpt3Desc": "适用于浏览器与配置了信任用户 CA 的调试版 App。导出本机独立证书至 Download 并拉起系统证书安装器。",
   "certOpt3Title": "方案三：免 Root 用户级证书",
+  "certOtherSystemActiveVerified": "外部系统级证书生效（非本模块安装 · SHA-256 已核验）",
+  "@certOtherSystemActiveVerified": {
+    "description": "本机证书卡片在外部系统级安装状态下的副标题"
+  },
   "certPairedDeskSec": "已配对桌面端证书（多电脑共存）",
   "certPairedDeskSub": "协同抓包时需信任对应电脑根 CA",
   "certPermanentTag": "永久生效",
@@ -2228,6 +2297,24 @@
   "certProgPillHotUpdate": "热更新证书 · {pct}%",
   "@certProgPillHotUpdate": {
     "description": "热更新证书小浮窗主文案，含百分比参数",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
+  "certProgPillSystemInstall": "系统直装 · {pct}%",
+  "@certProgPillSystemInstall": {
+    "description": "收起态小浮窗标题：Root 直装系统证书进度",
+    "placeholders": {
+      "pct": {
+        "type": "Object"
+      }
+    }
+  },
+  "certProgPillSystemRemove": "移除直装 · {pct}%",
+  "@certProgPillSystemRemove": {
+    "description": "移除直装证书最小化进度胶囊文案",
     "placeholders": {
       "pct": {
         "type": "Object"
@@ -2294,6 +2381,14 @@
   "@certProgTitleHotUpdate": {
     "description": "证书免重启热更新进度弹窗标题"
   },
+  "certProgTitleSystemInstall": "正在直装系统证书",
+  "@certProgTitleSystemInstall": {
+    "description": "全局进度浮窗标题：Root 直装系统级证书"
+  },
+  "certProgTitleSystemRemove": "正在移除直装证书",
+  "@certProgTitleSystemRemove": {
+    "description": "移除直装证书进度浮窗标题"
+  },
   "certRebootBtn": "重启",
   "certRebootMsg": "确定立即重启设备以激活已刷入的系统证书模块吗？",
   "certRebootTitle": "立即重启设备",
@@ -2311,6 +2406,49 @@
   "certRegenMsg": "重新生成后，旧根 CA 会立即失效，您需要在系统/证书模块中重新安装新证书才能继续解密 HTTPS。确定继续吗？",
   "certRegenOk": "已重新生成本机根 CA，请重新安装证书",
   "certRegenTitle": "重新生成本机根 CA",
+  "certRemoveDirectBtn": "移除直装证书",
+  "@certRemoveDirectBtn": {
+    "description": "移除非模块 Root 直装系统证书按钮"
+  },
+  "certRemoveDirectFail": "移除直装证书失败：{err}",
+  "@certRemoveDirectFail": {
+    "description": "移除直装系统证书失败提示",
+    "placeholders": {
+      "err": {
+        "type": "Object"
+      }
+    }
+  },
+  "certRemoveDirectMsg": "确定从系统实时挂载中移除直装证书「{name}」吗？移除后相关 HTTPS 抓包将失效（不会影响证书模块内其他证书）。",
+  "@certRemoveDirectMsg": {
+    "description": "移除直装系统证书确认对话框正文",
+    "placeholders": {
+      "name": {
+        "type": "Object"
+      }
+    }
+  },
+  "certRemoveDirectOk": "已移除直装系统证书",
+  "@certRemoveDirectOk": {
+    "description": "移除直装系统证书成功提示"
+  },
+  "certRemoveDirectTitle": "移除直装系统证书",
+  "@certRemoveDirectTitle": {
+    "description": "移除直装系统证书确认对话框标题"
+  },
+  "certRemoveSystemCertBtn": "移除系统证书",
+  "@certRemoveSystemCertBtn": {
+    "description": "移除外部或旧版系统证书的按钮文案"
+  },
+  "certRemoveSystemOtherMsg": "确定尝试从系统信任库中移除「{name}」吗？（不会影响 qing-cert-magisk 模块内证书；若该证书由第三方只读模块挂载，可能需在对应模块中清理）",
+  "@certRemoveSystemOtherMsg": {
+    "description": "移除外部或旧版系统证书前的二次确认提示",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "certRoleExpired": "已过期证书",
   "certRoleLocal": "本机当前独立根证书",
   "certRolePairedDesk": "已配对桌面端证书（{name}）",
@@ -2362,6 +2500,10 @@
     }
   },
   "certStaleOrphanTag": "无主/旧版遗留",
+  "certSwitchToModuleBtn": "转为模块安装（永久）",
+  "@certSwitchToModuleBtn": {
+    "description": "从直装或外部系统状态切换为证书模块安装按钮"
+  },
   "certSysFileLabel": "本机系统证书文件名：{file}",
   "@certSysFileLabel": {
     "placeholders": {

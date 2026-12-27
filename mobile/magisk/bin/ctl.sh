@@ -41,6 +41,22 @@ MODDIR="${MODDIR%/}"
 cmd="${1:-status}"
 shift 2>/dev/null || true
 
+# 规避 Magisk/KernelSU/APatch 的 su 隔离挂载命名空间：涉及挂载读取/更新的命令统一切入全局 pid=1 命名空间执行。
+case "$cmd" in
+    status|apply|sync|put|rm|import-user|verify)
+        if [ "${QING_IN_PID1_NS:-0}" != "1" ] && [ -e /proc/1/ns/mnt ] && [ -e /proc/self/ns/mnt ]; then
+            _ns1=$(readlink /proc/1/ns/mnt 2>/dev/null || true)
+            _nss=$(readlink /proc/self/ns/mnt 2>/dev/null || true)
+            if [ -n "$_ns1" ] && [ -n "$_nss" ] && [ "$_ns1" != "$_nss" ]; then
+                _nse=$(find_nsenter 2>/dev/null || true)
+                if [ -n "$_nse" ]; then
+                    QING_IN_PID1_NS=1 exec $_nse -t 1 -m -- /system/bin/sh "$_self" "$cmd" "$@"
+                fi
+            fi
+        fi
+        ;;
+esac
+
 case "$cmd" in
 
 status)
@@ -98,28 +114,45 @@ put)
     overlay_lock || { echo "error=busy"; exit 8; }
     cert_dir_init || exit 6
 
-    tgt=$(target_dir)
-    n=0
+    # 若模块内已存在完全相同内容（SHA/字节一致）的证书，直接复用其槽位，避免与同机直装共存时发生槽位漂移。
     name=""
-    while [ "$n" -lt 100 ]; do
-        cand="$hash.$n"
-        if [ ! -e "$MOD_CERTS/$cand" ] && { [ ! -d "$tgt" ] || [ ! -e "$tgt/$cand" ]; }; then
-            name="$cand"
+    for existing in "$MOD_CERTS/$hash".*; do
+        if [ -f "$existing" ] && cmp -s "$src" "$existing" 2>/dev/null; then
+            name="${existing##*/}"
             break
         fi
-        n=$((n + 1))
     done
+
     if [ -z "$name" ]; then
-        echo "错误：找不到可用序号（同名证书过多）" >&2
-        exit 7
+        n=0
+        while [ "$n" -lt 100 ]; do
+            cand="$hash.$n"
+            if [ ! -e "$MOD_CERTS/$cand" ]; then
+                name="$cand"
+                break
+            fi
+            n=$((n + 1))
+        done
+        if [ -z "$name" ]; then
+            echo "错误：找不到可用序号（同名证书过多）" >&2
+            exit 7
+        fi
+
+        tmp=$(mktemp "$MOD_CERTS/.cert.XXXXXX") || exit 6
+        trap 'rm -f "$tmp"; overlay_unlock' EXIT HUP INT TERM
+        if ! cp "$src" "$tmp" || ! chmod 644 "$tmp" || ! mv -f "$tmp" "$MOD_CERTS/$name"; then
+            echo "错误：写入模块目录失败" >&2
+            exit 6
+        fi
     fi
 
-    tmp=$(mktemp "$MOD_CERTS/.cert.XXXXXX") || exit 6
-    trap 'rm -f "$tmp"; overlay_unlock' EXIT HUP INT TERM
-    if ! cp "$src" "$tmp" || ! chmod 644 "$tmp" || ! mv -f "$tmp" "$MOD_CERTS/$name"; then
-        echo "错误：写入模块目录失败" >&2
-        exit 6
+    # 若本次开机曾临时直装过同一张证书，加入模块后自动从临时直装会话清单移除（升级为永久模块证书）。
+    if [ -d "$DIRECT_CERTS" ]; then
+        for df in "$DIRECT_CERTS/$hash".*; do
+            [ -f "$df" ] && cmp -s "$src" "$df" 2>/dev/null && rm -f "$df" 2>/dev/null || true
+        done
     fi
+
     log "put $name ($sz 字节)"
     rc=0
     mode=$(apply_locked strict) || rc=$?

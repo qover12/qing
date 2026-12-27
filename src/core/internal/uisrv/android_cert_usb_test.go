@@ -467,4 +467,55 @@ func TestEmbeddedCertModuleZipNoFlock(t *testing.T) {
 	if !strings.Contains(gotLib, "overlay_unlock()") || !strings.Contains(gotCtl, "overlay_unlock") {
 		t.Fatalf("expected atomic lockdir + overlay_unlock in lib.sh/ctl.sh")
 	}
+	if !strings.Contains(gotLib, "QING_MOD_CAP_VERSION=2") || !strings.Contains(gotCtl, "QING_IN_PID1_NS") {
+		t.Fatalf("expected QING_MOD_CAP_VERSION=2 and pid=1 namespace guard in lib.sh/ctl.sh")
+	}
+}
+
+func TestAndroidModuleUpgradeByCapAndNoFalseDirect(t *testing.T) {
+	s := newTestServerWithProxy(t)
+	old := androidADBRun
+	t.Cleanup(func() { androidADBRun = old })
+
+	curDER := s.certMgr.CADERBytes()
+	curPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: curDER}))
+	cert, _ := x509.ParseCertificate(curDER)
+	curName := fmt.Sprintf("%08x.0", subjectHashOfName(cert.RawSubject))
+
+	androidADBRun = func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
+		cmd := strings.Join(args, " ")
+		switch {
+		case cmd == "devices -l":
+			return []byte("List of devices attached\nEMU1 device model:LegacyTest transport_id:7\n"), nil
+		case cmd == "-d get-serialno":
+			return []byte("EMU1\n"), nil
+		case strings.Contains(cmd, "getprop ro.build.version.sdk;"):
+			// Android 13 (SDK 33) with active legacy module (versionCode=10023 > 10000, cap=0)
+			return []byte("33\nuserdebug\nTest\nTest/a/a:13/T/1:userdebug/test-keys\n0\n0\n"), nil
+		case strings.Contains(cmd, "getprop ro.build.version.release"):
+			return []byte("13\n"), nil
+		case strings.Contains(cmd, "su -v"):
+			return []byte("ksu\n"), nil
+		case strings.Contains(cmd, "exec-out sh -c"):
+			if strings.Contains(cmd, "/system/etc/security/cacerts") {
+				return []byte(curPEM), nil
+			}
+			return nil, fmt.Errorf("no apex")
+		case strings.Contains(cmd, "MOD_PRESENT=1"):
+			return []byte(fmt.Sprintf("MOD_PRESENT=1\nMOD_STATE=active\nversion=v1.0.23\nversionCode=10023\nMOD_CAP_CHECKED=1\nMOD_LEGACY_LOCK=1\n===CERT_BEGIN:%s===\n%s\n===CERT_END===\n", curName, strings.TrimSpace(curPEM))), nil
+		default:
+			return nil, fmt.Errorf("unexpected cmd: %s", cmd)
+		}
+	}
+
+	got := s.androidInspect(context.Background(), "EMU1")
+	if !got.ModuleInstalled || !got.ModuleNeedsUpgrade {
+		t.Fatalf("expected legacy high-versionCode module without cap=2 to require upgrade: %+v", got)
+	}
+	if got.DirectAlreadyInstalled || got.DirectCanInstall {
+		t.Fatalf("active module cert must not be misreported as direct-installed or direct-writable: %+v", got)
+	}
+	if got.DirectReason != i18n.T(s.EffectiveLocale(), i18n.KeyCoreAndroidModAlreadyExists) {
+		t.Fatalf("unexpected DirectReason: %q", got.DirectReason)
+	}
 }
