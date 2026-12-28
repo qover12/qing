@@ -5,6 +5,7 @@
     <string name="cert_err_auto_write_module">自动写入模块失败</string>
     <string name="cert_err_delete_failed">删除失败：%1$s</string>
     <string name="cert_err_desktop_download">桌面端证书下载失败: HTTP %1$d</string>
+    <string name="cert_err_export_module">导出证书模块包失败</string>
     <string name="cert_err_invalid_ca">目标 CA 证书无效，请刷新重试</string>
     <string name="cert_err_invalid_hash_name">证书哈希文件名无效</string>
     <string name="cert_err_invalid_pem">桌面端返回了无效的 PEM 证书</string>
@@ -25,6 +26,7 @@
     <string name="cert_msg_desktop_ca_exists">该桌面端根 CA 已在证书模块中生效（%1$s）</string>
     <string name="cert_msg_direct_removed">已移除直装系统证书（%1$s）</string>
     <string name="cert_msg_module_cleaned">已清理无效旧证书并写入当前 CA（免重启生效）</string>
+    <string name="cert_msg_module_exported">已导出证书模块包至 %1$s</string>
     <string name="cert_msg_module_flashed">证书模块（%1$s）已刷入并内置证书（%2$s），请重启设备后永久生效</string>
     <string name="cert_msg_module_hot_added">已将证书写入模块并免重启热生效（%1$s）</string>
     <string name="cert_msg_module_no_stale">当前没有可清理的过期或无主旧证</string>

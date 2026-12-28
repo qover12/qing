@@ -5,6 +5,7 @@
     <string name="cert_err_auto_write_module">Failed to auto-write certificate to module</string>
     <string name="cert_err_delete_failed">Deletion failed: %1$s</string>
     <string name="cert_err_desktop_download">Failed to download desktop CA: HTTP %1$d</string>
+    <string name="cert_err_export_module">Failed to export certificate module ZIP</string>
     <string name="cert_err_invalid_ca">Target CA certificate is invalid. Please refresh and try again.</string>
     <string name="cert_err_invalid_hash_name">Invalid certificate hash filename</string>
     <string name="cert_err_invalid_pem">Desktop returned an invalid PEM certificate</string>
@@ -25,6 +26,7 @@
     <string name="cert_msg_desktop_ca_exists">This desktop root CA is already active in the module (%1$s)</string>
     <string name="cert_msg_direct_removed">Removed direct system CA (%1$s)</string>
     <string name="cert_msg_module_cleaned">Cleaned stale certificates and wrote current CA (active without reboot)</string>
+    <string name="cert_msg_module_exported">Certificate module ZIP exported to %1$s</string>
     <string name="cert_msg_module_flashed">CA module (%1$s) flashed with built-in cert (%2$s). Reboot to take permanent effect.</string>
     <string name="cert_msg_module_hot_added">Certificate written to module and active without reboot (%1$s)</string>
     <string name="cert_msg_module_no_stale">No expired or orphaned certificates to clean up</string>

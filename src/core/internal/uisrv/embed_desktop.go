@@ -24,5 +24,5 @@ func listEmbeddedWebAssets() []string {
 	return out
 }
 
-//go:embed assets/qing-cert-magisk-v1.0.0.zip
+//go:embed assets/qing-cert-magisk-v1.1.0.zip
 var embeddedAndroidCertModuleZip []byte

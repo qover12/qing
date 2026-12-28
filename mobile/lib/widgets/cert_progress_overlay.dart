@@ -181,11 +181,13 @@ class CertProgressController extends ChangeNotifier {
 class CertProgressOverlayHost extends StatefulWidget {
   final Widget child;
   final CertProgressController? controller;
+  final Future<Map<String, dynamic>> Function()? onExportModuleZip;
 
   const CertProgressOverlayHost({
     super.key,
     required this.child,
     this.controller,
+    this.onExportModuleZip,
   });
 
   @override
@@ -201,6 +203,10 @@ class _CertProgressOverlayHostState extends State<CertProgressOverlayHost> {
   Offset? _pillOffset;
   bool _copiedFeedback = false;
   Timer? _copyTimer;
+  bool _exportingZip = false;
+  String? _exportFeedback;
+  bool _exportOk = false;
+  CertErrorInfo? _lastErrorRef;
 
   CertProgressController get _ctrl =>
       widget.controller ?? CertProgressController.instance;
@@ -209,6 +215,43 @@ class _CertProgressOverlayHostState extends State<CertProgressOverlayHost> {
   void dispose() {
     _copyTimer?.cancel();
     super.dispose();
+  }
+
+  Future<void> _exportModuleZip(AppLocalizations l10n) async {
+    if (_exportingZip) return;
+    setState(() {
+      _exportingZip = true;
+      _exportFeedback = null;
+    });
+    try {
+      final res = widget.onExportModuleZip != null
+          ? await widget.onExportModuleZip!()
+          : await NativeBridge.certModuleAction(action: 'export_zip');
+      if (!mounted) return;
+      final ok = res['ok'] == true;
+      final savedPath = ((res['savedPath'] as String?) ?? '').trim();
+      final errMsg = ((res['error'] as String?) ?? '').trim();
+      setState(() {
+        _exportingZip = false;
+        _exportOk = ok;
+        _exportFeedback = ok
+            ? l10n.certErrExportedModuleZipFmt(
+                savedPath.isNotEmpty
+                    ? savedPath
+                    : 'Download/qing-cert-module.zip',
+              )
+            : (errMsg.isNotEmpty
+                ? errMsg
+                : l10n.certErrExportModuleZipFailed);
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _exportingZip = false;
+        _exportOk = false;
+        _exportFeedback = l10n.certErrExportModuleZipFailed;
+      });
+    }
   }
 
   Offset _clampOffset(Offset raw, Size size, EdgeInsets safePadding) {
@@ -364,6 +407,12 @@ class _CertProgressOverlayHostState extends State<CertProgressOverlayHost> {
             ? c.errorInfo!.detail
             : c.detail)
         : c.detail;
+    if (!identical(_lastErrorRef, c.errorInfo)) {
+      _lastErrorRef = c.errorInfo;
+      _exportingZip = false;
+      _exportFeedback = null;
+      _exportOk = false;
+    }
 
     return Material(
       color: Colors.black.withValues(alpha: 0.44),
@@ -555,32 +604,94 @@ class _CertProgressOverlayHostState extends State<CertProgressOverlayHost> {
                                   : const SizedBox.shrink(),
                             ),
                           ],
+                          if (_exportFeedback != null) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              key: const ValueKey('cert_prog_export_feedback'),
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: (_exportOk
+                                        ? const Color(0xFF16A34A)
+                                        : const Color(0xFFDC2626))
+                                    .withValues(alpha: 0.10),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: (_exportOk
+                                          ? const Color(0xFF16A34A)
+                                          : const Color(0xFFDC2626))
+                                      .withValues(alpha: 0.28),
+                                ),
+                              ),
+                              child: Text(
+                                _exportFeedback!,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.35,
+                                  color: _exportOk
+                                      ? const Color(0xFF15803D)
+                                      : const Color(0xFFB91C1C),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 12),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              TextButton.icon(
-                                key: const ValueKey('cert_prog_copy_btn'),
-                                onPressed: () => _copyErrorLog(l10n, c),
-                                icon: Icon(
-                                  _copiedFeedback
-                                      ? Icons.check_rounded
-                                      : Icons.copy_rounded,
-                                  size: 16,
+                          SizedBox(
+                            width: double.infinity,
+                            child: Wrap(
+                              alignment: WrapAlignment.end,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                if (c.errorInfo?.canExportModule == true)
+                                  OutlinedButton.icon(
+                                    key: const ValueKey(
+                                      'cert_prog_export_zip_btn',
+                                    ),
+                                    onPressed: _exportingZip
+                                        ? null
+                                        : () => _exportModuleZip(l10n),
+                                    icon: _exportingZip
+                                        ? const SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.folder_zip_outlined,
+                                            size: 16,
+                                          ),
+                                    label: Text(l10n.certErrExportModuleZip),
+                                  ),
+                                TextButton.icon(
+                                  key: const ValueKey('cert_prog_copy_btn'),
+                                  onPressed: () => _copyErrorLog(l10n, c),
+                                  icon: Icon(
+                                    _copiedFeedback
+                                        ? Icons.check_rounded
+                                        : Icons.copy_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(
+                                    _copiedFeedback
+                                        ? l10n.certErrCopiedLog
+                                        : l10n.certErrCopyLog,
+                                  ),
                                 ),
-                                label: Text(
-                                  _copiedFeedback
-                                      ? l10n.certErrCopiedLog
-                                      : l10n.certErrCopyLog,
+                                FilledButton(
+                                  key: const ValueKey('cert_prog_close_btn'),
+                                  onPressed: c.dismiss,
+                                  child: Text(l10n.commonClose),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              FilledButton(
-                                key: const ValueKey('cert_prog_close_btn'),
-                                onPressed: c.dismiss,
-                                child: Text(l10n.commonClose),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ] else ...[
                           Row(

@@ -2371,6 +2371,17 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String get certErrExportModuleZip => '모듈 ZIP 내보내기';
+
+  @override
+  String get certErrExportModuleZipFailed => '모듈 ZIP 내보내기 실패';
+
+  @override
+  String certErrExportedModuleZipFmt(Object path) {
+    return '모듈 ZIP을 내보냈습니다: $path';
+  }
+
+  @override
   String get certErrHintDesk401403 =>
       '같은 사설 LAN에 있는지 확인하고 필요하면 \'협업\' 탭에서 다시 페어링하세요.';
 
@@ -2476,6 +2487,10 @@ class AppLocalizationsKo extends AppLocalizations {
       '/data/adb 등이 읽기 전용입니다. 에뮬레이터는 쓰기 가능 시스템 디스크를 활성화하고 재부팅하세요.';
 
   @override
+  String get certErrHintModUapiMismatch =>
+      '기기의 KernelSU 커널 드라이버와 매니저/ksud 버전이 일치하지 않습니다(kernel=0은 보통 오래된 커널 드라이버 또는 호환되지 않는 포크 때문입니다). KernelSU 커널과 매니저를 같은 버전으로 맞추거나, 임시로 「방법 2: Root 시스템 인증서 직접 설치」를 사용하세요. 필요하면 아래에서 모듈 ZIP을 내보낼 수 있습니다.';
+
+  @override
   String get certErrHintModZipCorrupt =>
       '캐시 공간을 확인하고 다시 시도하세요. 계속 발생하면 최신 Qing APK를 재설치하세요.';
 
@@ -2579,6 +2594,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get certErrReasonModReadOnly => '대상 파일 시스템이 읽기 전용입니다';
+
+  @override
+  String get certErrReasonModUapiMismatch => 'KernelSU 버전 불일치(UAPI 충돌)';
 
   @override
   String get certErrReasonModZipCorrupt => '모듈 압축 파일이 손상되었거나 압축 해제에 실패했습니다';

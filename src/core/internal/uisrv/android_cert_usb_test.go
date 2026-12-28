@@ -452,7 +452,7 @@ func TestEmbeddedCertModuleZipNoFlock(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(gotProp, "id=qing-cert-magisk") || !strings.Contains(gotProp, "version=v1.0.0") || !strings.Contains(gotProp, "versionCode=10000") {
+	if !strings.Contains(gotProp, "id=qing-cert-magisk") || !strings.Contains(gotProp, "version=v1.1.0") || !strings.Contains(gotProp, "versionCode=10100") {
 		t.Fatalf("unexpected module.prop: %s", gotProp)
 	}
 	for _, line := range strings.Split(gotLib, "\n") {

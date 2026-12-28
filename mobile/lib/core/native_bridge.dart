@@ -622,6 +622,52 @@ class DesktopCertStatus {
   }
 }
 
+/// 判断给定 Root 管理器标识是否属于已知支持模块目录（`/data/adb/modules`）的框架或分支。
+bool isModuleCapableRootFramework(String framework) {
+  final low = framework.trim().toLowerCase();
+  if (low.isEmpty) return false;
+  return low.contains('magisk') ||
+      low.contains('kitsune') ||
+      low.contains('ksu') ||
+      low.contains('kernelsu') ||
+      low.contains('finasu') ||
+      low.contains('sukisu') ||
+      low.contains('apatch') ||
+      low.contains('folkpatch');
+}
+
+/// 将底层 Root 管理器标识格式化为前端展示名称；兼容细分分支与旧版大小写输入。
+String formatRootFrameworkLabel(
+  String framework, {
+  required String fallbackNoRoot,
+}) {
+  final raw = framework.trim();
+  if (raw.isEmpty) return fallbackNoRoot;
+  switch (raw.toLowerCase()) {
+    case 'finasu':
+      return 'FinaSU';
+    case 'sukisu':
+      return 'SukiSU';
+    case 'ksun':
+    case 'kernelsu-next':
+    case 'kernelsu_next':
+      return 'KernelSU-Next';
+    case 'ksu':
+    case 'kernelsu':
+      return 'KernelSU';
+    case 'folkpatch':
+      return 'FolkPatch';
+    case 'apatch':
+      return 'APatch';
+    case 'magisk':
+      return 'Magisk';
+    case 'root':
+      return 'Root';
+    default:
+      return fallbackNoRoot;
+  }
+}
+
 class CertStatus {
   final bool caExists;
   final String caPath;
@@ -669,7 +715,7 @@ class CertStatus {
     this.moduleInstalled = false,
     this.moduleState = 'not_installed',
     this.moduleVersion = '',
-    this.moduleTargetVersion = 'v1.0.0',
+    this.moduleTargetVersion = 'v1.1.0',
     this.moduleNeedsUpgrade = false,
     this.currentCAInModule = false,
     this.moduleCerts = const [],
@@ -692,14 +738,9 @@ class CertStatus {
         const <DesktopCertStatus>[];
 
     final rootFw = (m['rootFramework'] as String?) ?? '';
-    final fwLow = rootFw.toLowerCase();
     final supportsMod = m.containsKey('supportsModule')
         ? m['supportsModule'] == true
-        : (fwLow.contains('magisk') ||
-            fwLow.contains('ksu') ||
-            fwLow.contains('kernelsu') ||
-            fwLow.contains('sukisu') ||
-            fwLow.contains('apatch'));
+        : isModuleCapableRootFramework(rootFw);
 
     return CertStatus(
       caExists: m['caExists'] == true,
@@ -721,7 +762,7 @@ class CertStatus {
       moduleState: (m['moduleState'] as String?) ?? 'not_installed',
       moduleVersion: (m['moduleVersion'] as String?) ?? '',
       moduleTargetVersion:
-          (m['moduleTargetVersion'] as String?) ?? 'v1.0.0',
+          (m['moduleTargetVersion'] as String?) ?? 'v1.1.0',
       moduleNeedsUpgrade: m['moduleNeedsUpgrade'] == true,
       currentCAInModule: m['currentCAInModule'] == true,
       moduleCerts: parseList(m['moduleCerts']),

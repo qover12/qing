@@ -7,6 +7,7 @@ class CertErrorInfo {
   final String hint;
   final String detail;
   final bool isManualFallback;
+  final bool canExportModule;
 
   const CertErrorInfo({
     required this.code,
@@ -14,6 +15,7 @@ class CertErrorInfo {
     required this.hint,
     this.detail = '',
     this.isManualFallback = false,
+    this.canExportModule = false,
   });
 
   String toClipboardText(AppLocalizations l10n) {
@@ -121,6 +123,10 @@ CertErrorInfo resolveCertError(
         l10n.certErrReasonModApiUnsupported,
         l10n.certErrHintModApiUnsupported,
       ),
+    'module_uapi_mismatch' => (
+        l10n.certErrReasonModUapiMismatch,
+        l10n.certErrHintModUapiMismatch,
+      ),
     'module_zip_corrupt' => (
         l10n.certErrReasonModZipCorrupt,
         l10n.certErrHintModZipCorrupt,
@@ -197,5 +203,6 @@ CertErrorInfo resolveCertError(
     hint: hint,
     detail: detailLines.join('\n'),
     isManualFallback: manualFallback,
+    canExportModule: res['canExportModule'] == true,
   );
 }

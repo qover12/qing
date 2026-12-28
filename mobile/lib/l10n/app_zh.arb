@@ -1815,6 +1815,23 @@
       }
     }
   },
+  "certErrExportModuleZip": "导出模块包",
+  "@certErrExportModuleZip": {
+    "description": "Button label on module flash failure dialog to export ZIP to Downloads"
+  },
+  "certErrExportModuleZipFailed": "导出模块包失败",
+  "@certErrExportModuleZipFailed": {
+    "description": "Inline error feedback when exporting module ZIP fails"
+  },
+  "certErrExportedModuleZipFmt": "已导出模块包：{path}",
+  "@certErrExportedModuleZipFmt": {
+    "description": "Inline feedback showing exported ZIP path after user taps export button",
+    "placeholders": {
+      "path": {
+        "type": "Object"
+      }
+    }
+  },
   "certErrHintDesk401403": "请确保手机与电脑同属私网/局域网且配对有效；必要时在「协同」页重新扫码配对。",
   "@certErrHintDesk401403": {
     "description": "桌面端拒绝访问的处理建议"
@@ -1922,6 +1939,10 @@
   "certErrHintModReadOnly": "当前 /data/adb 或目标挂载点无法写入。若在模拟器中请开启「可写系统盘」并重启，或检查 Root 挂载模式。",
   "@certErrHintModReadOnly": {
     "description": "文件系统只读的处理建议"
+  },
+  "certErrHintModUapiMismatch": "设备的 KernelSU 内核驱动与管理器/ksud 版本不一致（kernel=0 通常因内核驱动过旧或分支不兼容所致）。请将 KernelSU 内核与管理器对齐到同一版本，或先改用「方案二：Root 系统证书直装」临时抓包；如需手动排查，也可点击下方导出模块包。",
+  "@certErrHintModUapiMismatch": {
+    "description": "Actionable guidance when KernelSU UAPI mismatch blocks module flashing"
   },
   "certErrHintModZipCorrupt": "请检查应用缓存空间并重试刷入；若反复出现请重新安装最新版 Qing APK。",
   "@certErrHintModZipCorrupt": {
@@ -2059,6 +2080,10 @@
   "certErrReasonModReadOnly": "目标分区为只读文件系统",
   "@certErrReasonModReadOnly": {
     "description": "模块刷入报错：文件系统只读"
+  },
+  "certErrReasonModUapiMismatch": "KernelSU 版本不匹配（UAPI 冲突）",
+  "@certErrReasonModUapiMismatch": {
+    "description": "Short error title when ksud reports UAPI version mismatch"
   },
   "certErrReasonModZipCorrupt": "模块压缩包损坏或解压失败",
   "@certErrReasonModZipCorrupt": {

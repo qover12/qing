@@ -2362,6 +2362,17 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get certErrExportModuleZip => '导出模块包';
+
+  @override
+  String get certErrExportModuleZipFailed => '导出模块包失败';
+
+  @override
+  String certErrExportedModuleZipFmt(Object path) {
+    return '已导出模块包：$path';
+  }
+
+  @override
   String get certErrHintDesk401403 => '请确保手机与电脑同属私网/局域网且配对有效；必要时在「协同」页重新扫码配对。';
 
   @override
@@ -2458,6 +2469,10 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get certErrHintModReadOnly =>
       '当前 /data/adb 或目标挂载点无法写入。若在模拟器中请开启「可写系统盘」并重启，或检查 Root 挂载模式。';
+
+  @override
+  String get certErrHintModUapiMismatch =>
+      '设备的 KernelSU 内核驱动与管理器/ksud 版本不一致（kernel=0 通常因内核驱动过旧或分支不兼容所致）。请将 KernelSU 内核与管理器对齐到同一版本，或先改用「方案二：Root 系统证书直装」临时抓包；如需手动排查，也可点击下方导出模块包。';
 
   @override
   String get certErrHintModZipCorrupt =>
@@ -2563,6 +2578,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get certErrReasonModReadOnly => '目标分区为只读文件系统';
+
+  @override
+  String get certErrReasonModUapiMismatch => 'KernelSU 版本不匹配（UAPI 冲突）';
 
   @override
   String get certErrReasonModZipCorrupt => '模块压缩包损坏或解压失败';
@@ -10828,6 +10846,17 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
+  String get certErrExportModuleZip => '匯出模組包';
+
+  @override
+  String get certErrExportModuleZipFailed => '匯出模組包失敗';
+
+  @override
+  String certErrExportedModuleZipFmt(Object path) {
+    return '已匯出模組包：$path';
+  }
+
+  @override
   String get certErrHintDesk401403 => '請確保手機與電腦同屬私網/區域網路且配對有效；必要時在「協同」頁重新掃碼配對。';
 
   @override
@@ -10922,6 +10951,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String get certErrHintModReadOnly =>
       '目前 /data/adb 或目標掛載點無法寫入。若在模擬器中請開啟「可寫系統碟」並重啟，或檢查 Root 掛載模式。';
+
+  @override
+  String get certErrHintModUapiMismatch =>
+      '裝置的 KernelSU 核心驅動與管理器/ksud 版本不一致（kernel=0 通常因核心驅動過舊或分支不相容所致）。請將 KernelSU 核心與管理器對齊到同一版本，或先改用「方案二：Root 系統憑證直裝」臨時抓包；如需手動排查，也可點擊下方匯出模組包。';
 
   @override
   String get certErrHintModZipCorrupt =>
@@ -11027,6 +11060,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get certErrReasonModReadOnly => '目標分區為唯讀檔案系統';
+
+  @override
+  String get certErrReasonModUapiMismatch => 'KernelSU 版本不符（UAPI 衝突）';
 
   @override
   String get certErrReasonModZipCorrupt => '模組壓縮包損壞或解壓失敗';

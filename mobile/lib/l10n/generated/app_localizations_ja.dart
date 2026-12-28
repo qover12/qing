@@ -2365,6 +2365,17 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String get certErrExportModuleZip => 'モジュール ZIP 出力';
+
+  @override
+  String get certErrExportModuleZipFailed => 'モジュール ZIP の出力に失敗しました';
+
+  @override
+  String certErrExportedModuleZipFmt(Object path) {
+    return 'モジュール ZIP を出力しました：$path';
+  }
+
+  @override
   String get certErrHintDesk401403 =>
       '同じプライベート LAN 内にいることを確認し、必要に応じて「連携」タブで再ペアリングしてください。';
 
@@ -2472,6 +2483,10 @@ class AppLocalizationsJa extends AppLocalizations {
       '/data/adb 等が読み取り専用です。エミュレータでは書き込み可能システムを有効にして再起動してください。';
 
   @override
+  String get certErrHintModUapiMismatch =>
+      '端末の KernelSU カーネルドライバとマネージャー/ksud のバージョンが一致していません（kernel=0 は通常カーネル側が古い、または別フォークとの不整合が原因です）。KernelSU のカーネルとマネージャーを同一バージョンに揃えるか、一時的に「方法 2：Root システム証明書直接インストール」をご利用ください。必要に応じて下からモジュール ZIP を出力できます。';
+
+  @override
   String get certErrHintModZipCorrupt =>
       '空き容量を確認して再試行してください。繰り返す場合は最新の Qing APK を再インストールしてください。';
 
@@ -2575,6 +2590,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get certErrReasonModReadOnly => '書き込み先が読み取り専用ファイルシステムです';
+
+  @override
+  String get certErrReasonModUapiMismatch => 'KernelSU バージョン不一致（UAPI 競合）';
 
   @override
   String get certErrReasonModZipCorrupt => 'モジュール ZIP が破損しているか展開に失敗しました';

@@ -5,6 +5,7 @@
     <string name="cert_err_auto_write_module">모듈 자동 기록 실패</string>
     <string name="cert_err_delete_failed">삭제 실패: %1$s</string>
     <string name="cert_err_desktop_download">데스크톱 인증서 다운로드 실패: HTTP %1$d</string>
+    <string name="cert_err_export_module">인증서 모듈 ZIP 내보내기 실패</string>
     <string name="cert_err_invalid_ca">대상 CA 인증서가 유효하지 않습니다. 새로고침 후 다시 시도하세요</string>
     <string name="cert_err_invalid_hash_name">인증서 해시 파일 이름이 유효하지 않습니다</string>
     <string name="cert_err_invalid_pem">데스크톱에서 유효하지 않은 PEM 인증서를 반환했습니다</string>
@@ -25,6 +26,7 @@
     <string name="cert_msg_desktop_ca_exists">이 데스크톱 루트 CA는 이미 모듈에 적용되어 있습니다(%1$s)</string>
     <string name="cert_msg_direct_removed">직접 주입한 시스템 인증서를 제거했습니다(%1$s)</string>
     <string name="cert_msg_module_cleaned">만료된 이전 인증서를 정리하고 현재 CA를 기록했습니다(재부팅 없이 적용)</string>
+    <string name="cert_msg_module_exported">인증서 모듈 ZIP을 %1$s(으)로 내보냈습니다</string>
     <string name="cert_msg_module_flashed">인증서 모듈(%1$s)이 플래싱되었으며 인증서(%2$s)가 내장되었습니다. 영구 적용을 위해 재부팅하세요</string>
     <string name="cert_msg_module_hot_added">인증서를 모듈에 기록하여 재부팅 없이 적용했습니다(%1$s)</string>
     <string name="cert_msg_module_no_stale">정리할 만료되거나 고아 상태인 인증서가 없습니다</string>

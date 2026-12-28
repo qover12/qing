@@ -6,7 +6,7 @@
 
 - `lib/`：Flutter UI 与状态管理（抓包流水、协同配对、证书管理、规则设置）
 - `android/app/src/main/kotlin/com/qing/proxy/`：VPNService、Root 证书模块管理（`CertManager.kt`）与原生桥接
-- `android/app/src/main/assets/`：内嵌 `qing-cert-magisk-v1.0.0.zip` 证书模块模板
+- `android/app/src/main/assets/`：内嵌 `qing-cert-magisk-v1.1.0.zip` 证书模块模板
 
 ## 从源码构建
 

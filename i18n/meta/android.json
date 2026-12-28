@@ -23,6 +23,9 @@
     ],
     "legacy": true
   },
+  "android.cert_err_export_module": {
+    "desc": "Error message when exporting certificate module ZIP fails"
+  },
   "android.cert_err_invalid_ca": {
     "legacy": true
   },
@@ -128,6 +131,9 @@
   },
   "android.cert_msg_module_cleaned": {
     "legacy": true
+  },
+  "android.cert_msg_module_exported": {
+    "desc": "Toast/result message after exporting certificate module ZIP to Downloads"
   },
   "android.cert_msg_module_flashed": {
     "androidFormat": {

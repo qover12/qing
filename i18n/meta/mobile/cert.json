@@ -138,6 +138,15 @@
   "mobile.cert.err_exit_code_fmt": {
     "desc": "原始错误详情中的退出码前缀"
   },
+  "mobile.cert.err_export_module_zip": {
+    "desc": "Button label on module flash failure dialog to export ZIP to Downloads"
+  },
+  "mobile.cert.err_export_module_zip_failed": {
+    "desc": "Inline error feedback when exporting module ZIP fails"
+  },
+  "mobile.cert.err_exported_module_zip_fmt": {
+    "desc": "Inline feedback showing exported ZIP path after user taps export button"
+  },
   "mobile.cert.err_hint_desk_401_403": {
     "desc": "桌面端拒绝访问的处理建议"
   },
@@ -218,6 +227,9 @@
   },
   "mobile.cert.err_hint_mod_read_only": {
     "desc": "文件系统只读的处理建议"
+  },
+  "mobile.cert.err_hint_mod_uapi_mismatch": {
+    "desc": "Actionable guidance when KernelSU UAPI mismatch blocks module flashing"
   },
   "mobile.cert.err_hint_mod_zip_corrupt": {
     "desc": "模块压缩包损坏的处理建议"
@@ -317,6 +329,9 @@
   },
   "mobile.cert.err_reason_mod_read_only": {
     "desc": "模块刷入报错：文件系统只读"
+  },
+  "mobile.cert.err_reason_mod_uapi_mismatch": {
+    "desc": "Short error title when ksud reports UAPI version mismatch"
   },
   "mobile.cert.err_reason_mod_zip_corrupt": {
     "desc": "模块刷入报错：模块压缩包损坏或解压失败"

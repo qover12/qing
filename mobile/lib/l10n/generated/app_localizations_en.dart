@@ -2426,6 +2426,17 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get certErrExportModuleZip => 'Export module ZIP';
+
+  @override
+  String get certErrExportModuleZipFailed => 'Failed to export module ZIP';
+
+  @override
+  String certErrExportedModuleZipFmt(Object path) {
+    return 'Module ZIP exported: $path';
+  }
+
+  @override
   String get certErrHintDesk401403 =>
       'Make sure both devices are on the same private LAN and re-pair in the Collab tab if needed.';
 
@@ -2532,6 +2543,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get certErrHintModReadOnly =>
       '/data/adb or target mount is read-only. In emulators, enable writable system disk and reboot, or check your Root mount setup.';
+
+  @override
+  String get certErrHintModUapiMismatch =>
+      'The device\'s KernelSU kernel driver does not match the manager/ksud version (kernel=0 usually means an outdated kernel driver or an incompatible fork). Align the KernelSU kernel and manager to the same version, or use Option 2 (Root Direct System Install) for temporary capture. You can also export the module ZIP below if needed.';
 
   @override
   String get certErrHintModZipCorrupt =>
@@ -2649,6 +2664,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get certErrReasonModReadOnly => 'Target filesystem is read-only';
+
+  @override
+  String get certErrReasonModUapiMismatch =>
+      'KernelSU version mismatch (UAPI conflict)';
 
   @override
   String get certErrReasonModZipCorrupt =>

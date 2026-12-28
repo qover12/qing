@@ -4280,6 +4280,24 @@ abstract class AppLocalizations {
   /// **'退出码：{code}'**
   String certErrExitCodeFmt(Object code);
 
+  /// Button label on module flash failure dialog to export ZIP to Downloads
+  ///
+  /// In zh, this message translates to:
+  /// **'导出模块包'**
+  String get certErrExportModuleZip;
+
+  /// Inline error feedback when exporting module ZIP fails
+  ///
+  /// In zh, this message translates to:
+  /// **'导出模块包失败'**
+  String get certErrExportModuleZipFailed;
+
+  /// Inline feedback showing exported ZIP path after user taps export button
+  ///
+  /// In zh, this message translates to:
+  /// **'已导出模块包：{path}'**
+  String certErrExportedModuleZipFmt(Object path);
+
   /// 桌面端拒绝访问的处理建议
   ///
   /// In zh, this message translates to:
@@ -4441,6 +4459,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'当前 /data/adb 或目标挂载点无法写入。若在模拟器中请开启「可写系统盘」并重启，或检查 Root 挂载模式。'**
   String get certErrHintModReadOnly;
+
+  /// Actionable guidance when KernelSU UAPI mismatch blocks module flashing
+  ///
+  /// In zh, this message translates to:
+  /// **'设备的 KernelSU 内核驱动与管理器/ksud 版本不一致（kernel=0 通常因内核驱动过旧或分支不兼容所致）。请将 KernelSU 内核与管理器对齐到同一版本，或先改用「方案二：Root 系统证书直装」临时抓包；如需手动排查，也可点击下方导出模块包。'**
+  String get certErrHintModUapiMismatch;
 
   /// 模块压缩包损坏的处理建议
   ///
@@ -4639,6 +4663,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'目标分区为只读文件系统'**
   String get certErrReasonModReadOnly;
+
+  /// Short error title when ksud reports UAPI version mismatch
+  ///
+  /// In zh, this message translates to:
+  /// **'KernelSU 版本不匹配（UAPI 冲突）'**
+  String get certErrReasonModUapiMismatch;
 
   /// 模块刷入报错：模块压缩包损坏或解压失败
   ///

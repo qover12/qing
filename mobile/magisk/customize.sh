@@ -24,23 +24,39 @@ if [ "$API" -lt 26 ]; then
 fi
 
 if [ -n "${KSU:-}" ]; then
-    ROOT_NAME="KernelSU / SukiSU"
+    if [ -d /data/adb/ksu/plugin_state/finasu ] || [ -d /data/adb/ksu/plugin_locks/finasu ] || [ -f /data/adb/ksu/mount_mode ] || [ -f /data/adb/ksu/mount_runtime ]; then
+        ROOT_NAME="FinaSU"
+    else
+        ROOT_NAME="KernelSU / SukiSU / KSUN"
+    fi
 elif [ -n "${APATCH:-}" ]; then
-    ROOT_NAME="APatch"
+    ROOT_NAME="APatch / FolkPatch"
 elif [ -n "${MAGISK_VER:-}" ]; then
     ROOT_NAME="Magisk"
 else
     _su_v=$(su -v 2>/dev/null || true)
     case "$_su_v" in
-        *[Kk]ernel[Ss][Uu]*|*[Ss]uki[Ss][Uu]*|*KSU*|*MKSU*) ROOT_NAME="KernelSU / SukiSU" ;;
-        *[Aa][Pp]atch*|*[Kk]ernel[Pp]atch*) ROOT_NAME="APatch" ;;
-        *[Mm]agisk*|*[Kk]itsune*|*[Dd]elta*) ROOT_NAME="Magisk" ;;
-        *)
-            if [ -x /data/adb/ksud ] || [ -d /data/adb/ksu ]; then
+        *[Ff]ina[Ss][Uu]*) ROOT_NAME="FinaSU" ;;
+        *[Ss]uki[Ss][Uu]*) ROOT_NAME="SukiSU" ;;
+        *KSUN*|*[Kk]ernel[Ss][Uu]-[Nn]ext*|*[Kk][Ss][Uu][Nn]ext*) ROOT_NAME="KernelSU-Next" ;;
+        *[Kk]ernel[Ss][Uu]*|*KSU*|*MKSU*|*RKSU*)
+            if [ -d /data/adb/ksu/plugin_state/finasu ] || [ -d /data/adb/ksu/plugin_locks/finasu ] || [ -f /data/adb/ksu/mount_mode ] || [ -f /data/adb/ksu/mount_runtime ]; then
+                ROOT_NAME="FinaSU"
+            else
                 ROOT_NAME="KernelSU / SukiSU"
-            elif [ -x /data/adb/apd ] || [ -d /data/adb/ap ]; then
+            fi
+            ;;
+        *[Ff]olk[Pp]atch*) ROOT_NAME="FolkPatch" ;;
+        *[Aa][Pp]atch*|*[Kk]ernel[Pp]atch*) ROOT_NAME="APatch" ;;
+        *[Mm]agisk*|*[Kk]itsune*|*[Dd]elta*|*[Aa]lpha*) ROOT_NAME="Magisk" ;;
+        *)
+            if [ -d /data/adb/ksu/plugin_state/finasu ] || [ -d /data/adb/ksu/plugin_locks/finasu ] || [ -f /data/adb/ksu/mount_mode ] || [ -f /data/adb/ksu/mount_runtime ]; then
+                ROOT_NAME="FinaSU"
+            elif [ -x /data/adb/ksud ] || [ -x /data/adb/ksu/bin/ksud ] || [ -d /data/adb/ksu ]; then
+                ROOT_NAME="KernelSU / SukiSU"
+            elif [ -x /data/adb/apd ] || [ -x /data/adb/ap/bin/apd ] || [ -d /data/adb/ap ]; then
                 ROOT_NAME="APatch"
-            elif command -v magisk >/dev/null 2>&1 || [ -d /data/adb/magisk ]; then
+            elif command -v magisk >/dev/null 2>&1 || [ -x /sbin/magisk ] || [ -x /debug_ramdisk/magisk ] || [ -x /system/bin/magisk ] || [ -d /data/adb/magisk ]; then
                 ROOT_NAME="Magisk"
             else
                 ROOT_NAME="未知"

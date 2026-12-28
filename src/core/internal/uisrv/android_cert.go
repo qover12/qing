@@ -25,11 +25,12 @@ import (
 // embeddedAndroidCertModuleZip 在 embed_desktop.go / embed_android.go 中按平台定义。
 
 const (
-	androidCertModuleID                = "qing-cert-magisk"
-	androidCertModuleTargetVersion     = "v1.0.0"
-	androidCertModuleTargetVersionCode = 10000
-	androidCertModuleTargetCapVersion  = 2
-	androidCertModuleDir               = "/data/adb/modules/qing-cert-magisk"
+	androidCertModuleID                     = "qing-cert-magisk"
+	androidCertModuleTargetVersion          = "v1.1.0"
+	androidCertModuleTargetVersionCode      = 10100
+	androidCertModuleHotpatchMinVersionCode = 10000
+	androidCertModuleTargetCapVersion       = 2
+	androidCertModuleDir                    = "/data/adb/modules/qing-cert-magisk"
 	androidCertModuleCtl               = "/data/adb/modules/qing-cert-magisk/bin/ctl.sh"
 	androidCertModuleLib               = "/data/adb/modules/qing-cert-magisk/bin/lib.sh"
 	androidCertModuleStoreDir          = "/data/adb/cacerts-store/certs"
@@ -136,7 +137,7 @@ func androidPushBytes(ctx context.Context, transport, remotePath string, data []
 	return err
 }
 
-// buildAndroidCertModuleZip 基于内嵌的 qing-cert-magisk-v1.0.0.zip 模板动态打包：
+// buildAndroidCertModuleZip 基于内嵌的 qing-cert-magisk-v1.1.0.zip 模板动态打包：
 // 注入当前正在运行的 qing 根 CA（<subject_hash_old>.0）。
 func buildAndroidCertModuleZip(der []byte) ([]byte, string, error) {
 	cert, err := x509.ParseCertificate(der)
@@ -446,7 +447,7 @@ done`
 		return certs[i].FileName < certs[j].FileName
 	})
 	if installed {
-		if (verCode > 0 && verCode < androidCertModuleTargetVersionCode) ||
+		if (verCode > 0 && verCode < androidCertModuleHotpatchMinVersionCode) ||
 			(capChecked && (capVer < androidCertModuleTargetCapVersion || hasLegacyLock)) {
 			needsUpgrade = true
 		}
@@ -919,7 +920,7 @@ func (a *Server) handleAndroidCertModuleAction(ctx context.Context, w http.Respo
 			"bin/ctl.sh":      {androidCertModuleDir + "/bin/ctl.sh", "755"},
 			"post-fs-data.sh": {androidCertModuleDir + "/post-fs-data.sh", "755"},
 		}
-		if s.ModuleVersionCode >= androidCertModuleTargetVersionCode {
+		if s.ModuleVersionCode >= androidCertModuleHotpatchMinVersionCode {
 			targets["module.prop"] = [2]string{androidCertModuleDir + "/module.prop", "644"}
 		}
 		_, _ = androidRootShell(ctx, transport, s.RootMode, nil,

@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qing_mobile/core/cert_error_presenter.dart';
+import 'package:qing_mobile/core/native_bridge.dart';
 import 'package:qing_mobile/l10n/generated/app_localizations.dart';
 import 'package:qing_mobile/pages/cert_page.dart';
 import 'package:qing_mobile/state/capture_controller.dart';
 import 'package:qing_mobile/state/locale_controller.dart';
+import 'package:qing_mobile/widgets/cert_progress_overlay.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _nativeChannel = MethodChannel('com.qing.proxy/native');
@@ -87,6 +90,8 @@ void main() {
 
     expect(find.text('本机独立证书已临时直装'), findsOneWidget);
     expect(find.text('本次开机可用'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cert_installed_env_pill')), findsOneWidget);
+    expect(find.text('Android 15 · KernelSU'), findsOneWidget);
     expect(find.text('非模块 Root 系统直装（重启失效 · SHA-256 已核验）'), findsOneWidget);
     expect(find.text('转为模块安装（永久）'), findsOneWidget);
     expect(find.text('移除直装证书'), findsOneWidget);
@@ -209,6 +214,132 @@ void main() {
     expect(find.text('加入证书模块（永久）'), findsNWidgets(2));
     expect(find.text('移除直装证书'), findsOneWidget);
     expect(find.text('移除系统证书'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('Root 管理器细分标识格式化与 supportsModule 缺省推断覆盖全系列分支', () {
+    expect(
+      formatRootFrameworkLabel('finasu', fallbackNoRoot: '未检测到 Root'),
+      'FinaSU',
+    );
+    expect(
+      formatRootFrameworkLabel('sukisu', fallbackNoRoot: '未检测到 Root'),
+      'SukiSU',
+    );
+    expect(
+      formatRootFrameworkLabel('ksun', fallbackNoRoot: '未检测到 Root'),
+      'KernelSU-Next',
+    );
+    expect(
+      formatRootFrameworkLabel('ksu', fallbackNoRoot: '未检测到 Root'),
+      'KernelSU',
+    );
+    expect(
+      formatRootFrameworkLabel('folkpatch', fallbackNoRoot: '未检测到 Root'),
+      'FolkPatch',
+    );
+    expect(
+      formatRootFrameworkLabel('apatch', fallbackNoRoot: '未检测到 Root'),
+      'APatch',
+    );
+    expect(
+      formatRootFrameworkLabel('magisk', fallbackNoRoot: '未检测到 Root'),
+      'Magisk',
+    );
+    expect(
+      formatRootFrameworkLabel('root', fallbackNoRoot: '未检测到 Root'),
+      'Root',
+    );
+
+    for (final fw in ['finasu', 'sukisu', 'ksun', 'ksu', 'folkpatch', 'apatch', 'magisk']) {
+      final st = CertStatus.fromMap({'rootFramework': fw, 'hasRoot': true});
+      expect(st.supportsModule, isTrue);
+      expect(st.moduleTargetVersion, 'v1.1.0');
+    }
+    expect(
+      CertStatus.fromMap({'rootFramework': 'root', 'hasRoot': true}).supportsModule,
+      isFalse,
+    );
+  });
+
+  testWidgets('FinaSU 模块生效后在顶部主卡片展示 Android 版本与 FinaSU 胶囊且 360dp 零溢出',
+      (tester) async {
+    certStatusPayload['release'] = '17';
+    certStatusPayload['sdkInt'] = 36;
+    certStatusPayload['rootFramework'] = 'finasu';
+    certStatusPayload['supportsModule'] = true;
+    certStatusPayload['moduleInstalled'] = true;
+    certStatusPayload['moduleState'] = 'active';
+    certStatusPayload['currentCAInModule'] = true;
+    certStatusPayload['systemInstalled'] = true;
+    certStatusPayload['effectiveInstalled'] = true;
+    certStatusPayload['effectiveVia'] = 'module';
+    final ctrl = CaptureController();
+    addTearDown(ctrl.dispose);
+
+    await pumpCertPage(tester, ctrl);
+
+    expect(find.text('本机独立证书已生效（永久）'), findsOneWidget);
+    expect(find.text('永久生效'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cert_installed_env_pill')), findsOneWidget);
+    expect(find.text('Android 17 · FinaSU'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('UAPI 冲突错误弹窗支持按需导出模块包且 360dp 零溢出', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final prog = CertProgressController();
+    addTearDown(prog.dispose);
+    var exported = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: CertProgressOverlayHost(
+          controller: prog,
+          onExportModuleZip: () async {
+            exported = true;
+            return {'ok': true, 'savedPath': 'Download/qing-cert-module.zip'};
+          },
+          child: const Scaffold(body: SizedBox.expand()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final l10n = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
+    prog.start(opType: 'flash', listenProgressStream: false);
+    prog.finish(
+      ok: false,
+      error: resolveCertError(
+        l10n,
+        const {
+          'errorCode': 'module_uapi_mismatch',
+          'exitCode': 1,
+          'canExportModule': true,
+          'errorDetail': 'Error: UAPI version mismatch: kernel=0, ksud=7.',
+        },
+        fallbackOpType: 'flash',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('KernelSU 版本不匹配（UAPI 冲突）'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cert_prog_export_zip_btn')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('cert_prog_export_zip_btn')));
+    await tester.pumpAndSettle();
+
+    expect(exported, isTrue);
+    expect(find.byKey(const ValueKey('cert_prog_export_feedback')), findsOneWidget);
+    expect(find.textContaining('Download/qing-cert-module.zip'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

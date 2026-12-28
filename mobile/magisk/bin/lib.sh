@@ -42,7 +42,11 @@ get_api() {
 detect_root() {
     local su_ver=""
     if [ -n "${KSU:-}" ]; then
-        echo "KernelSU / SukiSU ${KSU_VER:-}"
+        if [ -d /data/adb/ksu/plugin_state/finasu ] || [ -d /data/adb/ksu/plugin_locks/finasu ] || [ -f /data/adb/ksu/mount_mode ] || [ -f /data/adb/ksu/mount_runtime ]; then
+            echo "FinaSU ${KSU_VER:-}"
+        else
+            echo "KernelSU / SukiSU ${KSU_VER:-}"
+        fi
         return
     elif [ -n "${APATCH:-}" ]; then
         echo "APatch ${APATCH_VER:-}"
@@ -53,21 +57,39 @@ detect_root() {
     fi
     su_ver=$(su -v 2>/dev/null || true)
     case "$su_ver" in
-        *[Kk]ernel[Ss][Uu]*|*[Ss]uki[Ss][Uu]*|*KSU*|*MKSU*)
-            echo "KernelSU / SukiSU ($su_ver)"
+        *[Ff]ina[Ss][Uu]*)
+            echo "FinaSU ($su_ver)"
+            return ;;
+        *[Ss]uki[Ss][Uu]*)
+            echo "SukiSU ($su_ver)"
+            return ;;
+        *KSUN*|*[Kk]ernel[Ss][Uu]-[Nn]ext*|*[Kk][Ss][Uu][Nn]ext*)
+            echo "KernelSU-Next ($su_ver)"
+            return ;;
+        *[Kk]ernel[Ss][Uu]*|*KSU*|*MKSU*|*RKSU*)
+            if [ -d /data/adb/ksu/plugin_state/finasu ] || [ -d /data/adb/ksu/plugin_locks/finasu ] || [ -f /data/adb/ksu/mount_mode ] || [ -f /data/adb/ksu/mount_runtime ]; then
+                echo "FinaSU ($su_ver)"
+            else
+                echo "KernelSU / SukiSU ($su_ver)"
+            fi
+            return ;;
+        *[Ff]olk[Pp]atch*)
+            echo "FolkPatch ($su_ver)"
             return ;;
         *[Aa][Pp]atch*|*[Kk]ernel[Pp]atch*)
             echo "APatch ($su_ver)"
             return ;;
-        *[Mm]agisk*|*[Kk]itsune*|*[Dd]elta*)
+        *[Mm]agisk*|*[Kk]itsune*|*[Dd]elta*|*[Aa]lpha*)
             echo "Magisk ($su_ver)"
             return ;;
     esac
-    if [ -x /data/adb/ksud ] || [ -x /data/adb/ksu/bin/ksud ] || [ -d /data/adb/ksu ]; then
+    if [ -d /data/adb/ksu/plugin_state/finasu ] || [ -d /data/adb/ksu/plugin_locks/finasu ] || [ -f /data/adb/ksu/mount_mode ] || [ -f /data/adb/ksu/mount_runtime ]; then
+        echo "FinaSU"
+    elif [ -x /data/adb/ksud ] || [ -x /data/adb/ksu/bin/ksud ] || [ -d /data/adb/ksu ]; then
         echo "KernelSU / SukiSU"
     elif [ -x /data/adb/apd ] || [ -x /data/adb/ap/bin/apd ] || [ -d /data/adb/ap ]; then
         echo "APatch"
-    elif command -v magisk >/dev/null 2>&1 || [ -d /data/adb/magisk ]; then
+    elif command -v magisk >/dev/null 2>&1 || [ -x /sbin/magisk ] || [ -x /debug_ramdisk/magisk ] || [ -x /system/bin/magisk ] || [ -d /data/adb/magisk ]; then
         echo "Magisk"
     else
         echo "Unknown"
