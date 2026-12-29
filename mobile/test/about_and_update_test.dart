@@ -555,5 +555,269 @@ void main() {
       expect(installedPath, '/cache/updates/qing-v1.3.0-android-arm64-v8a.apk');
       ctrl.dispose();
     });
+
+    test('自定义间隔、离线跳过与稍后冷却联动', () async {
+      SharedPreferences.setMockInitialValues({});
+      const ch = MethodChannel('com.qing.proxy/native');
+      var checkCalls = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(ch, (call) async {
+        if (call.method == 'getAppInfo') {
+          return {
+            'versionName': '1.0.0',
+            'versionCode': 10,
+            'supportedAbis': ['arm64-v8a'],
+            'primaryAbi': 'arm64-v8a',
+          };
+        }
+        if (call.method == 'checkLatestRelease') {
+          checkCalls++;
+          return {
+            'ok': true,
+            'payload': {
+              'tag_name': 'v1.1.0',
+              'name': 'qing v1.1.0',
+              'body': '- 优化自动更新体验',
+              'html_url': 'https://github.com/qover12/qing/releases/tag/v1.1.0',
+              'draft': false,
+              'prerelease': false,
+            },
+          };
+        }
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(ch, null);
+      });
+
+      var online = false;
+      final ctrl = UpdateController(networkCheck: () async => online);
+      final t0 = DateTime(2026, 12, 28, 10, 0);
+      await ctrl.init(allowAutoCheck: false);
+      await ctrl.setCheckIntervalHours(1);
+      expect(ctrl.checkIntervalHours, 1);
+
+      // 离线时跳过，不发请求且不写入 lastCheckedAt
+      await ctrl.maybeAutoCheck(now: t0);
+      expect(checkCalls, 0);
+      expect(ctrl.lastCheckedAt, isNull);
+
+      // 联网后触发检查并写入 promptNotifier
+      online = true;
+      await ctrl.maybeAutoCheck(now: t0);
+      expect(checkCalls, 1);
+      expect(ctrl.promptNotifier.value?.latestVersion, 'v1.1.0');
+
+      // 点「稍后」后，未满 1h 不应再提醒；满 1h（新会话）应恢复提醒
+      await ctrl.snoozeVersion('v1.1.0', now: t0);
+      expect(ctrl.promptNotifier.value, isNull);
+      final res = ctrl.lastResult!;
+      expect(ctrl.shouldPromptFor(res, now: t0.add(const Duration(minutes: 59))), false);
+
+      // 超过 1h 可再次触发检查
+      await ctrl.maybeAutoCheck(now: t0.add(const Duration(minutes: 61)));
+      expect(checkCalls, 2);
+
+      // 模拟重启（新控制器读回持久化间隔与稍后时间）
+      final ctrl2 = UpdateController(networkCheck: () async => true);
+      await ctrl2.init(allowAutoCheck: false);
+      expect(ctrl2.checkIntervalHours, 1);
+      expect(ctrl2.shouldPromptFor(res, now: t0.add(const Duration(minutes: 30))), false);
+      expect(ctrl2.shouldPromptFor(res, now: t0.add(const Duration(minutes: 61))), true);
+
+      ctrl.dispose();
+      ctrl2.dispose();
+    });
+
+    testWidgets('更新提醒居中弹窗在 360dp 窄屏无溢出并展示 4 项操作', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final ctrl = UpdateController()
+        ..appInfo = const AppMetadata(versionName: '1.0.0', versionCode: 9)
+        ..infoLoaded = true;
+      final res = UpdateCheckResult(
+        ok: true,
+        currentVersion: '1.0.0',
+        latestVersion: 'v1.2.0',
+        hasUpdate: true,
+        notes: '### 更新内容\n- 支持自定义检查间隔\n- 零后台唤醒省电检查',
+        htmlUrl: 'https://github.com/qover12/qing/releases/tag/v1.2.0',
+        checkedAt: DateTime(2026, 12, 28, 12, 0),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () => showUpdatePromptDialog(
+                    ctx,
+                    updateCtrl: ctrl,
+                    result: res,
+                    onOpenUrl: (_) {},
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('发现新版本 v1.2.0'), findsOneWidget);
+      expect(find.text('当前版本 v1.0.0（构建 9）'), findsOneWidget);
+      expect(find.text('下载更新'), findsOneWidget);
+      expect(find.text('稍后'), findsOneWidget);
+      expect(find.text('跳过此版本'), findsOneWidget);
+      expect(find.text('前往 Releases'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('稍后'));
+      await tester.pumpAndSettle();
+      expect(ctrl.snoozedVersion, 'v1.2.0');
+      ctrl.dispose();
+    });
+
+    test('系统时钟回拨不冻结检查与稍后提醒，手动检查清除待弹提醒但保留徽章', () async {
+      SharedPreferences.setMockInitialValues({});
+      const ch = MethodChannel('com.qing.proxy/native');
+      var checkCalls = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(ch, (call) async {
+        if (call.method == 'getAppInfo') {
+          return {
+            'versionName': '1.0.0',
+            'versionCode': 10,
+            'supportedAbis': ['arm64-v8a'],
+            'primaryAbi': 'arm64-v8a',
+          };
+        }
+        if (call.method == 'checkLatestRelease') {
+          checkCalls++;
+          return {
+            'ok': true,
+            'payload': {
+              'tag_name': 'v1.3.0',
+              'name': 'qing v1.3.0',
+              'body': '- 修复时钟回拨与并发弹窗',
+              'html_url': 'https://github.com/qover12/qing/releases/tag/v1.3.0',
+              'draft': false,
+              'prerelease': false,
+            },
+          };
+        }
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(ch, null);
+      });
+
+      final ctrl = UpdateController(networkCheck: () async => true);
+      final futureTime = DateTime(2026, 12, 30, 12, 0);
+      final rolledBackTime = DateTime(2026, 12, 28, 12, 0);
+      await ctrl.init(allowAutoCheck: false);
+      await ctrl.maybeAutoCheck(now: futureTime);
+      expect(checkCalls, 1);
+      expect(ctrl.promptNotifier.value?.latestVersion, 'v1.3.0');
+
+      // 模拟手动检查看过同一版本：清掉待弹提醒，但小红点徽章仍保留
+      await ctrl.checkForUpdates(silent: false, now: futureTime);
+      expect(checkCalls, 2);
+      expect(ctrl.promptNotifier.value, isNull);
+      expect(ctrl.hasVisibleUpdateBadge, true);
+
+      // 模拟新会话 + 稍后时间在未来（时钟往回拨）：应允许重新检查与提醒
+      final ctrl2 = UpdateController(networkCheck: () async => true);
+      await ctrl2.init(allowAutoCheck: false);
+      await ctrl2.snoozeVersion('v1.3.0', now: futureTime);
+      // 同一会话内被 sessionDismissed 抑制；另建控制器模拟重启后时钟回拨
+      final ctrl3 = UpdateController(networkCheck: () async => true);
+      await ctrl3.init(allowAutoCheck: false);
+      expect(ctrl3.shouldPromptFor(ctrl.lastResult!, now: rolledBackTime), true);
+      await ctrl3.maybeAutoCheck(now: rolledBackTime);
+      expect(checkCalls, 3);
+
+      ctrl.dispose();
+      ctrl2.dispose();
+      ctrl3.dispose();
+    });
+
+    testWidgets('下载更新回调在 canOpenDownloadSheet 返回 false 时不叠弹结果面板', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      const ch = MethodChannel('com.qing.proxy/native');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(ch, (call) async {
+        if (call.method == 'getUpdateDownloadStatus') {
+          return {'state': 'idle'};
+        }
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(ch, null);
+      });
+
+      final ctrl = UpdateController()
+        ..appInfo = const AppMetadata(versionName: '1.0.0', versionCode: 9)
+        ..infoLoaded = true;
+      final res = UpdateCheckResult(
+        ok: true,
+        currentVersion: '1.0.0',
+        latestVersion: 'v1.4.0',
+        hasUpdate: true,
+        notes: '- 稳定性修复',
+        htmlUrl: 'https://github.com/qover12/qing/releases/tag/v1.4.0',
+        checkedAt: DateTime(2026, 12, 28, 12, 0),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () => showUpdatePromptDialog(
+                    ctx,
+                    updateCtrl: ctrl,
+                    result: res,
+                    onOpenUrl: (_) {},
+                    canOpenDownloadSheet: () => false,
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('下载更新'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('发现新版本 v1.4.0'), findsNothing);
+      expect(find.text('检查更新'), findsNothing);
+      expect(tester.takeException(), isNull);
+      ctrl.dispose();
+    });
   });
 }

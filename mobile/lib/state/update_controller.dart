@@ -11,24 +11,39 @@ import 'locale_controller.dart';
 /// 独立于高频抓包 `CaptureController`，避免更新检查与下载进度变化触发抓包列表重建。
 class UpdateController extends ChangeNotifier {
   static const String _keyAutoCheck = 'qing.update.auto_check';
+  static const String _keyCheckIntervalHours = 'qing.update.check_interval_hours';
   static const String _keyIgnoredVersion = 'qing.update.ignored_version';
+  static const String _keySnoozedVersion = 'qing.update.snoozed_version';
+  static const String _keySnoozedAtMs = 'qing.update.snoozed_at_ms';
   static const String _keyLastCheckMs = 'qing.update.last_check_ms';
   static const String _keyLastLatestVer = 'qing.update.last_latest_ver';
   static const String _keyLastHasUpdate = 'qing.update.last_has_update';
   static const String _keyLastReleaseUrl = 'qing.update.last_release_url';
   static const String _keySourceMode = 'qing.update.source_mode';
   static const String _keyCustomMirror = 'qing.update.custom_mirror';
+  static const List<int> checkIntervalOptionsHours = [1, 6, 12, 24, 72, 168];
+  static const int defaultCheckIntervalHours = 24;
   static const Duration autoCheckInterval = Duration(hours: 24);
+
+  final Future<bool> Function() _networkCheck;
+
+  UpdateController({Future<bool> Function()? networkCheck})
+      : _networkCheck = networkCheck ?? NativeBridge.isNetworkAvailable;
 
   AppMetadata appInfo = const AppMetadata();
   Uint8List? appIconBytes;
   bool infoLoaded = false;
 
   bool autoCheckEnabled = true;
+  int checkIntervalHours = defaultCheckIntervalHours;
   String ignoredVersion = '';
+  String snoozedVersion = '';
+  DateTime? snoozedAt;
   DateTime? lastCheckedAt;
   bool checking = false;
   UpdateCheckResult? lastResult;
+
+  Duration get checkInterval => Duration(hours: checkIntervalHours);
 
   String sourceMode = 'auto'; // auto | cn | github | custom
   String customMirror = '';
@@ -36,6 +51,12 @@ class UpdateController extends ChangeNotifier {
 
   // 用于在仅关心「是否有新版本徽章」的导航栏/卡片间细粒度订阅。
   final ValueNotifier<String> badgeVersionNotifier = ValueNotifier<String>('');
+
+  // 当自动检查发现需要主动弹窗提醒的新版本时写入，UI 宿主在空闲时消费弹出。
+  final ValueNotifier<UpdateCheckResult?> promptNotifier =
+      ValueNotifier<UpdateCheckResult?>(null);
+
+  final Set<String> _sessionDismissed = <String>{};
 
   String _cachedLatestVersion = '';
   bool _cachedHasUpdate = false;
@@ -89,7 +110,18 @@ class UpdateController extends ChangeNotifier {
     try {
       final sp = await SharedPreferences.getInstance();
       autoCheckEnabled = sp.getBool(_keyAutoCheck) ?? true;
+      final savedInterval = sp.getInt(_keyCheckIntervalHours) ?? defaultCheckIntervalHours;
+      checkIntervalHours = checkIntervalOptionsHours.contains(savedInterval)
+          ? savedInterval
+          : defaultCheckIntervalHours;
       ignoredVersion = sp.getString(_keyIgnoredVersion) ?? '';
+      snoozedVersion = sp.getString(_keySnoozedVersion) ?? '';
+      final snoozedMs = sp.getInt(_keySnoozedAtMs) ?? 0;
+      if (snoozedMs > 0 && snoozedVersion.isNotEmpty) {
+        snoozedAt = DateTime.fromMillisecondsSinceEpoch(snoozedMs);
+      } else {
+        snoozedAt = null;
+      }
       final lastMs = sp.getInt(_keyLastCheckMs) ?? 0;
       if (lastMs > 0) {
         lastCheckedAt = DateTime.fromMillisecondsSinceEpoch(lastMs);
@@ -181,6 +213,9 @@ class UpdateController extends ChangeNotifier {
 
   Future<void> setAutoCheckEnabled(bool enabled) async {
     autoCheckEnabled = enabled;
+    if (!enabled) {
+      promptNotifier.value = null;
+    }
     _safeNotify();
     try {
       final sp = await SharedPreferences.getInstance();
@@ -188,9 +223,54 @@ class UpdateController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Future<void> setCheckIntervalHours(int hours) async {
+    if (!checkIntervalOptionsHours.contains(hours)) return;
+    checkIntervalHours = hours;
+    _safeNotify();
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setInt(_keyCheckIntervalHours, hours);
+    } catch (_) {}
+  }
+
+  Future<void> snoozeVersion(String version, {DateTime? now}) async {
+    final normalized = formatVersionTag(version);
+    final raw = normalized == 'dev' ? version.trim() : normalized;
+    if (raw.isEmpty) return;
+    _sessionDismissed.add(_normalizeTag(raw));
+    snoozedVersion = raw;
+    snoozedAt = now ?? DateTime.now();
+    if (promptNotifier.value != null &&
+        _normalizeTag(promptNotifier.value!.latestVersion) ==
+            _normalizeTag(raw)) {
+      promptNotifier.value = null;
+    }
+    _safeNotify();
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString(_keySnoozedVersion, snoozedVersion);
+      await sp.setInt(_keySnoozedAtMs, snoozedAt!.millisecondsSinceEpoch);
+    } catch (_) {}
+  }
+
+  void dismissSessionPrompt(String version) {
+    final norm = _normalizeTag(version);
+    if (norm.isNotEmpty) _sessionDismissed.add(norm);
+    if (promptNotifier.value != null &&
+        _normalizeTag(promptNotifier.value!.latestVersion) == norm) {
+      promptNotifier.value = null;
+    }
+  }
+
   Future<void> ignoreVersion(String version) async {
     final normalized = formatVersionTag(version);
     ignoredVersion = normalized == 'dev' ? version.trim() : normalized;
+    _sessionDismissed.add(_normalizeTag(ignoredVersion));
+    if (promptNotifier.value != null &&
+        _normalizeTag(promptNotifier.value!.latestVersion) ==
+            _normalizeTag(ignoredVersion)) {
+      promptNotifier.value = null;
+    }
     _syncBadgeNotifier();
     _safeNotify();
     try {
@@ -209,22 +289,60 @@ class UpdateController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// 启动后静默检查更新：仅在开启自动检查且距离上次检查 ≥ 24h 时触发一次。
+  /// 判断某次检查结果是否应主动弹出更新提醒弹窗。
+  bool shouldPromptFor(UpdateCheckResult? res, {DateTime? now}) {
+    if (!autoCheckEnabled || res == null || !res.ok || !res.hasUpdate) {
+      return false;
+    }
+    if (res.currentIsDev || res.latestVersion.isEmpty) return false;
+    if (infoLoaded && appInfo.versionName.isNotEmpty) {
+      final cmp = Semver.checkNewer(appInfo.versionName, res.latestVersion);
+      if (!cmp.hasUpdate) return false;
+    }
+    final nv = _normalizeTag(res.latestVersion);
+    if (_sessionDismissed.contains(nv)) return false;
+    if (ignoredVersion.isNotEmpty && _normalizeTag(ignoredVersion) == nv) {
+      return false;
+    }
+    if (snoozedVersion.isNotEmpty &&
+        _normalizeTag(snoozedVersion) == nv &&
+        snoozedAt != null) {
+      final ref = now ?? DateTime.now();
+      final diff = ref.difference(snoozedAt!);
+      // 系统时钟回拨时不长期冻结稍后提醒。
+      if (!diff.isNegative && diff < checkInterval) return false;
+    }
+    return true;
+  }
+
+  /// 零后台唤醒自动检查：仅在开启自动检查、有网络且距上次检查 ≥ 配置间隔时触发。
   Future<void> maybeAutoCheck({DateTime? now}) async {
     if (!_prefsLoaded) await _loadPrefs();
     if (!autoCheckEnabled || checking) return;
     final ref = now ?? DateTime.now();
-    if (lastCheckedAt != null &&
-        ref.difference(lastCheckedAt!) < autoCheckInterval) {
-      return;
+    if (lastCheckedAt != null) {
+      final diff = ref.difference(lastCheckedAt!);
+      // 系统时钟回拨时不长期跳过自动检查。
+      if (!diff.isNegative && diff < checkInterval) return;
     }
-    await checkForUpdates(silent: true);
+    bool online = true;
+    try {
+      online = await _networkCheck();
+    } catch (_) {
+      online = true;
+    }
+    if (!online) return;
+    await checkForUpdates(silent: true, now: ref);
   }
 
   /// 执行一次正式版更新检查。
   ///
-  /// [silent] 为 true 时失败不覆盖先前成功结果，也不主动弹窗。
-  Future<UpdateCheckResult> checkForUpdates({bool silent = false}) async {
+  /// [silent] 为 true 时失败不覆盖先前成功结果，也不弹错误提示；
+  /// 若发现符合条件的新版本，则写入 [promptNotifier] 由界面宿主弹出居中提醒。
+  Future<UpdateCheckResult> checkForUpdates({
+    bool silent = false,
+    DateTime? now,
+  }) async {
     if (checking && lastResult != null) return lastResult!;
     checking = true;
     if (!silent) _safeNotify();
@@ -244,6 +362,7 @@ class UpdateController extends ChangeNotifier {
         raw,
         currentVersion: curVer,
         supportedAbis: appInfo.supportedAbis,
+        now: now,
       );
 
       if (res.sourceMode.isNotEmpty) {
@@ -260,6 +379,12 @@ class UpdateController extends ChangeNotifier {
         _cachedHasUpdate = res.hasUpdate;
         _cachedReleaseUrl = res.htmlUrl;
         await _persistCheckState(res);
+        if (silent && shouldPromptFor(res, now: now)) {
+          promptNotifier.value = res;
+        } else if (!silent && res.hasUpdate && res.latestVersion.isNotEmpty) {
+          // 手动检查已展示该版本时清掉同版本待弹提醒，避免关面板后立即重弹。
+          dismissSessionPrompt(res.latestVersion);
+        }
       } else if (!silent || lastResult == null) {
         lastResult = res;
       }
@@ -444,6 +569,7 @@ class UpdateController extends ChangeNotifier {
     _disposed = true;
     _stopDownloadPoll();
     badgeVersionNotifier.dispose();
+    promptNotifier.dispose();
     super.dispose();
   }
 }

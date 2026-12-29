@@ -2,6 +2,7 @@ package com.qing.proxy
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -92,6 +93,23 @@ object UpdateManager {
 
     @Volatile
     private var dlStatus: Map<String, Any> = mapOf("ok" to true, "state" to "idle")
+
+    @Suppress("DEPRECATION")
+    fun isNetworkAvailable(ctx: Context): Boolean {
+        return try {
+            val cm = ctx.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val net = cm.activeNetwork ?: return false
+                val caps = cm.getNetworkCapabilities(net) ?: return false
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            } else {
+                cm.activeNetworkInfo?.isConnected == true
+            }
+        } catch (_: Exception) {
+            true
+        }
+    }
 
     fun getUpdateConfig(ctx: Context): Map<String, Any> = mapOf(
         "ok" to true,

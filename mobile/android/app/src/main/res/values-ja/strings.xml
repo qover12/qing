@@ -25,11 +25,14 @@
     <string name="cert_msg_desktop_ca_appended">デスクトップルート CA をモジュールへ自動追加しました（再起動不要、ローカル CA と共存）</string>
     <string name="cert_msg_desktop_ca_exists">このデスクトップルート CA は既にモジュールで有効です（%1$s）</string>
     <string name="cert_msg_direct_removed">直接注入したシステム証明書を削除しました（%1$s）</string>
+    <string name="cert_msg_module_added_need_reboot">証明書モジュールに書き込みました（%1$s）。再起動後に恒久有効になります</string>
+    <string name="cert_msg_module_added_pending_reboot">証明書モジュールに追加し一時的に有効化しました（%1$s）。再起動後に恒久化されます</string>
     <string name="cert_msg_module_cleaned">無効な古い証明書を削除し、現在の CA を書き込みました（再起動不要）</string>
     <string name="cert_msg_module_exported">証明書モジュール ZIP を %1$s に出力しました</string>
     <string name="cert_msg_module_flashed">証明書モジュール（%1$s）を書き込みました（内蔵証明書: %2$s）。再起動後に恒久反映されます</string>
     <string name="cert_msg_module_hot_added">証明書をモジュールに書き込み、再起動なしで有効化しました（%1$s）</string>
     <string name="cert_msg_module_no_stale">クリーンアップ対象の期限切れ・孤立証明書はありません</string>
+    <string name="cert_msg_module_reapplied">証明書モジュールを再適用しマウントを有効化しました</string>
     <string name="cert_msg_module_saved_manual">Root 管理 CLI が見つかりません。モジュールを %1$s に保存しました。Magisk/KernelSU/APatch で手動適用し再起動してください</string>
     <string name="cert_msg_system_installed">システム証明書をインストールして有効化しました（%1$s）</string>
     <string name="cert_msg_system_installed_partial">システム証明書を直接注入しました（%1$s）。実行中の %2$s 個のアプリは未同期のため、対象アプリを再起動してください</string>

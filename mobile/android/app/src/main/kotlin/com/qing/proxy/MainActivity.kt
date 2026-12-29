@@ -635,11 +635,21 @@ class MainActivity : FlutterActivity() {
                             }
                             return@execute
                         }
-                        val emitProg = (method == "module" || method == "auto_module")
+                        val emitProg = (method == "module" || method == "auto_module" || method == "system")
+                        val progOpType = if (method == "system") "system_install" else "hot_update"
                         val progCb: ((String, Double, String) -> Unit)? = if (emitProg) {
-                            { stage, progress, detail -> emitCertProgress("hot_update", stage, progress, detail) }
+                            { stage, progress, detail ->
+                                val op = when (stage) {
+                                    "pack_module", "flash_module" -> "flash"
+                                    "system_mount" -> "system_install"
+                                    else -> progOpType
+                                }
+                                emitCertProgress(op, stage, progress, detail)
+                            }
                         } else null
-                        progCb?.invoke("fetch_desktop_ca", 0.10, targetAddr)
+                        if (method == "module" || method == "system") {
+                            progCb?.invoke("fetch_desktop_ca", 0.10, targetAddr)
+                        }
                         val fetched = CertManager.fetchDesktopCertBundle(targetAddr)
                         QingPrefs.updateDesktopCertMeta(
                             applicationContext,
@@ -1024,10 +1034,17 @@ class MainActivity : FlutterActivity() {
                             if (dSha.isNotEmpty()) knownOwners[dSha] = QingLocaleHelper.getString(applicationContext, R.string.cert_owner_desktop_fmt, d.displayName)
                         }
                         val progOpType = if (action == "install" || forceReinstall) "flash" else "hot_update"
-                        val emitProg = action == "install" || action == "overwrite" || action == "add"
+                        val emitProg = action == "install" ||
+                            action == "overwrite" ||
+                            action == "add" ||
+                            action == "reapply"
                         val progCb: ((String, Double, String) -> Unit)? = if (emitProg) {
                             { stage, progress, detail ->
-                                val op = if (stage == "pack_module" || stage == "flash_module") "flash" else progOpType
+                                val op = when (stage) {
+                                    "pack_module", "flash_module" -> "flash"
+                                    "system_mount" -> "system_install"
+                                    else -> progOpType
+                                }
                                 emitCertProgress(op, stage, progress, detail)
                             }
                         } else null
@@ -1490,6 +1507,10 @@ class MainActivity : FlutterActivity() {
 
             "getUpdateConfig" -> {
                 result.success(UpdateManager.getUpdateConfig(applicationContext))
+            }
+
+            "isNetworkAvailable" -> {
+                result.success(UpdateManager.isNetworkAvailable(applicationContext))
             }
 
             "setUpdateConfig" -> {

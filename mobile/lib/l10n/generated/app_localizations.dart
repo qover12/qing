@@ -505,6 +505,54 @@ abstract class AppLocalizations {
   /// **'检查更新失败'**
   String get aboutCheckFailedTitle;
 
+  /// Update check interval option: every 12 hours
+  ///
+  /// In zh, this message translates to:
+  /// **'每 12 小时'**
+  String get aboutCheckInterval12h;
+
+  /// Update check interval option: every 7 days (weekly)
+  ///
+  /// In zh, this message translates to:
+  /// **'每 7 天（每周）'**
+  String get aboutCheckInterval168h;
+
+  /// Update check interval option: every 1 hour
+  ///
+  /// In zh, this message translates to:
+  /// **'每 1 小时'**
+  String get aboutCheckInterval1h;
+
+  /// Update check interval option: every 24 hours (daily)
+  ///
+  /// In zh, this message translates to:
+  /// **'每 24 小时（每天）'**
+  String get aboutCheckInterval24h;
+
+  /// Update check interval option: every 6 hours
+  ///
+  /// In zh, this message translates to:
+  /// **'每 6 小时'**
+  String get aboutCheckInterval6h;
+
+  /// Update check interval option: every 3 days
+  ///
+  /// In zh, this message translates to:
+  /// **'每 3 天'**
+  String get aboutCheckInterval72h;
+
+  /// Setting subtitle explaining silent update check frequency on launch or resume
+  ///
+  /// In zh, this message translates to:
+  /// **'设置启动或切回前台时的静默检查频率'**
+  String get aboutCheckIntervalSub;
+
+  /// Setting title for automatic update check interval
+  ///
+  /// In zh, this message translates to:
+  /// **'自动检查间隔'**
+  String get aboutCheckIntervalTitle;
+
   /// No description provided for @aboutCheckUpdates.
   ///
   /// In zh, this message translates to:
@@ -1038,6 +1086,42 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'隐私与合规说明'**
   String get aboutPrivacyTitle;
+
+  /// Current version subtitle in update prompt dialog without build number
+  ///
+  /// In zh, this message translates to:
+  /// **'当前版本 {ver}'**
+  String aboutPromptCurVer(Object ver);
+
+  /// Current version subtitle in update prompt dialog with build code
+  ///
+  /// In zh, this message translates to:
+  /// **'当前版本 {ver}（构建 {code}）'**
+  String aboutPromptCurVerBuild(Object ver, Object code);
+
+  /// Primary download button label in update prompt dialog
+  ///
+  /// In zh, this message translates to:
+  /// **'下载更新'**
+  String get aboutPromptDownloadBtn;
+
+  /// Snooze/later button label in update prompt dialog
+  ///
+  /// In zh, this message translates to:
+  /// **'稍后'**
+  String get aboutPromptLaterBtn;
+
+  /// Open GitHub Releases button label in update prompt dialog
+  ///
+  /// In zh, this message translates to:
+  /// **'前往 Releases'**
+  String get aboutPromptReleasesBtn;
+
+  /// Skip this version button label in update prompt dialog
+  ///
+  /// In zh, this message translates to:
+  /// **'跳过此版本'**
+  String get aboutPromptSkipBtn;
 
   /// No description provided for @aboutRateLimited.
   ///
@@ -4082,6 +4166,12 @@ abstract class AppLocalizations {
   /// **'活跃'**
   String get certActiveAddrBadge;
 
+  /// Button label on desktop cert card when adding cert to a pending-reboot module with temporary immediate activation
+  ///
+  /// In zh, this message translates to:
+  /// **'加入模块并临时生效'**
+  String get certAddToModuleTempBtn;
+
   /// 已复制地址：{addr}
   ///
   /// In zh, this message translates to:
@@ -4094,6 +4184,12 @@ abstract class AppLocalizations {
   /// **'加入证书模块（永久）'**
   String get certAppendToModuleBtn;
 
+  /// Badge on desktop cert card when certificate is in module but module is not mounted
+  ///
+  /// In zh, this message translates to:
+  /// **'未挂载'**
+  String get certBadgeInactiveMount;
+
   /// No description provided for @certBadgeModule.
   ///
   /// In zh, this message translates to:
@@ -4105,6 +4201,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'未安装'**
   String get certBadgeNotInstalled;
+
+  /// Badge on desktop cert card when certificate is in module and waiting for reboot
+  ///
+  /// In zh, this message translates to:
+  /// **'待重启生效'**
+  String get certBadgePendingReboot;
 
   /// No description provided for @certBadgeSystem.
   ///
@@ -4195,6 +4297,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已删除证书'**
   String get certDeletedOne;
+
+  /// Status hint on desktop cert card when temp/external cert is active and cert is already added to module pending reboot
+  ///
+  /// In zh, this message translates to:
+  /// **'已加入模块 · 重启后转永久'**
+  String get certDeskModulePendingPermanent;
 
   /// No description provided for @certDetailsSubHint.
   ///
@@ -4850,6 +4958,12 @@ abstract class AppLocalizations {
   /// **'系统信任库已命中本机根 CA，但不在 qing-cert-magisk 模块内，也不是本工具本次开机直装记录（可能来自手动导入或第三方模块）。'**
   String get certLocalOtherSystemNote;
 
+  /// Hero card description when local CA is temporarily active and already queued in certificate module pending reboot
+  ///
+  /// In zh, this message translates to:
+  /// **'当前由本次开机系统证书临时生效，证书模块已刷入并包含本机 CA，重启设备后自动转为永久生效。'**
+  String get certLocalPendingPermanentNote;
+
   /// No description provided for @certLocalReady.
   ///
   /// In zh, this message translates to:
@@ -4916,11 +5030,23 @@ abstract class AppLocalizations {
   /// **'检测到证书模块目录已存在，但当前系统信任库未挂载生效。请重启设备或点击下方按钮重新热应用。'**
   String get certModuleNotMounted;
 
+  /// Status badge on local CA hero card when temp/external cert is active and module is flashed pending reboot
+  ///
+  /// In zh, this message translates to:
+  /// **'模块已刷入 · 重启后转永久'**
+  String get certModulePendingPermanentTag;
+
   /// No description provided for @certModuleRebootHint.
   ///
   /// In zh, this message translates to:
   /// **'证书模块已刷入，重启设备后即可永久生效。'**
   String get certModuleRebootHint;
+
+  /// Subtle top banner hint when cert is temporarily active and flashed module awaits reboot
+  ///
+  /// In zh, this message translates to:
+  /// **'证书模块已刷入，当前仍可正常抓包；方便时重启设备即可转为永久生效。'**
+  String get certModuleRebootSoftHint;
 
   /// 未检测到模块框架时折叠模块卡的原因说明
   ///
@@ -4958,11 +5084,23 @@ abstract class AppLocalizations {
   /// **'一键清理'**
   String get certOneTapClean;
 
+  /// Button label on Option 1 card to add local CA to a pending-reboot module and apply temporarily for this boot
+  ///
+  /// In zh, this message translates to:
+  /// **'加入模块并临时生效（重启后转永久）'**
+  String get certOpt1AddPendingBtn;
+
   /// No description provided for @certOpt1Desc.
   ///
   /// In zh, this message translates to:
   /// **'基于与桌面端一致的 qing-cert-magisk 证书模块，支持同时共存手机独立 CA 与多台桌面端根 CA；刷入重启一次后，后续增删证书全部免重启热生效。'**
   String get certOpt1Desc;
+
+  /// Hint on Option 1 card when the certificate module is disabled or pending removal in Root manager
+  ///
+  /// In zh, this message translates to:
+  /// **'模块当前已被禁用或待卸载，请先在 Root 管理器中重新启用。'**
+  String get certOpt1DisabledHint;
 
   /// No description provided for @certOpt1FlashBtn.
   ///
@@ -4975,6 +5113,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'免重启热追加本机 CA 到模块（不影响桌面端证书）'**
   String get certOpt1HotAddBtn;
+
+  /// Description on Option 1 card when certificate module is flashed with local CA and awaiting reboot
+  ///
+  /// In zh, this message translates to:
+  /// **'证书模块已刷入并包含本机独立 CA，重启设备后即可永久生效；如需立刻抓包，可先使用下方「方案二」本次开机临时直装。'**
+  String get certOpt1PendingRebootDesc;
+
+  /// Status badge on Option 1 card when certificate module is flashed and awaiting reboot
+  ///
+  /// In zh, this message translates to:
+  /// **'待重启生效'**
+  String get certOpt1PendingRebootTag;
 
   /// No description provided for @certOpt1Title.
   ///
@@ -5197,6 +5347,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'正在移除直装证书'**
   String get certProgTitleSystemRemove;
+
+  /// Button label to re-apply and hot-mount an already installed certificate module
+  ///
+  /// In zh, this message translates to:
+  /// **'重新热应用模块'**
+  String get certReapplyModuleBtn;
 
   /// No description provided for @certRebootBtn.
   ///

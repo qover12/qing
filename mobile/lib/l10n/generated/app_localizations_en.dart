@@ -242,6 +242,31 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aboutCheckFailedTitle => 'Update Check Failed';
 
   @override
+  String get aboutCheckInterval12h => 'Every 12 hours';
+
+  @override
+  String get aboutCheckInterval168h => 'Every 7 days (weekly)';
+
+  @override
+  String get aboutCheckInterval1h => 'Every 1 hour';
+
+  @override
+  String get aboutCheckInterval24h => 'Every 24 hours (daily)';
+
+  @override
+  String get aboutCheckInterval6h => 'Every 6 hours';
+
+  @override
+  String get aboutCheckInterval72h => 'Every 3 days';
+
+  @override
+  String get aboutCheckIntervalSub =>
+      'Set how often to silently check for updates on launch or resume';
+
+  @override
+  String get aboutCheckIntervalTitle => 'Auto-check interval';
+
+  @override
   String get aboutCheckUpdates => 'Check for Updates';
 
   @override
@@ -555,6 +580,28 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get aboutPrivacyTitle => 'Privacy & Compliance';
+
+  @override
+  String aboutPromptCurVer(Object ver) {
+    return 'Current version $ver';
+  }
+
+  @override
+  String aboutPromptCurVerBuild(Object ver, Object code) {
+    return 'Current version $ver (build $code)';
+  }
+
+  @override
+  String get aboutPromptDownloadBtn => 'Download update';
+
+  @override
+  String get aboutPromptLaterBtn => 'Later';
+
+  @override
+  String get aboutPromptReleasesBtn => 'Open Releases';
+
+  @override
+  String get aboutPromptSkipBtn => 'Skip this version';
 
   @override
   String get aboutRateLimited => 'Rate Limited';
@@ -2309,6 +2356,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get certActiveAddrBadge => 'Active';
 
   @override
+  String get certAddToModuleTempBtn => 'Add to module & apply';
+
+  @override
   String certAddrCopiedToast(Object addr) {
     return 'Copied address: $addr';
   }
@@ -2317,10 +2367,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get certAppendToModuleBtn => 'Add to Module (Permanent)';
 
   @override
+  String get certBadgeInactiveMount => 'Not mounted';
+
+  @override
   String get certBadgeModule => 'Module';
 
   @override
   String get certBadgeNotInstalled => 'Not Installed';
+
+  @override
+  String get certBadgePendingReboot => 'Pending reboot';
 
   @override
   String get certBadgeSystem => 'System';
@@ -2372,6 +2428,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get certDeletedOne => 'Certificate deleted';
+
+  @override
+  String get certDeskModulePendingPermanent =>
+      'Added to module · Permanent after reboot';
 
   @override
   String get certDetailsSubHint => 'View fingerprint or manage module certs';
@@ -2782,6 +2842,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The local Root CA is trusted by the system store, but it is neither in qing-cert-magisk nor recorded as a direct install this boot (e.g. manual or third-party module).';
 
   @override
+  String get certLocalPendingPermanentNote =>
+      'Temporarily active for this boot; the certificate module is flashed with the local CA and will become permanent after reboot.';
+
+  @override
   String get certLocalReady => 'Local Root CA Ready';
 
   @override
@@ -2823,8 +2887,16 @@ class AppLocalizationsEn extends AppLocalizations {
       'CA module exists but isn\'t mounted. Reboot or re-apply below.';
 
   @override
+  String get certModulePendingPermanentTag =>
+      'Module flashed · Permanent after reboot';
+
+  @override
   String get certModuleRebootHint =>
       'CA module flashed. Reboot to take permanent effect.';
+
+  @override
+  String get certModuleRebootSoftHint =>
+      'Certificate module is flashed and capture works now; reboot when convenient to make it permanent.';
 
   @override
   String get certNoModuleFrameworkHint =>
@@ -2849,8 +2921,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get certOneTapClean => 'Clean All';
 
   @override
+  String get certOpt1AddPendingBtn =>
+      'Add to module & apply now (permanent after reboot)';
+
+  @override
   String get certOpt1Desc =>
       'Uses the qing-cert-magisk module to coexist local and desktop CAs. After one reboot, updates apply instantly.';
+
+  @override
+  String get certOpt1DisabledHint =>
+      'The module is disabled or pending removal. Re-enable it in your Root manager first.';
 
   @override
   String certOpt1FlashBtn(String ver) {
@@ -2859,6 +2939,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get certOpt1HotAddBtn => 'Hot-add Local CA to Module (no reboot)';
+
+  @override
+  String get certOpt1PendingRebootDesc =>
+      'The certificate module is flashed with the local CA and will take permanent effect after reboot. To capture immediately, use Option 2 below for this boot.';
+
+  @override
+  String get certOpt1PendingRebootTag => 'Reboot pending';
 
   @override
   String get certOpt1Title => 'Option 1: CA Module (Recommended · Coexist)';
@@ -2984,6 +3071,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get certProgTitleSystemRemove => 'Removing direct system CA';
+
+  @override
+  String get certReapplyModuleBtn => 'Re-apply module';
 
   @override
   String get certRebootBtn => 'Reboot';

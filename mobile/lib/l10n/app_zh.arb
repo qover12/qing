@@ -178,6 +178,38 @@
   },
   "aboutCannotOpenBrowser": "无法打开浏览器",
   "aboutCheckFailedTitle": "检查更新失败",
+  "aboutCheckInterval12h": "每 12 小时",
+  "@aboutCheckInterval12h": {
+    "description": "Update check interval option: every 12 hours"
+  },
+  "aboutCheckInterval168h": "每 7 天（每周）",
+  "@aboutCheckInterval168h": {
+    "description": "Update check interval option: every 7 days (weekly)"
+  },
+  "aboutCheckInterval1h": "每 1 小时",
+  "@aboutCheckInterval1h": {
+    "description": "Update check interval option: every 1 hour"
+  },
+  "aboutCheckInterval24h": "每 24 小时（每天）",
+  "@aboutCheckInterval24h": {
+    "description": "Update check interval option: every 24 hours (daily)"
+  },
+  "aboutCheckInterval6h": "每 6 小时",
+  "@aboutCheckInterval6h": {
+    "description": "Update check interval option: every 6 hours"
+  },
+  "aboutCheckInterval72h": "每 3 天",
+  "@aboutCheckInterval72h": {
+    "description": "Update check interval option: every 3 days"
+  },
+  "aboutCheckIntervalSub": "设置启动或切回前台时的静默检查频率",
+  "@aboutCheckIntervalSub": {
+    "description": "Setting subtitle explaining silent update check frequency on launch or resume"
+  },
+  "aboutCheckIntervalTitle": "自动检查间隔",
+  "@aboutCheckIntervalTitle": {
+    "description": "Setting title for automatic update check interval"
+  },
   "aboutCheckUpdates": "检查更新",
   "aboutCheckingBtn": "正在检查更新…",
   "aboutCheckingRelease": "正在查询 GitHub 最新正式版…",
@@ -460,6 +492,43 @@
   "aboutPrivUpdTitle": "检查更新联网说明",
   "aboutPrivacySub": "本地抓包数据说明、无遥测政策与免责声明",
   "aboutPrivacyTitle": "隐私与合规说明",
+  "aboutPromptCurVer": "当前版本 {ver}",
+  "@aboutPromptCurVer": {
+    "description": "Current version subtitle in update prompt dialog without build number",
+    "placeholders": {
+      "ver": {
+        "type": "Object"
+      }
+    }
+  },
+  "aboutPromptCurVerBuild": "当前版本 {ver}（构建 {code}）",
+  "@aboutPromptCurVerBuild": {
+    "description": "Current version subtitle in update prompt dialog with build code",
+    "placeholders": {
+      "ver": {
+        "type": "Object"
+      },
+      "code": {
+        "type": "Object"
+      }
+    }
+  },
+  "aboutPromptDownloadBtn": "下载更新",
+  "@aboutPromptDownloadBtn": {
+    "description": "Primary download button label in update prompt dialog"
+  },
+  "aboutPromptLaterBtn": "稍后",
+  "@aboutPromptLaterBtn": {
+    "description": "Snooze/later button label in update prompt dialog"
+  },
+  "aboutPromptReleasesBtn": "前往 Releases",
+  "@aboutPromptReleasesBtn": {
+    "description": "Open GitHub Releases button label in update prompt dialog"
+  },
+  "aboutPromptSkipBtn": "跳过此版本",
+  "@aboutPromptSkipBtn": {
+    "description": "Skip this version button label in update prompt dialog"
+  },
   "aboutRateLimited": "请求频率受限",
   "aboutRecDownloads": "推荐下载（已匹配当前设备架构）",
   "aboutRecheck": "重新检查",
@@ -1691,6 +1760,10 @@
   "@certActiveAddrBadge": {
     "description": "活跃"
   },
+  "certAddToModuleTempBtn": "加入模块并临时生效",
+  "@certAddToModuleTempBtn": {
+    "description": "Button label on desktop cert card when adding cert to a pending-reboot module with temporary immediate activation"
+  },
   "certAddrCopiedToast": "已复制地址：{addr}",
   "@certAddrCopiedToast": {
     "description": "已复制地址：{addr}",
@@ -1704,8 +1777,16 @@
   "@certAppendToModuleBtn": {
     "description": "模块已安装时将直装证书热追加进模块按钮"
   },
+  "certBadgeInactiveMount": "未挂载",
+  "@certBadgeInactiveMount": {
+    "description": "Badge on desktop cert card when certificate is in module but module is not mounted"
+  },
   "certBadgeModule": "模块生效",
   "certBadgeNotInstalled": "未安装",
+  "certBadgePendingReboot": "待重启生效",
+  "@certBadgePendingReboot": {
+    "description": "Badge on desktop cert card when certificate is in module and waiting for reboot"
+  },
   "certBadgeSystem": "系统生效",
   "certBadgeSystemDirect": "系统直装（重启失效）",
   "@certBadgeSystemDirect": {
@@ -1748,6 +1829,10 @@
   "certDeleteThisCert": "删除此证书",
   "certDeleteTitle": "删除证书",
   "certDeletedOne": "已删除证书",
+  "certDeskModulePendingPermanent": "已加入模块 · 重启后转永久",
+  "@certDeskModulePendingPermanent": {
+    "description": "Status hint on desktop cert card when temp/external cert is active and cert is already added to module pending reboot"
+  },
   "certDetailsSubHint": "查看指纹或管理模块内全部证书",
   "certDetailsSubMeta": "{file} · 有效期至 {date}",
   "@certDetailsSubMeta": {
@@ -2204,6 +2289,10 @@
   "@certLocalOtherSystemNote": {
     "description": "外部系统级安装状态下本机证书卡片说明文案"
   },
+  "certLocalPendingPermanentNote": "当前由本次开机系统证书临时生效，证书模块已刷入并包含本机 CA，重启设备后自动转为永久生效。",
+  "@certLocalPendingPermanentNote": {
+    "description": "Hero card description when local CA is temporarily active and already queued in certificate module pending reboot"
+  },
   "certLocalReady": "本机独立证书已就绪",
   "certLocalReadyDirect": "本机独立证书已临时直装",
   "@certLocalReadyDirect": {
@@ -2241,7 +2330,15 @@
     "description": "证书模块被禁用或待卸载时的顶部提醒文案"
   },
   "certModuleNotMounted": "检测到证书模块目录已存在，但当前系统信任库未挂载生效。请重启设备或点击下方按钮重新热应用。",
+  "certModulePendingPermanentTag": "模块已刷入 · 重启后转永久",
+  "@certModulePendingPermanentTag": {
+    "description": "Status badge on local CA hero card when temp/external cert is active and module is flashed pending reboot"
+  },
   "certModuleRebootHint": "证书模块已刷入，重启设备后即可永久生效。",
+  "certModuleRebootSoftHint": "证书模块已刷入，当前仍可正常抓包；方便时重启设备即可转为永久生效。",
+  "@certModuleRebootSoftHint": {
+    "description": "Subtle top banner hint when cert is temporarily active and flashed module awaits reboot"
+  },
   "certNoModuleFrameworkHint": "当前 Root 环境未检测到 Magisk / KernelSU / APatch 模块框架（如模拟器自带 Root 或 SuperSU），不支持自动刷入模块，建议直接使用上方「Root 系统证书直装」。",
   "@certNoModuleFrameworkHint": {
     "description": "未检测到模块框架时折叠模块卡的原因说明"
@@ -2264,7 +2361,15 @@
     }
   },
   "certOneTapClean": "一键清理",
+  "certOpt1AddPendingBtn": "加入模块并临时生效（重启后转永久）",
+  "@certOpt1AddPendingBtn": {
+    "description": "Button label on Option 1 card to add local CA to a pending-reboot module and apply temporarily for this boot"
+  },
   "certOpt1Desc": "基于与桌面端一致的 qing-cert-magisk 证书模块，支持同时共存手机独立 CA 与多台桌面端根 CA；刷入重启一次后，后续增删证书全部免重启热生效。",
+  "certOpt1DisabledHint": "模块当前已被禁用或待卸载，请先在 Root 管理器中重新启用。",
+  "@certOpt1DisabledHint": {
+    "description": "Hint on Option 1 card when the certificate module is disabled or pending removal in Root manager"
+  },
   "certOpt1FlashBtn": "一键刷入证书模块并内置本机 CA（{ver}）",
   "@certOpt1FlashBtn": {
     "placeholders": {
@@ -2274,6 +2379,14 @@
     }
   },
   "certOpt1HotAddBtn": "免重启热追加本机 CA 到模块（不影响桌面端证书）",
+  "certOpt1PendingRebootDesc": "证书模块已刷入并包含本机独立 CA，重启设备后即可永久生效；如需立刻抓包，可先使用下方「方案二」本次开机临时直装。",
+  "@certOpt1PendingRebootDesc": {
+    "description": "Description on Option 1 card when certificate module is flashed with local CA and awaiting reboot"
+  },
+  "certOpt1PendingRebootTag": "待重启生效",
+  "@certOpt1PendingRebootTag": {
+    "description": "Status badge on Option 1 card when certificate module is flashed and awaiting reboot"
+  },
   "certOpt1Title": "方案一：证书模块（推荐 · 多证书共存）",
   "certOpt1UpgradeBtn": "升级证书模块并追加本机 CA",
   "certOpt2BtnNoSu": "尝试 Root 注入（当前未检测到 su）",
@@ -2405,6 +2518,10 @@
   "certProgTitleSystemRemove": "正在移除直装证书",
   "@certProgTitleSystemRemove": {
     "description": "移除直装证书进度浮窗标题"
+  },
+  "certReapplyModuleBtn": "重新热应用模块",
+  "@certReapplyModuleBtn": {
+    "description": "Button label to re-apply and hot-mount an already installed certificate module"
   },
   "certRebootBtn": "重启",
   "certRebootMsg": "确定立即重启设备以激活已刷入的系统证书模块吗？",

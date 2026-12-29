@@ -342,4 +342,89 @@ void main() {
     expect(find.textContaining('Download/qing-cert-module.zip'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('已装临时/外部证书后刷入模块（待重启）：隐藏刷入/加入模块主按钮，展示重启转永久标签与顶部弱提示条',
+      (tester) async {
+    certStatusPayload['moduleInstalled'] = true;
+    certStatusPayload['moduleState'] = 'pending_reboot';
+    certStatusPayload['currentCAInModule'] = true;
+    certStatusPayload['effectiveInstalled'] = true;
+    certStatusPayload['effectiveVia'] = 'system_direct';
+    certStatusPayload['desktopCerts'] = <Map<String, dynamic>>[
+      {
+        'desktopId': 'd1',
+        'displayName': '工作站-直装待重启',
+        'proxyAddr': '192.168.1.10:8888',
+        'caSha256': 'AA',
+        'caHashFile': 'aaaa0001.0',
+        'inModule': true,
+        'systemInstalled': true,
+        'effectiveInstalled': true,
+        'effectiveVia': 'system_direct',
+      },
+    ];
+    final ctrl = CaptureController();
+    addTearDown(ctrl.dispose);
+
+    await pumpCertPage(tester, ctrl);
+
+    expect(find.textContaining('方便时重启设备即可转为永久生效'), findsOneWidget);
+    expect(find.text('模块已刷入 · 重启后转永久'), findsOneWidget);
+    expect(find.text('已加入模块 · 重启后转永久'), findsOneWidget);
+    expect(find.text('转为模块安装（永久）'), findsNothing);
+    expect(find.text('加入证书模块（永久）'), findsNothing);
+    expect(find.text('移除直装证书'), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('未装临时证书仅刷入模块待重启：方案一转为待重启状态卡且顶部不重复显示重启横幅，保留方案二应急',
+      (tester) async {
+    certStatusPayload['moduleInstalled'] = true;
+    certStatusPayload['moduleState'] = 'pending_reboot';
+    certStatusPayload['currentCAInModule'] = true;
+    certStatusPayload['systemInstalled'] = false;
+    certStatusPayload['effectiveInstalled'] = false;
+    certStatusPayload['effectiveVia'] = 'none';
+    final ctrl = CaptureController();
+    addTearDown(ctrl.dispose);
+
+    await pumpCertPage(tester, ctrl);
+
+    expect(find.text('证书模块已刷入，重启设备后即可永久生效。'), findsNothing);
+    expect(find.text('待重启生效'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, '立即重启设备'), findsOneWidget);
+    expect(find.textContaining('一键刷入证书模块'), findsNothing);
+    expect(find.textContaining('免重启热追加本机 CA'), findsNothing);
+    expect(find.text('Root 一键注入本机系统证书'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('模块未挂载（inactive_mount）展示重新热应用入口并触发 reapply 动作',
+      (tester) async {
+    certStatusPayload['moduleInstalled'] = true;
+    certStatusPayload['moduleState'] = 'inactive_mount';
+    certStatusPayload['currentCAInModule'] = true;
+    certStatusPayload['systemInstalled'] = false;
+    certStatusPayload['effectiveInstalled'] = false;
+    certStatusPayload['effectiveVia'] = 'none';
+    final ctrl = CaptureController();
+    addTearDown(ctrl.dispose);
+
+    await pumpCertPage(tester, ctrl);
+
+    expect(find.text('重新热应用模块'), findsWidgets);
+    expect(find.textContaining('免重启热追加本机 CA'), findsNothing);
+
+    await tester.tap(find.text('重新热应用模块').first);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+
+    final reapplyCall = recordedCalls.firstWhere(
+      (c) => c.method == 'certModuleAction',
+    );
+    final args = Map<String, dynamic>.from(reapplyCall.arguments as Map);
+    expect(args['action'], 'reapply');
+    expect(tester.takeException(), isNull);
+  });
 }

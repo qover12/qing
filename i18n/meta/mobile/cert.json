@@ -5,6 +5,9 @@
       "flutter"
     ]
   },
+  "mobile.cert.add_to_module_temp_btn": {
+    "desc": "Button label on desktop cert card when adding cert to a pending-reboot module with temporary immediate activation"
+  },
   "mobile.cert.addr_copied_toast": {
     "desc": "已复制地址：{addr}",
     "platforms": [
@@ -14,6 +17,9 @@
   "mobile.cert.append_to_module_btn": {
     "desc": "模块已安装时将直装证书热追加进模块按钮"
   },
+  "mobile.cert.badge_inactive_mount": {
+    "desc": "Badge on desktop cert card when certificate is in module but module is not mounted"
+  },
   "mobile.cert.badge_module": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:650"
@@ -21,6 +27,9 @@
   "mobile.cert.badge_not_installed": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:653"
+  },
+  "mobile.cert.badge_pending_reboot": {
+    "desc": "Badge on desktop cert card when certificate is in module and waiting for reboot"
   },
   "mobile.cert.badge_system": {
     "legacy": true,
@@ -88,6 +97,9 @@
   "mobile.cert.deleted_one": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:193"
+  },
+  "mobile.cert.desk_module_pending_permanent": {
+    "desc": "Status hint on desktop cert card when temp/external cert is active and cert is already added to module pending reboot"
   },
   "mobile.cert.details_sub_hint": {
     "legacy": true,
@@ -482,6 +494,9 @@
   "mobile.cert.local_other_system_note": {
     "desc": "外部系统级安装状态下本机证书卡片说明文案"
   },
+  "mobile.cert.local_pending_permanent_note": {
+    "desc": "Hero card description when local CA is temporarily active and already queued in certificate module pending reboot"
+  },
   "mobile.cert.local_ready": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:503"
@@ -540,9 +555,15 @@
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:410"
   },
+  "mobile.cert.module_pending_permanent_tag": {
+    "desc": "Status badge on local CA hero card when temp/external cert is active and module is flashed pending reboot"
+  },
   "mobile.cert.module_reboot_hint": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:366"
+  },
+  "mobile.cert.module_reboot_soft_hint": {
+    "desc": "Subtle top banner hint when cert is temporarily active and flashed module awaits reboot"
   },
   "mobile.cert.no_module_framework_hint": {
     "desc": "未检测到模块框架时折叠模块卡的原因说明",
@@ -575,9 +596,15 @@
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:799"
   },
+  "mobile.cert.opt1_add_pending_btn": {
+    "desc": "Button label on Option 1 card to add local CA to a pending-reboot module and apply temporarily for this boot"
+  },
   "mobile.cert.opt1_desc": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:886"
+  },
+  "mobile.cert.opt1_disabled_hint": {
+    "desc": "Hint on Option 1 card when the certificate module is disabled or pending removal in Root manager"
   },
   "mobile.cert.opt1_flash_btn": {
     "legacy": true,
@@ -589,6 +616,12 @@
   "mobile.cert.opt1_hot_add_btn": {
     "legacy": true,
     "ref": "mobile/lib/pages/cert_page.dart:846"
+  },
+  "mobile.cert.opt1_pending_reboot_desc": {
+    "desc": "Description on Option 1 card when certificate module is flashed with local CA and awaiting reboot"
+  },
+  "mobile.cert.opt1_pending_reboot_tag": {
+    "desc": "Status badge on Option 1 card when certificate module is flashed and awaiting reboot"
   },
   "mobile.cert.opt1_title": {
     "legacy": true,
@@ -712,6 +745,9 @@
   },
   "mobile.cert.prog_title_system_remove": {
     "desc": "移除直装证书进度浮窗标题"
+  },
+  "mobile.cert.reapply_module_btn": {
+    "desc": "Button label to re-apply and hot-mount an already installed certificate module"
   },
   "mobile.cert.reboot_btn": {
     "legacy": true,

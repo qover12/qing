@@ -241,6 +241,30 @@ class AppLocalizationsKo extends AppLocalizations {
   String get aboutCheckFailedTitle => '업데이트 확인 실패';
 
   @override
+  String get aboutCheckInterval12h => '12시간마다';
+
+  @override
+  String get aboutCheckInterval168h => '7일마다 (매주)';
+
+  @override
+  String get aboutCheckInterval1h => '1시간마다';
+
+  @override
+  String get aboutCheckInterval24h => '24시간마다 (매일)';
+
+  @override
+  String get aboutCheckInterval6h => '6시간마다';
+
+  @override
+  String get aboutCheckInterval72h => '3일마다';
+
+  @override
+  String get aboutCheckIntervalSub => '앱 시작 또는 복귀 시 조용히 업데이트를 확인하는 주기를 설정합니다';
+
+  @override
+  String get aboutCheckIntervalTitle => '자동 확인 간격';
+
+  @override
   String get aboutCheckUpdates => '업데이트 확인';
 
   @override
@@ -548,6 +572,28 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get aboutPrivacyTitle => '개인정보 및 규정 준수';
+
+  @override
+  String aboutPromptCurVer(Object ver) {
+    return '현재 버전 $ver';
+  }
+
+  @override
+  String aboutPromptCurVerBuild(Object ver, Object code) {
+    return '현재 버전 $ver(빌드 $code)';
+  }
+
+  @override
+  String get aboutPromptDownloadBtn => '업데이트 다운로드';
+
+  @override
+  String get aboutPromptLaterBtn => '나중에';
+
+  @override
+  String get aboutPromptReleasesBtn => 'Releases 열기';
+
+  @override
+  String get aboutPromptSkipBtn => '이 버전 건너뛰기';
 
   @override
   String get aboutRateLimited => '요청 한도 초과';
@@ -2256,6 +2302,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get certActiveAddrBadge => '활성';
 
   @override
+  String get certAddToModuleTempBtn => '모듈 추가 및 임시 적용';
+
+  @override
   String certAddrCopiedToast(Object addr) {
     return '주소 복사됨: $addr';
   }
@@ -2264,10 +2313,16 @@ class AppLocalizationsKo extends AppLocalizations {
   String get certAppendToModuleBtn => '모듈에 추가(영구)';
 
   @override
+  String get certBadgeInactiveMount => '마운트 안 됨';
+
+  @override
   String get certBadgeModule => '모듈 적용';
 
   @override
   String get certBadgeNotInstalled => '미설치';
+
+  @override
+  String get certBadgePendingReboot => '재부팅 대기';
 
   @override
   String get certBadgeSystem => '시스템 적용';
@@ -2319,6 +2374,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get certDeletedOne => '인증서 삭제됨';
+
+  @override
+  String get certDeskModulePendingPermanent => '모듈에 추가됨 · 재부팅 후 영구 적용';
 
   @override
   String get certDetailsSubHint => '지문 확인 및 모듈 인증서 관리';
@@ -2710,6 +2768,10 @@ class AppLocalizationsKo extends AppLocalizations {
       '시스템 신뢰 저장소에 로컬 루트 CA가 있으나 qing-cert-magisk 모듈 및 이번 부팅 직접 주입 기록에 없습니다(수동 또는 타사 모듈).';
 
   @override
+  String get certLocalPendingPermanentNote =>
+      '현재 부팅에서 임시 적용 중입니다. 로컬 CA가 포함된 인증서 모듈이 설치되어 재부팅 후 자동으로 영구 적용됩니다.';
+
+  @override
   String get certLocalReady => '로컬 독립 인증서 준비됨';
 
   @override
@@ -2748,7 +2810,14 @@ class AppLocalizationsKo extends AppLocalizations {
   String get certModuleNotMounted => '모듈이 있지만 마운트되지 않았습니다. 재부팅하거나 다시 적용하세요';
 
   @override
+  String get certModulePendingPermanentTag => '모듈 설치됨 · 재부팅 후 영구 적용';
+
+  @override
   String get certModuleRebootHint => '모듈 플래싱 완료. 재부팅 후 영구 적용됩니다';
+
+  @override
+  String get certModuleRebootSoftHint =>
+      '인증서 모듈이 설치되어 현재도 캡처 가능합니다. 편할 때 재부팅하면 영구 적용됩니다.';
 
   @override
   String get certNoModuleFrameworkHint =>
@@ -2772,8 +2841,15 @@ class AppLocalizationsKo extends AppLocalizations {
   String get certOneTapClean => '모두 정리';
 
   @override
+  String get certOpt1AddPendingBtn => '모듈에 추가 및 임시 적용(재부팅 후 영구)';
+
+  @override
   String get certOpt1Desc =>
       'qing-cert-magisk 모듈로 여러 CA가 공존하며 1회 재부팅 후 즉시 반영됩니다.';
+
+  @override
+  String get certOpt1DisabledHint =>
+      '모듈이 비활성화되었거나 삭제 대기 중입니다. Root 관리자에서 먼저 다시 활성화하세요.';
 
   @override
   String certOpt1FlashBtn(String ver) {
@@ -2782,6 +2858,13 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get certOpt1HotAddBtn => '재부팅 없이 로컬 CA 모듈에 추가';
+
+  @override
+  String get certOpt1PendingRebootDesc =>
+      '로컬 CA가 포함된 인증서 모듈이 설치되어 재부팅 후 영구 적용됩니다. 바로 캡처하려면 아래 \'방법 2\'로 이번 부팅에 임시 적용하세요.';
+
+  @override
+  String get certOpt1PendingRebootTag => '재부팅 대기';
 
   @override
   String get certOpt1Title => '방법 1: 인증서 모듈(권장 · 공존)';
@@ -2902,6 +2985,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get certProgTitleSystemRemove => '직접 주입 인증서 제거 중';
+
+  @override
+  String get certReapplyModuleBtn => '모듈 다시 적용';
 
   @override
   String get certRebootBtn => '재부팅';

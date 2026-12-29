@@ -82,7 +82,14 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
     if (mounted && !silent) setState(() => _loading = true);
     try {
       final st = await NativeBridge.getCertStatus();
-      if (mounted) setState(() => _cert = st);
+      if (mounted) {
+        setState(() {
+          _cert = st;
+          if (st.moduleInstalled && st.moduleState == 'active') {
+            _needsRebootBanner = false;
+          }
+        });
+      }
     } finally {
       _refreshInFlight = false;
       if (mounted) setState(() => _loading = false);
@@ -97,8 +104,10 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
     required String action,
     bool forceReinstall = false,
   }) async {
-    final trackProgress =
-        action == 'install' || action == 'overwrite' || action == 'add';
+    final trackProgress = action == 'install' ||
+        action == 'overwrite' ||
+        action == 'add' ||
+        action == 'reapply';
     final initialOp =
         (action == 'install' || forceReinstall) ? 'flash' : 'hot_update';
     if (trackProgress) {
@@ -461,6 +470,22 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
     await _installModule(action: 'clean_stale');
   }
 
+  Future<void> _confirmRebootDevice() async {
+    if (_busy) return;
+    final l10n = AppLocalizations.of(context)!;
+    final ok = await showDangerConfirmDialog(
+      context,
+      title: l10n.certRebootTitle,
+      message: l10n.certRebootMsg,
+      confirmLabel: l10n.certRebootBtn,
+    );
+    if (!ok || !mounted) return;
+    final res = await NativeBridge.rebootDevice();
+    if (res['ok'] != true && mounted) {
+      _toast(LocaleController.currentL10n.certManualRebootHint);
+    }
+  }
+
   void _toast(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
@@ -478,6 +503,28 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
     final theme = Theme.of(context);
     final accent = theme.colorScheme.primary;
     final effectiveOk = _cert.effectiveInstalled;
+    final bool isModulePendingReboot =
+        _cert.moduleInstalled && _cert.moduleState == 'pending_reboot';
+    final bool opt1ShowsPendingRebootCard = !effectiveOk &&
+        isModulePendingReboot &&
+        _cert.currentCAInModule &&
+        !(_cert.hasRoot && !_cert.supportsModule && !_cert.moduleInstalled);
+    final bool localTempWithPendingModule = effectiveOk &&
+        _cert.effectiveVia != 'module' &&
+        isModulePendingReboot &&
+        _cert.currentCAInModule;
+    final bool anyDesktopTempWithPendingModule = isModulePendingReboot &&
+        _cert.desktopCerts.any(
+          (d) =>
+              d.effectiveInstalled &&
+              d.effectiveVia != 'module' &&
+              d.inModule,
+        );
+    final bool showTopRebootBanner =
+        (_needsRebootBanner || isModulePendingReboot) &&
+            !opt1ShowsPendingRebootCard;
+    final bool useSoftRebootBanner =
+        localTempWithPendingModule || anyDesktopTempWithPendingModule;
 
     return Scaffold(
       appBar: AppBar(
@@ -495,8 +542,8 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
           : ListView(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 108),
               children: [
-                if (_needsRebootBanner || _cert.moduleState == 'pending_reboot')
-                  _buildRebootBanner(theme),
+                if (showTopRebootBanner)
+                  _buildRebootBanner(theme, soft: useSoftRebootBanner),
                 if (_cert.moduleState == 'inactive_mount')
                   _buildInactiveMountBanner(theme),
                 if (_cert.moduleInstalled &&
@@ -556,41 +603,73 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildRebootBanner(ThemeData theme) {
+  Widget _buildRebootBanner(ThemeData theme, {bool soft = false}) {
+    final l10n = AppLocalizations.of(context)!;
+    const sky = Color(0xFF0284C7);
+    if (soft) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: sky.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: sky.withValues(alpha: 0.25)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.restart_alt_rounded, color: sky, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  l10n.certModuleRebootSoftHint,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.35,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: sky,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: _busy ? null : _confirmRebootDevice,
+                child: Text(
+                  l10n.certRebootBtn,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Card(
-        color: const Color(0xFF0284C7).withValues(alpha: 0.14),
+        color: sky.withValues(alpha: 0.14),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(
             children: [
-              const Icon(Icons.restart_alt_rounded, color: Color(0xFF0284C7)),
+              const Icon(Icons.restart_alt_rounded, color: sky),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  AppLocalizations.of(context)!.certModuleRebootHint,
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  l10n.certModuleRebootHint,
+                  style: const TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.w600),
                 ),
               ),
               const SizedBox(width: 8),
               FilledButton.tonal(
-                onPressed: _busy
-                    ? null
-                    : () async {
-                        final ok = await showDangerConfirmDialog(
-                          context,
-                          title: AppLocalizations.of(context)!.certRebootTitle,
-                          message: AppLocalizations.of(context)!.certRebootMsg,
-                          confirmLabel: AppLocalizations.of(context)!.certRebootBtn,
-                        );
-                        if (!ok || !mounted) return;
-                        final res = await NativeBridge.rebootDevice();
-                        if (res['ok'] != true && mounted) {
-                          _toast(LocaleController.currentL10n.certManualRebootHint);
-                        }
-                      },
-                child: Text(AppLocalizations.of(context)!.certRebootTitle),
+                onPressed: _busy ? null : _confirmRebootDevice,
+                child: Text(l10n.certRebootTitle),
               ),
             ],
           ),
@@ -601,22 +680,50 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
 
   Widget _buildInactiveMountBanner(ThemeData theme) {
     const warn = Color(0xFFD97706);
+    final l10n = AppLocalizations.of(context)!;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Card(
         color: warn.withValues(alpha: 0.12),
         child: Padding(
           padding: const EdgeInsets.all(14),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.warning_amber_rounded, color: warn),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  AppLocalizations.of(context)!.certModuleNotMounted,
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                ),
+              Row(
+                children: [
+                  const Icon(Icons.warning_amber_rounded, color: warn),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      l10n.certModuleNotMounted,
+                      style: const TextStyle(
+                          fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
               ),
+              if (_cert.hasRoot) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.tonalIcon(
+                      onPressed: _busy
+                          ? null
+                          : () => _installModule(action: 'reapply'),
+                      icon: const Icon(Icons.sync_rounded, size: 16),
+                      label: Text(l10n.certReapplyModuleBtn),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _confirmRebootDevice,
+                      icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                      label: Text(l10n.certRebootTitle),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -710,21 +817,34 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
         : (isDirect
             ? l10n.certDirectActiveVerified
             : l10n.certOtherSystemActiveVerified);
+    final bool pendingInModule = _cert.moduleInstalled &&
+        _cert.moduleState == 'pending_reboot' &&
+        _cert.currentCAInModule;
+    final bool inactiveInModule = _cert.moduleInstalled &&
+        _cert.moduleState == 'inactive_mount' &&
+        _cert.currentCAInModule;
+    final bool disabledInModule = _cert.moduleInstalled &&
+        (_cert.moduleState == 'disabled' ||
+            _cert.moduleState == 'pending_remove') &&
+        _cert.currentCAInModule;
     final String noteText = isModule
         ? l10n.certLocalDecoupledNote
-        : (isDirect
-            ? l10n.certLocalDirectNote
-            : l10n.certLocalOtherSystemNote);
+        : (pendingInModule
+            ? l10n.certLocalPendingPermanentNote
+            : (isDirect
+                ? l10n.certLocalDirectNote
+                : l10n.certLocalOtherSystemNote));
     final String moduleActionLabel = _cert.moduleInstalled
         ? l10n.certAppendToModuleBtn
         : l10n.certSwitchToModuleBtn;
     final String envLabel = _cert.release.trim().isNotEmpty
         ? 'Android ${_cert.release} · ${_frameworkLabel(_cert.rootFramework)}'
         : _frameworkLabel(_cert.rootFramework);
-    final bool canOfferModule =
-        _cert.hasRoot &&
+    final bool canOfferModule = _cert.hasRoot &&
         (_cert.supportsModule || _cert.moduleInstalled) &&
-        !(_cert.moduleState == 'pending_reboot' && _cert.currentCAInModule);
+        !pendingInModule &&
+        !inactiveInModule &&
+        !disabledInModule;
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -872,7 +992,18 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
             Wrap(
               spacing: 8,
               runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
+                if (pendingInModule)
+                  _buildModulePendingTag(l10n.certModulePendingPermanentTag),
+                if (inactiveInModule && _cert.hasRoot)
+                  FilledButton.tonalIcon(
+                    onPressed: _busy
+                        ? null
+                        : () => _installModule(action: 'reapply'),
+                    icon: const Icon(Icons.sync_rounded, size: 16),
+                    label: Text(l10n.certReapplyModuleBtn),
+                  ),
                 if (canOfferModule)
                   FilledButton.tonalIcon(
                     onPressed: _busy
@@ -1009,24 +1140,42 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
           final isModule = via == 'module';
           final isDirect = via == 'system_direct';
           final isOtherSys = via == 'system_other' || via == 'system';
+          final bool deskPendingInMod = _cert.moduleInstalled &&
+              _cert.moduleState == 'pending_reboot' &&
+              d.inModule;
+          final bool deskInactiveInMod = _cert.moduleInstalled &&
+              _cert.moduleState == 'inactive_mount' &&
+              d.inModule;
+          final bool deskDisabledInMod = _cert.moduleInstalled &&
+              (_cert.moduleState == 'disabled' ||
+                  _cert.moduleState == 'pending_remove') &&
+              d.inModule;
           const directTone = Color(0xFFD97706);
           const otherSysTone = Color(0xFF0284C7);
           final expanded = _expandedCertGroups.contains(g.groupKey);
           final l10n = AppLocalizations.of(context)!;
-          final badgeColor = switch (via) {
-            'module' => green,
-            'system_direct' => directTone,
-            'system_other' || 'system' => otherSysTone,
-            'user' => warn,
-            _ => theme.colorScheme.outline,
-          };
-          final badgeText = switch (via) {
-            'module' => l10n.certBadgeModule,
-            'system_direct' => l10n.certBadgeSystemDirect,
-            'system_other' || 'system' => l10n.certBadgeSystemOther,
-            'user' => l10n.certBadgeUser,
-            _ => l10n.certBadgeNotInstalled,
-          };
+          final badgeColor = (!ok && deskPendingInMod)
+              ? otherSysTone
+              : ((!ok && deskInactiveInMod)
+                  ? directTone
+                  : switch (via) {
+                      'module' => green,
+                      'system_direct' => directTone,
+                      'system_other' || 'system' => otherSysTone,
+                      'user' => warn,
+                      _ => theme.colorScheme.outline,
+                    });
+          final badgeText = (!ok && deskPendingInMod)
+              ? l10n.certBadgePendingReboot
+              : ((!ok && deskInactiveInMod)
+                  ? l10n.certBadgeInactiveMount
+                  : switch (via) {
+                      'module' => l10n.certBadgeModule,
+                      'system_direct' => l10n.certBadgeSystemDirect,
+                      'system_other' || 'system' => l10n.certBadgeSystemOther,
+                      'user' => l10n.certBadgeUser,
+                      _ => l10n.certBadgeNotInstalled,
+                    });
           final leadingIcon = isModule
               ? Icons.verified_rounded
               : (isDirect
@@ -1241,7 +1390,23 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          if (_cert.hasRoot &&
+                          if (deskPendingInMod && _cert.hasRoot)
+                            FilledButton.tonalIcon(
+                              onPressed: _busy ? null : _confirmRebootDevice,
+                              icon: const Icon(Icons.restart_alt_rounded,
+                                  size: 16),
+                              label: Text(l10n.certRebootTitle),
+                            )
+                          else if (deskInactiveInMod && _cert.hasRoot)
+                            FilledButton.tonalIcon(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _installModule(action: 'reapply'),
+                              icon: const Icon(Icons.sync_rounded, size: 16),
+                              label: Text(l10n.certReapplyModuleBtn),
+                            )
+                          else if (!deskDisabledInMod &&
+                              _cert.hasRoot &&
                               (_cert.supportsModule || _cert.moduleInstalled))
                             FilledButton.tonalIcon(
                               onPressed: _busy
@@ -1250,7 +1415,9 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
                               icon: const Icon(Icons.extension_rounded,
                                   size: 16),
                               label: Text(_cert.moduleInstalled
-                                  ? l10n.certHotAppendModule
+                                  ? (_cert.moduleState == 'pending_reboot'
+                                      ? l10n.certAddToModuleTempBtn
+                                      : l10n.certHotAppendModule)
                                   : l10n.certFlashModule),
                             ),
                           if (_cert.hasRoot)
@@ -1284,13 +1451,27 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          if (_cert.supportsModule || _cert.moduleInstalled)
+                          if (deskPendingInMod)
+                            _buildModulePendingTag(
+                                l10n.certDeskModulePendingPermanent)
+                          else if (deskInactiveInMod)
+                            FilledButton.tonalIcon(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _installModule(action: 'reapply'),
+                              icon: const Icon(Icons.sync_rounded, size: 16),
+                              label: Text(l10n.certReapplyModuleBtn),
+                            )
+                          else if (!deskDisabledInMod &&
+                              (_cert.supportsModule || _cert.moduleInstalled))
                             FilledButton.tonalIcon(
                               onPressed: _busy
                                   ? null
                                   : () => _installDesktopCert(d, 'module'),
-                              icon: const Icon(Icons.extension_rounded, size: 16),
+                              icon: const Icon(Icons.extension_rounded,
+                                  size: 16),
                               label: Text(_cert.moduleInstalled
                                   ? l10n.certAppendToModuleBtn
                                   : l10n.certSwitchToModuleBtn),
@@ -1414,13 +1595,81 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
     );
   }
 
+  Widget _buildModulePendingTag(String text) {
+    const sky = Color(0xFF0284C7);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: sky.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: sky.withValues(alpha: 0.32)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.restart_alt_rounded, size: 15, color: sky),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              text,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: sky,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildModuleInstallCard(ThemeData theme, Color accent) {
+    final l10n = AppLocalizations.of(context)!;
     final modInstalled = _cert.moduleInstalled;
-    final btnLabel = !modInstalled
-        ? AppLocalizations.of(context)!.certOpt1FlashBtn(_cert.moduleTargetVersion)
-        : (_cert.moduleNeedsUpgrade
-            ? AppLocalizations.of(context)!.certOpt1UpgradeBtn
-            : AppLocalizations.of(context)!.certOpt1HotAddBtn);
+    final bool isPendingLocal = modInstalled &&
+        _cert.moduleState == 'pending_reboot' &&
+        _cert.currentCAInModule;
+    final bool isInactiveLocal = modInstalled &&
+        _cert.moduleState == 'inactive_mount' &&
+        _cert.currentCAInModule;
+    final bool isDisabledMod = modInstalled &&
+        (_cert.moduleState == 'disabled' ||
+            _cert.moduleState == 'pending_remove');
+    final bool isPendingMissingLocal = modInstalled &&
+        _cert.moduleState == 'pending_reboot' &&
+        !_cert.currentCAInModule;
+
+    const sky = Color(0xFF0284C7);
+    const warn = Color(0xFFD97706);
+
+    final Color badgeTone =
+        isPendingLocal ? sky : (isInactiveLocal ? warn : accent);
+    final String badgeLabel = isPendingLocal
+        ? l10n.certOpt1PendingRebootTag
+        : (isInactiveLocal
+            ? l10n.certBadgeInactiveMount
+            : l10n.certPermanentTag);
+    final String descText = isPendingLocal
+        ? l10n.certOpt1PendingRebootDesc
+        : (isDisabledMod ? l10n.certOpt1DisabledHint : l10n.certOpt1Desc);
+
+    final String btnLabel = isPendingLocal
+        ? l10n.certRebootTitle
+        : (isInactiveLocal
+            ? l10n.certReapplyModuleBtn
+            : (isPendingMissingLocal
+                ? l10n.certOpt1AddPendingBtn
+                : (!modInstalled
+                    ? l10n.certOpt1FlashBtn(_cert.moduleTargetVersion)
+                    : (_cert.moduleNeedsUpgrade
+                        ? l10n.certOpt1UpgradeBtn
+                        : l10n.certOpt1HotAddBtn))));
+    final IconData btnIcon = isPendingLocal
+        ? Icons.restart_alt_rounded
+        : (isInactiveLocal ? Icons.sync_rounded : Icons.extension_rounded);
+    final Color btnBg =
+        isPendingLocal ? sky : (isInactiveLocal ? warn : accent);
 
     return Card(
       child: Padding(
@@ -1432,27 +1681,29 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
               children: [
                 Expanded(
                   child: Text(
-                    AppLocalizations.of(context)!.certOpt1Title,
-                    style:
-                        TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    l10n.certOpt1Title,
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.w700),
                   ),
                 ),
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                   decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.16),
+                    color: badgeTone.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
-                    AppLocalizations.of(context)!.certPermanentTag,
+                    badgeLabel,
                     style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w700,
-                      color: readableAccentText(
-                        accent,
-                        theme.brightness,
-                      ),
+                      color: (isPendingLocal || isInactiveLocal)
+                          ? badgeTone
+                          : readableAccentText(
+                              accent,
+                              theme.brightness,
+                            ),
                     ),
                   ),
                 ),
@@ -1460,41 +1711,53 @@ class _CertPageState extends State<CertPage> with WidgetsBindingObserver {
             ),
             const SizedBox(height: 6),
             Text(
-              AppLocalizations.of(context)!.certOpt1Desc,
+              descText,
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.45,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: accent,
-                  foregroundColor: inkOnAccent(accent),
-                ),
-                onPressed: _busy
-                    ? null
-                    : () => _installModule(
-                          action: !modInstalled
-                              ? 'install'
-                              : (_cert.moduleNeedsUpgrade
-                                  ? 'overwrite'
-                                  : 'add'),
-                        ),
-                icon: const Icon(Icons.extension_rounded),
-                label: Text(
-                  btnLabel,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+            if (!isDisabledMod) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: btnBg,
+                    foregroundColor: (isPendingLocal || isInactiveLocal)
+                        ? Colors.white
+                        : inkOnAccent(accent),
+                  ),
+                  onPressed: _busy
+                      ? null
+                      : () {
+                          if (isPendingLocal) {
+                            _confirmRebootDevice();
+                          } else if (isInactiveLocal) {
+                            _installModule(action: 'reapply');
+                          } else {
+                            _installModule(
+                              action: !modInstalled
+                                  ? 'install'
+                                  : (_cert.moduleNeedsUpgrade
+                                      ? 'overwrite'
+                                      : 'add'),
+                            );
+                          }
+                        },
+                  icon: Icon(btnIcon),
+                  label: Text(
+                    btnLabel,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                 ),
               ),
-            ),
+            ],
             if (!_cert.hasRoot) ...[
               const SizedBox(height: 6),
               Text(
-                AppLocalizations.of(context)!.certNoSuHint,
+                l10n.certNoSuHint,
                 style: TextStyle(
                   fontSize: 11.5,
                   color: theme.colorScheme.onSurfaceVariant,

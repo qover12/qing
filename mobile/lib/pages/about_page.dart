@@ -118,6 +118,46 @@ class _AboutPageState extends State<AboutPage> {
     await _showUpdateSheet(res);
   }
 
+  Future<void> _showUpdateIntervalPicker() async {
+    final l10n = AppLocalizations.of(context)!;
+    final picked = await showQingSheet<int>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              QingSheetHeader(
+                title: l10n.aboutCheckIntervalTitle,
+                subtitle: l10n.aboutCheckIntervalSub,
+              ),
+              const SizedBox(height: 6),
+              for (final h in UpdateController.checkIntervalOptionsHours) ...[
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(_formatCheckIntervalLabel(l10n, h)),
+                  trailing: widget.updateCtrl.checkIntervalHours == h
+                      ? Icon(Icons.check_rounded,
+                          color: Theme.of(ctx).colorScheme.primary)
+                      : null,
+                  onTap: () => Navigator.pop(ctx, h),
+                ),
+                if (h != UpdateController.checkIntervalOptionsHours.last)
+                  const Divider(height: 1),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || picked == null) return;
+    await widget.updateCtrl.setCheckIntervalHours(picked);
+  }
+
   Future<void> _showUpdateSheet(UpdateCheckResult result) async {
     if (_openingSheet || !mounted) return;
     _openingSheet = true;
@@ -427,11 +467,42 @@ class _AboutPageState extends State<AboutPage> {
                       title: Text(AppLocalizations.of(context)!.aboutAutoCheckTitle),
                       subtitle: Text(
                         AppLocalizations.of(context)!.aboutAutoCheckSub,
-                        style: TextStyle(fontSize: 12),
+                        style: const TextStyle(fontSize: 12),
                       ),
                       value: widget.updateCtrl.autoCheckEnabled,
                       onChanged: widget.updateCtrl.setAutoCheckEnabled,
                     ),
+                    if (widget.updateCtrl.autoCheckEnabled) ...[
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.schedule_rounded),
+                        title: Text(
+                          AppLocalizations.of(context)!.aboutCheckIntervalTitle,
+                        ),
+                        subtitle: Text(
+                          AppLocalizations.of(context)!.aboutCheckIntervalSub,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _formatCheckIntervalLabel(
+                                AppLocalizations.of(context)!,
+                                widget.updateCtrl.checkIntervalHours,
+                              ),
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            const Icon(Icons.chevron_right_rounded, size: 18),
+                          ],
+                        ),
+                        onTap: _showUpdateIntervalPicker,
+                      ),
+                    ],
                     if (widget.updateCtrl.ignoredVersion.isNotEmpty) ...[
                       const Divider(height: 1),
                       ListTile(
@@ -534,57 +605,60 @@ class _AboutPageState extends State<AboutPage> {
 class _AppBrandIcon extends StatelessWidget {
   final Uint8List? iconBytes;
   final Color accent;
+  final double size;
 
   const _AppBrandIcon({
     required this.iconBytes,
     required this.accent,
+    this.size = 68,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final radius = (size * 0.26).clamp(10.0, 20.0);
     if (iconBytes != null && iconBytes!.isNotEmpty) {
       return Container(
-        width: 68,
-        height: 68,
+        width: size,
+        height: size,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(radius),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(
                 alpha: theme.brightness == Brightness.dark ? 0.45 : 0.14,
               ),
-              blurRadius: 16,
-              offset: const Offset(0, 6),
+              blurRadius: size * 0.24,
+              offset: Offset(0, size * 0.08),
             ),
           ],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(radius),
           child: Image.memory(
             iconBytes!,
-            width: 68,
-            height: 68,
+            width: size,
+            height: size,
             fit: BoxFit.cover,
             gaplessPlayback: true,
-            errorBuilder: (_, _, _) => _fallback(),
+            errorBuilder: (_, _, _) => _fallback(radius),
           ),
         ),
       );
     }
-    return _fallback();
+    return _fallback(radius);
   }
 
-  Widget _fallback() => Container(
-        width: 68,
-        height: 68,
+  Widget _fallback(double radius) => Container(
+        width: size,
+        height: size,
         decoration: BoxDecoration(
           color: accent,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(radius),
         ),
         child: Icon(
           Icons.radar_rounded,
-          size: 36,
+          size: size * 0.53,
           color: inkOnAccent(accent),
         ),
       );
@@ -655,16 +729,241 @@ class _MetaRow extends StatelessWidget {
   }
 }
 
+String _formatCheckIntervalLabel(AppLocalizations l10n, int hours) {
+  return switch (hours) {
+    1 => l10n.aboutCheckInterval1h,
+    6 => l10n.aboutCheckInterval6h,
+    12 => l10n.aboutCheckInterval12h,
+    72 => l10n.aboutCheckInterval72h,
+    168 => l10n.aboutCheckInterval168h,
+    _ => l10n.aboutCheckInterval24h,
+  };
+}
+
+Future<void> _openExternalUrlGlobal(BuildContext context, String url) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    final res = await NativeBridge.openExternalUrl(url);
+    if (res['ok'] == true) return;
+    final err = (res['error'] as String?)?.trim() ??
+        LocaleController.currentL10n.aboutCannotOpenBrowser;
+    await Clipboard.setData(ClipboardData(text: url));
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(LocaleController.currentL10n.aboutCopiedLinkSuffix(err)),
+      ),
+    );
+  } catch (_) {
+    await Clipboard.setData(ClipboardData(text: url));
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(LocaleController.currentL10n.aboutNoBrowserCopied),
+      ),
+    );
+  }
+}
+
+/// 居中模态更新提醒弹窗（对齐参考图：应用图标 + 新版本号 + 当前版本 + 滚动 Markdown 说明 + 4 项操作）。
+Future<void> showUpdatePromptDialog(
+  BuildContext context, {
+  required UpdateController updateCtrl,
+  required UpdateCheckResult result,
+  ValueChanged<String>? onOpenUrl,
+  bool Function()? canOpenDownloadSheet,
+}) async {
+  final openUrl = onOpenUrl ?? (String u) => _openExternalUrlGlobal(context, u);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final l10n = AppLocalizations.of(context)!;
+  final latestTag = formatVersionTag(result.latestVersion);
+  final action = await showDialog<String>(
+    context: context,
+    barrierDismissible: true,
+    builder: (ctx) => _UpdatePromptDialog(
+      updateCtrl: updateCtrl,
+      result: result,
+      onOpenUrl: openUrl,
+    ),
+  );
+  if (action == 'skip') {
+    await updateCtrl.ignoreVersion(result.latestVersion);
+    messenger?.showSnackBar(
+      SnackBar(content: Text(l10n.aboutIgnoredVerTitle(latestTag))),
+    );
+  } else if (action == 'releases') {
+    await updateCtrl.snoozeVersion(result.latestVersion);
+    openUrl(result.htmlUrl.isNotEmpty ? result.htmlUrl : result.releasesUrl);
+  } else if (action == 'download') {
+    updateCtrl.dismissSessionPrompt(result.latestVersion);
+    if (!context.mounted) return;
+    await updateCtrl.syncDownloadStatus();
+    if (!context.mounted ||
+        (canOpenDownloadSheet != null && !canOpenDownloadSheet())) {
+      return;
+    }
+    await showQingSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (ctx) => _UpdateResultSheet(
+        initialResult: result,
+        updateCtrl: updateCtrl,
+        onOpenUrl: openUrl,
+        autoStartDownload: true,
+      ),
+    );
+  } else {
+    await updateCtrl.snoozeVersion(result.latestVersion);
+  }
+}
+
+class _UpdatePromptDialog extends StatelessWidget {
+  final UpdateController updateCtrl;
+  final UpdateCheckResult result;
+  final ValueChanged<String> onOpenUrl;
+
+  const _UpdatePromptDialog({
+    required this.updateCtrl,
+    required this.result,
+    required this.onOpenUrl,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final accent = theme.colorScheme.primary;
+    final isDark = theme.brightness == Brightness.dark;
+    final latestTag = formatVersionTag(result.latestVersion);
+    final curTag = formatVersionTag(result.currentVersion);
+    final buildCode = updateCtrl.appInfo.versionCode;
+    final curLine = buildCode > 0
+        ? l10n.aboutPromptCurVerBuild(curTag, buildCode)
+        : l10n.aboutPromptCurVer(curTag);
+    final rawNotes = result.notes.trim();
+    final maxH = MediaQuery.sizeOf(context).height * 0.78;
+
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: 380, maxHeight: maxH),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  _AppBrandIcon(
+                    iconBytes: updateCtrl.appIconBytes,
+                    accent: accent,
+                    size: 52,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          l10n.aboutFoundNewVer(latestTag),
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          curLine,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (rawNotes.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? theme.colorScheme.surfaceContainerHighest
+                              .withValues(alpha: 0.45)
+                          : theme.colorScheme.surfaceContainerLowest,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: theme.colorScheme.outlineVariant
+                            .withValues(alpha: 0.6),
+                      ),
+                    ),
+                    child: SingleChildScrollView(
+                      child: _SimpleMarkdownView(
+                        source: rawNotes,
+                        onOpenUrl: onOpenUrl,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor: inkOnAccent(accent),
+                  ),
+                  onPressed: () => Navigator.pop(context, 'download'),
+                  child: Text(l10n.aboutPromptDownloadBtn),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton(
+                    onPressed: () => Navigator.pop(context, 'later'),
+                    child: Text(l10n.aboutPromptLaterBtn),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => Navigator.pop(context, 'skip'),
+                    child: Text(l10n.aboutPromptSkipBtn),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, 'releases'),
+                    child: Text(l10n.aboutPromptReleasesBtn),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 检查更新结果底栏弹层（支持更新源直切、自定义反代、内置下载与 SHA256 校验安装）。
 class _UpdateResultSheet extends StatefulWidget {
   final UpdateCheckResult initialResult;
   final UpdateController updateCtrl;
   final ValueChanged<String> onOpenUrl;
+  final bool autoStartDownload;
 
   const _UpdateResultSheet({
     required this.initialResult,
     required this.updateCtrl,
     required this.onOpenUrl,
+    this.autoStartDownload = false,
   });
 
   @override
@@ -681,6 +980,26 @@ class _UpdateResultSheetState extends State<_UpdateResultSheet> {
     super.initState();
     _editingSource = widget.updateCtrl.sourceMode;
     _mirrorCtrl = TextEditingController(text: widget.updateCtrl.customMirror);
+    final viewed = widget.updateCtrl.lastResult ?? widget.initialResult;
+    if (viewed.ok && viewed.hasUpdate && viewed.latestVersion.isNotEmpty) {
+      // 用户已手动打开更新面板查看该版本时标记会话已阅，避免关面板后再次自动弹窗。
+      widget.updateCtrl.dismissSessionPrompt(viewed.latestVersion);
+    }
+    if (widget.autoStartDownload) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || widget.updateCtrl.downloadState.isActive) return;
+        final res = widget.updateCtrl.lastResult ?? widget.initialResult;
+        final recPkgs = res.assets
+            .where((a) => a.kind == 'package' && a.recommended)
+            .toList(growable: false);
+        final checksums = res.assets
+            .where((a) => a.kind == 'checksum')
+            .toList(growable: false);
+        if (recPkgs.length == 1) {
+          _handleInAppDownload(recPkgs.first, res, checksums);
+        }
+      });
+    }
   }
 
   @override
@@ -1443,12 +1762,15 @@ class _UpdateResultSheetState extends State<_UpdateResultSheet> {
                           ),
                         ]
                       : [
-                          if (result.ok &&
-                              result.hasUpdate &&
-                              !alreadyIgnored) ...[
+                          if (result.ok && result.hasUpdate) ...[
                             Expanded(
                               child: OutlinedButton(
                                 onPressed: () async {
+                                  if (alreadyIgnored) {
+                                    await widget.updateCtrl
+                                        .clearIgnoredVersion();
+                                    return;
+                                  }
                                   await widget.updateCtrl
                                       .ignoreVersion(result.latestVersion);
                                   if (!ctx.mounted) return;
@@ -1457,7 +1779,9 @@ class _UpdateResultSheetState extends State<_UpdateResultSheet> {
                                       l10n.aboutIgnoredVerTitle(latestTag));
                                 },
                                 child: Text(
-                                  l10n.aboutIgnoreVerBtn,
+                                  alreadyIgnored
+                                      ? l10n.permissionsRestoreReminder
+                                      : l10n.aboutIgnoreVerBtn,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),

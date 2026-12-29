@@ -273,7 +273,7 @@ use_apex_slot_offset() {
 }
 
 stage_certs_for_target() {
-    local target="$1" dest="$2" file name hash hashes="" h k slot placed
+    local target="$1" dest="$2" file name hash hashes="" h k slot placed existing_ph cand
     if [ "$target" = "$APEX_CACERTS" ] && use_apex_slot_offset; then
         for file in $(all_managed_certs); do
             name=${file##*/}
@@ -289,8 +289,12 @@ stage_certs_for_target() {
                 name=${file##*/}
                 [ "${name%%.*}" = "$h" ] && k=$((k + 1))
             done
+            existing_ph=0
+            for cand in "$dest/$h".*; do
+                [ -f "$cand" ] && is_placeholder_cert "$cand" && existing_ph=$((existing_ph + 1))
+            done
             slot=0
-            placed=0
+            placed=$existing_ph
             while [ "$placed" -lt "$k" ] && [ "$slot" -lt 100 ]; do
                 if [ ! -e "$dest/$h.$slot" ]; then
                     cp "$PLACEHOLDER_CERT" "$dest/$h.$slot" || return 1
@@ -298,7 +302,7 @@ stage_certs_for_target() {
                 fi
                 slot=$((slot + 1))
             done
-            [ "$placed" -eq "$k" ] || return 1
+            [ "$placed" -ge "$k" ] || return 1
             for file in $(all_managed_certs); do
                 name=${file##*/}
                 if [ "${name%%.*}" = "$h" ]; then
@@ -573,9 +577,13 @@ apex_slot_offset_ready() {
 }
 
 update_live_tmpfs_in_place() {
-    local target="$1" bfile file name modf keep changed=0
+    local target="$1" bfile stock_dir file name modf keep changed=0
     ensure_boot_session || true
     bfile=$(baseline_file_for "$target")
+    if [ ! -s "$bfile" ]; then
+        stock_dir=$(find_stock_cacerts_dir "$target" 2>/dev/null) || stock_dir=""
+        [ -n "$stock_dir" ] && record_baseline "$target" "$stock_dir" || true
+    fi
     if [ "$target" = "$APEX_CACERTS" ] && use_apex_slot_offset; then
         if apex_slot_offset_ready "$target" "$bfile"; then
             return 0

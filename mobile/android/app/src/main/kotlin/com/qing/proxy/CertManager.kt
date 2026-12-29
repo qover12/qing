@@ -43,10 +43,13 @@ object CertManager {
     private const val MODULE_HOTPATCH_MIN_VERSION_CODE = 10000
     private const val MODULE_TARGET_CAP_VERSION = 2
     private const val MODULE_DIR = "/data/adb/modules/qing-cert-magisk"
+    private const val MODULE_UPDATE_DIR = "/data/adb/modules_update/qing-cert-magisk"
     private const val MODULE_CTL = "/data/adb/modules/qing-cert-magisk/bin/ctl.sh"
     private const val MODULE_LIB = "/data/adb/modules/qing-cert-magisk/bin/lib.sh"
     private const val MODULE_STORE_DIR = "/data/adb/cacerts-store/certs"
     private const val MODULE_LEGACY_CERTS_DIR = "/data/adb/modules/qing-cert-magisk/certs"
+    private const val MODULE_BUILTIN_CERTS_DIR = "/data/adb/modules/qing-cert-magisk/builtin-certs"
+    private const val MODULE_UPDATE_BUILTIN_DIR = "/data/adb/modules_update/qing-cert-magisk/builtin-certs"
     private const val MODULE_STATE_DIR = "/data/adb/cacerts-store/state"
     private const val MODULE_DIRECT_SESSION_DIR = "/data/adb/cacerts-store/state/direct-certs"
     private const val MODULE_PLACEHOLDER = "/data/adb/modules/qing-cert-magisk/bin/slot-placeholder.pem"
@@ -284,21 +287,44 @@ object CertManager {
             }
         }
 
-        // 若模块在磁盘为 active 且内含证书，但 ctl.sh status 或真实系统库均未检测到挂载生效，标注为 inactive_mount
+        // 若模块在磁盘为 active 且存在在用有效证书（本机 / 已配对桌面端 / 其他非过期非孤立证）未挂载生效，才标注为 inactive_mount；
+        // 模块内旧证/过期证或已被系统信任库 SHA-256 实测命中的证书不误触发降级。
+        val verifiedSysShas = HashSet<String>()
+        if (systemInstalled && sha256Compact.isNotEmpty()) {
+            verifiedSysShas.add(sha256Compact)
+        }
+        for (dc in desktopCerts) {
+            if (dc["systemInstalled"] == true) {
+                val ds = (dc["caSha256"] as? String).orEmpty().uppercase(Locale.US)
+                if (ds.isNotEmpty()) verifiedSysShas.add(ds)
+            }
+        }
+        val anyDesktopInModMissing = desktopCerts.any {
+            it["inModule"] == true && it["systemInstalled"] != true
+        }
+        val unverifiedInactiveInMod = modInfo.ctlChecked && modInfo.certs.any { mc ->
+            if (mc["expired"] == true || mc["stale"] == true) return@any false
+            val fn = (mc["fileName"] as? String).orEmpty()
+            val sha = (mc["sha256"] as? String).orEmpty().uppercase(Locale.US)
+            if (sha.isNotEmpty() && verifiedSysShas.contains(sha)) return@any false
+            fn.isNotEmpty() && modInfo.inactiveNames.contains(fn)
+        }
         val effectiveModState = if (modInfo.installed && modInfo.state == "active" &&
-            ((modInfo.ctlChecked && modInfo.inactiveCount > 0) ||
-                (modInfo.currentCAInModule && !systemInstalled))
+            ((modInfo.currentCAInModule && !systemInstalled) ||
+                anyDesktopInModMissing ||
+                unverifiedInactiveInMod)
         ) {
             "inactive_mount"
         } else {
             modInfo.state
         }
 
-        // 本机独立 CA 绝对可用判据：证书未过期且系统信任库 SHA-256 实测命中（模块仅写入目录未挂载不算生效）
+        // 本机独立 CA 绝对可用判据：证书未过期且系统信任库 SHA-256 实测命中（模块仅写入目录未挂载不算生效）；
+        // 只要模块处于 active 且包含本机 CA 且本机 CA 已在系统信任库命中，即归因于 module（不受模块内其他旧证状态牵连）。
         val curExpired = caExpired || (curCert != null && Date().after(curCert.notAfter))
         val effectiveInstalled = !curExpired && systemInstalled
         val effectiveVia = when {
-            effectiveInstalled && modInfo.installed && effectiveModState == "active" && modInfo.currentCAInModule -> "module"
+            effectiveInstalled && modInfo.installed && modInfo.state == "active" && modInfo.currentCAInModule -> "module"
             effectiveInstalled && directSystemCerts.containsKey(sha256Compact) -> "system_direct"
             effectiveInstalled -> "system_other"
             !curExpired && userInstalled -> "user"
@@ -400,11 +426,16 @@ object CertManager {
         if (dirHasMatchingSlot("/system/etc/security/cacerts")) return true
         if (dirHasMatchingSlot("/apex/com.android.conscrypt/cacerts")) return true
 
-        // 2. Android 14+ APEX：通过 Root 核验全局 pid=1 以及 zygote/zygote64 命名空间的全部 <hash8>.* 槽位
-        // 避免仅 pid=1 挂载成功而 zygote 未同步时误报“已生效”
-        if (hasRoot && Build.VERSION.SDK_INT >= 34) {
+        // 2. 有 Root 时跨命名空间核验全局 pid=1 及 zygote/zygote64（兼容 Android 14+ APEX 与 Android 8-13 /system tmpfs 挂载），
+        // 避免仅 pid=1 挂载成功而 zygote 未同步时误报，也避免热更新后本进程尚未重启仍读旧命名空间而漏报。
+        if (hasRoot) {
+            val rootTarget = if (Build.VERSION.SDK_INT >= 34) {
+                "/apex/com.android.conscrypt/cacerts"
+            } else {
+                "/system/etc/security/cacerts"
+            }
             val script = """
-                TARGET="/apex/com.android.conscrypt/cacerts"
+                TARGET="$rootTarget"
                 NS_BIN=""
                 if [ -x /system/bin/nsenter ]; then
                   NS_BIN="/system/bin/nsenter"
@@ -429,16 +460,16 @@ object CertManager {
                     echo ""
                     echo "___SLOT_END___"
                   done
-                  if [ "${'$'}found" = "0" ] && [ "${'$'}p" = "1" ] && [ -n "${'$'}NS_BIN" ]; then
-                    ${'$'}NS_BIN -t 1 -m -- /system/bin/sh -c '
-                      for f in /apex/com.android.conscrypt/cacerts/$hash8.*; do
+                  if [ "${'$'}found" = "0" ] && [ -n "${'$'}NS_BIN" ]; then
+                    ${'$'}NS_BIN -t "${'$'}p" -m -- /system/bin/sh -c '
+                      for f in "${'$'}1/${'$'}2".*; do
                         [ -f "${'$'}f" ] || continue
-                        echo "___SLOT_BEGIN___:1"
+                        echo "___SLOT_BEGIN___:${'$'}3"
                         cat "${'$'}f" 2>/dev/null || true
                         echo ""
                         echo "___SLOT_END___"
                       done
-                    ' 2>/dev/null || true
+                    ' _ "${'$'}TARGET" "$hash8" "${'$'}p" 2>/dev/null || true
                   fi
                 }
                 check_pid 1
@@ -566,44 +597,76 @@ object CertManager {
     ): ModuleInspectResult {
         val script = """
             MOD="$MODULE_DIR"
+            MOD_UPD="$MODULE_UPDATE_DIR"
             STORE="$MODULE_STORE_DIR"
             LEGACY="$MODULE_LEGACY_CERTS_DIR"
+            MOD_BUILTIN="$MODULE_BUILTIN_CERTS_DIR"
+            UPD_BUILTIN="$MODULE_UPDATE_BUILTIN_DIR"
+            NS_BIN=""
+            if [ -x /system/bin/nsenter ]; then
+              NS_BIN="/system/bin/nsenter"
+            else
+              for bb in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox; do
+                if [ -x "${'$'}bb" ] && "${'$'}bb" nsenter --help >/dev/null 2>&1; then
+                  NS_BIN="${'$'}bb nsenter"
+                  break
+                fi
+              done
+            fi
             echo "KERNEL_BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
             [ -d /data/adb/modules ] && echo "MODULES_DIR_AVAILABLE=1"
+            ACTIVE_MOD=""
             if [ -d "${'$'}MOD" ]; then
               echo "MOD_PRESENT=1"
+              ACTIVE_MOD="${'$'}MOD"
               if [ -f "${'$'}MOD/remove" ]; then echo "MOD_STATE=pending_remove"
               elif [ -f "${'$'}MOD/disable" ]; then echo "MOD_STATE=disabled"
-              elif [ -f "${'$'}MOD/update" ]; then echo "MOD_STATE=pending_reboot"
+              elif [ -f "${'$'}MOD/update" ] || [ -d "${'$'}MOD_UPD" ]; then
+                echo "MOD_STATE=pending_reboot"
+                [ -d "${'$'}MOD_UPD" ] && ACTIVE_MOD="${'$'}MOD_UPD"
               else
                 echo "MOD_STATE=active"
                 if [ -x "$MODULE_CTL" ]; then
-                  sh "$MODULE_CTL" status 2>/dev/null | while IFS= read -r l; do
-                    echo "CTL_${'$'}l"
-                  done
+                  if [ -n "${'$'}NS_BIN" ]; then
+                    ${'$'}NS_BIN -t 1 -m -- /system/bin/sh "$MODULE_CTL" status 2>/dev/null | while IFS= read -r l; do
+                      echo "CTL_${'$'}l"
+                    done
+                  else
+                    sh "$MODULE_CTL" status 2>/dev/null | while IFS= read -r l; do
+                      echo "CTL_${'$'}l"
+                    done
+                  fi
                 fi
               fi
-              if [ -f "${'$'}MOD/module.prop" ]; then
-                grep -E '^(version|versionCode)=' "${'$'}MOD/module.prop" 2>/dev/null || true
-              fi
-              if [ -f "$MODULE_LIB" ]; then
-                CAP=$(grep -m1 '^QING_MOD_CAP_VERSION=' "$MODULE_LIB" 2>/dev/null | cut -d= -f2 | tr -dc '0-9')
-                [ -n "${'$'}CAP" ] && echo "MOD_CAP_VER=${'$'}CAP"
-                sed 's/#.*//' "$MODULE_LIB" 2>/dev/null | grep -qE 'exec 9>|flock -n' && echo "MOD_LEGACY_LOCK=1"
-              fi
+            elif [ -d "${'$'}MOD_UPD" ]; then
+              echo "MOD_PRESENT=1"
+              echo "MOD_STATE=pending_reboot"
+              ACTIVE_MOD="${'$'}MOD_UPD"
             else
               echo "MOD_PRESENT=0"
               echo "MOD_STATE=not_installed"
             fi
+            if [ -n "${'$'}ACTIVE_MOD" ]; then
+              if [ -f "${'$'}ACTIVE_MOD/module.prop" ]; then
+                grep -E '^(version|versionCode)=' "${'$'}ACTIVE_MOD/module.prop" 2>/dev/null || true
+              fi
+              if [ -f "${'$'}ACTIVE_MOD/bin/lib.sh" ]; then
+                CAP=$(grep -m1 '^QING_MOD_CAP_VERSION=' "${'$'}ACTIVE_MOD/bin/lib.sh" 2>/dev/null | cut -d= -f2 | tr -dc '0-9')
+                [ -n "${'$'}CAP" ] && echo "MOD_CAP_VER=${'$'}CAP"
+                sed 's/#.*//' "${'$'}ACTIVE_MOD/bin/lib.sh" 2>/dev/null | grep -qE 'exec 9>|flock -n' && echo "MOD_LEGACY_LOCK=1"
+              fi
+            fi
             SCAN_DIR=""
-            if [ -d "${'$'}STORE" ]; then
-              for f in "${'$'}STORE"/*; do
-                [ -f "${'$'}f" ] && { SCAN_DIR="${'$'}STORE"; break; }
+            for cand_dir in "${'$'}STORE" "${'$'}LEGACY" "${'$'}UPD_BUILTIN" "${'$'}MOD_BUILTIN"; do
+              [ -d "${'$'}cand_dir" ] || continue
+              for f in "${'$'}cand_dir"/*; do
+                if [ -f "${'$'}f" ]; then
+                  SCAN_DIR="${'$'}cand_dir"
+                  break
+                fi
               done
-            fi
-            if [ -z "${'$'}SCAN_DIR" ] && [ -d "${'$'}LEGACY" ]; then
-              SCAN_DIR="${'$'}LEGACY"
-            fi
+              [ -n "${'$'}SCAN_DIR" ] && break
+            done
             if [ -n "${'$'}SCAN_DIR" ]; then
               for f in "${'$'}SCAN_DIR"/*; do
                 [ -f "${'$'}f" ] || continue
@@ -841,6 +904,62 @@ object CertManager {
             return deleteStaleCerts(ctx, cleanNames)
         }
 
+        if (act == "reapply") {
+            onProgress?.invoke("inspect_module", 0.22, "")
+            val modInfoReapply = inspectCertModule("", knownOwners)
+            if (!modInfoReapply.installed) {
+                onProgress?.invoke("failed", 0.22, "")
+                return mapOf(
+                    "ok" to false,
+                    "errorCode" to "module_not_installed",
+                    "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_module_not_installed),
+                )
+            }
+            if (modInfoReapply.state == "pending_reboot") {
+                onProgress?.invoke("failed", 0.28, "pending_reboot")
+                return mapOf(
+                    "ok" to false,
+                    "errorCode" to "module_pending_reboot",
+                    "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_module_write, "pending_reboot"),
+                )
+            }
+            onProgress?.invoke("patch_scripts", 0.45, "")
+            ensureModuleScriptsCompatible(ctx, modInfoReapply.versionCode)
+            onProgress?.invoke("hot_mount", 0.65, MODULE_TARGET_VERSION)
+            val applyCmd = """
+                if [ -x "$MODULE_CTL" ]; then
+                  sh "$MODULE_CTL" apply
+                else
+                  echo "ctl.sh not found" >&2
+                  exit 127
+                fi
+            """.trimIndent()
+            var applyStep = 0
+            val (applyRc, applyOut) = runRootCommandStreaming(applyCmd) { line ->
+                applyStep++
+                val pct = (0.68 + (applyStep * 0.04)).coerceAtMost(0.94)
+                onProgress?.invoke("hot_mount", pct, line)
+            }
+            val applyOk = applyRc == 0
+            onProgress?.invoke(if (applyOk) "done" else "failed", if (applyOk) 1.0 else 0.94, "")
+            return if (applyOk) {
+                mapOf(
+                    "ok" to true,
+                    "needsReboot" to false,
+                    "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_module_reapplied),
+                )
+            } else {
+                val trimmed = applyOut.trim()
+                mapOf(
+                    "ok" to false,
+                    "errorCode" to classifyHotUpdateError(applyRc, trimmed),
+                    "exitCode" to applyRc,
+                    "errorDetail" to trimmed,
+                    "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_module_write, trimmed),
+                )
+            }
+        }
+
         val curCert = parsePemCert(pemBytes)
         // 始终以证书本体派生 subject_hash_old，防止上游旧缓存哈希写错模块证书名
         val finalHashFile = if (curCert != null) {
@@ -863,6 +982,45 @@ object CertManager {
         val framework = detectRootFramework()
         val curSha = if (curCert != null) certSha256(curCert).replace(":", "").uppercase(Locale.US) else ""
         val modInfo = inspectCertModule(curSha, knownOwners)
+
+        fun writeCertToModuleStoreOnly(): Triple<Int, Boolean, String> {
+            val tmp = File(ctx.cacheDir, "qing-mod-store-$hash8.pem")
+            try {
+                tmp.writeBytes(pemBytes)
+                tmp.setReadable(true, false)
+                val cmd = """
+                    mkdir -p "$MODULE_STORE_DIR" && chmod 755 "$MODULE_STORE_DIR" || exit 6
+                    NAME=""
+                    for existing in "$MODULE_STORE_DIR/$hash8".*; do
+                      if [ -f "${'$'}existing" ] && cmp -s "${tmp.absolutePath}" "${'$'}existing" 2>/dev/null; then
+                        NAME="${'$'}{existing##*/}"
+                        break
+                      fi
+                    done
+                    if [ -z "${'$'}NAME" ]; then
+                      SLOT=0
+                      while [ "${'$'}SLOT" -lt 100 ]; do
+                        CAND="$hash8.${'$'}SLOT"
+                        if [ ! -e "$MODULE_STORE_DIR/${'$'}CAND" ]; then
+                          NAME="${'$'}CAND"
+                          break
+                        fi
+                        SLOT=$((SLOT + 1))
+                      done
+                      [ -n "${'$'}NAME" ] || exit 7
+                      cp -f "${tmp.absolutePath}" "$MODULE_STORE_DIR/${'$'}NAME" && chmod 644 "$MODULE_STORE_DIR/${'$'}NAME" || exit 6
+                    fi
+                    echo "name=${'$'}NAME"
+                """.trimIndent()
+                val (rc, out) = runRootCommand(cmd)
+                return Triple(rc, rc == 0, out.trim())
+            } finally {
+                try {
+                    tmp.delete()
+                } catch (_: Exception) {
+                }
+            }
+        }
 
         fun putTargetCA(): Triple<Int, Boolean, String> {
             onProgress?.invoke("patch_scripts", 0.48, "")
@@ -934,7 +1092,90 @@ object CertManager {
                     onProgress?.invoke("clean_stale", 0.36, "${cleanNames.size}")
                     deleteStaleCerts(ctx, cleanNames)
                 }
+                // 若模块处于待重启（仅在 modules_update）或 ctl.sh 尚未就位，则先持久化写入模块证书仓库，
+                // 再同步执行本次开机临时直装，让证书立刻可用并在重启后自动转永久。
+                val ctlReady = modInfo.state == "active" &&
+                    runRootCommand("[ -x \"$MODULE_CTL\" ]").first == 0
+                if (modInfo.state == "pending_reboot" || !ctlReady) {
+                    onProgress?.invoke("hot_mount", 0.45, finalHashFile)
+                    val (wRc, wOk, wOut) = writeCertToModuleStoreOnly()
+                    if (!wOk) {
+                        onProgress?.invoke("failed", 0.55, wOut)
+                        return mapOf(
+                            "ok" to false,
+                            "errorCode" to classifyHotUpdateError(wRc, wOut),
+                            "exitCode" to wRc,
+                            "errorDetail" to wOut,
+                            "error" to QingLocaleHelper.getString(ctx, R.string.cert_err_module_write, wOut),
+                        )
+                    }
+                    val directRes = installSystemCertRoot(
+                        ctx,
+                        pemBytes,
+                        finalHashFile,
+                        onProgress = { stage, progress, detail ->
+                            if (stage != "done" && stage != "failed" && stage != "partial") {
+                                val mapped = (0.55 + progress * 0.40).coerceAtMost(0.96)
+                                onProgress?.invoke(stage, mapped, detail)
+                            }
+                        },
+                    )
+                    val directOk = directRes["ok"] == true
+                    onProgress?.invoke("done", 1.0, finalHashFile)
+                    return if (directOk) {
+                        mapOf(
+                            "ok" to true,
+                            "needsReboot" to true,
+                            "tempDirectApplied" to true,
+                            "partialAppFail" to (directRes["partialAppFail"] ?: 0),
+                            "message" to QingLocaleHelper.getString(
+                                ctx,
+                                R.string.cert_msg_module_added_pending_reboot,
+                                finalHashFile,
+                            ),
+                        )
+                    } else {
+                        mapOf(
+                            "ok" to true,
+                            "needsReboot" to true,
+                            "tempDirectApplied" to false,
+                            "message" to QingLocaleHelper.getString(
+                                ctx,
+                                R.string.cert_msg_module_added_need_reboot,
+                                finalHashFile,
+                            ),
+                        )
+                    }
+                }
                 val (rc, ok, out) = putTargetCA()
+                if (!ok && rc == 8 && !out.lowercase(Locale.US).contains("error=busy")) {
+                    // ctl.sh put 已将证书写入持久化仓库，但本次热挂载失败；兜底执行本次开机临时直装让抓包立即可用。
+                    val directRes = installSystemCertRoot(
+                        ctx,
+                        pemBytes,
+                        finalHashFile,
+                        onProgress = { stage, progress, detail ->
+                            if (stage != "done" && stage != "failed" && stage != "partial") {
+                                val mapped = (0.72 + progress * 0.24).coerceAtMost(0.96)
+                                onProgress?.invoke(stage, mapped, detail)
+                            }
+                        },
+                    )
+                    if (directRes["ok"] == true) {
+                        onProgress?.invoke("done", 1.0, finalHashFile)
+                        return mapOf(
+                            "ok" to true,
+                            "needsReboot" to true,
+                            "tempDirectApplied" to true,
+                            "partialAppFail" to (directRes["partialAppFail"] ?: 0),
+                            "message" to QingLocaleHelper.getString(
+                                ctx,
+                                R.string.cert_msg_module_added_pending_reboot,
+                                finalHashFile,
+                            ),
+                        )
+                    }
+                }
                 onProgress?.invoke(if (ok) "done" else "failed", if (ok) 1.0 else 0.94, "")
                 return if (ok) {
                     mapOf("ok" to true, "needsReboot" to false, "message" to QingLocaleHelper.getString(ctx, R.string.cert_msg_module_hot_added, finalHashFile))

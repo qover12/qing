@@ -129,6 +129,24 @@
   "android.cert_msg_direct_removed": {
     "desc": "移除非模块 Root 直装系统证书成功提示"
   },
+  "android.cert_msg_module_added_need_reboot": {
+    "androidFormat": {
+      "p1": "s"
+    },
+    "args": [
+      "p1"
+    ],
+    "desc": "Message when CA is written to module store and requires reboot to activate"
+  },
+  "android.cert_msg_module_added_pending_reboot": {
+    "androidFormat": {
+      "p1": "s"
+    },
+    "args": [
+      "p1"
+    ],
+    "desc": "Message when CA is written to pending-reboot module and temporarily direct-installed for current boot"
+  },
   "android.cert_msg_module_cleaned": {
     "legacy": true
   },
@@ -157,6 +175,9 @@
   },
   "android.cert_msg_module_no_stale": {
     "legacy": true
+  },
+  "android.cert_msg_module_reapplied": {
+    "desc": "Message when an active certificate module is re-applied and mounted without reboot"
   },
   "android.cert_msg_module_saved_manual": {
     "androidFormat": {

@@ -25,6 +25,30 @@
     "legacy": true,
     "ref": "mobile/lib/pages/about_page.dart:697"
   },
+  "mobile.about.check_interval_12h": {
+    "desc": "Update check interval option: every 12 hours"
+  },
+  "mobile.about.check_interval_168h": {
+    "desc": "Update check interval option: every 7 days (weekly)"
+  },
+  "mobile.about.check_interval_1h": {
+    "desc": "Update check interval option: every 1 hour"
+  },
+  "mobile.about.check_interval_24h": {
+    "desc": "Update check interval option: every 24 hours (daily)"
+  },
+  "mobile.about.check_interval_6h": {
+    "desc": "Update check interval option: every 6 hours"
+  },
+  "mobile.about.check_interval_72h": {
+    "desc": "Update check interval option: every 3 days"
+  },
+  "mobile.about.check_interval_sub": {
+    "desc": "Setting subtitle explaining silent update check frequency on launch or resume"
+  },
+  "mobile.about.check_interval_title": {
+    "desc": "Setting title for automatic update check interval"
+  },
   "mobile.about.check_updates": {
     "legacy": true,
     "ref": "mobile/lib/pages/about_page.dart:328"
@@ -425,6 +449,24 @@
   "mobile.about.privacy_title": {
     "legacy": true,
     "ref": "mobile/lib/pages/about_page.dart:502"
+  },
+  "mobile.about.prompt_cur_ver": {
+    "desc": "Current version subtitle in update prompt dialog without build number"
+  },
+  "mobile.about.prompt_cur_ver_build": {
+    "desc": "Current version subtitle in update prompt dialog with build code"
+  },
+  "mobile.about.prompt_download_btn": {
+    "desc": "Primary download button label in update prompt dialog"
+  },
+  "mobile.about.prompt_later_btn": {
+    "desc": "Snooze/later button label in update prompt dialog"
+  },
+  "mobile.about.prompt_releases_btn": {
+    "desc": "Open GitHub Releases button label in update prompt dialog"
+  },
+  "mobile.about.prompt_skip_btn": {
+    "desc": "Skip this version button label in update prompt dialog"
   },
   "mobile.about.rate_limited": {
     "legacy": true,

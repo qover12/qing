@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'core/native_bridge.dart';
+import 'pages/about_page.dart';
 import 'pages/breakpoint_page.dart';
 import 'pages/capture_list_page.dart';
 import 'pages/cert_page.dart';
@@ -23,11 +25,15 @@ void main() async {
   runApp(QingMobileApp(themeCtrl: themeCtrl, localeCtrl: localeCtrl));
 }
 
-/// 全局路由焦点守卫：
-/// 在一级/二级页面（PageRoute）之间切换时清除残余焦点，
-/// 防止返回页面后输入框自动重新获得焦点并弹出输入法；
-/// 不拦截 DialogRoute / ModalBottomSheetRoute，保留弹窗内 autofocus: true。
+/// 全局路由焦点与弹窗深度守卫：
+/// 1. 在一级/二级页面（PageRoute）之间切换时清除残余焦点，防止返回页面后弹出输入法；
+/// 2. 统计 PopupRoute 深度，供自动更新提醒弹窗避让已有对话框/底部抽屉。
 class _UnfocusOnRouteChangeObserver extends NavigatorObserver {
+  VoidCallback? onPopupIdle;
+  int _popupDepth = 0;
+
+  bool get hasPopup => _popupDepth > 0;
+
   void _clearFocus({bool postFrame = false}) {
     FocusManager.instance.primaryFocus?.unfocus();
     if (postFrame) {
@@ -37,9 +43,19 @@ class _UnfocusOnRouteChangeObserver extends NavigatorObserver {
     }
   }
 
+  void _notifyIdleIfNeeded() {
+    if (_popupDepth == 0 && onPopupIdle != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_popupDepth == 0) onPopupIdle?.call();
+      });
+    }
+  }
+
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (previousRoute != null && route is PageRoute) {
+    if (route is PopupRoute) {
+      _popupDepth++;
+    } else if (previousRoute != null && route is PageRoute) {
       _clearFocus();
     }
     super.didPush(route, previousRoute);
@@ -47,17 +63,35 @@ class _UnfocusOnRouteChangeObserver extends NavigatorObserver {
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (route is PageRoute) {
+    if (route is PopupRoute) {
+      _popupDepth = (_popupDepth - 1).clamp(0, 999);
+      _notifyIdleIfNeeded();
+    } else if (route is PageRoute) {
       _clearFocus(postFrame: true);
     }
     super.didPop(route, previousRoute);
   }
 
   @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PopupRoute) {
+      _popupDepth = (_popupDepth - 1).clamp(0, 999);
+      _notifyIdleIfNeeded();
+    }
+    super.didRemove(route, previousRoute);
+  }
+
+  @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
-    if (newRoute is PageRoute) {
+    if (oldRoute is PopupRoute) {
+      _popupDepth = (_popupDepth - 1).clamp(0, 999);
+    }
+    if (newRoute is PopupRoute) {
+      _popupDepth++;
+    } else if (newRoute is PageRoute) {
       _clearFocus();
     }
+    _notifyIdleIfNeeded();
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
   }
 }
@@ -82,6 +116,10 @@ class _QingMobileAppState extends State<QingMobileApp>
   final _routeObserver = _UnfocusOnRouteChangeObserver();
   final CaptureController _captureCtrl = CaptureController();
   final UpdateController _updateCtrl = UpdateController();
+  bool _showingUpdatePrompt = false;
+  AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
+  Timer? _promptCooldownTimer;
+  static const Duration _promptIdleCooldown = Duration(milliseconds: 1200);
 
   // 缓存 ThemeData，避免任何普通状态变化重算主题
   Color? _cachedAccent;
@@ -92,6 +130,9 @@ class _QingMobileAppState extends State<QingMobileApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _routeObserver.onPopupIdle = () => _scheduleUpdatePrompt(withCooldown: true);
+    _updateCtrl.promptNotifier.addListener(_tryShowUpdatePrompt);
+    CertProgressController.instance.addListener(_onCertProgressChanged);
     _captureCtrl.onExternalRoute = _handleExternalRoute;
     _captureCtrl.init();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -102,9 +143,105 @@ class _QingMobileAppState extends State<QingMobileApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _lifecycleState = state;
     if (state == AppLifecycleState.resumed) {
       _captureCtrl.syncOnResume();
+      _updateCtrl.maybeAutoCheck();
+      _tryShowUpdatePrompt();
     }
+  }
+
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    if (_updateCtrl.promptNotifier.value == null) return;
+    _scheduleUpdatePrompt(withCooldown: true);
+  }
+
+  void _onCertProgressChanged() {
+    if (_updateCtrl.promptNotifier.value == null) return;
+    if (!_isCertOverlayBlocking()) {
+      _scheduleUpdatePrompt(withCooldown: true);
+    }
+  }
+
+  bool _isCertOverlayBlocking() =>
+      CertProgressController.instance.running ||
+      CertProgressController.instance.active;
+
+  bool _isEditingOrKeyboardOpen(BuildContext navCtx) {
+    if ((View.maybeOf(navCtx)?.viewInsets.bottom ?? 0) > 0) return true;
+    final focusCtx = FocusManager.instance.primaryFocus?.context;
+    if (focusCtx == null) return false;
+    return focusCtx.widget is EditableText ||
+        focusCtx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  bool _canShowUpdatePromptNow(BuildContext navCtx) {
+    return mounted &&
+        !_showingUpdatePrompt &&
+        _lifecycleState == AppLifecycleState.resumed &&
+        !_routeObserver.hasPopup &&
+        !_isCertOverlayBlocking() &&
+        !_isEditingOrKeyboardOpen(navCtx);
+  }
+
+  void _scheduleUpdatePrompt({bool withCooldown = false}) {
+    if (!mounted || _updateCtrl.promptNotifier.value == null) return;
+    _promptCooldownTimer?.cancel();
+    _promptCooldownTimer = null;
+    if (withCooldown) {
+      // 弹窗/键盘/任务浮窗刚关闭时留出安静缓冲，避免打断连贯的二级操作。
+      _promptCooldownTimer = Timer(_promptIdleCooldown, _tryShowUpdatePrompt);
+      return;
+    }
+    _tryShowUpdatePrompt();
+  }
+
+  void _tryShowUpdatePrompt() {
+    final pending = _updateCtrl.promptNotifier.value;
+    if (pending == null) return;
+    if (!_updateCtrl.shouldPromptFor(pending)) {
+      _updateCtrl.promptNotifier.value = null;
+      return;
+    }
+    final navCtx = _navKey.currentState?.overlay?.context;
+    if (navCtx == null || !navCtx.mounted) return;
+    if (!_canShowUpdatePromptNow(navCtx)) return;
+    _promptCooldownTimer?.cancel();
+    _promptCooldownTimer = null;
+    _showingUpdatePrompt = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        final ctx = _navKey.currentState?.overlay?.context;
+        if (ctx == null || !ctx.mounted ||
+            !mounted ||
+            _lifecycleState != AppLifecycleState.resumed ||
+            _routeObserver.hasPopup ||
+            _isCertOverlayBlocking() ||
+            _isEditingOrKeyboardOpen(ctx)) {
+          return;
+        }
+        final latestPending = _updateCtrl.promptNotifier.value;
+        if (latestPending == null ||
+            !_updateCtrl.shouldPromptFor(latestPending)) {
+          _updateCtrl.promptNotifier.value = null;
+          return;
+        }
+        _updateCtrl.promptNotifier.value = null;
+        await showUpdatePromptDialog(
+          ctx,
+          updateCtrl: _updateCtrl,
+          result: latestPending,
+          canOpenDownloadSheet: () =>
+              mounted &&
+              _lifecycleState == AppLifecycleState.resumed &&
+              !_routeObserver.hasPopup,
+        );
+      } finally {
+        _showingUpdatePrompt = false;
+      }
+    });
   }
 
   @override
@@ -147,6 +284,11 @@ class _QingMobileAppState extends State<QingMobileApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _promptCooldownTimer?.cancel();
+    _promptCooldownTimer = null;
+    CertProgressController.instance.removeListener(_onCertProgressChanged);
+    _routeObserver.onPopupIdle = null;
+    _updateCtrl.promptNotifier.removeListener(_tryShowUpdatePrompt);
     _updateCtrl.dispose();
     _captureCtrl.dispose();
     super.dispose();
