@@ -344,6 +344,39 @@ class DesktopEndpointStore {
     await _persist();
   }
 
+  /// 桌面端 desktopId 刷新后将旧分组缓存的端点历史与标签平滑迁入新分组，避免丢失既有端点信息。
+  Future<void> migrateGroupKey(String oldGroupKey, String newGroupKey) async {
+    if (oldGroupKey.isEmpty ||
+        newGroupKey.isEmpty ||
+        oldGroupKey == newGroupKey) {
+      return;
+    }
+    await ensureLoaded();
+    final oldList = _cache.remove(oldGroupKey);
+    if (oldList == null || oldList.isEmpty) return;
+    final merged = <String, DesktopEndpoint>{};
+    for (final ep in oldList) {
+      if (ep.proxyAddr.trim().isEmpty) continue;
+      merged[ep.normalizedKey] = ep;
+    }
+    for (final ep in (_cache[newGroupKey] ?? const <DesktopEndpoint>[])) {
+      if (ep.proxyAddr.trim().isEmpty) continue;
+      final prev = merged[ep.normalizedKey];
+      if (prev != null) {
+        merged[ep.normalizedKey] = ep.copyWith(
+          controlAddr:
+              ep.controlAddr.trim().isNotEmpty ? ep.controlAddr : prev.controlAddr,
+          label: ep.label.trim().isNotEmpty ? ep.label : prev.label,
+          lastUsedAt: ep.lastUsedAt > prev.lastUsedAt ? ep.lastUsedAt : prev.lastUsedAt,
+        );
+      } else {
+        merged[ep.normalizedKey] = ep;
+      }
+    }
+    _cache[newGroupKey] = merged.values.toList();
+    await _persist();
+  }
+
   /// 将平铺的 `DesktopProfile` 列表聚合为 `GroupedDesktopTarget` 列表。
   ///
   /// 兜底防重：
@@ -571,6 +604,20 @@ class DesktopEndpointStore {
         for (final t in savedTargets) {
           if (t.isQingDesktop &&
               t.endpoints.any((ep) => addrs.contains(ep.normalizedKey))) {
+            matched = t;
+            break;
+          }
+        }
+      }
+      if (matched == null) {
+        final hosts = uniq
+            .map((e) => splitHostPort(e.address).host.toLowerCase())
+            .where((h) => h.isNotEmpty)
+            .toSet();
+        for (final t in savedTargets) {
+          if (t.isQingDesktop &&
+              t.endpoints.any((ep) => hosts
+                  .contains(splitHostPort(ep.proxyAddr).host.toLowerCase()))) {
             matched = t;
             break;
           }

@@ -849,18 +849,6 @@ class MainActivity : FlutterActivity() {
                             candidateCaHashFile = res.candidateCaHashFile,
                             postNotif = false,
                         )
-                    } else if (res.identityMismatch) {
-                        val title = QingLocaleHelper.getString(applicationContext, R.string.vpn_alert_identity_mismatch_title)
-                        val msg = res.error.ifBlank {
-                            QingLocaleHelper.getString(
-                                applicationContext,
-                                R.string.vpn_alert_identity_mismatch_msg,
-                                active?.displayName ?: controlAddr,
-                                controlAddr,
-                                controlAddr,
-                            )
-                        }
-                        QingVpnService.recordCollabIdentityMismatch(applicationContext, title, msg)
                     }
                     mainHandler.post {
                         result.success(
@@ -872,7 +860,6 @@ class MainActivity : FlutterActivity() {
                                 "proxyAddr" to updatedProxyAddr,
                                 "controlAddr" to updatedControlAddr,
                                 "rediscovered" to res.rediscovered,
-                                "identityMismatch" to res.identityMismatch,
                                 "candidateProxyAddr" to res.newProxyAddr,
                                 "candidateControlAddr" to res.newControlAddr,
                                 "candidateName" to res.candidateName,
@@ -908,14 +895,13 @@ class MainActivity : FlutterActivity() {
                         desktopId = desktopId,
                         caSha256 = caSha256,
                         caHashFile = caHashFile,
-                        requireIdentityMatch = true,
                     )
                     if (updated == null) {
                         mainHandler.post {
                             result.success(
                                 mapOf(
                                     "ok" to false,
-                                    "error" to QingLocaleHelper.getString(applicationContext, R.string.main_err_desktop_update_mismatch),
+                                    "error" to QingLocaleHelper.getString(applicationContext, R.string.main_err_desktop_not_found),
                                 )
                             )
                         }

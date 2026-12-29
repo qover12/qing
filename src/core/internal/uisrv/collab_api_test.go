@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"qing/core/internal/certmgr"
@@ -340,6 +341,19 @@ func TestCollabStartCaptureRebindsStaleListenIP(t *testing.T) {
 		}
 		if got := s.CurrentConfig().ListenIP; got != "0.0.0.0" {
 			t.Fatalf("listenIP after collab start-capture = %q, want 0.0.0.0", got)
+		}
+		var startResp map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &startResp); err != nil {
+			t.Fatalf("unmarshal start-capture resp: %v", err)
+		}
+		if name, _ := startResp["name"].(string); strings.TrimSpace(name) == "" {
+			t.Fatalf("start-capture missing non-empty name: %s", rec.Body.String())
+		}
+		if sha, _ := startResp["caSha256"].(string); strings.TrimSpace(sha) == "" {
+			t.Fatalf("start-capture missing non-empty caSha256: %s", rec.Body.String())
+		}
+		if hf, _ := startResp["caHashFile"].(string); strings.TrimSpace(hf) == "" {
+			t.Fatalf("start-capture missing non-empty caHashFile: %s", rec.Body.String())
 		}
 	})
 }

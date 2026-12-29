@@ -273,10 +273,6 @@ class _CollabTargetPickerSheetBodyState
         LocaleController.currentL10n.collabEpSwitchedToast(ep.proxyAddr),
       );
       Navigator.pop(context);
-    } else if (res.idConflict) {
-      setState(() {
-        _errorMsg = LocaleController.currentL10n.collabEpIdConflict;
-      });
     } else {
       setState(() {
         _errorMsg = LocaleController.currentL10n.collabEpProbeFail(
@@ -679,11 +675,6 @@ class _EndpointManageSheetBodyState extends State<_EndpointManageSheetBody> {
                                     LocaleController.currentL10n
                                         .collabEpSwitchedToast(ep.proxyAddr),
                                   );
-                                } else if (res.idConflict) {
-                                  setState(() {
-                                    _errorMsg = LocaleController
-                                        .currentL10n.collabEpIdConflict;
-                                  });
                                 } else {
                                   setState(() {
                                     _errorMsg = LocaleController.currentL10n

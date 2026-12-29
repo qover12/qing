@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.5] - 2026-12-29
+
+### 问题修复
+
+- **修复 Android 协同模式同 IP 误报「目标地址对应另一台电脑」**：桌面端在同 IP 下的设备标识（`desktopId`）刷新或重建后，Android 端直连探测、预检与远程唤起改为按当前地址响应原地同步最新标识、名称与 CA 指纹，并自动合并同主机多网卡端点记录，不再硬拦截报错或重复显示同一地址。
+- **桌面端协同唤起接口补齐身份元数据**：`/api/collab/start-capture` 响应新增 `name`、`caSha256`、`caHashFile` 字段，确保移动端在唤起桌面端时可一次完成端点与证书指纹同步。
+
 ## [1.3.4] - 2026-12-28
 
 ### Android 证书模块与 Root 管理器兼容升级

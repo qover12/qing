@@ -954,20 +954,17 @@ class _CaptureListPageState extends State<CaptureListPage> {
                         final l10n = AppLocalizations.of(context)!;
                         final isQingTarget =
                             ctrl.prefs.activeDesktop?.isQingDesktop ?? true;
-                        final detail = ctrl.collabPreflightState ==
-                                CollabPreflightState.identityMismatch
-                            ? l10n.captureListCollabPreflightIdMismatch
-                            : (isQingTarget
-                                ? l10n.captureListCollabPreflightUnreachable(
-                                    ctrl.collabPreflightMessage.isNotEmpty
-                                        ? ctrl.collabPreflightMessage
-                                        : l10n.commonNoResponse,
-                                  )
-                                : l10n.captureListExtPreflightUnreachable(
-                                    ctrl.collabPreflightMessage.isNotEmpty
-                                        ? ctrl.collabPreflightMessage
-                                        : l10n.commonNoResponse,
-                                  ));
+                        final detail = isQingTarget
+                            ? l10n.captureListCollabPreflightUnreachable(
+                                ctrl.collabPreflightMessage.isNotEmpty
+                                    ? ctrl.collabPreflightMessage
+                                    : l10n.commonNoResponse,
+                              )
+                            : l10n.captureListExtPreflightUnreachable(
+                                ctrl.collabPreflightMessage.isNotEmpty
+                                    ? ctrl.collabPreflightMessage
+                                    : l10n.commonNoResponse,
+                              );
                         final action = await showQingDialog<String>(
                           context: context,
                           builder: (ctx) => AlertDialog(
@@ -2016,14 +2013,12 @@ class _CaptureListPageState extends State<CaptureListPage> {
       'reconnecting' => AppLocalizations.of(context)!.captureListCollabReconnecting,
       'desktop_stopped' => AppLocalizations.of(context)!.captureListCollabStopped,
       'ip_changed' => AppLocalizations.of(context)!.captureListCollabIpChanged,
-      'identity_mismatch' => AppLocalizations.of(context)!.captureListCollabIdentityMismatch,
       _ => isQingTarget ? AppLocalizations.of(context)!.captureListCollabDisconnected : AppLocalizations.of(context)!.captureListExtProxyErr,
     };
     final alertIcon = switch (ctrl.collabAlertKind) {
       'reconnecting' => Icons.sync_rounded,
       'desktop_stopped' => Icons.pause_circle_outline_rounded,
       'ip_changed' => Icons.swap_horiz_rounded,
-      'identity_mismatch' => Icons.warning_amber_rounded,
       _ => Icons.wifi_off_rounded,
     };
 
@@ -2033,9 +2028,7 @@ class _CaptureListPageState extends State<CaptureListPage> {
       CollabPreflightState.checking => const Color(0xFF2563EB),
       CollabPreflightState.ready => const Color(0xFF16A34A),
       CollabPreflightState.desktopStopped => const Color(0xFFD97706),
-      CollabPreflightState.unreachable ||
-      CollabPreflightState.identityMismatch =>
-        const Color(0xFFDC2626),
+      CollabPreflightState.unreachable => const Color(0xFFDC2626),
       CollabPreflightState.unconfigured => accent,
     };
     final idleTitle = switch (pfState) {
@@ -2052,8 +2045,6 @@ class _CaptureListPageState extends State<CaptureListPage> {
       CollabPreflightState.unreachable => isQingTarget
           ? l10n.captureListCollabDisconnected
           : l10n.captureListExtProxyErr,
-      CollabPreflightState.identityMismatch =>
-        l10n.captureListCollabIdentityMismatch,
     };
     final idleStatusText = switch (pfState) {
       CollabPreflightState.unconfigured => '',
@@ -2078,8 +2069,6 @@ class _CaptureListPageState extends State<CaptureListPage> {
                   ? ctrl.collabPreflightMessage
                   : l10n.commonNoResponse,
             ),
-      CollabPreflightState.identityMismatch =>
-        l10n.captureListCollabPreflightIdMismatch,
     };
     final idleIcon = switch (pfState) {
       CollabPreflightState.unconfigured => Icons.hub_rounded,
@@ -2087,7 +2076,6 @@ class _CaptureListPageState extends State<CaptureListPage> {
       CollabPreflightState.ready => Icons.check_circle_rounded,
       CollabPreflightState.desktopStopped => Icons.pause_circle_outline_rounded,
       CollabPreflightState.unreachable => Icons.wifi_off_rounded,
-      CollabPreflightState.identityMismatch => Icons.warning_amber_rounded,
     };
     final cardAccent = running ? (hasAlert ? alertColor : accent) : pfColor;
 
@@ -2354,12 +2342,7 @@ class _CaptureListPageState extends State<CaptureListPage> {
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
                               color: !running &&
-                                      (pfState ==
-                                              CollabPreflightState
-                                                  .unreachable ||
-                                          pfState ==
-                                              CollabPreflightState
-                                                  .identityMismatch)
+                                      pfState == CollabPreflightState.unreachable
                                   ? pfColor
                                   : null,
                             ),
@@ -2585,8 +2568,7 @@ class _CaptureListPageState extends State<CaptureListPage> {
                         label: Text(l10n.captureListCollabWakeBtn),
                       )
                     else if (!running &&
-                        (pfState == CollabPreflightState.unreachable ||
-                            pfState == CollabPreflightState.identityMismatch))
+                        pfState == CollabPreflightState.unreachable)
                       FilledButton.icon(
                         style: FilledButton.styleFrom(
                           backgroundColor: pfColor,

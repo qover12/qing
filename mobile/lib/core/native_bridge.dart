@@ -26,7 +26,7 @@ class CaptureStatus {
   final int collabFailures;
   final int collabConsecFailures;
   final String collabLastError;
-  final String collabState; // '' | connected | reconnecting | desktop_stopped | unreachable | ip_changed | identity_mismatch
+  final String collabState; // '' | connected | reconnecting | desktop_stopped | unreachable | ip_changed
   final String collabMessage;
   final bool collabNeedsRePair;
   final String collabCandidateProfileId;

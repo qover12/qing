@@ -72,7 +72,7 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
 
         // 原生协同健康状态真源（即使 Flutter UI 退后台被挂起也持续更新并推送通知）
         @Volatile
-        var collabState: String = "" // "" | connected | reconnecting | desktop_stopped | unreachable | ip_changed | identity_mismatch
+        var collabState: String = "" // "" | connected | reconnecting | desktop_stopped | unreachable | ip_changed
             private set
         @Volatile
         var collabMessage: String = ""
@@ -424,16 +424,6 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
             if (changed) {
                 notifyStateChanged(appCtx)
             }
-        }
-
-        fun recordCollabIdentityMismatch(ctx: Context, title: String, message: String) {
-            val appCtx = ctx.applicationContext
-            collabState = "identity_mismatch"
-            collabMessage = message
-            collabNeedsRePair = false
-            clearCollabCandidate()
-            showCollabAlertNotification(appCtx, title, message, needsRePair = false)
-            notifyStateChanged(appCtx)
         }
 
         fun markCollabConnectedFromExternal(ctx: Context) {
@@ -1235,24 +1225,6 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                     updateForegroundNotification()
                     return 8_000L
                 }
-                if (wake.identityMismatch && active != null) {
-                    updateCollabAlert(
-                        state = "identity_mismatch",
-                        title = QingLocaleHelper.getString(ctx, R.string.vpn_alert_identity_mismatch_title),
-                        message = wake.error.ifEmpty {
-                            QingLocaleHelper.getString(
-                                ctx,
-                                R.string.vpn_alert_identity_mismatch_msg,
-                                active.displayName,
-                                ctrlAddr,
-                                ctrlAddr,
-                            )
-                        },
-                        needsRePair = false,
-                        postNotif = true,
-                    )
-                    return 8_000L
-                }
             }
 
             // 1. 探测当前已记录的桌面端控制地址
@@ -1274,53 +1246,7 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                 val deskSha = info.optString("caSha256", "").trim()
                 val deskHashFile = info.optString("caHashFile", "").trim()
 
-                // 身份校验：若旧 IP 当前响应的是另一台 desktopId 的电脑，绝不静默覆盖，改为查候选新地址或提示冲突。
-                if (active != null &&
-                    targetDesktopId.isNotBlank() &&
-                    deskId.isNotBlank() &&
-                    !targetDesktopId.equals(deskId, ignoreCase = true)
-                ) {
-                    val found = if (allowRediscover) {
-                        CollabControlClient.findCandidateDesktopByIdentity(
-                            ctx = ctx,
-                            expectedDesktopId = targetDesktopId,
-                            currentControlAddr = ctrlAddr,
-                            timeoutMs = 1200,
-                        )
-                    } else null
-                    if (!isStillSameTarget()) return 3_000L
-                    if (found != null) {
-                        recordCollabCandidate(
-                            ctx = ctx,
-                            profile = active,
-                            newProxyAddr = found.proxyAddr,
-                            newControlAddr = found.controlAddr,
-                            candidateName = found.name,
-                            candidateDesktopId = found.desktopId,
-                            candidateCaSha256 = found.caSha256,
-                            candidateCaHashFile = found.caHashFile,
-                            postNotif = true,
-                        )
-                        updateForegroundNotification()
-                        return 8_000L
-                    }
-                    updateCollabAlert(
-                        state = "identity_mismatch",
-                        title = QingLocaleHelper.getString(ctx, R.string.vpn_alert_identity_mismatch_title),
-                        message = QingLocaleHelper.getString(
-                            ctx,
-                            R.string.vpn_alert_identity_mismatch_msg,
-                            active.displayName,
-                            ctrlAddr,
-                            deskName.ifEmpty { ctrlAddr },
-                        ),
-                        needsRePair = false,
-                        postNotif = true,
-                    )
-                    return 8_000L
-                }
-
-                // 仅在同一目标条目上同步同主机端口变化或懒补全 desktopId/指纹，绝不改动主机 IP。
+                // 以当前目标地址实际响应为准，原位同步同主机端口变化及最新 desktopId/名称/CA 指纹，绝不改动主机 IP。
                 val expectedProxy = if (deskProxyPort > 0) {
                     CollabControlClient.replacePort(ctrlAddr, deskProxyPort)
                 } else {
@@ -1328,8 +1254,10 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                 }
                 val portChanged = expectedProxy.isNotEmpty() && expectedProxy != proxyAddr
                 val needMetaHeal = active != null && (
-                    (active.desktopId.isEmpty() && deskId.isNotEmpty()) ||
-                        (deskSha.isNotEmpty() && !active.caSha256.equals(deskSha.replace(":", ""), ignoreCase = true))
+                    (deskId.isNotEmpty() && !active.desktopId.equals(deskId, ignoreCase = true)) ||
+                        (deskName.isNotEmpty() && active.defaultName != deskName) ||
+                        (deskSha.isNotEmpty() && !active.caSha256.equals(deskSha.replace(":", ""), ignoreCase = true)) ||
+                        (deskHashFile.isNotEmpty() && active.caHashFile != deskHashFile)
                     )
                 if (targetId.isNotBlank() && (portChanged || needMetaHeal)) {
                     val updated = QingPrefs.updateDesktopEndpoints(
@@ -1341,12 +1269,15 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                         desktopId = deskId,
                         caSha256 = deskSha,
                         caHashFile = deskHashFile,
-                        requireIdentityMatch = true,
                     )
-                    if (updated != null && portChanged && isStillSameTarget()) {
+                    if (updated != null && isStillSameTarget()) {
                         refreshRuntimeTargetCache(ctx)
-                        QingCoreJni.nativeUpdateMode(QingPrefs.MODE_COLLABORATIVE, QingPrefs.getActiveCollabTunSpec(ctx))
-                        updateForegroundNotification()
+                        if (portChanged) {
+                            QingCoreJni.nativeUpdateMode(QingPrefs.MODE_COLLABORATIVE, QingPrefs.getActiveCollabTunSpec(ctx))
+                            updateForegroundNotification()
+                        } else {
+                            notifyStateChanged(ctx)
+                        }
                     }
                 }
 
@@ -1839,7 +1770,7 @@ class QingVpnService : VpnService(), QingVpnCallbacks {
                 "reconnecting" -> QingLocaleHelper.getString(this, R.string.vpn_title_reconnecting)
                 "desktop_stopped" -> QingLocaleHelper.getString(this, R.string.vpn_title_desktop_stopped)
                 "ip_changed" -> QingLocaleHelper.getString(this, R.string.vpn_alert_ip_changed_title)
-                "unreachable", "identity_mismatch" -> QingLocaleHelper.getString(this, R.string.vpn_title_collab_error)
+                "unreachable" -> QingLocaleHelper.getString(this, R.string.vpn_title_collab_error)
                 else -> QingLocaleHelper.getString(this, R.string.vpn_title_collab_running)
             }
         } else {
